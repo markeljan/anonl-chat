@@ -1,5 +1,8 @@
-import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot, type RwaIssuerToken } from "@/contracts/coingecko";
+import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { isExecutableSolanaMint, pickTopSolanaIssuerToken } from "@/lib/coingecko/rwa-mint";
+
+export { isExecutableSolanaMint, pickTopSolanaIssuerToken };
 
 export const SWAP_ASSETS: Record<string, { mint: string; decimals: number; fallbackUsd: number }> = {
   SOL: { mint: WRAPPED_SOL_MINT, decimals: 9, fallbackUsd: 194.82 },
@@ -8,8 +11,6 @@ export const SWAP_ASSETS: Record<string, { mint: string; decimals: number; fallb
   JUP: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6, fallbackUsd: 1.18 },
   WIF: { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6, fallbackUsd: 2.86 },
 };
-
-const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /** SPL decimals are 0–18. Reject anything else rather than guessing. */
 export function parseSolanaTokenDecimals(value: unknown): number | null {
@@ -36,29 +37,6 @@ export function trackedRwaAssetId(symbol: string): string | undefined {
 
 export function isTrackedRwaTicker(symbol: string): boolean {
   return Boolean(trackedRwaAssetId(symbol));
-}
-
-/** Real Solana mint. Rejects empty values and the retired Demo111 placeholders. */
-export function isExecutableSolanaMint(mint: string): boolean {
-  return SOLANA_MINT_RE.test(mint) && !mint.includes("Demo111");
-}
-
-export function pickTopSolanaIssuerToken(
-  tokens: readonly RwaIssuerToken[],
-): RwaIssuerToken | null {
-  const sol = tokens.filter(
-    (token) => token.solanaMint && isExecutableSolanaMint(token.solanaMint),
-  );
-  if (sol.length === 0) return null;
-  const sorted = [...sol].sort((a, b) => {
-    if (b.marketCapUsd !== a.marketCapUsd) return b.marketCapUsd - a.marketCapUsd;
-    return a.id.localeCompare(b.id);
-  });
-  const top = sorted[0];
-  if (!top || !Number.isFinite(top.marketCapUsd) || top.marketCapUsd <= 0) return null;
-  const runnerUp = sorted[1];
-  if (runnerUp && runnerUp.marketCapUsd === top.marketCapUsd) return null;
-  return top;
 }
 
 export type RwaSwapMintPick = Omit<ResolvedSwapLeg, "decimals">;
