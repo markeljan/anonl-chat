@@ -1,5 +1,6 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
+import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 
 export type ChatIntentKind =
   | "chart"
@@ -9,7 +10,8 @@ export type ChatIntentKind =
   | "bin"
   | "vault"
   | "launch"
-  | "recap";
+  | "recap"
+  | "scan";
 
 export interface CitedMessageInput {
   id?: string;
@@ -43,7 +45,16 @@ export interface ParsedChatIntent {
   outputSymbol: string;
   suggestedAmount: number;
   timeframe: "24h" | "7d" | "30d" | "90d";
+  scanMode: PoolScanMode;
   query: string;
+}
+
+/** Plain-language asks for the long-tail pool scanner, e.g. "show me new solana pools". */
+const POOL_SCAN_PATTERN =
+  /\b(?:(?:new|newest|fresh|latest|recent|trending|hot|top)\s+(?:solana\s+|sol\s+)?(?:pools?|pairs?)|solana\s+(?:pools?|pairs?)|pool\s+scan(?:ner)?|scan\s+(?:the\s+)?(?:pools?|trenches)|long[- ]?tail(?:\s+tokens?)?)\b/i;
+
+export function isPoolScanRequest(text: string): boolean {
+  return POOL_SCAN_PATTERN.test(text);
 }
 
 const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
@@ -271,6 +282,11 @@ export function detectChatIntent(
       case "/pnl":
         kind = "recap";
         break;
+      case "/scan":
+      case "/pools":
+      case "/trenches":
+        kind = "scan";
+        break;
       default:
         break;
     }
@@ -312,6 +328,9 @@ export function detectChatIntent(
       kind = "alpha";
     } else if (/\b(chart|price|sparkline|graph|trend|market cap)\b/i.test(lower)) {
       kind = "chart";
+    } else if (isPoolScanRequest(lower)) {
+      // Last plain-language route: a swap, RWA or chart ask that mentions pools keeps its route.
+      kind = "scan";
     }
   }
 
@@ -353,6 +372,7 @@ export function detectChatIntent(
     outputSymbol,
     suggestedAmount,
     timeframe,
+    scanMode: detectPoolScanMode(text),
     query: text,
   };
 }

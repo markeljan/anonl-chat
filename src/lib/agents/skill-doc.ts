@@ -65,6 +65,7 @@ Tools:
 | \`anonl_submit_bin\` | Seal a drop (AES-256-GCM preview) or attach an Arweave CID for \`POST /api/bin/submit\` |
 | \`anonl_read_board\` | Unified CoinGecko and x4o2 alpha feed plus the room pulse |
 | \`anonl_create_blink\` | Swap Blink preview with the 1% / 0.5% / 0.5% fee split and normalized \`contextSources\` |
+| \`anonl_scan_pools\` | Up to 6 newest or trending long-tail Solana pools (CoinGecko onchain) with mint/freeze authority and top-10 holder facts; app-computed risk tag; \`saved_sample\` means not live |
 | \`anonl_check_rewards\` | \`$ANONL\` daily credit tier and the x402 / crypto rails |
 
 \`GET ${base}/llms.txt\` is the discovery manifest. \`GET ${base}/skill.md\` is this file.

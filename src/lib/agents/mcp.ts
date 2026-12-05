@@ -9,8 +9,11 @@ import {
 import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
+import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
-import { type RegisterAgentInput } from "./registry";
+import { AgentRegistrationError, type RegisterAgentInput } from "./registry";
+import { logInternalError } from "@/lib/http/safe-error";
+import { z } from "zod";
 import { findAgentByHandleDurable, registerAgentDurable } from "./store";
 
 const PROTOCOL_VERSION = "2025-03-26";
@@ -96,6 +99,17 @@ const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "anonl_scan_pools",
+    description:
+      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status and top-10 holder share. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["new", "trending"], description: "Defaults to new" },
+      },
+    },
+  },
+  {
     name: "anonl_check_rewards",
     description: "Read the $ANONL daily credit tier and the crypto / x402 payment rails for a handle.",
     inputSchema: {
@@ -116,9 +130,59 @@ function rpcResult(id: string | number | null, result: unknown): McpHttpResult {
   return { status: 200, json: { jsonrpc: "2.0", id, result } };
 }
 
-function rpcError(id: string | number | null, code: number, message: string): McpHttpResult {
-  return { status: 200, json: { jsonrpc: "2.0", id, error: { code, message } } };
+function rpcError(
+  id: string | number | null,
+  code: number,
+  message: string,
+  data?: Record<string, unknown>,
+): McpHttpResult {
+  return { status: 200, json: { jsonrpc: "2.0", id, error: { code, message, ...(data ? { data } : {}) } } };
 }
+
+/** JSON-RPC server error for a rate-limited request (HTTP 429 is set by the route). */
+export const RPC_RATE_LIMITED = -32029;
+
+export function rpcRateLimited(id: unknown, retryAfterSeconds: number) {
+  const responseId = typeof id === "string" || typeof id === "number" ? id : null;
+  return {
+    jsonrpc: "2.0" as const,
+    id: responseId,
+    error: {
+      code: RPC_RATE_LIMITED,
+      message: "Rate limit exceeded",
+      data: { retryAfterSeconds },
+    },
+  };
+}
+
+/**
+ * A problem with the caller's own tool arguments. Only these (and AgentRegistrationError, whose
+ * messages are fixed strings about the caller's input) are echoed back; every other error gets a
+ * fixed message and an error id.
+ */
+export class ToolInputError extends Error {
+  constructor(readonly issues: { path: string; message: string }[]) {
+    super("Invalid params");
+    this.name = "ToolInputError";
+  }
+}
+
+/** Validate tool arguments; Zod issues become ToolInputError, scoped to the caller's fields. */
+export function parseToolArgs<T>(schema: z.ZodType<T>, args: Record<string, unknown>): T {
+  const parsed = schema.safeParse(args);
+  if (parsed.success) return parsed.data;
+  throw new ToolInputError(parsed.error.issues.map((issue) => ({
+    path: issue.path.map(String).join("."),
+    message: issue.message,
+  })));
+}
+
+const registerArgs = z.object({
+  modelTag: z.string().max(80).optional(),
+  walletAddress: z.string().max(64).optional(),
+  privyUserId: z.string().max(120).optional(),
+  scheduleCadence: z.string().max(80).optional(),
+});
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -183,12 +247,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         return toolText({ error: "framework is required" }, true);
       }
       const room = args.room;
+      const optional = parseToolArgs(registerArgs, {
+        modelTag: args.modelTag,
+        walletAddress: args.walletAddress,
+        privyUserId: args.privyUserId,
+        scheduleCadence: args.scheduleCadence,
+      });
       const input: RegisterAgentInput = {
         framework: framework as RegisterAgentInput["framework"],
-        modelTag: typeof args.modelTag === "string" ? args.modelTag : undefined,
-        walletAddress: typeof args.walletAddress === "string" ? args.walletAddress : undefined,
-        privyUserId: typeof args.privyUserId === "string" ? args.privyUserId : undefined,
-        scheduleCadence: typeof args.scheduleCadence === "string" ? args.scheduleCadence : undefined,
+        ...optional,
         room:
           room === "solana-trenches" ||
           room === "rwa-stocks" ||
@@ -285,6 +352,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         note: "Lane execution quotes this preview through Jupiter Swap API v2. Context weights are normalized to 1 for the 0.5% split.",
       });
     }
+    case "anonl_scan_pools": {
+      const mode = args.mode === "trending" ? "trending" : "new";
+      const card = await fetchPoolScanProps({ mode });
+      return toolText({
+        ...card,
+        chatCommand: "/scan",
+        swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
+      });
+    }
     case "anonl_check_rewards": {
       const handle = typeof args.handle === "string" ? args.handle : undefined;
       const lookup = handle ? await findAgentByHandleDurable(handle) : null;
@@ -359,8 +435,15 @@ export async function handleMcpRequest(body: unknown): Promise<McpHttpResult> {
         return rpcError(responseId, -32601, `Method not found: ${request.method}`);
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Internal error";
-    return rpcError(responseId, -32603, message);
+    if (error instanceof ToolInputError) {
+      return rpcError(responseId, -32602, "Invalid params", { issues: error.issues });
+    }
+    if (error instanceof AgentRegistrationError) {
+      return rpcError(responseId, -32602, "Invalid params", { issues: [{ path: "", message: error.message }] });
+    }
+    // Upstream text (CoinGecko, x4o2, Postgres, RPC) can carry URLs, keys or SQL: never echo it.
+    const errorId = logInternalError("mcp", error);
+    return rpcError(responseId, -32603, "Internal error", { errorId });
   }
 }
 

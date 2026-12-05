@@ -85,7 +85,8 @@ export async function GET(
         {
           ok: false,
           path: cleanPath,
-          error: result.error ?? "No live or fallback payload found",
+          // result.error is upstream CoinGecko text (status line, body, URL); keep it server-side.
+          error: result.rateLimited ? "Upstream rate limited; retry shortly" : "No live or fallback payload found",
           dataFreshness: result.dataFreshness,
           attribution: COINGECKO_ATTRIBUTION,
         },

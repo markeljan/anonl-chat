@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { redactErrorMessage } from "@/lib/coingecko/client";
 import {
   DEFAULT_RWA_ASSET_ID,
   getRwaAnalyticsDetail,
@@ -10,6 +9,7 @@ import {
 } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import { allowFreshFetch } from "@/lib/http/rate-limit";
+import { logInternalError } from "@/lib/http/safe-error";
 
 export const dynamic = "force-dynamic";
 
@@ -58,10 +58,13 @@ export async function GET(
       },
     });
   } catch (err) {
+    // redactErrorMessage only strips the API key; upstream bodies and URLs would still leak.
+    const errorId = logInternalError("rwa.asset", err);
     return NextResponse.json(
       {
         ok: false,
-        error: redactErrorMessage(err),
+        error: "RWA analytics temporarily unavailable",
+        errorId,
         dataFreshness: "saved_sample",
         attribution: COINGECKO_ATTRIBUTION,
       },

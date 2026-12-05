@@ -1,0 +1,61 @@
+import "server-only";
+
+import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
+import { scanSolanaLongTailPools, type SolanaPoolScanOptions, type SolanaPoolScanResult } from "@/lib/coingecko/pool-scan";
+import {
+  POOL_SCAN_COMPUTED_DISCLAIMER,
+  PoolScanCardPropsSchema,
+  type PoolScanCardProps,
+  type PoolScanRow,
+} from "./pool-scan-card";
+import { SWAP_ASSETS } from "./swap-assets";
+
+/** A row offers a swap only when the existing verified Blink path lists this exact mint. */
+export function verifiedSwapSymbol(tokenSymbol: string, tokenMint: string | null): string | null {
+  if (!tokenMint) return null;
+  const symbol = tokenSymbol.toUpperCase();
+  if (symbol === "SOL" || symbol === "USDC") return null;
+  return SWAP_ASSETS[symbol]?.mint === tokenMint ? symbol : null;
+}
+
+export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCardProps {
+  const rows: PoolScanRow[] = result.rows.map((row) => ({
+    ...row,
+    swapSymbol: verifiedSwapSymbol(row.tokenSymbol, row.tokenMint),
+  }));
+  const label = result.mode === "new" ? "Newest" : "Trending";
+  const note =
+    result.dataFreshness === "saved_sample"
+      ? "Saved sample, not live: live CoinGecko data is unavailable. Rows list well-known Solana tokens only; no liquidity, volume, age or safety facts are shown. Not investment advice."
+      : result.missingSafetyFacts > 0
+        ? `Live CoinGecko onchain data. Safety facts unavailable for ${result.missingSafetyFacts} row(s). Not investment advice.`
+        : "Live CoinGecko onchain data, filtered with checks=good_gt_score. Not investment advice.";
+  return PoolScanCardPropsSchema.parse({
+    // The sample holds established tokens, so it never claims to be the newest pools.
+    title: result.dataFreshness === "saved_sample" ? "Solana pools · saved sample" : `${label} Solana pools`,
+    mode: result.mode,
+    network: "solana",
+    checksUsed: result.checksUsed,
+    dataFreshness: result.dataFreshness,
+    asOf: result.asOf,
+    rows,
+    note,
+    attribution:
+      result.dataFreshness === "saved_sample"
+        ? `${COINGECKO_ATTRIBUTION.sourceLabel} · saved sample`
+        : COINGECKO_ATTRIBUTION.sourceLabel,
+    computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+  });
+}
+
+export async function fetchPoolScanProps(opts: SolanaPoolScanOptions = {}): Promise<PoolScanCardProps> {
+  return buildPoolScanCardProps(await scanSolanaLongTailPools(opts));
+}
+
+export function poolScanSummary(props: PoolScanCardProps): string {
+  if (props.dataFreshness === "saved_sample") {
+    return "Live CoinGecko pool data is unavailable, so this is a saved sample of well-known Solana tokens, not a scan of live pools. No pool figures or safety facts are shown.";
+  }
+  const what = `${props.rows.length} ${props.mode === "new" ? "newest" : "trending"} Solana pool(s)`;
+  return `Scanned ${what} from CoinGecko onchain data with mint, freeze and holder checks. Risk tags are app-computed, not advice.`;
+}
