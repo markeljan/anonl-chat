@@ -90,16 +90,23 @@ async function jupiterFetch(url: string, init: RequestInit = {}, timeoutMs = 5_0
   return response.json();
 }
 
-/** Callers can skip a mismatched quote and continue to the next host. */
-export async function* getJupiterV1Quotes(search: URLSearchParams, timeoutMs = 5_000) {
+/**
+ * Callers can skip a mismatched quote and continue to the next host. `timeoutMs` bounds each host;
+ * `totalMs`, when given, bounds the whole walk (a host that never answers then cannot add its full
+ * timeout per remaining host, and hosts left once it runs out are skipped).
+ */
+export async function* getJupiterV1Quotes(search: URLSearchParams, timeoutMs = 5_000, totalMs?: number) {
   const hosts = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"];
   if (process.env.JUPITER_V1_URL) hosts.unshift(process.env.JUPITER_V1_URL);
+  const deadline = totalMs === undefined ? Infinity : Date.now() + totalMs;
   for (const base of new Set(hosts)) {
+    const remainingMs = Math.min(timeoutMs, deadline - Date.now());
+    if (remainingMs <= 0) return;
     try {
       const apiKey = process.env.JUPITER_API_KEY;
       const apiHeaders = apiKey && new URL(base).origin === "https://api.jup.ag" ? { "x-api-key": apiKey } : undefined;
       const response: Record<string, unknown> | null = await jupiterFetch(
-        `${base}/quote?${search}`, { headers: apiHeaders, redirect: "error" }, timeoutMs,
+        `${base}/quote?${search}`, { headers: apiHeaders, redirect: "error" }, remainingMs,
       );
       if (response && typeof response === "object") yield { base, apiHeaders, response };
     } catch {

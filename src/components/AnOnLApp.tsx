@@ -14,6 +14,7 @@ import {
 } from "@/contracts";
 import type { UiMode } from "@/design/modes";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
+import { swapReviewTitle } from "@/lib/ai/swap-assets";
 import { SEED_SWAP_AMOUNT, SEED_SWAP_CARD_ID, seedSampleEstimate } from "@/lib/ai/seed-swap";
 import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
@@ -351,7 +352,7 @@ function AnOnLAppInner({
       },
       onExecuteSwap: (card, amount, rail) => {
         openUniversalPay({
-          title: `Prepare ${amount} ${card.inputSymbol} → ${card.outputSymbol} swap`,
+          title: swapReviewTitle(card, amount),
           subtitle: `${readBlinkOutput(card, amount).label}. The swap requires a fresh route and wallet approval.`,
           purpose: "swap_ticket",
           cardId: card.cardId === "blink-sol-usdc-live" ? undefined : card.cardId,
