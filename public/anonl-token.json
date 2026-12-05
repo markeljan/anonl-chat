@@ -1,0 +1,12 @@
+{
+  "name": "AnOnL",
+  "symbol": "ANONL",
+  "description": "Flagship Token-2022 asset powering AnOnL.chat (anonl.fun): unlocks UTC-daily sponsored x402 credits, confidential alpha payouts, and StonkFun-style paired token launches.",
+  "image": "https://anonl.fun/anonl-logo.png",
+  "external_url": "https://anonl.fun",
+  "attributes": [
+    { "trait_type": "Token Standard", "value": "Token-2022" },
+    { "trait_type": "Transfer Fee", "value": "200 bps (2.0%)" },
+    { "trait_type": "Confidential Transfers", "value": "Enabled" }
+  ]
+}

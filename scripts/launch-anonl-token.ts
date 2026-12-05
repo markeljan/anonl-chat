@@ -2,9 +2,10 @@
 import { createHash, createHmac } from "node:crypto";
 import {
   address, appendTransactionMessageInstructions, createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes,
-  createSolanaRpc, createTransactionMessage, flattenInstructionPlan, getBase58Encoder, getBase64EncodedWireTransaction,
-  getSignatureFromTransaction, lamports, pipe, setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash,
-  signTransactionMessageWithSigners,
+  createSignableMessage, createSolanaRpc, createTransactionMessage, flattenInstructionPlan, getAddressDecoder,
+  getBase58Encoder, getBase64EncodedWireTransaction, getSignatureFromTransaction, lamports, pipe,
+  setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
+  type Instruction, type KeyPairSigner,
 } from "@solana/kit";
 import {
   extension, fetchMaybeMint, getCreateMintInstructionPlan, getInitializeTransferFeeConfigInstruction, getMintSize,
@@ -15,15 +16,88 @@ import { summarizeToken2022Instruction } from "../src/lib/solana/confidential-tr
 const label = "ANONL Token-2022 mint v1";
 const maximumFee = (1n << 64n) - 1n;
 const decimals = 6;
-const mainnetGenesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+export const RPC_OPTS = { abortSignal: AbortSignal.timeout(12_000) };
 
-function keeperKeyBytes(secret: string) {
+export function keeperKeyBytes(secret: string) {
   if (!secret.startsWith("[")) return Uint8Array.from(getBase58Encoder().encode(secret));
   const items: unknown = JSON.parse(secret);
   if (!Array.isArray(items) || items.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
     throw new RangeError("Invalid keeper key");
   }
   return Uint8Array.from(items);
+}
+
+export async function loadKeeperSigner(secret: string): Promise<KeyPairSigner> {
+  const key = keeperKeyBytes(secret);
+  if (key.length !== 32 && key.length !== 64) throw new RangeError("Invalid keeper key length");
+  return key.length === 64 ? createKeyPairSignerFromBytes(key) : createKeyPairSignerFromPrivateKeyBytes(key);
+}
+
+export async function withMainnetRpc<T>(op: (rpc: ReturnType<typeof createSolanaRpc>) => Promise<T>): Promise<T> {
+  const primary = process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || PUBLIC_MAINNET_RPC;
+  try {
+    return await op(createSolanaRpc(primary));
+  } catch (error) {
+    if (error instanceof RangeError || primary === PUBLIC_MAINNET_RPC) throw error;
+    return await op(createSolanaRpc(PUBLIC_MAINNET_RPC));
+  }
+}
+
+export async function assertMainnetRpc(): Promise<void> {
+  const genesis = await withMainnetRpc((rpc) => rpc.getGenesisHash().send(RPC_OPTS));
+  if (genesis !== MAINNET_GENESIS) throw new RangeError("The RPC endpoint must be Solana mainnet");
+}
+
+export async function deriveConfidentialMaterial(signer: KeyPairSigner) {
+  const { ConfidentialKeys } = await import("@solana/zk-sdk");
+  const msg = ConfidentialKeys.signerMessage();
+  const [sigs] = await signer.signMessages([createSignableMessage(msg)]);
+  const sig = sigs?.[signer.address];
+  if (!sig) throw new RangeError("Failed to sign confidential key derivation message");
+  const keys = ConfidentialKeys.fromSignature(new Uint8Array(sig));
+  const elgamalKeypair = keys.elgamal();
+  const elgamalPubkey = getAddressDecoder().decode(new Uint8Array(elgamalKeypair.pubkey().toBytes()));
+  return { elgamalKeypair, elgamalPubkey, aesKey: keys.ae() };
+}
+
+export async function sendAndFinalizeInstructions(
+  payer: KeyPairSigner,
+  instructions: readonly Instruction[],
+  failureLabel: string,
+): Promise<{ signature: string }> {
+  const { value: lifetime } = await withMainnetRpc((rpc) =>
+    rpc.getLatestBlockhash({ commitment: "confirmed" }).send(RPC_OPTS),
+  );
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayerSigner(payer, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+    (m) => appendTransactionMessageInstructions(instructions, m),
+  );
+  const tx = await signTransactionMessageWithSigners(message);
+  const wire = getBase64EncodedWireTransaction(tx);
+  const sim = await withMainnetRpc((rpc) =>
+    rpc.simulateTransaction(wire, { encoding: "base64", commitment: "confirmed", sigVerify: true }).send(RPC_OPTS),
+  );
+  if (sim.value.err) {
+    throw new RangeError(`${failureLabel} simulation failed: ${JSON.stringify(sim.value.err)}`);
+  }
+  const txSignature = getSignatureFromTransaction(tx);
+  console.log(JSON.stringify({ simulation: "passed", submittedSignature: txSignature, action: failureLabel }));
+  await withMainnetRpc((rpc) => rpc.sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" }).send(RPC_OPTS));
+  for (let i = 0; i < 45; i++) {
+    const status = await withMainnetRpc((rpc) => rpc.getSignatureStatuses([txSignature]).send(RPC_OPTS));
+    if (status.value[0]?.err) {
+      throw new RangeError(`${failureLabel} transaction failed: ${JSON.stringify(status.value[0].err)}`);
+    }
+    if (status.value[0]?.confirmationStatus === "finalized") {
+      return { signature: txSignature };
+    }
+    await new Promise((done) => setTimeout(done, 2_500));
+  }
+  throw new RangeError(`${failureLabel} confirmation pending. Check signature ${txSignature} before retrying.`);
 }
 
 async function main() {
@@ -48,23 +122,16 @@ async function main() {
   const newMint = await createKeyPairSignerFromPrivateKeyBytes(mintSeed);
   const { address: mint } = newMint;
 
-  const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
-  const opts = { abortSignal: AbortSignal.timeout(12_000) };
   if (live) {
-    const genesis = await rpc.getGenesisHash().send(opts);
-    if (genesis !== mainnetGenesis) throw new RangeError("The RPC endpoint must be Solana mainnet");
-    const existing = await fetchMaybeMint(rpc, mint, { ...opts, commitment: "finalized" });
+    await assertMainnetRpc();
+    const existing = await withMainnetRpc((rpc) => fetchMaybeMint(rpc, mint, { ...RPC_OPTS, commitment: "finalized" }));
     if (existing.exists) throw new RangeError(`Mint already exists at ${mint}`);
   }
-  const feeElGamalPubkey = live ? await (async () => {
-    if (process.env.ANONL_FEE_ELGAMAL_PUBKEY) return address(process.env.ANONL_FEE_ELGAMAL_PUBKEY);
-    try {
-      const { deriveConfidentialKeys } = await import("@solana-program/token-2022/confidential");
-      return (await deriveConfidentialKeys({ signer: keeper })).elgamalKeypair.elgamalPubkey;
-    } catch {
-      throw new RangeError("Set ANONL_FEE_ELGAMAL_PUBKEY to the fee authority’s ElGamal public key or install the SDK’s optional @solana/zk-sdk peer.");
-    }
-  })() : address("11111111111111111111111111111111");
+  const feeElGamalPubkey = live
+    ? process.env.ANONL_FEE_ELGAMAL_PUBKEY
+      ? address(process.env.ANONL_FEE_ELGAMAL_PUBKEY)
+      : (await deriveConfidentialMaterial(keeper)).elgamalPubkey
+    : address("11111111111111111111111111111111");
   const fee = { epoch: 0n, maximumFee, transferFeeBasisPoints: feeBps };
   const extensions = [
     extension("TransferFeeConfig", {
@@ -77,11 +144,14 @@ async function main() {
       authority: keeper.address, elgamalPubkey: feeElGamalPubkey, harvestToMintEnabled: true, withheldAmount: new Uint8Array(64),
     }),
     extension("MetadataPointer", { authority: keeper.address, metadataAddress: mint }),
-    extension("TokenMetadata", { updateAuthority: keeper.address, mint, name: "AnOnL", symbol: "ANONL", uri: "", additionalMetadata: new Map() }),
+    extension("TokenMetadata", {
+      updateAuthority: keeper.address, mint, name: "AnOnL", symbol: "ANONL",
+      uri: "https://anonl.fun/anonl-token.json", additionalMetadata: new Map(),
+    }),
   ];
   const rentBytes = getMintSize(extensions);
   const getMinimumBalance = (bytes: number) => live
-    ? rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send(opts)
+    ? withMainnetRpc((rpc) => rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send(RPC_OPTS))
     : Promise.resolve(lamports(BigInt((bytes + 128) * 6960)));
   const rent = await getMinimumBalance(rentBytes);
   const plan = await getCreateMintInstructionPlan({ getMinimumBalance }, {
@@ -100,8 +170,9 @@ async function main() {
     return ix;
   });
   const info = {
-    mode: dry ? "dry-run" : "mainnet", mint, feePayer: keeper.address, tokenProgram: TOKEN_2022_PROGRAM_ADDRESS,
-    name: "AnOnL", symbol: "ANONL", decimals, transferFeeBps: feeBps, maximumTransferFeeBps: 500,
+    mode: dry ? "dry-run" : "mainnet", mint, feePayer: keeper.address, feeElGamalPubkey,
+    tokenProgram: TOKEN_2022_PROGRAM_ADDRESS, name: "AnOnL", symbol: "ANONL",
+    uri: "https://anonl.fun/anonl-token.json", decimals, transferFeeBps: feeBps, maximumTransferFeeBps: 500,
     mintRentBytes: rentBytes, mintRentLamports: rent.toString(), estimatedTransactionFeeLamports: "10000",
     instructions: instructions.map((ix) => ({
       name: ix.programAddress === TOKEN_2022_PROGRAM_ADDRESS && ix.accounts && ix.data
@@ -113,37 +184,13 @@ async function main() {
   console.log(JSON.stringify(info, null, 2));
   if (dry) return;
 
-  const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(opts);
-  const message = pipe(
-    createTransactionMessage({ version: 0 }),
-    (message) => setTransactionMessageFeePayerSigner(keeper, message),
-    (message) => setTransactionMessageLifetimeUsingBlockhash(lifetime, message),
-    (message) => appendTransactionMessageInstructions(instructions, message),
-  );
-  const tx = await signTransactionMessageWithSigners(message);
-  const wire = getBase64EncodedWireTransaction(tx);
-  const sim = await rpc.simulateTransaction(wire, { encoding: "base64", commitment: "confirmed", sigVerify: true }).send({
-    abortSignal: AbortSignal.timeout(12_000),
-  });
-  if (sim.value.err) throw new RangeError("Mainnet mint simulation failed");
-  const txSignature = getSignatureFromTransaction(tx);
-  console.log(JSON.stringify({ simulation: "passed", submittedSignature: txSignature }));
-  await rpc.sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" }).send({
-    abortSignal: AbortSignal.timeout(12_000),
-  });
-  for (let i = 0; i < 45; i++) {
-    const status = await rpc.getSignatureStatuses([txSignature]).send({ abortSignal: AbortSignal.timeout(12_000) });
-    if (status.value[0]?.err) throw new RangeError("Mainnet mint transaction failed");
-    if (status.value[0]?.confirmationStatus === "finalized") {
-      console.log(JSON.stringify({ finalized: true, mint, signature: txSignature }));
-      return;
-    }
-    await new Promise((done) => setTimeout(done, 2_000));
-  }
-  throw new RangeError("Mint confirmation pending. Check the printed signature before retrying.");
+  const { signature } = await sendAndFinalizeInstructions(keeper, instructions, "Mainnet mint");
+  console.log(JSON.stringify({ finalized: true, mint, feeElGamalPubkey, signature }));
 }
 
-main().catch((error) => {
-  console.error(error instanceof RangeError ? error.message : "Token-2022 mint command failed. Check the RPC, keeper key, and account funding.");
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error instanceof RangeError ? error.message : "Token-2022 mint command failed. Check the RPC, keeper key, and account funding.");
+    process.exitCode = 1;
+  });
+}
