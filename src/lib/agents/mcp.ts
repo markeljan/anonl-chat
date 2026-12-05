@@ -9,6 +9,7 @@ import {
 import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
+import { gtScoreRowNote, gtScoreStatus } from "../ai/pool-scan-card";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { fetchScoutLog } from "../ai/scout-log-props";
 import { fetchTokenDossier } from "../ai/token-dossier-props";
@@ -20,7 +21,36 @@ import { logInternalError } from "@/lib/http/safe-error";
 import { z } from "zod";
 import { findAgentByHandleDurable, registerAgentDurable } from "./store";
 
-const PROTOCOL_VERSION = "2025-03-26";
+/** Default negotiated version when the client omits one or asks for an unknown version. */
+export const PROTOCOL_VERSION = "2025-03-26";
+
+/** Streamable HTTP versions this tools-only server will speak. */
+export const SUPPORTED_PROTOCOL_VERSIONS = [
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+  "2024-10-07",
+] as const;
+
+export function isSupportedProtocolVersion(value: string): boolean {
+  return (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(value);
+}
+
+/** Echo a version we support; otherwise answer with PROTOCOL_VERSION. Never echo garbage. */
+export function negotiateProtocolVersion(requested: unknown): string {
+  return typeof requested === "string" && isSupportedProtocolVersion(requested)
+    ? requested
+    : PROTOCOL_VERSION;
+}
+
+/** GET SSE is optional; only an explicit text/event-stream token asks for it. A wildcard Accept is discovery. */
+export function wantsMcpSse(accept: string | null | undefined): boolean {
+  if (!accept) return false;
+  return accept.split(",").some((part) => part.split(";")[0].trim().toLowerCase() === "text/event-stream");
+}
+
+export const MCP_JSONRPC_METHODS = ["initialize", "ping", "tools/list", "tools/call"] as const;
 
 const AGENT_FRAMEWORKS = new Set<string>([
   "claude",
@@ -98,14 +128,28 @@ const TOOLS: ToolSpec[] = [
         inputSymbol: { type: "string" },
         outputSymbol: { type: "string" },
         amount: { type: "number" },
-        contextMessages: { type: "array" },
+        contextMessages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              authorAnonId: { type: "string" },
+              authorHandle: { type: "string" },
+              authorWallet: { type: "string" },
+              text: { type: "string" },
+              weight: { type: "number" },
+              citedMessageIds: { type: "array", items: { type: "string" } },
+            },
+          },
+        },
       },
     },
   },
   {
     name: "anonl_scan_pools",
     description:
-      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and each token's own gtScore from CoinGecko token info (the filter asks for at least 75; a row whose gtScore is below 75 or null was listed without its own score backing it). riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and each token's own gtScore from CoinGecko token info. checks=good_gt_score is CoinGecko's filter on the pool list and asks for at least 75; gtScore is the token's own score, and a row whose gtScore is below 75 or null was listed without its own score backing it. gtScoreStatus per row: meets_floor, below_floor, missing (token info succeeded but returned no GT Score), info_unavailable (the token info call failed, so the score is unknown) or not_recorded (saved sample); gtScoreNote says the same in words. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -384,6 +428,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
       const card = await fetchPoolScanProps({ mode });
       return toolText({
         ...card,
+        rows: card.rows.map((row) => ({ ...row, gtScoreStatus: gtScoreStatus(row), gtScoreNote: gtScoreRowNote(row) })),
         chatCommand: "/scan",
         swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
       });
@@ -453,6 +498,9 @@ export async function handleMcpRequest(body: unknown, ctx: McpRequestContext = {
   if (body === null) {
     return rpcError(null, -32700, "Parse error");
   }
+  if (Array.isArray(body)) {
+    return rpcError(null, -32600, "JSON-RPC batching is not supported");
+  }
   const request = asRecord(body);
   if (!request || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
     const id = request && (typeof request.id === "string" || typeof request.id === "number" || request.id === null)
@@ -468,21 +516,22 @@ export async function handleMcpRequest(body: unknown, ctx: McpRequestContext = {
     return rpcError(null, -32600, "Invalid Request");
   }
   if (!hasId) {
-    if (request.method === "notifications/initialized") return { status: 204, json: null };
-    return rpcError(null, -32600, "Invalid Request");
+    // Notifications must not receive a JSON-RPC body. Streamable HTTP uses 202 empty.
+    return { status: 202, json: null };
   }
 
   try {
     switch (request.method) {
       case "initialize": {
         const params = asRecord(request.params);
-        const clientVersion = params && typeof params.protocolVersion === "string" ? params.protocolVersion : PROTOCOL_VERSION;
         return rpcResult(responseId, {
-          protocolVersion: clientVersion,
+          protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "anonl", version: "0.1.0" },
         });
       }
+      case "ping":
+        return rpcResult(responseId, {});
       case "tools/list":
         return rpcResult(responseId, { tools: TOOLS });
       case "tools/call": {

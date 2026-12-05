@@ -23,6 +23,7 @@ import {
   formatPoolAge,
   formatPoolRiskTag,
   gtScoreStatus,
+  gtScoreUnbacked,
   type PoolScanCardProps,
   type PoolScanMode,
   type PoolScanRow,
@@ -150,14 +151,16 @@ function fullMint(mint: string | null): string | null {
 }
 
 /** Short GT Score fact for a row, or null when the score is not recorded. */
-export function gtScoreFact(row: Pick<PoolScanRow, "gtScore">): string | null {
+export function gtScoreFact(row: Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>): string | null {
   switch (gtScoreStatus(row)) {
     case "meets_floor":
       return `GT Score ${formatGtScore(row.gtScore)}`;
     case "below_floor":
       return `GT Score ${formatGtScore(row.gtScore)}, below the ${GOOD_GT_SCORE_FLOOR} good_gt_score asks for`;
     case "missing":
-      return "no GT Score from CoinGecko";
+      return "CoinGecko token info returned no GT Score";
+    case "info_unavailable":
+      return "token info unavailable, GT Score unknown";
     default:
       return null;
   }
@@ -200,8 +203,7 @@ function wasPending(memory: ScoutMemory | null, row: PoolScanRow): boolean {
 /** Watched-row note: unconfirmed first, else a GT Score that does not back the listing. */
 function watchedNote(memory: ScoutMemory | null, row: PoolScanRow): string | undefined {
   if (wasPending(memory, row)) return SCOUT_UNCONFIRMED_NOTE;
-  const status = gtScoreStatus(row);
-  return status === "below_floor" || status === "missing" ? (gtScoreFact(row) ?? undefined) : undefined;
+  return gtScoreUnbacked(row) ? (gtScoreFact(row) ?? undefined) : undefined;
 }
 
 export function advanceScoutFeed(
