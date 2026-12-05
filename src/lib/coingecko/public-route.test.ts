@@ -27,6 +27,9 @@ test("unsupported public CoinGecko paths and verbs return JSON errors", async ()
     request("cg-live", "coins/markets"),
     request("cg-live", "simple/price"),
     request("cg-live", "rwa/untracked/trades"),
+    request("cg-live", "onchain/networks/solana/tokens/../simple/price/trades"),
+    request("cg-live", "onchain/networks/solana/tokens/So11111111111111111111111111111111111111112/../../simple/price"),
+    request("cg-live", "rwa/gold/trades/../circle-internet-group/trades"),
   ])) {
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: expect.any(String) });
