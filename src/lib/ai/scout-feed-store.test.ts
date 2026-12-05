@@ -5,10 +5,10 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
 
-const { setSqlClientFactoryForTests } = await import("@/lib/db/neon");
+const { getReadySqlClient, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed, resetMemoryFeeds } = await import("./scout-feed-store");
-const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
+const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, isNewerScan, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
 const { fetchScoutLog, resetScoutFeeds, SCOUT_LOG_TTL_MS } = await import("./scout-log-props");
 const { isAuthorizedCronRequest, runScoutTick, MIN_CRON_SECRET_LENGTH } = await import("./scout-tick");
 const { GET: tickGet } = await import("@/app/api/scout/tick/route");
@@ -220,6 +220,27 @@ describe("scout feed store (mocked Postgres)", () => {
   });
 });
 
+describe("real database guard under bun test", () => {
+  it("never builds a real client in tests unless a mock factory is injected", async () => {
+    expect(process.env.NODE_ENV).toBe("test");
+    setSqlClientFactoryForTests(null);
+    process.env.DATABASE_URL = FAKE_URL;
+    expect(isRealDatabaseBlockedForTests()).toBe(true);
+    let bootstrapped = false;
+    const client = await getReadySqlClient("anonl_guard_probe", async () => {
+      bootstrapped = true;
+    });
+    expect(client).toBeNull();
+    expect(bootstrapped).toBe(false);
+    expect(await readScoutFeed("new")).toMatchObject({ backend: "memory", version: null });
+    expect(await writeScoutFeed(advanceScoutFeed(createScoutFeed("new"), live([row(1)]), T0).feed, null)).toBe("error");
+
+    setSqlClientFactoryForTests(createFakeNeon().factory);
+    expect(isRealDatabaseBlockedForTests()).toBe(false);
+    expect((await readScoutFeed("new")).backend).toBe("postgres");
+  });
+});
+
 describe("fetchScoutLog with a stored feed", () => {
   it("persists across instances: a fresh instance continues the stored baseline", async () => {
     const db = createFakeNeon();
@@ -230,7 +251,7 @@ describe("fetchScoutLog with a stored feed", () => {
     const first = await fetchScoutLog({ client: c });
     expect(first.storageBackend).toBe("postgres");
     expect(first.props.status).toBe("baseline");
-    expect(first.props.note).toContain("this deployment");
+    expect(first.props.note).toContain("recorded in this database");
 
     // A new instance: memory and the shared cache are empty, the row is not.
     resetScoutFeeds();
@@ -263,7 +284,8 @@ describe("fetchScoutLog with a stored feed", () => {
     const first = await fetchScoutLog({ client: cgClient(() => [POOL_A]) });
     expect(first.props.status).toBe("baseline");
     const base = (await readScoutFeed("new")).feed;
-    winner = advanceScoutFeed(base, live([row(1), row(2)], T0), T0).feed;
+    winner = advanceScoutFeed(base, live([row(1), row(2)], T0 + 30_000), T0 + 30_000).feed;
+    expect(winner.events.length).toBeGreaterThan(0);
     getCoinGeckoCache().invalidate();
     now += SCOUT_LOG_TTL_MS + 1;
 
@@ -273,12 +295,62 @@ describe("fetchScoutLog with a stored feed", () => {
     expect(result.props.status).toBe("from_store");
     expect(result.added).toBe(0);
     expect(result.props.events.map((e) => e.at)).toEqual(winner.events.map((e) => e.at));
-    expect(result.props.note).toContain("Another instance");
+    expect(result.props.note).toContain("Showing the stored log");
     // The winner's row is intact: version 2, its findings only (ours were not appended on top).
     const stored = db.table.get("new");
     expect(stored?.version).toBe(2);
     expect((stored?.feed as { events: unknown[] }).events).toHaveLength(winner.events.length);
     expect((stored?.feed as { scansCompared: number }).scansCompared).toBe(winner.scansCompared);
+  });
+
+  it("lost race whose re-read fails: serves this scan from memory, not from_store", async () => {
+    let raced = false;
+    let winner: ReturnType<typeof createScoutFeed> | null = null;
+    let failReads = false;
+    const base = createFakeNeon({
+      beforeWrite: (table) => {
+        if (raced || !winner) return;
+        raced = true;
+        failReads = true;
+        const r = table.get("new");
+        if (r) Object.assign(r, { version: 2, feed: JSON.parse(JSON.stringify(winner)), last_scan_at: winner.lastScanAt });
+      },
+    });
+    const inner = base.factory();
+    const client: SqlClient = async (strings, ...values) => {
+      if (failReads && strings.join("$").trim().startsWith("SELECT")) throw new Error("connection reset");
+      return inner(strings, ...values);
+    };
+    setSqlClientFactoryForTests(() => client);
+    await fetchScoutLog({ client: cgClient(() => [POOL_A]) });
+    winner = advanceScoutFeed((await readScoutFeed("new")).feed, live([row(1)], T0 + 30_000), T0 + 30_000).feed;
+    getCoinGeckoCache().invalidate();
+    now += SCOUT_LOG_TTL_MS + 1;
+
+    const result = await fetchScoutLog({ client: cgClient(() => [POOL_A, POOL_B]) });
+    expect(raced).toBe(true);
+    expect(result.storageBackend).toBe("memory");
+    expect(result.props.status).toBe("changes");
+    expect(result.added).toBe(1);
+    expect(result.props.note).not.toContain("stored log");
+    // The winner's row was not overwritten.
+    expect(base.table.get("new")?.version).toBe(2);
+  });
+
+  it("does not diff a scan older than the stored last scan (serves the stored log, writes nothing)", async () => {
+    const db = createFakeNeon();
+    setSqlClientFactoryForTests(db.factory);
+    // Stored by another instance from a scan 5 minutes in the future of this instance's data.
+    const future = advanceScoutFeed(createScoutFeed("new"), live([row(1)], T0 + 300_000), T0 + 300_000).feed;
+    expect(await writeScoutFeed(future, null)).toBe("written");
+    const result = await fetchScoutLog({ client: cgClient(() => [POOL_A, POOL_B]) });
+    expect(result.storageBackend).toBe("postgres");
+    expect(result.props.status).toBe("from_store");
+    expect(result.added).toBe(0);
+    expect(result.props.events).toEqual([]);
+    expect(result.props.lastScanAt).toBe(new Date(T0 + 300_000).toISOString());
+    expect(db.table.get("new")?.version).toBe(1);
+    expect(db.calls.some((c) => c.startsWith("UPDATE"))).toBe(false);
   });
 
   it("serves from memory (and says so) when the database write fails", async () => {
@@ -287,7 +359,7 @@ describe("fetchScoutLog with a stored feed", () => {
     const result = await fetchScoutLog({ client: cgClient(() => [POOL_A]) });
     expect(result.storageBackend).toBe("memory");
     expect(result.props.status).toBe("baseline");
-    expect(result.props.note).toContain("this server instance");
+    expect(result.props.note).toContain("on this server instance");
     // The baseline survives in memory, so the next scan still compares.
     getCoinGeckoCache().invalidate("anonl:scout-log:");
     now += SCOUT_LOG_TTL_MS + 1;
@@ -315,6 +387,23 @@ describe("fetchScoutLog with a stored feed", () => {
   });
 });
 
+describe("scan ordering", () => {
+  it("advances only on a strictly newer scan", () => {
+    expect(isNewerScan("2026-12-05T12:01:00Z", "2026-12-05T12:00:00Z")).toBe(true);
+    expect(isNewerScan("2026-12-05T12:00:00Z", "2026-12-05T12:00:00Z")).toBe(false);
+    expect(isNewerScan("2026-12-05T11:59:00Z", "2026-12-05T12:00:00Z")).toBe(false);
+    expect(isNewerScan(null, "2026-12-05T12:00:00Z")).toBe(true);
+    expect(isNewerScan("2026-12-05T12:00:00Z", null)).toBe(true);
+    const base = advanceScoutFeed(createScoutFeed("new"), live([row(1)], T0), T0).feed;
+    expect(base.lastScanAt).toBe(new Date(T0).toISOString());
+    // Older data with a liquidity drop must not be logged as a move.
+    const older = advanceScoutFeed(base, live([row(1, { liquidityUsd: 10_000 }), row(2)], T0 - 30_000), T0 + 60_000);
+    expect(older).toEqual({ feed: base, status: "from_store", added: 0 });
+    const newer = advanceScoutFeed(base, live([row(1), row(2)], T0 + 60_000), T0 + 60_000);
+    expect(newer.status).toBe("changes");
+  });
+});
+
 describe("stale scan label", () => {
   it("is null for a fresh scan and plain for an old one", () => {
     expect(staleScanLabel(null, T0)).toBeNull();
@@ -330,11 +419,11 @@ describe("stale scan label", () => {
   it("appears on the card when a stored feed's last scan is over 30 minutes old", () => {
     const feed = advanceScoutFeed(createScoutFeed("new"), live([row(1)], T0 - 2 * 3_600_000), T0 - 2 * 3_600_000).feed;
     const sample = { mode: "new" as const, dataFreshness: "saved_sample" as const, asOf: null, rows: [row(1)] };
-    const props = buildScoutLogProps(feed, sample, "not_live", 0, { scope: "deployment", now: T0 });
+    const props = buildScoutLogProps(feed, sample, "not_live", 0, { scope: "database", now: T0 });
     expect(props.staleNote).toContain("2h ago");
     expect(props.lastScanAt).toBe(new Date(T0 - 2 * 3_600_000).toISOString());
     expect(props.watchingSince).toBe(new Date(T0 - 2 * 3_600_000).toISOString());
-    const fresh = buildScoutLogProps(feed, sample, "not_live", 0, { scope: "deployment", now: T0 - 2 * 3_600_000 + 60_000 });
+    const fresh = buildScoutLogProps(feed, sample, "not_live", 0, { scope: "database", now: T0 - 2 * 3_600_000 + 60_000 });
     expect(fresh.staleNote).toBeNull();
   });
 });
@@ -406,7 +495,7 @@ describe("/api/scout/tick", () => {
     const fake = (async (opts: { mode?: "new" | "trending" }) => {
       seen.push(opts.mode ?? "new");
       const feed = advanceScoutFeed(createScoutFeed(opts.mode ?? "new"), live([row(1)]), T0).feed;
-      return { props: buildScoutLogProps(feed, live([row(1)]), "baseline", 0, { scope: "deployment", now: T0 }), storageBackend: "postgres", added: 0 };
+      return { props: buildScoutLogProps(feed, live([row(1)]), "baseline", 0, { scope: "database", now: T0 }), storageBackend: "postgres", added: 0 };
     }) as unknown as Parameters<typeof runScoutTick>[0];
     const out = await runScoutTick(fake);
     expect(seen).toEqual(["new", "trending"]);

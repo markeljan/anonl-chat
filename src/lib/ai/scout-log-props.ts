@@ -61,10 +61,14 @@ export async function fetchScoutLog(
         if (write === "lost_race") {
           // Another instance advanced the feed between our read and write: serve what it stored.
           const again = await readScoutFeed(mode);
-          backend = again.backend;
-          feed = again.feed;
-          status = "from_store";
-          added = 0;
+          if (again.backend === "postgres") {
+            feed = again.feed;
+            status = "from_store";
+            added = 0;
+          } else {
+            // The re-read failed: nothing stored can be shown, so serve this scan from memory.
+            backend = "memory";
+          }
         } else if (write === "error") {
           backend = "memory";
         }
@@ -72,7 +76,7 @@ export async function fetchScoutLog(
       rememberFeedInMemory(feed);
     }
 
-    const scope = backend === "postgres" ? "deployment" : "server";
+    const scope = backend === "postgres" ? "database" : "server";
     return { props: buildScoutLogProps(feed, scan, status, added, { scope, now }), storageBackend: backend, added };
   });
   return value;
