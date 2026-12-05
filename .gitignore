@@ -20,6 +20,9 @@
 /.board-data/
 /data/local-store.json
 
+# Browser QA failure screenshots (CI uploads these on failure only)
+/qa-screenshots/
+
 # Logs & OS
 npm-debug.log*
 yarn-debug.log*
