@@ -179,7 +179,7 @@ export function AolChatChrome({
           {room.topic}
         </p>
         {savedSamplesOnly ? (
-          <span className="aol-tag" title="This server has no CoinGecko key, so market data in this room are saved samples, not live.">
+          <span className="aol-tag" title="Saved samples refers to CoinGecko market data on this keyless server. Swap quotes can still be live Jupiter.">
             Saved samples
           </span>
         ) : null}

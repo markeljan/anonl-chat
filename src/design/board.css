@@ -281,8 +281,9 @@
   --term-color-13: #cfa9ff;
   --term-color-14: #8af5e6;
   --term-color-15: #ffffff;
-  /* No block padding, so the terminal height is a whole number of rows. */
+  /* Inline inset only: block padding would leave a fractional row that clips the first line. */
+  padding-inline: 12px;
   padding-block: 0;
-  border-radius: 0;
+  border-radius: 8px;
   box-shadow: none;
 }

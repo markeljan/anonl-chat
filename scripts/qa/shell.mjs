@@ -57,11 +57,12 @@ try {
     await page.evaluate(() => document.fonts.ready);
     const modes = page.getByRole("group", { name: "Interface mode" }).getByRole("button");
     const credit = page.getByRole("contentinfo").getByRole("link", { name: "Data by CoinGecko API" });
-    const chips = page.locator(".aol-toolbar").getByRole("button");
-    assert.equal(await chips.count(), 9);
+    const toolbar = page.locator(".aol-toolbar");
+    const chips = toolbar.getByRole("button");
+    assert.equal(await chips.count(), 10);
     const composer = page.locator(".aol-composer");
     const visibleTargets = [
-      ...await actions.all(), ...await modes.all(), ...await chips.all(),
+      ...await actions.all(), ...await modes.all(),
       composer.getByRole("textbox"), composer.getByRole("button", { name: "Send" }), credit,
     ];
     for (const control of visibleTargets) {
@@ -69,6 +70,47 @@ try {
       assert.ok(box && box.width >= 40 && box.height >= 40, "Shell control has a 40px hit area");
       assert.ok(box.x >= 0 && box.x + box.width <= width + 1, "Shell control is reachable without panning");
       assert.ok(box.y >= 0 && box.y + box.height <= height + 1, "Shell control fits the viewport");
+    }
+    const toolbarBox = await toolbar.boundingBox();
+    assert.ok(toolbarBox);
+    if (width < 1024) {
+      assert.ok(toolbarBox.height <= 56, "command chips stay on one scrolling row");
+    }
+    if (width === 390) {
+      const feed = await page.getByRole("region", { name: "Chat messages" }).boundingBox();
+      assert.ok(feed && feed.height >= 420, "chat feed is at least 420px at 390x844");
+      for (const action of await actions.all()) {
+        const overflow = await action.evaluate((el) => {
+          const nodes = [el, ...el.querySelectorAll("*")];
+          return nodes.some((node) => node.scrollWidth > node.clientWidth + 1);
+        });
+        assert.equal(overflow, false, "quick-action text is truncated at 390");
+      }
+      await page.setViewportSize({ width: 360, height: 844 });
+      for (const action of await actions.all()) {
+        const box = await action.boundingBox();
+        assert.ok(box && box.width >= 40 && box.height >= 40, "Shell control has a 40px hit area at 360");
+        const overflow = await action.evaluate((el) => {
+          const nodes = [el, ...el.querySelectorAll("*")];
+          return nodes.some((node) => node.scrollWidth > node.clientWidth + 1);
+        });
+        assert.equal(overflow, false, "quick-action text is truncated at 360");
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    for (const chip of await chips.all()) {
+      await chip.scrollIntoViewIfNeeded();
+      const box = await chip.boundingBox();
+      assert.ok(box && box.width >= 40 && box.height >= 40, "Chip has a 40px hit area");
+      assert.ok(box.y >= 0 && box.y + box.height <= height + 1, "Chip fits the viewport");
+      assert.ok(await chip.evaluate((el) => {
+        const bar = el.closest(".aol-toolbar");
+        if (!bar) return false;
+        const r = el.getBoundingClientRect();
+        const tr = bar.getBoundingClientRect();
+        return r.left >= tr.left - 1 && r.right <= tr.right + 1;
+      }), "Chip is in the toolbar viewport after scrolling");
     }
     assert.equal(await page.getByText("10% Referral Discount").count(), 0);
     if (width < 1024) {
