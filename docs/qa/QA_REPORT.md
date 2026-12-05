@@ -4,13 +4,13 @@ The keyless app completed the desktop and mobile judge flows after fixes. The mo
 
 ## Quote provenance and judge checks
 
-The keyless production build passed the six Chrome suites at 1280 × 844 and 390 × 844. The repository gate passed installation, 193 tests across 35 files, typecheck, lint and build. The earlier Board-preview report counted 139 tests at its revision.
+The keyless production build passed the six Chrome suites at 1280 × 844 and 390 × 844. At the revision of that sweep, the repository gate passed installation, 193 tests across 35 files, typecheck, lint and build (`6a26257`, `main` at c3fd4a1 merged with #61, runs 631 tests across 73 files: 623 pass, 8 skip). The earlier Board-preview report counted 139 tests at its revision.
 
 | What was checked | Observed result |
 | --- | --- |
 | Jupiter quote, fallback and edited amount | The quote suite substitutes only the upstream HTTP response. A matching response kept its full output and displayed “Live Jupiter quote at card creation”. Changing the input displayed a scaled estimate. A 503 and the seeded room card displayed “Saved-sample estimate · not a quote”. The review dialog carried the input amount and the requirement for a fresh route. |
 | Interactive chart and surrounding reply | Switching to 90d updated the chart. Its chat message identified the initial view and still read correctly after the switch. |
-| Judge instructions | All 22 curl examples in the README quickstart and judging guide ran against local production. Circle returned three issuers, one Solana token and `saved_sample`. MCP listed five tools on that run; current `main` lists eight locally (production still lists five). The public Board returned 12 threads and the private feed and stream both returned 402. [Commands and expected results](../submission/JUDGING.md#local-http-checks) |
+| Judge instructions | All 22 curl examples in the README quickstart and judging guide ran against local production. Circle returned three issuers, one Solana token and `saved_sample` (the saved sample before #59; it now has 11 issuers, four with a Solana mint). MCP listed five tools on that run; current `main` lists eight locally (production still lists five). The public Board returned 12 threads and the private feed and stream both returned 402. [Commands and expected results](../submission/JUDGING.md#local-http-checks) |
 | Media | The updated 2:41 recording and Blink screenshots show the source beside the estimated output. The walkthrough used a guest session and a keyless server restricted to loopback. [Film](../submission/media/anonl-fun-demo.mp4?raw=1) · [Desktop Blink](../../public/screenshots/aol-chatroom.png) · [Mobile Blink](../../public/screenshots/aol-chatroom-mobile.png) |
 
 ## Wallet-free Board

@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Judges are told to curl 127.0.0.1; without this, `next dev` blocks its dev resources for that
+  // host and a browser opened on http://127.0.0.1:<port> never hydrates (chips do nothing).
+  allowedDevOrigins: ["127.0.0.1"],
+  // Keep `next dev` from appending its own blocks to the tracked AGENTS.md in a fresh checkout.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: {
     unoptimized: true,
   },
