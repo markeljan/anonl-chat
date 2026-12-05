@@ -41,8 +41,18 @@ describe("scheduleShowModal", () => {
 
 describe("first-impression polish", () => {
   test("the first command chip is the long-tail scan", () => {
-    expect(CHAT_QUICK_PROMPTS[0]?.label).toBe("/scan pools");
-    expect(CHAT_QUICK_PROMPTS.map((item) => item.label)).toContain("/recap");
+    expect(CHAT_QUICK_PROMPTS.map((item) => item.label)).toEqual([
+      "/scan pools",
+      "/rwa CRCL",
+      "/swap Blink",
+      "/chart SOL",
+      "/scout log",
+      "/alpha",
+      "/bin",
+      "/vault",
+      "/launch",
+      "/recap",
+    ]);
   });
 
   test("the top-bar tagline is the owner brand line", () => {

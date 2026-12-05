@@ -5,7 +5,7 @@ Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844*
 | Surface | Actions and observed results at both widths |
 | --- | --- |
 | Room directory | Opened all six rooms through the directory, using the Rooms tab on mobile. Each showed its own heading. Returning to Solana Trenches restored its conversation. Whale Tape did not receive that history. |
-| Conversation | Clicked all eight command chips and waited for each corresponding card. Sent a 30-day SOL price question with Enter and received the 30-day chart. A combined chart-and-swap request rendered both children of a card stack. |
+| Conversation | Clicked all command chips (eight at that run; `main` now has ten, including `/scout log`) and waited for each corresponding card. Sent a 30-day SOL price question with Enter and received the 30-day chart. A combined chart-and-swap request rendered both children of a card stack. |
 | Swap Blink | Clicked all four amount presets, cleared the amount and verified the review button disabled, then changed all three payment rails. Each review dialog opened on the selected rail. Copied a share URL and followed it to SOL/USDC Actions metadata. Denied clipboard permission in a separate check and verified a selectable URL appeared. |
 | RWA and chart | Selected all six underlying assets and all four chart timeframes. The selected tab and displayed asset or chart changed. Simulated an unavailable endpoint for each picker and verified the previous selection survived with a retry message. The SOL chart produced a USDC-to-SOL Blink. |
 | Alpha | Cited a room pulse and a news card, sent the suggested SOL/USDC order, followed its shared Blink, checked the named contributor and cleared the citations. |
