@@ -179,7 +179,7 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
           return [{ programAddress: budget, data }, ...route];
         };
         transaction = wire(withLimit(1_400_000));
-        const rpc = createSolanaRpc(process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
+        const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
         // Budget is estimated on the actual Jupiter route, including account setup.
         const simulation = await rpc.simulateTransaction(transaction as Parameters<typeof rpc.simulateTransaction>[0], {
           encoding: "base64", replaceRecentBlockhash: true, sigVerify: false, commitment: "confirmed",

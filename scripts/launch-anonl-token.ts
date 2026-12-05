@@ -48,7 +48,7 @@ async function main() {
   const newMint = await createKeyPairSignerFromPrivateKeyBytes(mintSeed);
   const { address: mint } = newMint;
 
-  const rpc = createSolanaRpc(process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
+  const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
   const opts = { abortSignal: AbortSignal.timeout(12_000) };
   if (live) {
     const genesis = await rpc.getGenesisHash().send(opts);

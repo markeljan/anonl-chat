@@ -115,7 +115,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         bondingCurveProgressPct: 74.2,
         virtualMarketCapUsd: 184_500,
         creatorHandle: "anon#0404",
-        blinkUrl: "https://anonl.chat/blink/launch-anonl-01",
+        blinkUrl: "https://anonl.fun/blink/launch-anonl-01",
       });
     case "alpha-desks":
       return specFromCard("TradeRecapCard", {
@@ -160,7 +160,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
             snippet: "Megafilter good_gt_score + null mint/freeze authority check passed.",
           },
         ],
-        blinkUrl: "https://anonl.chat/blink/blink-sol-usdc-live",
+        blinkUrl: "https://anonl.fun/blink/blink-sol-usdc-live",
         referralApplied: refOn,
       });
     }
