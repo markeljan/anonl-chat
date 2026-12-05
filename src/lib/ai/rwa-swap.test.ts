@@ -100,10 +100,20 @@ function mockJupiter(outAmount = "1234567890") {
     const url = String(input);
     if (url.includes("jup.ag")) {
       calls.push(url);
-      return new Response(JSON.stringify({ outAmount, priceImpactPct: 0.12 }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
+      const parsed = new URL(url);
+      return new Response(
+        JSON.stringify({
+          inputMint: parsed.searchParams.get("inputMint"),
+          outputMint: parsed.searchParams.get("outputMint"),
+          inAmount: parsed.searchParams.get("amount"),
+          outAmount,
+          priceImpactPct: 0.12,
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
     }
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
@@ -186,7 +196,7 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
       suggestedAmount: 0.5,
     });
     expect(asOutput.outputMint).toBe(LIVE_CRCLON_MINT);
-    expect(asOutput.estimatedOutUi).toBe("1.2345 CRCLON");
+    expect(asOutput.estimatedOutUi).toBe("1.23456789 CRCLON · Live Jupiter quote at card creation");
     expect(asOutput.blinkUrl).toContain("/blink/");
 
     const inCalls = mockJupiter("1000000000");
@@ -222,7 +232,7 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
     });
     expect(asOutput.outputMint).toBe(LIVE_BACKPACK_CRCL_MINT);
     expect(asOutput.inputMint).toBe(USDC_SOLANA_MINT);
-    expect(asOutput.estimatedOutUi).toBe("1234.5678 CRCL");
+    expect(asOutput.estimatedOutUi).toBe("1234.56789 CRCL · Live Jupiter quote at card creation");
 
     const inCalls = mockJupiter("1000000");
     const asInput = await fetchBlinkSwapProps({

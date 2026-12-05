@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useId, useMemo, useState } from "react";
+import React, { useId, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
 import { isTrackedRwaTicker, supportsSwapPair } from "@/lib/ai/swap-assets";
+import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
 import {
@@ -43,17 +44,7 @@ export function BlinkSwapCard({
     props.inputSymbol, props.inputMint, props.outputSymbol, props.outputMint,
   );
 
-  const scaledOutUi = useMemo(() => {
-    const match = props.estimatedOutUi.match(/^([\d,.]+)\s*(.*)$/);
-    if (!match) return props.estimatedOutUi;
-    const baseNumeric = Number(match[1].replace(/,/g, ""));
-    const suffix = match[2] || props.outputSymbol;
-    if (!Number.isFinite(baseNumeric) || props.suggestedAmount <= 0) {
-      return props.estimatedOutUi;
-    }
-    const scaled = (baseNumeric / props.suggestedAmount) * amount;
-    return `${scaled.toFixed(scaled >= 10 ? 2 : 4)} ${suffix}`;
-  }, [amount, props.estimatedOutUi, props.outputSymbol, props.suggestedAmount]);
+  const estimate = readBlinkOutput(props, amount);
 
   const handleExecute = async () => {
     if (!onExecuteSwap || !shareable || !validAmount) return;
@@ -170,21 +161,24 @@ export function BlinkSwapCard({
         <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Estimated Out ({props.outputSymbol})</span>
-            <span className="tabular-nums text-slate-300">
+            {estimate.showImpact && <span className="tabular-nums text-slate-300">
               Impact {props.priceImpactPct.toFixed(2)}%
-            </span>
+            </span>}
           </div>
           <div className="mt-1.5 flex items-center gap-2 font-mono text-base font-bold tabular-nums text-emerald-300">
             <ArrowRightLeft className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-            <span>{validAmount ? scaledOutUi : "—"}</span>
+            <span>{validAmount ? estimate.output : "—"}</span>
           </div>
+          <p data-testid="blink-quote-source" className="mt-1 text-xs text-slate-300">{estimate.label}</p>
+          {estimate.scaledFromJupiter &&
+            <p className="text-xs text-slate-400">Scaled locally from the original Jupiter quote.</p>}
         </div>
       </div>
 
       <div className="mt-3 rounded-lg border border-slate-800/90 bg-slate-900/50 px-3 py-2 text-xs text-slate-300">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-slate-200">
-            Jupiter v2 Fee Split ({(props.feeBps / 100).toFixed(2)}%)
+            Blink fee split ({(props.feeBps / 100).toFixed(2)}%)
           </span>
           <span className="font-mono text-[11px] tabular-nums text-cyan-200">
             {(props.protocolBps / 100).toFixed(2)}% Protocol /{" "}
@@ -259,7 +253,7 @@ export function BlinkSwapCard({
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {submitting ? "Building Blink…" : "Swap via Privy / 3-Way Pay"}
+              {submitting ? "Opening options…" : "Review swap options"}
             </span>
           </button>
         </div>

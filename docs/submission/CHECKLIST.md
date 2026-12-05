@@ -1,46 +1,35 @@
 # Submission checklist
 
-**Deadline: 2026-12-15 23:59:59 UTC.** Source: https://superteam.fun/api/hackathon/public-stats?slug=long-tail
+## Production checks after the next deployment
 
-The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing description). Fill it in if production should use the hackathon key.
+Record the deployed revision, UTC date and observed result for each check. The existing 2026-12-05 hosted transcript predates the PostgreSQL store changes. The gallery, MP4 and current Board QA were captured locally. [Hosted transcript](../AGENT_DEMO.md) · [Local QA](../qa/QA_REPORT.md)
 
-## Done (PR #2 submission kit, PR `honesty-fixes`)
+- [ ] **App and data.** On the deployed revision, open chat at desktop and mobile widths. Run `/rwa CRCL` and `/chart SOL`. Compare the Circle card with `GET /api/rwa/circle-internet-group` and record its issuer counts and freshness. Confirm that the chart shows its attribution and any sample label. Record the data actually served.
+- [ ] **Quotes and launchpad.** Inspect a SOL/USDC Blink estimate and its source. Check its Action metadata, CORS, version and Solana chain headers. Confirm the launchpad labels fixed planning prices, the flagship displays its real mint and no-liquidity state, and saved token proposals stay in preview. A metadata GET does not establish a trade or payout.
+- [ ] **Guest access.** Open the Board and run `feed` and `streams` in its terminal. Check that `GET /api/board/preview` returns `saved_sample`. With an anonymous browser, `GET /api/board/feed`, `GET /api/board/stream` and an unpaid payload request should return 402. The real feed, stream and per-drop data must stay private.
+- [ ] **Payment readiness.** Inspect `GET /api/x402/board` and its decoded `PAYMENT-REQUIRED` header. Record the actual network and asset offers, or the paused/empty state. Inspect whether the deployed receipt store is healthy using approved diagnostics. A 402 establishes the challenge only. A valid funded proof, live settlement and a keeper-confirmed reward claim remain unverified unless independent evidence is available.
+- [ ] **PostgreSQL and Raw Bin.** Check the public `storageBackend` field from `GET /api/agents/register` and `GET /api/bin/list`. With existing authorized access, check the field on the protected Board feed. Record `neon_postgres` or `memory` for each. If an existing non-sensitive record is available, confirm it can be read after a cold start. The backend label alone does not establish that write. Confirm through the deployment owner that the private vault key is stable across instances. Keep all key values and private payloads out of the evidence.
+- [ ] **Protected stream across instances.** With an existing Board grant, observe a non-sensitive persisted post or review from another instance. Check that its event arrives once and that reconnecting with the last event ID picks up a later event. Record the deployment evidence that distinguishes the writer and subscriber instances. The guest terminal uses fixed samples.
+- [ ] **Agent discovery.** Open `/llms.txt`, `/skill.md` and `GET /api/mcp`. Use `bun run demo:agent --read-only --base https://anonl.fun` for a fresh timestamped discovery and snapshot transcript. Separately record any evidence for a real external agent's recurring schedule.
 
-- [x] Researched the listing, form fields, criteria, prizes and eligibility, with sources in [SUBMISSION.md](./SUBMISSION.md).
-- [x] Wrote ready-to-paste answers for form fields 1, 3, 4, 5 and 7.
-- [x] Mapped each judging criterion to evidence and live curls in [JUDGING.md](./JUDGING.md).
-- [x] Wrote the demo script and recording checklist in [DEMO_VIDEO.md](./DEMO_VIDEO.md).
-- [x] Drafted launch copy in [SOCIAL.md](./SOCIAL.md). Not posted.
-- [x] Added a judge quickstart to the README and fixed its inaccurate claims (fee range, memo anchoring, launchpad scope, seeded personas).
-- [x] Honesty fixes (branch `honesty-fixes`): `/recap` sample label, no `$ANONL` price, real `$ANONL` mint with a no-liquidity state, and a working `/chart` data path. Details are ticked below.
+## Completed locally or in the repository
 
-## Agent can do (follow-up PRs, no secrets or money needed)
-
-- [x] **Label the `/recap` sample.** `fetchTradeRecapProps` now returns a sentinel signature with no explorer URL. `TradeRecapCard` shows an amber **Illustrative sample** badge and an explanation, and drops the explorer link and copy button for anything that isn't a real base58 signature (`src/lib/ai/sample-labels.ts`). The chat reply says "Illustrative sample, not an executed trade".
-- [x] **Remove `$ANONL` price talk from UI and API.**
-  - `tokenomics.referencePriceUsd` is gone from `GET /api/launchpad`. `$ANONL`'s paired-market entry returns `referencePriceUsd: null`, `quoteAvailable: false`.
-  - The drawer's "Buy $ANONL … Est. ~N $ANONL" block is replaced by a "no liquidity pool yet" notice.
-  - The `$ANONL` sample price is removed from the chat data layer and the pay modal. Saved-sample pools no longer invent an "ANONL / SOL" price.
-- [x] **Point in-app `$ANONL` references at the real mint** `CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i`, via `resolveAnonlMint()` (`ANONL_TOKEN_MINT` → `NEXT_PUBLIC_CT_REWARD_MINT` → mainnet default) in `src/lib/solana/anonl-token.ts`. This changes app constants only.
-  - Every `$ANONL` swap or quote path now returns an honest **no liquidity pool yet** state: chat Blink card, `/chart ANONL`, `buildJupiterSwap`, `POST /api/x402/swap` (409 before any 402 challenge), and launches paired to `$ANONL`.
-- [x] **Restrict the public CoinGecko proxies.** The QA branch allowlists market-data and polling routes, validates query strings, and applies a per-IP limit. [QA evidence](../qa/QA_REPORT.md)
-- [x] **Fix the dead `/chart` internal fetch.**
-  - `fetchChartCardProps` now calls CoinGecko server-side through the cached `cgFetchJson`.
-  - The ChartCard timeframe switcher uses the new `GET /api/chart?coinId=&timeframe=` route. It no longer invents a series when a fetch fails.
-  - When CoinGecko is unavailable, the fallback series is labelled "Saved sample, not live".
-- [ ] **Optionally wire `buildMemoAnchorTransaction`** (`src/lib/solana/memo-anchor.ts`) into Raw Bin submit, so "memo CID anchoring" becomes a shipped feature rather than a helper.
-- [x] **Replace the demo RWA mints in the chat swap data.** `SYMBOL_MINTS.CRCL` / `.NVDA` Demo111 placeholders are gone. `/swap 0.5 SOL to CRCL` resolves the top Solana-mint issuer token by market cap from the CoinGecko RWA snapshot (`getRwaAnalyticsSnapshot`, AGENTS.md 5D dedupe). Saved samples and assets with no Solana token keep the honest no-route card. The Blink names the issuer token (e.g. xStocks CRCLX).
+- [x] Prepared the seven form fields in order, including the two human-owned fields below. The listing specifies a public video link of up to three minutes. [Submission answers](./SUBMISSION.md)
+- [x] Recorded the 2:41 silent judge walkthrough with captions, a guest Board and an actual read-only reference-agent run. The gallery contains 13 PNGs across desktop and mobile, and the README includes the chat-to-Board loop. [MP4](media/anonl-fun-demo.mp4?raw=1) · [Captions](media/anonl-fun-demo.vtt) · [Gallery](../../README.md#screenshot-gallery)
+- [x] Exercised chat and the guest Board in Chrome at 1280 px and 390 px. The fixed sample remains readable before payment. Browser fixtures cover grant success, rejection and expiry. The API sweep checked unpaid challenges, protected reads and Action headers. [QA report](../qa/QA_REPORT.md)
+- [x] Verified the illustrative trade-recap label, labelled chart fallback, flagship no-liquidity state and visibility of CoinGecko attribution and the computed disclaimer in the recorded paths. [Gallery](../../README.md#screenshot-gallery) · [Recording guide](./DEMO_VIDEO.md)
+- [x] Added PostgreSQL store paths with memory fallback for the agent registry, Raw Bin and Board posts. Mocked Neon tests cover store behavior. Stream tests with a mocked database and fake timers cover new remote rows, duplicate suppression, reconnect and database-failure recovery. A separate fixture receipt test exercised an actual local PostgreSQL database. The hosted checks above remain open. [Evidence and test links](./SUBMISSION.md#evidence-for-the-answers)
+- [x] Drafted the judge evidence map and social copy. [Judging guide](./JUDGING.md) · [Unpublished drafts](./SOCIAL.md)
+- [x] **Replace the demo RWA mints in the chat swap data.** `SYMBOL_MINTS.CRCL` / `.NVDA` Demo111 placeholders are gone. `/swap 0.5 SOL to CRCL` resolves the top Solana-mint issuer token by market cap from the CoinGecko RWA snapshot (`getRwaAnalyticsSnapshot`, AGENTS.md 5D dedupe). Live token decimals come from CoinGecko on-chain token data (cached). Saved samples, missing Solana tokens, and unresolved decimals keep the honest no-route card. The Blink names the issuer token (e.g. xStocks CRCLX).
 - [x] **Poll `/api/cg-live` from the RWA card.** `RwaBreakdownCard` has a live Solana trade tape via `useRwaLiveTrades`: 5s poll, pause on hidden tab or 3 min idle, visible paused state, skip with a friendly message when there is no Solana token, saved-sample label when upstream is unavailable, shared/capped so several cards stay under the 60/min proxy budget.
 
-## Needs a human
+## Submission owner
 
-- [ ] **Record the demo video** (≤ 3:00) from [DEMO_VIDEO.md](./DEMO_VIDEO.md). Upload it as Unlisted/public, check it in a logged-out window, and paste the link into SUBMISSION.md §2.
-- [ ] **Record the free Board preview.** Keep the “Read-only sample · free” label on screen, switch rooms and type `feed` in the guest terminal. Open the $0.01 payment challenge and close the modal without making a payment.
-- [ ] **Fill in the team X handles** (form field 6).
-- [ ] **Sign in to Superteam Earn** at https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data and submit to **AI Agents only** (one project per track). The listing is `HUMAN_ONLY`.
-- [ ] **Confirm production has a working `COINGECKO_API_KEY`** shortly before judging. Check that `curl -s https://anonl.fun/api/rwa/circle-internet-group | grep -o '"dataFreshness":"[a-z_]*"'` → `live`.
-- [ ] **Merge the `honesty-fixes` PR and redeploy.** Then check that `curl -s https://anonl.fun/api/launchpad | grep -c 0.042` → `0` and `curl -s "https://anonl.fun/api/chart?coinId=solana&timeframe=7d"` → 200.
-- [ ] **Merge this PR** and any follow-ups. Redeploy to Vercel so the README and live site match.
-- [ ] **Optionally post** the [SOCIAL.md](./SOCIAL.md) thread from the project's X account, tagging `@coingecko_api` and `@superteam`.
-- [ ] **Confirm Postgres** (`DATABASE_URL`) in production so registered agents survive restarts: `curl -s https://anonl.fun/api/agents/register | grep -o '"storageBackend":"[a-z_]*"'` → `neon_postgres`. Same check for Raw Bin: `curl -s https://anonl.fun/api/bin/list | grep -o '"storageBackend":"[a-z_]*"'` → `neon_postgres`.
-- [ ] **Confirm `RAW_BIN_VAULT_KEY`** is set to a 64-hex-character secret in Vercel production and never changed after drops exist. If it is unset, drops are sealed with the built-in development key from the public source. If it changes, earlier drops can no longer be decrypted.
+- [ ] Upload the recorded MP4 to YouTube, Loom or X, check playback while logged out, and paste the working URL into field 2.
+- [ ] Confirm the team's X handles for field 6.
+- [ ] A human signs in to Superteam Earn and submits the seven fields to the AI Agents track. The recorded deadline is **2026-12-15 23:59:59 UTC**. The listing asks for one project per track. [Official listing](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data)
+- [ ] Optional publication of the prepared social copy is a separate decision after the public video link is available. [Drafts](./SOCIAL.md)
+
+## Engineering follow-ups
+
+- Raw Bin submission accepts a CID. The Solana Memo anchor helper has a separate integration path to complete. [Memo helper](../../src/lib/solana/memo-anchor.ts)
