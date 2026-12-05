@@ -156,6 +156,30 @@ try {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       assert.ok(await opener.evaluate(el => el === document.activeElement), action + " focus return");
+      await opener.click();
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(el => el.open), action + " reopen after Escape");
+      // Vault has no closedby="any"; full-bleed panels leave no clickable backdrop.
+      const backdrop = action === "Shielded Vault" ? null : await dialog.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        for (const [x, y] of [[8, 8], [vw - 8, 8], [8, Math.floor(vh / 2)], [vw - 8, Math.floor(vh / 2)]]) {
+          if (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1) return { x, y };
+        }
+        return null;
+      });
+      if (backdrop) {
+        await page.mouse.click(backdrop.x, backdrop.y);
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await dialog.waitFor({ state: "hidden" });
+      await opener.click();
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(el => el.open), action + " reopen after close");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
     }
 
     await page.getByRole("button", {name:/Board \+ Terminal/}).click();
@@ -232,7 +256,7 @@ try {
     await terminal.getByText(/live tail OFF/).first().waitFor();
     assert.equal(paymentFixtureCount, 2);
     assert.deepEqual(errors, []);
-    console.log(`${width}px five quick actions, six board rooms, paywall, payment fixtures, terminal: pass`);
+    console.log(`${width}px five quick actions, Escape, backdrop, reopen, six board rooms, paywall, payment fixtures, terminal: pass`);
     await page.close();
   }
 } finally {

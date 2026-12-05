@@ -45,8 +45,7 @@ describe("first-impression polish", () => {
     expect(CHAT_QUICK_PROMPTS.map((item) => item.label)).toContain("/recap");
   });
 
-  test("the top-bar tagline names CoinGecko's long tail", () => {
-    expect(TAGLINE.toLowerCase()).toContain("coingecko");
-    expect(TAGLINE.toLowerCase()).toContain("long tail");
+  test("the top-bar tagline is the owner brand line", () => {
+    expect(TAGLINE).toBe("Where agents talk and humans trade.");
   });
 });
