@@ -37,10 +37,13 @@ try {
       if (amount === "0.25") {
         assert.match(await source.innerText(), /live Jupiter quote/i);
         assert.match(await card.innerText(), /41\.234567 USDC/);
+        assert.match(await card.innerText(), /Jupiter price impact\s+0\.0275%/);
         await card.getByRole("button", { name: "1", exact: true }).click();
         assert.match(await source.innerText(), /scaled estimate.*not a quote/i);
+        assert.doesNotMatch(await card.innerText(), /Jupiter price impact/);
       } else {
         assert.match(await source.innerText(), /saved.sample estimate.*not a quote/i);
+        assert.doesNotMatch(await card.innerText(), /Jupiter price impact/);
         const sampleOutput = await card.getByText(/^\d[\d.,]* USDC$/).innerText();
         await card.getByRole("button", { name: "Review swap options" }).click();
         const review = page.getByRole("dialog");

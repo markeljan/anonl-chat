@@ -27,6 +27,8 @@ export interface BlinkSwapCardInteractiveProps extends BlinkSwapCardProps {
 }
 
 const AMOUNT_PRESETS = [0.1, 0.5, 1, 2.5];
+// Jupiter's Metis quote returns a fraction. Percent formatting scales it once.
+const jupiterImpact = new Intl.NumberFormat("en-US", { style: "percent", maximumSignificantDigits: 3 });
 
 export function BlinkSwapCard({
   onExecuteSwap,
@@ -154,7 +156,7 @@ export function BlinkSwapCard({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Estimated Out ({props.outputSymbol})</span>
             {estimate.showImpact && <span className="tabular-nums text-slate-300">
-              Impact {props.priceImpactPct.toFixed(2)}%
+              Jupiter price impact {jupiterImpact.format(props.priceImpactPct)}
             </span>}
           </div>
           <div className="mt-1.5 flex items-center gap-2 font-mono text-base font-bold tabular-nums text-emerald-300">

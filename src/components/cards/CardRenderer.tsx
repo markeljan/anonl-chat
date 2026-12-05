@@ -356,6 +356,7 @@ export function MessagePartRenderer({
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
   const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
+  const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
   const grounded = useMemo(() => spec && groundBlinkSpec(spec, parts as UIMessage["parts"]), [spec, parts]);
 
   const toolParts = useMemo(
@@ -366,7 +367,7 @@ export function MessagePartRenderer({
 
   return (
     <div className="space-y-2.5">
-      {text ? (
+      {text && showProse ? (
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-100">
           {text}
         </p>

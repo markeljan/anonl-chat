@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
+import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 
 export const maxDuration = 60;
@@ -35,6 +36,7 @@ export type AnOnLUIMessage = UIMessage<
   {
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
+    "gateway-market": true;
   }
 >;
 
@@ -159,7 +161,7 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
 async function prepareVerifiedGatewayStream(
   gatewayStream: ReadableStream<AnOnLChunk>,
   options: {
-    slashCommand: string | null;
+    requireCard: boolean;
     loadFallbackCards: () => Promise<AnOnLChunk[]>;
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
@@ -251,7 +253,7 @@ async function prepareVerifiedGatewayStream(
                 });
               }
               sawSpecChunk = true;
-            } else if (options.slashCommand) {
+            } else if (options.requireCard) {
               const fallbackParts = await options.loadFallbackCards();
               for (const part of fallbackParts) controller.enqueue(part);
               sawSpecChunk = true;
@@ -339,11 +341,11 @@ export async function POST(request: Request) {
         });
 
         const gatewayStream = pipeJsonRender(
-          result.toUIMessageStream<AnOnLUIMessage>(),
+          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }),
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          slashCommand: intent.slashCommand,
+          requireCard: Boolean(intent.slashCommand) || isMarketIntent(intent.kind),
           loadFallbackCards: async () => {
             const fallback = await generateDeterministicFallback({
               promptText,
@@ -362,7 +364,7 @@ export async function POST(request: Request) {
           return;
         }
 
-        writer.merge(verified.stream);
+        writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
       } catch {
         await runFallback(writer);
       }
