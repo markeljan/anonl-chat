@@ -172,8 +172,11 @@ export type ScoutOutcomeRow = z.infer<typeof ScoutOutcomeRowSchema>;
 export const SCOUT_OUTCOMES_NOT_ADVICE = "Measured changes only. Not investment advice." as const;
 
 export const ScoutOutcomesSchema = z.object({
-  /** tracked: rows below. none_yet: live, nothing followed or checked yet. no_live_data: no key or no live check, nothing invented. */
-  state: z.enum(["tracked", "none_yet", "no_live_data"]),
+  /**
+   * tracked: rows below. none_yet: live, nothing followed or checked yet. no_live_data: no key or no
+   * live check, nothing invented. newest_feed_only: the trending feed, where outcomes are not tracked.
+   */
+  state: z.enum(["tracked", "none_yet", "no_live_data", "newest_feed_only"]),
   rows: z.array(ScoutOutcomeRowSchema).max(SCOUT_FOLLOW_MAX),
   /** "Of 7 pools first seen and checked, 2 lost more than half their liquidity…" from stored rows only. */
   summary: z.string().max(300).nullable(),
@@ -205,13 +208,24 @@ export function outcomesSummary(list: readonly ScoutFollowedPool[]): string | nu
   return `Of ${checked.length} pool(s) first seen and re-checked, ${half} lost more than half their liquidity since first sight${tail}.`;
 }
 
+export const SCOUT_OUTCOMES_NEWEST_ONLY_NOTE =
+  "Outcomes are tracked on the newest-pools feed only (/scout), not on the trending feed." as const;
+
+/** Outcomes are followed and re-checked on this scan mode only. */
+export const SCOUT_OUTCOMES_MODE = "new" as const;
+
 export function buildScoutOutcomes(
+  mode: "new" | "trending",
   followed: readonly ScoutFollowedPool[] | undefined,
   followCheckedAt: string | null | undefined,
   /** false for the saved sample (no key): no stored outcome is shown next to recorded rows. */
   live: boolean,
   now: number,
 ): ScoutOutcomes {
+  // A trending row stored before this rule could hold followed pools nothing re-checks: ignored.
+  if (mode !== SCOUT_OUTCOMES_MODE) {
+    return { state: "newest_feed_only", rows: [], summary: null, lastCheckedAt: null, note: SCOUT_OUTCOMES_NEWEST_ONLY_NOTE };
+  }
   const list = live ? pruneFollowed(followed ?? [], now) : [];
   if (list.length === 0) {
     return {
@@ -248,6 +262,18 @@ export function buildScoutOutcomes(
     lastCheckedAt: followCheckedAt ?? null,
     note: `Then = the pool's values when the scout first logged it; now = the last scout tick check. ${SCOUT_OUTCOMES_NOT_ADVICE}`,
   };
+}
+
+const PRICE_FORMAT = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+const PRICE_FORMAT_LARGE = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Token price in plain decimals, never exponent form: three significant digits below $1
+ * ("$0.0000000467", "$0.000245", "$0.5"), two decimals from $1 ("$1,234.50"). "n/a" when missing.
+ */
+export function formatTokenPriceUsd(value: number | null): string {
+  if (value === null || !Number.isFinite(value) || value < 0) return "n/a";
+  return `$${value >= 1 ? PRICE_FORMAT_LARGE.format(value) : PRICE_FORMAT.format(value)}`;
 }
 
 /** "+12.3%", "−54.0%", "n/a". */

@@ -27,6 +27,8 @@ const {
   followAge,
   followNewPools,
   formatPctChange,
+  formatTokenPriceUsd,
+  SCOUT_OUTCOMES_NEWEST_ONLY_NOTE,
   outcomesSummary,
   pctChange,
   pruneFollowed,
@@ -136,6 +138,32 @@ describe("following new pools", () => {
   });
 });
 
+describe("newest-pools feed only", () => {
+  const trending = (rows: PoolScanRow[], at = T0) => ({ mode: "trending" as const, dataFreshness: "live" as const, asOf: iso(at), rows });
+
+  it("a trending scan that logs new pools follows none of them", () => {
+    const base = advanceScoutFeed(createScoutFeed("trending"), trending([row(1)]), T0);
+    const next = advanceScoutFeed(base.feed, trending([row(1), row(2), row(3)], T0 + 60_001), T0 + 60_001);
+    expect(next.status).toBe("changes");
+    expect(next.feed.events.filter((e) => e.kind === "new_pool")).toHaveLength(2);
+    expect(next.feed.followed).toBeUndefined();
+    expect("followed" in next.feed).toBe(false);
+  });
+
+  it("the trending card and MCP output say outcomes are tracked on the newest-pools feed only, ignoring any stored trending rows", () => {
+    // A trending row stored by the earlier build could hold followed pools: the view ignores them.
+    const stale = { ...createScoutFeed("trending"), followed: [followed(1, T0)], followCheckedAt: iso(T0) };
+    const props = buildScoutLogProps(stale, trending([row(1)], T0), "no_changes", 0, { now: T0 });
+    expect(props.outcomes).toEqual({ state: "newest_feed_only", rows: [], summary: null, lastCheckedAt: null, note: SCOUT_OUTCOMES_NEWEST_ONLY_NOTE });
+    expect(SCOUT_OUTCOMES_NEWEST_ONLY_NOTE).toBe("Outcomes are tracked on the newest-pools feed only (/scout), not on the trending feed.");
+    const html = renderToStaticMarkup(React.createElement(ScoutLogCard, props));
+    expect(html).toContain("Outcomes are tracked on the newest-pools feed only (/scout), not on the trending feed.");
+    expect(html).not.toContain("No followed pools yet");
+    expect(html).not.toContain('data-testid="scout-outcome-row"');
+    expect(buildScoutOutcomes("trending", [followed(1, T0)], iso(T0), true, T0).state).toBe("newest_feed_only");
+  });
+});
+
 describe("then vs now", () => {
   const checkedAt = iso(T0 + 3_600_000);
 
@@ -168,6 +196,21 @@ describe("then vs now", () => {
     expect(formatPctChange(-60)).toBe("−60.0%");
     expect(formatPctChange(12.345)).toBe("+12.3%");
     expect(formatPctChange(null)).toBe("n/a");
+    // Plain decimals at any magnitude, never exponent form.
+    expect(formatTokenPriceUsd(0.0000000466672456)).toBe("$0.0000000467");
+    expect(formatTokenPriceUsd(5.3182574536209e-7)).toBe("$0.000000532");
+    expect(formatTokenPriceUsd(0.00024389767)).toBe("$0.000244");
+    expect(formatTokenPriceUsd(0.5)).toBe("$0.5");
+    expect(formatTokenPriceUsd(1234.5)).toBe("$1,234.50");
+    expect(formatTokenPriceUsd(0)).toBe("$0");
+    expect(formatTokenPriceUsd(null)).toBe("n/a");
+    for (const v of [1e-6, 4.67e-8, 1e-12, 0.000001234]) expect(formatTokenPriceUsd(v)).not.toMatch(/e/i);
+    // The card prints a sub-1e-6 price in plain decimals (the MONA row of the live run).
+    const mona = applyFollowUp([followed(7, T0, { firstPriceUsd: 0.00008948713083 })], new Map([[addr("Paws", 7), { liquidityUsd: 0.0113, priceUsd: 0.0000000466672456 }]]), iso(T0 + 600_000));
+    const monaProps = buildScoutLogProps({ ...createScoutFeed("new"), followed: mona, followCheckedAt: iso(T0 + 600_000) }, live([row(1)], T0 + 600_000), "no_changes", 0, { now: T0 + 600_000 });
+    const monaHtml = renderToStaticMarkup(React.createElement(ScoutLogCard, monaProps));
+    expect(monaHtml).toContain("$0.0000895 → $0.0000000467");
+    expect(monaHtml).not.toMatch(/\$\d(\.\d+)?e-\d/);
     expect(followAge(iso(T0), T0 + 45 * 60_000)).toBe("45 min");
     expect(followAge(iso(T0), T0 + (5 * 60 + 10) * 60_000)).toBe("5h 10m");
     expect(followAge(iso(T0), T0 + 27 * 3_600_000)).toBe("1d 3h");
@@ -186,7 +229,7 @@ describe("then vs now", () => {
     );
     expect(outcomesSummary([followed(9, T0)])).toBeNull();
 
-    const view = buildScoutOutcomes([...list, followed(5, T0)], checkedAt, true, T0 + 3_600_000);
+    const view = buildScoutOutcomes("new", [...list, followed(5, T0)], checkedAt, true, T0 + 3_600_000);
     expect(view.state).toBe("tracked");
     const byPool = new Map(view.rows.map((r) => [r.poolAddress, r]));
     expect(byPool.get(addr("Paws", 1))).toMatchObject({ liquidityThenUsd: 100_000, liquidityNowUsd: 40_000, priceThenUsd: 0.002, priceNowUsd: 0.001, age: "1h 0m", firstTag: "0 of 6 flags", statusText: "Tracked" });
@@ -202,13 +245,13 @@ describe("then vs now", () => {
   });
 
   it("shows no outcomes without live data or followed pools", () => {
-    expect(buildScoutOutcomes(undefined, undefined, false, T0)).toMatchObject({ state: "no_live_data", rows: [], summary: null });
-    expect(buildScoutOutcomes(undefined, undefined, false, T0).note).toContain("No outcomes are tracked without live CoinGecko data");
-    expect(buildScoutOutcomes([], null, true, T0)).toMatchObject({ state: "none_yet", rows: [] });
+    expect(buildScoutOutcomes("new", undefined, undefined, false, T0)).toMatchObject({ state: "no_live_data", rows: [], summary: null });
+    expect(buildScoutOutcomes("new", undefined, undefined, false, T0).note).toContain("No outcomes are tracked without live CoinGecko data");
+    expect(buildScoutOutcomes("new", [], null, true, T0)).toMatchObject({ state: "none_yet", rows: [] });
     // Expired entries are not shown.
-    expect(buildScoutOutcomes([followed(1, T0 - SCOUT_FOLLOW_MAX_AGE_MS - 1)], null, true, T0).rows).toEqual([]);
+    expect(buildScoutOutcomes("new", [followed(1, T0 - SCOUT_FOLLOW_MAX_AGE_MS - 1)], null, true, T0).rows).toEqual([]);
     // Saved sample: stored rows are not shown next to recorded data.
-    expect(buildScoutOutcomes([followed(1, T0)], iso(T0), false, T0)).toMatchObject({ state: "no_live_data", rows: [] });
+    expect(buildScoutOutcomes("new", [followed(1, T0)], iso(T0), false, T0)).toMatchObject({ state: "no_live_data", rows: [] });
   });
 });
 
@@ -456,6 +499,7 @@ describe("scout outcomes in the store", () => {
     expect(html).toContain("Not investment advice");
     expect(html).toContain("https://www.coingecko.com");
     expect(html).not.toMatch(/\b(rug|scam)/i);
+    expect(html).toContain("$0.01 → $0.006");
 
     // A second check within a minute makes no call.
     now += 30_000;

@@ -28,7 +28,7 @@ import {
   type PoolScanMode,
   type PoolScanRow,
 } from "./pool-scan-card";
-import { ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, type ScoutFollowedPool } from "./scout-outcomes";
+import { SCOUT_OUTCOMES_MODE, ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, type ScoutFollowedPool } from "./scout-outcomes";
 
 export const SCOUT_LOG_MAX_EVENTS = 24;
 
@@ -241,7 +241,8 @@ export function advanceScoutFeed(
   return {
     feed: {
       ...feed,
-      ...(diff.newRows.length > 0 ? { followed: followNewPools(feed.followed ?? [], diff.newRows, at, now) } : {}),
+      // Outcomes are followed on the newest-pools feed only: that is the feed the tick re-checks.
+      ...(scan.mode === SCOUT_OUTCOMES_MODE && diff.newRows.length > 0 ? { followed: followNewPools(feed.followed ?? [], diff.newRows, at, now) } : {}),
       memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
       events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
       scansCompared: feed.scansCompared + 1,
@@ -309,7 +310,7 @@ export function buildScoutLogProps(
         ? "Data by CoinGecko API · partly saved"
         : "Data by CoinGecko API",
     computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
-    outcomes: buildScoutOutcomes(feed.followed, feed.followCheckedAt, scan.dataFreshness !== "saved_sample", opts.now ?? Date.now()),
+    outcomes: buildScoutOutcomes(scan.mode, feed.followed, feed.followCheckedAt, scan.dataFreshness !== "saved_sample", opts.now ?? Date.now()),
   });
 }
 

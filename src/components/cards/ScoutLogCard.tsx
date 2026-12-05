@@ -4,7 +4,7 @@ import React from "react";
 import { Eye, History, Radar, Search } from "lucide-react";
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
-import { formatPctChange, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
+import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
 import { CardShell, CoinGeckoAttributionFooter, formatUsd } from "./CardChrome";
 
 export interface ScoutLogCardInteractiveProps extends ScoutLogCardProps {
@@ -102,11 +102,7 @@ function money(value: number | null): string {
   return formatUsd(value, true).replace("—", "n/a");
 }
 
-function price(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "n/a";
-  if (value >= 1) return `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-  return `$${value.toPrecision(3)}`;
-}
+const price = formatTokenPriceUsd;
 
 function changeTone(pct: number | null): string {
   if (pct === null) return "text-slate-400";
