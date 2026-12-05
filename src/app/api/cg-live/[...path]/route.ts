@@ -14,6 +14,7 @@ import {
   RWA_SOLANA_TRADES_PER_PAGE,
   tokenListIsLive,
 } from "@/lib/coingecko/rwa";
+import { RWA_TAPE_KEYLESS_NOTE, RWA_TAPE_NO_SOLANA_MINT_NOTE } from "@/lib/coingecko/rwa-tape-notes";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import { getSolanaTokenTrades } from "@/lib/coingecko/solana";
 
@@ -66,9 +67,7 @@ export async function GET(
                 assetId,
                 solanaMint: null,
                 trades: [],
-                note: liveList
-                  ? "No Solana-minted issuer token available for this RWA"
-                  : "No live CoinGecko Solana token list for this RWA",
+                note: liveList ? RWA_TAPE_NO_SOLANA_MINT_NOTE : RWA_TAPE_KEYLESS_NOTE,
                 dataFreshness: snapshot.dataFreshness,
                 tokenListFreshness,
                 rankedBySavedMarketCaps,

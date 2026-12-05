@@ -10,7 +10,7 @@ The recorder drives Chrome through the app and encodes a 1280 × 720 MP4 with ca
 
 - "Local build · live CoinGecko data" on shots showing live CoinGecko data and agent output.
 - "Local build · live Jupiter quote, not CoinGecko" on the Blink shot.
-- "Local build · saved sample data" on the `/rwa CRCL` prompt shot, where the room's saved Circle sample is in view, and on every Board shot.
+- "Local build · saved sample data" on the `/rwa CRCL` prompt shot, where the room's saved Circle sample is in view, and on every Board shot. That Circle sample in the film shows $142.85; the saved sample has since been recaptured (2026-12-05T17:22:10Z).
 - "Local build · fixed UI, no market data" on the launchpad shot.
 
 The finished film runs 2:42. [Captioned MP4](media/anonl-fun-demo.mp4?raw=1) · [Caption transcript](media/anonl-fun-demo.vtt) · [Contact sheet](media/anonl-fun-demo-contact-sheet.jpg) (last frame of each shot)

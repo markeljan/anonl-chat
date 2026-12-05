@@ -3,6 +3,7 @@ import { hasCoinGeckoApiKey } from "@/lib/coingecko/client";
 import AnOnLApp from "@/components/AnOnLApp";
 import { ROOM_DEFINITIONS, type RoomSlug } from "@/contracts";
 import type { UiMode } from "@/design/modes";
+import { allowedInitialPrompt, firstSearchParam } from "@/lib/deep-links";
 
 export default async function HomePage({
   searchParams,
@@ -10,17 +11,19 @@ export default async function HomePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const initialMode: UiMode = params.mode === "board" ? "board" : "aol";
-  const initialRoom: RoomSlug = ROOM_DEFINITIONS.some((r) => r.slug === params.room)
-    ? (params.room as RoomSlug)
+  const initialMode: UiMode = firstSearchParam(params.mode) === "board" ? "board" : "aol";
+  const room = firstSearchParam(params.room);
+  const initialRoom: RoomSlug = ROOM_DEFINITIONS.some((r) => r.slug === room)
+    ? (room as RoomSlug)
     : "solana-trenches";
-  const referral = Array.isArray(params.ref) ? params.ref[0] : params.ref;
+  const referral = firstSearchParam(params.ref);
   const validatedReferral = await getReferral(referral?.trim()).catch(() => undefined);
 
   return (
     <AnOnLApp
       initialMode={initialMode}
       initialRoom={initialRoom}
+      initialPrompt={allowedInitialPrompt(params.q)}
       initialReferralCode={validatedReferral?.code ?? null}
       // Only this boolean reaches the client: room topics get a "Saved samples" tag on a keyless server.
       savedSamplesOnly={!hasCoinGeckoApiKey()}

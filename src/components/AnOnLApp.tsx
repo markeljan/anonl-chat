@@ -109,12 +109,12 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         traderHandle: "anon#3133",
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
-        outAmountUi: "477.30 USDC",
+        outAmountUi: "139.00 USDC",
         realizedPnlUsd: 64.25,
-        feePaidUsd: 9.55,
-        protocolEarnedUsd: 4.78,
-        creatorEarnedUsd: 2.39,
-        alphaContributorsEarnedUsd: 2.38,
+        feePaidUsd: 2.78,
+        protocolEarnedUsd: 1.39,
+        creatorEarnedUsd: 0.70,
+        alphaContributorsEarnedUsd: 0.69,
         referrerEarnedUsd: 0,
         explorerUrl: "",
       });
@@ -157,6 +157,8 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
 export interface AnOnLAppProps {
   initialMode?: UiMode;
   initialRoom?: RoomSlug;
+  /** Pre-filled slash command from `/scan`, `/scout`, or `/rwa`. */
+  initialPrompt?: string | null;
   initialReferralCode?: string | null;
   /** The server has no market-data key, so room data are saved samples. */
   savedSamplesOnly?: boolean;
@@ -165,6 +167,7 @@ export interface AnOnLAppProps {
 function AnOnLAppInner({
   initialMode = "aol",
   initialRoom = "solana-trenches",
+  initialPrompt = null,
   initialReferralCode = null,
   savedSamplesOnly = false,
 }: AnOnLAppProps) {
@@ -219,7 +222,7 @@ function AnOnLAppInner({
   const [vaultSelection, setVaultSelection] = useState<VaultSelection>();
   const [vaultOpen, setVaultOpen] = useState(false);
 
-  const [composerInput, setComposerInput] = useState("");
+  const [composerInput, setComposerInput] = useState(initialPrompt ?? "");
 
   // Load initial roster & autonomous room pulse
   useEffect(() => {
