@@ -10,7 +10,7 @@ import type {
   TokenLaunchCardProps,
   TradeRecapCardProps,
 } from "@/contracts/cards";
-import { rwaSnapshotCard } from "./rwa-card";
+import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
@@ -122,121 +122,7 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
   },
 };
 
-const SAMPLE_RWA_DATA: Record<string, RwaBreakdownCardProps> = {
-  "circle-internet-group": {
-    assetId: "circle-internet-group",
-    name: "Circle Internet Group",
-    symbol: "CRCL",
-    priceUsd: 86.4,
-    change24hPct: 3.85,
-    totalMarketCapUsd: 184_500_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bCRCL", marketCapUsd: 98_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "CRCL.d", marketCapUsd: 46_800_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "CRCLon", marketCapUsd: 27_400_000, hasSolanaMint: false },
-      { issuer: "Swarm Markets", symbol: "sCRCL", marketCapUsd: 12_100_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 1.42,
-    nyseOffHoursPct: 2.43,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  nvidia: {
-    assetId: "nvidia",
-    name: "NVIDIA",
-    symbol: "NVDA",
-    priceUsd: 138.9,
-    change24hPct: 2.41,
-    totalMarketCapUsd: 412_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bNVDA", marketCapUsd: 188_500_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "NVDAon", marketCapUsd: 112_000_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "NVDA.d", marketCapUsd: 64_500_000, hasSolanaMint: true },
-      { issuer: "Synthetix RWA", symbol: "sNVDA", marketCapUsd: 47_000_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 1.15,
-    nyseOffHoursPct: 1.26,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  tesla: {
-    assetId: "tesla",
-    name: "Tesla",
-    symbol: "TSLA",
-    priceUsd: 356.2,
-    change24hPct: -1.18,
-    totalMarketCapUsd: 228_400_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bTSLA", marketCapUsd: 109_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "TSLA.d", marketCapUsd: 63_100_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "TSLAon", marketCapUsd: 39_800_000, hasSolanaMint: false },
-      { issuer: "Swarm Markets", symbol: "sTSLA", marketCapUsd: 16_300_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: -1.64,
-    nyseOffHoursPct: 0.46,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  "spdr-s-p-500-etf-trust": {
-    assetId: "spdr-s-p-500-etf-trust",
-    name: "SPDR S&P 500 ETF Trust",
-    symbol: "SPY",
-    priceUsd: 604.15,
-    change24hPct: 0.72,
-    totalMarketCapUsd: 315_600_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bCSPX", marketCapUsd: 162_400_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "SPYon", marketCapUsd: 84_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "SPY.d", marketCapUsd: 48_900_000, hasSolanaMint: false },
-      { issuer: "Matrixdock", symbol: "mSPY", marketCapUsd: 20_100_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.51,
-    nyseOffHoursPct: 0.21,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  "invesco-qqq-etf": {
-    assetId: "invesco-qqq-etf",
-    name: "Invesco QQQ Trust",
-    symbol: "QQQ",
-    priceUsd: 518.4,
-    change24hPct: 1.15,
-    totalMarketCapUsd: 149_200_000,
-    issuerCount: 3,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bQQQ", marketCapUsd: 79_600_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "QQQ.d", marketCapUsd: 44_100_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "QQQon", marketCapUsd: 25_500_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.68,
-    nyseOffHoursPct: 0.47,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  gold: {
-    assetId: "gold",
-    name: "Gold",
-    symbol: "XAU",
-    priceUsd: 2648.3,
-    change24hPct: 0.44,
-    totalMarketCapUsd: 1_420_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    topIssuers: [
-      { issuer: "Tether Gold", symbol: "XAUt", marketCapUsd: 710_000_000, hasSolanaMint: true },
-      { issuer: "Paxos Gold", symbol: "PAXG", marketCapUsd: 540_000_000, hasSolanaMint: true },
-      { issuer: "Backed Gold", symbol: "bGOLD", marketCapUsd: 95_000_000, hasSolanaMint: true },
-      { issuer: "ComTech Gold", symbol: "CGO", marketCapUsd: 75_000_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.19,
-    nyseOffHoursPct: 0.25,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-};
+const SAMPLE_RWA_DATA: Record<string, RwaBreakdownCardProps> = SAMPLE_RWA_CARDS;
 
 function getAppBaseUrl(origin?: string): string {
   return (

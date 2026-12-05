@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
-import { rwaSnapshotCard } from "@/lib/ai/rwa-card";
+import { rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import {
   CardShell,
@@ -55,7 +55,7 @@ export function RwaBreakdownCard({
       badge="TOKENIZED RWA"
       badgeTone="amber"
       title={`${state.name} (${state.symbol})`}
-      subtitle={`${state.issuerCount} issuers · ${state.solanaIssuerCount} live on Solana`}
+      subtitle={`${state.issuerCount} issuers · ${rwaSolanaMintAvailabilityCopy(state.solanaIssuerCount, state.attribution)}`}
       rightSlot={
         <div className="flex items-center gap-2">
           <span className="font-mono text-base font-bold tabular-nums text-white">

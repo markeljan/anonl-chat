@@ -12,6 +12,7 @@ import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -167,27 +168,7 @@ export const anonlCatalog = defineCatalog(schema, {
       slots: [],
       description:
         "Tokenized equities and RWA breakdown card (defaulting to Circle CRCL, plus NVDA, TSLA, SPY, QQQ, Gold) with Solana issuer counts and NYSE session split.",
-      example: {
-        assetId: "circle-internet-group",
-        name: "Circle Internet Group",
-        symbol: "CRCL",
-        priceUsd: 86.4,
-        change24hPct: 3.85,
-        totalMarketCapUsd: 184500000,
-        issuerCount: 4,
-        solanaIssuerCount: 2,
-        topIssuers: [
-          {
-            issuer: "Backed Finance",
-            symbol: "bCRCL",
-            marketCapUsd: 98200000,
-            hasSolanaMint: true,
-          },
-        ],
-        nyseRegularPct: 1.42,
-        nyseOffHoursPct: 2.43,
-        attribution: "RWA & Solana data by CoinGecko API",
-      },
+      example: SAMPLE_RWA_CARDS["circle-internet-group"],
     },
     ConfidentialVaultCard: {
       props: GEN_UI_CARD_SCHEMAS.ConfidentialVaultCard,
