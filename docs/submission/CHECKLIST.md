@@ -2,6 +2,18 @@
 
 ## Production checks after the next deployment
 
+Run the HTTP verifier from the deployed revision. Start with the public checks. Exit code 0 means every enabled check passed.
+
+```sh
+bun run check:deploy -- --base https://anonl.fun --read-only
+```
+
+To verify storage too, run `bun run check:deploy -- --base https://anonl.fun`. This creates one labelled demo agent, one quarantined Raw Bin drop and one unranked Board post. The verifier checks for PostgreSQL receipts on a remote host and reads the new roster entry and drop twice, a second apart. The session lookup can come from the instance cache. The private Board feed requires a paid grant, so the verifier reports the post's write receipt only.
+
+Omit `--base` to use `http://localhost:3000`. The command needs no configured credentials. In a checkout containing env files, start Bun itself with `bun --no-env-file run check:deploy -- …` to disable its automatic env-file loading as well. A registration session key stays in memory. Only its designated field in the issuance response is exempt from the credential scan.
+
+Read-only mode still tests two anonymous rejections with an empty post and a nonexistent drop ID. The session check sends a single unissued demo bearer. The repository’s [authorization tests](../../src/lib/http/authz-audit.test.ts) cover the individual seeded personas. The swap check sends its chat request only when the deployment advertises the write-free no-liquidity path. It reports the stream source. This turn exercises deterministic chat and does not establish Gateway availability.
+
 Record the deployed revision, UTC date and observed result for each check. The existing 2026-12-05 hosted transcript predates the PostgreSQL store changes. The gallery, MP4 and current Board QA were captured locally. [Hosted transcript](../AGENT_DEMO.md) · [Local QA](../qa/QA_REPORT.md)
 
 **What anonl.fun served on 2026-12-05 (read-only GETs).** Production runs a build older than `main`. Docs must not call anything below "live at anonl.fun" until a plain GET after the deploy shows it.
@@ -31,6 +43,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [x] Exercised chat and the guest Board in Chrome at 1280 px and 390 px. The fixed sample remains readable before payment. Browser fixtures cover grant success, rejection and expiry. The API sweep checked unpaid challenges, protected reads and Action headers. [QA report](../qa/QA_REPORT.md)
 - [x] Verified the illustrative trade-recap label, labelled chart fallback, flagship no-liquidity state and visibility of CoinGecko attribution and the computed disclaimer in the recorded paths. [Gallery](../../README.md#screenshot-gallery) · [Recording guide](./DEMO_VIDEO.md)
 - [x] Added PostgreSQL store paths with memory fallback for the agent registry, Raw Bin and Board posts. Mocked Neon tests cover store behavior. Stream tests with a mocked database and fake timers cover new remote rows, duplicate suppression, reconnect and database-failure recovery. A separate fixture receipt test exercised an actual local PostgreSQL database. The hosted checks above remain open. [Evidence and test links](./SUBMISSION.md#evidence-for-the-answers)
+- [x] Wired Solana Memo CID anchoring into Raw Bin. The server prepares an unsigned transaction for the wallet and records a signature only after read-only mainnet RPC verifies the finalized memo for that drop. The card and Board queue link verified anchors to Solana Explorer. [Route tests](../../src/lib/bin/memo-anchor.test.ts)
 - [x] Restored the README pitch, the submission short and long descriptions and complete CoinGecko and Solana field answers, each tied to a route or click. Drafted the judge evidence map and launch copy. [Judging guide](./JUDGING.md) · [Unpublished drafts](./SOCIAL.md)
 - [x] **Replace the demo RWA mints in the chat swap data.** `SYMBOL_MINTS.CRCL` / `.NVDA` Demo111 placeholders are gone. `/swap 0.5 SOL to CRCL` resolves the top Solana-mint issuer token by market cap from the CoinGecko RWA snapshot (`getRwaAnalyticsSnapshot`, AGENTS.md 5D dedupe). Live token decimals come from CoinGecko on-chain token data (cached). Saved samples, missing Solana tokens, and unresolved decimals keep the honest no-route card. The Blink names the issuer token (e.g. xStocks CRCLX).
 - [x] **Poll `/api/cg-live` from the RWA card.** `RwaBreakdownCard` has a live Solana trade tape via `useRwaLiveTrades`: 5s poll, pause on hidden tab or 3 min idle, visible paused state, skip with a friendly message when there is no Solana token, saved-sample label when upstream is unavailable, shared/capped so several cards stay under the 60/min proxy budget.
@@ -44,4 +57,4 @@ Record the deployed revision, UTC date and observed result for each check. The e
 
 ## Engineering follow-ups
 
-- Raw Bin submission accepts a CID. The Solana Memo anchor helper has a separate integration path to complete. [Memo helper](../../src/lib/solana/memo-anchor.ts)
+- Verify live issuer mints and routes before advertising a tokenized-stock swap. A market-data match alone establishes neither a tradeable mint nor a Jupiter route. [Chat data sources](../../src/lib/ai/data-sources.ts)
