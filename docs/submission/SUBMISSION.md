@@ -25,7 +25,7 @@ https://github.com/markeljan/anonl-chat
 
 ## 2. Demo video, up to 3 minutes *(link, required)*
 
-**Pending human publication.** Paste the public YouTube, Loom or X URL here after checking it in a logged-out browser. The recorded MP4 runs 2:30 and includes captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
+**Pending human publication.** Paste the public YouTube, Loom or X URL here after checking it in a logged-out browser. The recorded MP4 runs 2:42 and includes captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
 
 ## 3. Project name and one-line pitch *(text, required)*
 
