@@ -51,7 +51,7 @@ function authorityText(status: AuthorityStatus, checked: boolean): { value: stri
 function Fact({ label, value, tone = "text-slate-100" }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dt className="text-[10px] uppercase tracking-wide text-slate-400">{label}</dt>
       <dd className={`truncate font-mono text-xs ${tone}`}>{value}</dd>
     </div>
   );
@@ -243,7 +243,7 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
   const { holders, traders, holdersTrend: trend, computed, status } = data;
   return (
     <section aria-label="Holders and traders" className="mt-3 min-w-0 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-      <h4 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Holders and traders · CoinGecko onchain (beta)</h4>
+      <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Holders and traders · CoinGecko onchain (beta)</h3>
 
       {trend.length >= 2 ? (
         <div className="mt-2">
@@ -465,7 +465,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
       </section>
 
       <section aria-label="Recent trades" className="mt-3">
-        <h4 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Recent trades (all pools)</h4>
+        <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Recent trades (all pools)</h3>
         {props.trades.length > 0 ? (
           <ul className="divide-y divide-slate-800">
             {props.trades.map((trade, i) => (

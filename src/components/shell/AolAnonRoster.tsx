@@ -113,7 +113,11 @@ export function AolAnonRoster({
       </div>
 
       {visible.length > 0 ? (
-        <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+        <ul
+          className="min-h-0 flex-1 overflow-y-auto py-1"
+          tabIndex={onSelectAnon ? undefined : 0}
+          aria-label={onSelectAnon ? undefined : "People list"}
+        >
           {visible.map((anon) => {
             const row = (
               <>

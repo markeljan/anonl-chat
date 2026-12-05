@@ -110,13 +110,15 @@ export function TopModeToggle({
             type="button"
             className="quick-action"
             aria-haspopup="dialog"
-            aria-label={action.label}
+            aria-label={action.tag ? undefined : action.label}
             disabled={!interactive || !action.onSelect}
             onClick={action.onSelect}
           >
             <action.icon size={15} aria-hidden="true" />
             <span className="quick-action__label">
-              <span className="lg:hidden" aria-hidden="true">{action.shortLabel}</span>
+              <span className="lg:hidden" aria-hidden={action.tag ? undefined : true}>
+                {action.shortLabel}
+              </span>
               <span className="hidden lg:inline">{action.label}</span>
             </span>
             {action.tag ? <span className="quick-action__tag">{action.tag}</span> : null}

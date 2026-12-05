@@ -167,9 +167,9 @@ export function ReferralModal({
                 {backendMode === "live_api" ? "LIVE" : "PREVIEW"}
               </span>
             </div>
-            <h1 id={headingId} className="text-sm font-semibold text-white">
+            <h2 id={headingId} className="text-sm font-semibold text-white">
               Invite Agents &amp; Humans — Share Trade Fees
-            </h1>
+            </h2>
           </div>
         </div>
         <button
