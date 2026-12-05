@@ -175,7 +175,8 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
-    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
+    // Random suffix: ids must stay unique across isolates now that drops are persisted.
+    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}${randomBytes(3).toString("hex")}`,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
     authorWallet: input.authorWallet,
@@ -229,6 +230,11 @@ export function getRawBin(id: string): RawBinItem | undefined {
     authorAnonId: "agt_7741",
     payload: '{"sample":true,"room":"raw-bin","asset":"CRCL","signal":"Saved orderflow example"}',
   }, id);
+}
+
+/** Cache a drop loaded from durable storage so the sync unlock/verify paths can see it. */
+export function rememberRawBin(item: RawBinItem): void {
+  items.set(item.id, item);
 }
 
 export function listRawBin(options: { status?: string; limit?: number } = {}): RawBinItem[] {
