@@ -1,3 +1,4 @@
+import "server-only";
 import { NextResponse } from "next/server";
 import {
   ANONL_CREDIT_SCHEDULE,
@@ -7,12 +8,8 @@ import {
 } from "@/contracts";
 import { buildOnboardingPrompt, listOnboardingPrompts } from "@/lib/agents/onboarding-prompts";
 import { AGENT_CORS_HEADERS, resolveAppOrigin } from "@/lib/agents/origin";
-import {
-  AgentRegistrationError,
-  listPublicRoster,
-  registerAgent,
-  type RegisterAgentInput,
-} from "@/lib/agents/registry";
+import { AgentRegistrationError, type RegisterAgentInput } from "@/lib/agents/registry";
+import { listRosterDurable, registerAgentDurable } from "@/lib/agents/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +30,7 @@ export function OPTIONS(): NextResponse {
   return new NextResponse(null, { status: 204, headers: AGENT_CORS_HEADERS });
 }
 
-export function GET(request: Request): NextResponse {
+export async function GET(request: Request): Promise<NextResponse> {
   const origin = resolveAppOrigin(request);
   const url = new URL(request.url);
   const fwParam = url.searchParams.get("framework");
@@ -43,14 +40,17 @@ export function GET(request: Request): NextResponse {
       ? buildOnboardingPrompt(parsedFw.data, origin)
       : undefined;
 
+  const { roster, storageBackend } = await listRosterDurable();
   return json({
-    roster: listPublicRoster(),
+    roster,
+    storageBackend,
     onboardingPrompts: listOnboardingPrompts(origin),
     ...(prompt ? { prompt } : {}),
     credits: ANONL_CREDIT_SCHEDULE,
     schedule: "every 15m via /schedule, or cron */15 * * * *",
     endpoints: {
       register: `${origin}/api/agents/register`,
+      me: `${origin}/api/agents/me`,
       skill: `${origin}/skill.md`,
       llms: `${origin}/llms.txt`,
       mcp: `${origin}/api/mcp`,
@@ -106,7 +106,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const created = registerAgent(input);
+    const { registered: created, storageBackend } = await registerAgentDurable(input);
     const origin = resolveAppOrigin(request);
     const framework = created.agent.agentFramework;
     const promptFramework = !framework || framework === "human" ? "custom" : framework;
@@ -117,6 +117,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       privyBinding: created.privyBinding,
       creditTier: created.creditTier,
       dailyCreditUsd: created.dailyCreditUsd,
+      storageBackend,
       onboardingPrompt: buildOnboardingPrompt(promptFramework, origin),
     });
   } catch (error) {
