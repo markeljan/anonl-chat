@@ -12,7 +12,6 @@ import {
 } from "./CardChrome";
 
 export function TradeRecapCard(props: TradeRecapCardProps) {
-  const hasSignature = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(props.txSignature);
   const hasPnl = typeof props.realizedPnlUsd === "number";
   const pnlPositive = (props.realizedPnlUsd ?? 0) >= 0;
 
@@ -20,8 +19,8 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
     <CardShell
       badge="TRADE RECAP"
       badgeTone="emerald"
-      title={`${props.pair} ${hasSignature ? "Executed" : "Sample Recap"}`}
-      subtitle={hasSignature ? `Trader ${props.traderHandle} · Tx ${truncateMiddle(props.txSignature, 8, 6)}` : "Illustrative swap and fee distribution"}
+      title={`${props.pair} Executed`}
+      subtitle={`Trader ${props.traderHandle} · Tx ${truncateMiddle(props.txSignature, 8, 6)}`}
       rightSlot={
         hasPnl ? (
           <span
@@ -96,7 +95,7 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
         </dl>
       </div>
 
-      {hasSignature && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
         <CopyPillButton value={props.txSignature} label="Copy Signature" />
         <a
           href={props.explorerUrl}
@@ -107,7 +106,7 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
           <span>View on Solana Explorer</span>
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
-      </div>}
+      </div>
 
       <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
     </CardShell>

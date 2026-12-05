@@ -510,7 +510,7 @@ export function LaunchpadDrawer({
                       onClick={() =>
                         triggerUniversalPay({
                           title: `Buy $${anonlBuyUsd} of $ANONL (Token-2022)`,
-                          subtitle: `Est. ~${Math.round(anonlBuyUsd / FLAGSHIP_ANONL_TOKENOMICS.referencePriceUsd).toLocaleString("en-US")} $ANONL • Unlocks higher daily x402 credits`,
+                          subtitle: `Est. ~${Math.round(anonlBuyUsd / FLAGSHIP_ANONL_TOKENOMICS.referencePriceUsd).toLocaleString()} $ANONL • Unlocks higher daily x402 credits`,
                           purpose: "token_launch",
                           previewOnly: anonlMintAddress === FLAGSHIP_ANONL_TOKENOMICS.defaultMintAddress,
                           amountUsd: anonlBuyUsd,
@@ -1067,7 +1067,6 @@ export function LaunchpadDrawer({
                                 outputMint: item.mintAddress,
                                 symbol: item.symbol,
                                 requestPayload: {
-                                  amount: String(Number((10 / QUOTE_ASSET_CONFIGS[item.quoteAsset].referencePriceUsd).toFixed(6))),
                                   launchId: item.launchId,
                                   quoteAsset: item.quoteAsset,
                                 },

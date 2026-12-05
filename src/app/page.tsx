@@ -1,5 +1,4 @@
 import { getReferral } from "@/lib/rewards/referrals";
-import { SEEDED_LAUNCHES } from "@/lib/launchpad/store";
 import AnOnLApp from "@/components/AnOnLApp";
 import { ROOM_DEFINITIONS, type RoomSlug } from "@/contracts";
 import type { UiMode } from "@/design/modes";
@@ -19,7 +18,6 @@ export default async function HomePage({
 
   return (
     <AnOnLApp
-      featuredLaunch={SEEDED_LAUNCHES[0]}
       initialMode={initialMode}
       initialRoom={initialRoom}
       initialReferralCode={validatedReferral?.code ?? null}

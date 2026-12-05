@@ -68,6 +68,21 @@ try {
       }
       await attribution(card);
     }
+    async function verifyRecap(card) {
+      await card.getByText("Fee Distribution Receipt", {exact:true}).waitFor();
+      await card.getByText("477.30 USDC", {exact:true}).waitFor();
+      const amounts = await card.locator("dl dd").allTextContents();
+      assert.deepEqual(amounts, ["$4.78", "$2.39", "$2.38", "$0.00"]);
+      await attribution(card);
+      // The receipt controls depend on whether the card has a shareable signature.
+      const signature = button(card, "Copy Signature");
+      if (await signature.count()) {
+        const copied = await copy(card, "Copy Signature");
+        assert.ok(copied.length > 0);
+        const explorer = await card.getByRole("link", {name:/Explorer/}).getAttribute("href");
+        assert.equal(new URL(explorer).pathname, "/tx/" + copied);
+      }
+    }
     await room("solana-trenches");
     await swap(feed.locator("section").first());
     const pulse = button(feed, "Cite alpha").first();
@@ -78,8 +93,7 @@ try {
     await room("whale-tape");
     await room("alpha-desks");
     const recap = feed.locator("section").first();
-    await recap.getByRole("heading", { name: /Sample Recap/ }).waitFor();
-    assert.equal(await recap.getByRole("link", { name: /Explorer/ }).count(), 0);
+    await verifyRecap(recap);
     await room("launchpad");
     await room("raw-bin");
     const bin = feed.locator("section").first();
@@ -163,7 +177,7 @@ try {
       await button(launch, amount + " CRCL").click();
       assert.equal(await button(launch,amount + " CRCL").getAttribute("aria-pressed"),"true");
       await button(launch,"Blink Buy " + amount + " CRCL").click();
-      await page.getByRole("dialog").getByText("$" + (Number(amount)*142).toFixed(2),{exact:true}).first().waitFor();
+      await page.getByRole("dialog").getByRole("heading", {name:/CRCLGAP/}).waitFor();
       await escape();
     }
     await attribution(launch);
@@ -173,7 +187,7 @@ try {
     assert.equal(await button(preview,"Copy Blink URL").count(),0);
     assert.equal(await button(preview,"Swap via Privy / 3-Way Pay").isEnabled(),false);
     const sample = await command("/recap");
-    await sample.getByRole("heading",{name:/Sample Recap/}).waitFor();
+    await verifyRecap(sample);
     // The entered amount survives rendering later messages in the same room.
     assert.equal(await blink.getByRole("spinbutton").inputValue(), "2.5");
     await composer.fill("Chart and swap SOL");

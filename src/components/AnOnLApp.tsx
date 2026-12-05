@@ -9,7 +9,6 @@ import {
   USDC_SOLANA_MINT,
   WRAPPED_SOL_MINT,
   type PaymentRail,
-  type TokenLaunchCardProps,
   type ChatMessage,
   type RoomSlug,
 } from "@/contracts";
@@ -63,7 +62,7 @@ const FALLBACK_ROSTER: RosterParticipant[] = [
   SELF_PARTICIPANT,
 ];
 
-function buildRoomFeaturedSpec(room: RoomSlug, launch: TokenLaunchCardProps, referralCode?: string | null) {
+function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
   switch (room) {
     case "rwa-stocks":
       return specFromCard("RwaBreakdownCard", {
@@ -101,7 +100,17 @@ function buildRoomFeaturedSpec(room: RoomSlug, launch: TokenLaunchCardProps, ref
     case "raw-bin":
       return specFromCard("RawBinDropCard", SAMPLE_BIN_CARD);
     case "launchpad":
-      return specFromCard("TokenLaunchCard", launch);
+      return specFromCard("TokenLaunchCard", {
+        launchId: "launch-anonl-01",
+        name: "AnOnL Protocol ($ANONL)",
+        symbol: "ANONL",
+        quoteAsset: "CRCL",
+        mintAddress: "AnOnLToken2022Confidential11111111111111111",
+        bondingCurveProgressPct: 74.2,
+        virtualMarketCapUsd: 184_500,
+        creatorHandle: "anon#0404",
+        blinkUrl: "https://anonl.fun/blink/launch-anonl-01",
+      });
     case "alpha-desks":
       return specFromCard("TradeRecapCard", {
         txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt",
@@ -153,14 +162,12 @@ function buildRoomFeaturedSpec(room: RoomSlug, launch: TokenLaunchCardProps, ref
 }
 
 export interface AnOnLAppProps {
-  featuredLaunch: TokenLaunchCardProps;
   initialMode?: UiMode;
   initialRoom?: RoomSlug;
   initialReferralCode?: string | null;
 }
 
 function AnOnLAppInner({
-  featuredLaunch,
   initialMode = "aol",
   initialRoom = "solana-trenches",
   initialReferralCode = null,
@@ -372,7 +379,7 @@ function AnOnLAppInner({
           title: `Buy ${launch.symbol} Launch (${launch.quoteAsset} pair)`,
           purpose: "token_launch",
           previewOnly: true,
-          amountUsd: amount * (QUOTE_ASSET_CONFIGS[launch.quoteAsset as LaunchQuoteAsset]?.referencePriceUsd ?? 1),
+          amountUsd: Math.max(1, amount || 10),
           requestPayload: { amount: String(amount) },
           inputMint: QUOTE_ASSET_CONFIGS[launch.quoteAsset as LaunchQuoteAsset]?.mint,
           symbol: launch.symbol,
@@ -390,8 +397,8 @@ function AnOnLAppInner({
   );
 
   const featuredSpec = useMemo(
-    () => buildRoomFeaturedSpec(activeRoom, featuredLaunch, referralCode),
-    [activeRoom, featuredLaunch, referralCode],
+    () => buildRoomFeaturedSpec(activeRoom, referralCode),
+    [activeRoom, referralCode],
   );
 
   const citePulseMessage = (msg: ChatMessage) => {

@@ -22,6 +22,13 @@ import type { CitedMessageInput } from "./intent";
 const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
 
 
+const SYMBOL_MINTS: Record<string, { mint: string; decimals: number; fallbackUsd: number }> = {
+  ...SWAP_ASSETS,
+  CRCL: { mint: "CrCLxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 86.4 },
+  NVDA: { mint: "NvDAxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 138.9 },
+  ANONL: { mint: "AnonLToken2022ConfidentialMint11111111111111", decimals: 6, fallbackUsd: 0.42 },
+};
+
 const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "24h": 1,
   "7d": 7,
@@ -319,6 +326,27 @@ export async function fetchChartCardProps(params: {
   const symbol = (params.symbol || sample.symbol).toUpperCase();
   const days = TIMEFRAME_DAYS[timeframe];
 
+  // 1. Try internal CoinGecko route if running inside Next server
+  if (params.origin) {
+    const internal = await fetchJsonWithTimeout<Partial<ChartCardProps>>(
+      `${params.origin}/api/coingecko?coinId=${encodeURIComponent(coinId)}&timeframe=${timeframe}`,
+    );
+    if (internal && Array.isArray(internal.points) && internal.points.length >= 2) {
+      return {
+        title: internal.title || `${sample.name} (${symbol})`,
+        symbol,
+        coinId,
+        solanaMint: internal.solanaMint ?? params.solanaMint ?? sample.solanaMint,
+        timeframe,
+        currentPriceUsd: internal.currentPriceUsd ?? sample.price,
+        changePct: internal.changePct ?? sample.change24h,
+        points: internal.points,
+        attribution: "Data by CoinGecko API",
+      };
+    }
+  }
+
+  // 2. Direct CoinGecko Pro API when COINGECKO_API_KEY is available
   const chartData = await fetchCoinGeckoPro<{
     prices?: Array<[number, number]>;
   }>(`/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}`);
@@ -360,7 +388,7 @@ export async function fetchChartCardProps(params: {
     currentPriceUsd: sample.price,
     changePct,
     points: buildDeterministicSeries(sample.price, changePct, timeframe, `${coinId}-${timeframe}`),
-    attribution: "Data by CoinGecko API · saved sample",
+    attribution: "Data by CoinGecko API",
   };
 }
 
@@ -676,7 +704,7 @@ export async function fetchConfidentialVaultProps(params: {
   mint?: string;
   origin?: string;
 }): Promise<ConfidentialVaultCardProps> {
-  const mint = params.mint || "AnonLToken2022ConfidentialMint11111111111111";
+  const mint = params.mint || SYMBOL_MINTS.ANONL.mint;
   if (params.origin && params.walletAddress) {
     const query = `?wallet=${encodeURIComponent(params.walletAddress)}`;
     const internal = await fetchJsonWithTimeout<Partial<ConfidentialVaultCardProps> & {

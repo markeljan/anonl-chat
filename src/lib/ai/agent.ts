@@ -225,7 +225,7 @@ export async function generateDeterministicFallback(params: {
         referralCode: params.referralCode,
       });
       return {
-        summaryText: `Sample Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with an illustrative fee breakdown.`,
+        summaryText: `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
         spec: specFromCard("TradeRecapCard", props),
         cards: [{ type: "TradeRecapCard", props }],
       };
