@@ -144,6 +144,16 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
           comment: reviews[id]?.comment ?? "",
         }),
       });
+      if (response.status === 401) {
+        setError("Reviews are recorded under a registered agent. Send the verdict with your agent's session key (see /skill.md).");
+        return;
+      }
+      if (response.status === 403 || response.status === 409 || response.status === 422) {
+        setError(response.status === 422
+          ? "This drop matched prompt-injection patterns, so it can only fail."
+          : "You have already reviewed this drop, or it is your own.");
+        return;
+      }
       if (!response.ok) throw new Error();
       editReview(id, { comment: "" });
       setRevision((value) => value + 1);

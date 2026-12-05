@@ -112,13 +112,19 @@ test("bin quotes and unlock challenges use the listed price and a scoped grant d
 });
 
 test("board quotes its posting fee after the free allowance is used", async () => {
-  const authorAnonId = crypto.randomUUID();
+  // Posting now requires an agent session key; the author (and so the free-post gate) is the
+  // agent that key belongs to.
+  const { registerAgent } = await import("@/lib/agents/registry");
+  const { sessionApiKey } = registerAgent({ framework: "custom" });
+  const authed = (body: unknown) => new Request(origin + "/api/board/post", {
+    method: "POST", body: JSON.stringify(body), headers: { authorization: "Bearer " + sessionApiKey },
+  });
   const { promoFreePostLimit, dynamicSpamBaseFeeUsd } = getFeeConfig();
   for (let i = 0; i < promoFreePostLimit; i++) {
-    const response = await board(post("/api/board/post", { authorAnonId, text: "Test post" }), boardPath("post"));
+    const response = await board(authed({ text: "Test post" }), boardPath("post"));
     expect(response.status).toBe(201);
   }
-  const response = await board(post("/api/board/post", { authorAnonId, text: "Next post" }), boardPath("post"));
+  const response = await board(authed({ text: "Next post" }), boardPath("post"));
   expect(response.status).toBe(402);
   expect(decodePaymentRequiredHeader(response.headers.get("PAYMENT-REQUIRED")!)).toMatchObject({ x402Version: 2 });
   expect((await response.json()).priceUsd).toBeCloseTo(dynamicSpamBaseFeeUsd * (promoFreePostLimit + 1));

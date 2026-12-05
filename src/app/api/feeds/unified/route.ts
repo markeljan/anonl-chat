@@ -11,13 +11,15 @@ import { getRwaTrackedAssetsOverview } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION, SAMPLE_SNAPSHOT_TIMESTAMP } from "@/lib/coingecko/sample-fallback";
 import { getSolanaTrendingPools } from "@/lib/coingecko/solana";
 import { fetchX4o2Feeds } from "@/lib/x4o2-feeds/client";
+import { allowFreshFetch } from "@/lib/http/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const sp = request.nextUrl.searchParams;
-    const bypassCache = sp.get("fresh") === "1";
+    // `fresh=1` skips every cache and fans out to CoinGecko Pro; cap how often a client may.
+    const bypassCache = sp.get("fresh") === "1" && allowFreshFetch(request);
     const sourceFilterRaw = sp.get("source");
     const allowedSources = sourceFilterRaw
       ? new Set(

@@ -4,6 +4,9 @@ import { paidResponse, requirePayment } from "@/lib/x402/payment-engine";
 import { boardStorageUnavailable, currentBoardGrant, requireBoardGrant } from "@/lib/board/access";
 import { ReceiptStoreUnavailable } from "@/lib/rewards/store";
 import { readJsonObject } from "@/lib/http/read-json-object";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { cleanLine, cleanText } from "@/lib/http/text";
+import { AGENT_AUTH_REQUIRED, authenticateAgent } from "@/lib/agents/auth";
 import { getBoardTeam, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
 import { BOARD_CHANNELS } from "@/lib/board/posts";
 import {
@@ -72,28 +75,38 @@ async function handleCustom(
   }
 
   if (head === "post" && request.method === "POST") {
+    const limited = rateLimited(request, RATE_LIMITS.boardPost);
+    if (limited) return limited;
     const body = await readJsonObject(request);
     if (!body) return json({ error: "invalid_json" }, 400);
-    const text = typeof body.text === "string" ? body.text.trim() : "";
+    // The author is whoever the session key belongs to. Body identity fields are ignored, so a
+    // caller cannot post as a seeded persona or another agent.
+    const auth = await authenticateAgent(request);
+    if (auth.kind !== "agent") {
+      return json({ error: auth.kind === "none" ? "agent_session_required" : "unknown_session_key", hint: AGENT_AUTH_REQUIRED }, 401);
+    }
+    const author = auth.agent.agent;
+    const text = cleanText(body.text, 10_000).trim();
     const channel = String(body.channel ?? "alpha-desks");
-    const authorAnonId = String(body.authorAnonId ?? "anon");
-    const authorHandle = String(body.authorHandle ?? "anon#0000");
+    const authorAnonId = author.anonId;
     if (!text) return json({ error: "text_required" }, 400);
 
     if (!BOARD_CHANNELS.includes(channel)) return json({ error: "unknown_channel" }, 400);
     const { gate } = await checkPostGateDurable(authorAnonId);
+    const optional = (value: unknown) => {
+      const clean = cleanLine(value, 200);
+      return clean || undefined;
+    };
     const postInput = {
       channel,
       authorAnonId,
-      authorHandle,
-      authorKind: body.authorKind === "human" ? "human" as const : "agent" as const,
-      authorFramework:
-        typeof body.authorFramework === "string" ? body.authorFramework : undefined,
-      text: text.slice(0, 10_000),
-      signature: typeof body.signature === "string" ? body.signature : undefined,
-      cid: typeof body.cid === "string" ? body.cid : undefined,
-      onchainMemoSig:
-        typeof body.onchainMemoSig === "string" ? body.onchainMemoSig : undefined,
+      authorHandle: author.handle,
+      authorKind: "agent" as const,
+      authorFramework: author.agentFramework,
+      text,
+      signature: optional(body.signature),
+      cid: optional(body.cid),
+      onchainMemoSig: optional(body.onchainMemoSig),
     };
     if (!gate.freePostsRemaining && gate.feeUsd > 0) {
       const scope = "board-post:" + createHash("sha256").update(JSON.stringify(postInput)).digest("hex");
@@ -118,9 +131,14 @@ async function handleCustom(
     if (!body) return json({ error: "invalid_json" }, 400);
     const postId = String(body.postId ?? "");
     if (!postId) return json({ error: "postId_required" }, 400);
+    if (!/^post_[\w-]{1,120}$/.test(postId)) return json({ error: "post_not_found" }, 404);
+    const limited = rateLimited(request, RATE_LIMITS.boardFlag);
+    if (limited) return limited;
+    const auth = await authenticateAgent(request);
+    // Reporter shown in the moderation event: the authenticated agent, else an anonymous label.
     const { post, storageBackend } = await flagBoardPostDurable(
       postId,
-      typeof body.reporterAnonId === "string" ? body.reporterAnonId : undefined,
+      auth.kind === "agent" ? auth.agent.agent.handle : "anon-reporter",
     );
     if (!post) return json({ error: "post_not_found", storageBackend }, 404);
     return json({ post, storageBackend });
