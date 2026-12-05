@@ -6,7 +6,9 @@
  *
  * `--expect-samples` / `--no-live` is for a keyless production build (saved CoinGecko
  * samples, in-process stores, no DATABASE_URL). It skips only checks that need live
- * upstream data or Postgres; every other public check still runs. Omit it against
+ * upstream data or Postgres; every other public check still runs. It also runs the
+ * keyless long-tail MCP probes (`anonl_scan_pools`, `anonl_token_dossier`,
+ * `anonl_scout_log`) that an older hosted build does not advertise. Omit it against
  * https://anonl.fun so production behaviour stays unchanged. Never use write mode
  * against the public site from CI.
  */

@@ -265,12 +265,23 @@ describe("cycle runner", () => {
   });
 
   it("--post with saved-sample data neither registers nor posts", async () => {
-    const sample: ScoutScan = { mode: "new", dataFreshness: "saved_sample", asOf: null, rows: [row({ riskTag: "unchecked", flags: [] })] };
+    const sample: ScoutScan = {
+      mode: "new",
+      dataFreshness: "saved_sample",
+      asOf: "2026-12-05T18:30:30Z",
+      rows: [row({ liquidityUsd: 575_023, riskTag: "no_flags", flags: [] })],
+    };
     const { ctx, calls } = harness({ "GET /api/mcp": mcpList, "POST /api/mcp": () => scanResponse(sample) }, { post: true });
     const result = await runScoutCycle(ctx, createScoutState());
-    expect(result).toMatchObject({ ok: true, post: null, reason: "saved_sample" });
+    expect(result).toMatchObject({
+      ok: true,
+      post: null,
+      reason: "saved_sample",
+      diff: { new: 0, flagChanges: 0, metricMoves: 0, unchanged: 0, reentered: 0 },
+    });
     expect(calls.some((c) => c.path === "/api/agents/register" || c.path === "/api/board/post")).toBe(false);
     expect(formatCycle(result, ctx)).toContain("dataFreshness is saved_sample");
+    expect(formatCycle(result, ctx)).toContain("nothing to post");
   });
 
   it("--post registers once, posts to #solana-trenches with the key, and never logs the key", async () => {

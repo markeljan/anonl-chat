@@ -1,7 +1,7 @@
 import "server-only";
 
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
-import { scanSolanaLongTailPools, type SolanaPoolScanOptions, type SolanaPoolScanResult } from "@/lib/coingecko/pool-scan";
+import { poolScanSampleCaptureLabel, scanSolanaLongTailPools, type SolanaPoolScanOptions, type SolanaPoolScanResult } from "@/lib/coingecko/pool-scan";
 import {
   POOL_SCAN_COMPUTED_DISCLAIMER,
   PoolScanCardPropsSchema,
@@ -26,12 +26,12 @@ export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCa
   const label = result.mode === "new" ? "Newest" : "Trending";
   const note =
     result.dataFreshness === "saved_sample"
-      ? "Saved sample, not live: live CoinGecko data is unavailable. Rows list well-known Solana tokens only; no liquidity, volume, age or safety facts are shown. Not investment advice."
+      ? `Saved sample, not live: live CoinGecko data is unavailable. Rows are a recorded scan from ${poolScanSampleCaptureLabel(result.asOf ?? undefined)}. Not investment advice.`
       : result.missingSafetyFacts > 0
         ? `Live CoinGecko onchain data. Safety facts unavailable for ${result.missingSafetyFacts} row(s). Not investment advice.`
         : "Live CoinGecko onchain data, filtered with checks=good_gt_score. Not investment advice.";
   return PoolScanCardPropsSchema.parse({
-    // The sample holds established tokens, so it never claims to be the newest pools.
+    // The sample is a dated capture, so it never claims to be the newest live pools.
     title: result.dataFreshness === "saved_sample" ? "Solana pools · saved sample" : `${label} Solana pools`,
     mode: result.mode,
     network: "solana",
@@ -54,7 +54,7 @@ export async function fetchPoolScanProps(opts: SolanaPoolScanOptions = {}): Prom
 
 export function poolScanSummary(props: PoolScanCardProps): string {
   if (props.dataFreshness === "saved_sample") {
-    return "Live CoinGecko pool data is unavailable, so this is a saved sample of well-known Solana tokens, not a scan of live pools. No pool figures or safety facts are shown.";
+    return `Live CoinGecko pool data is unavailable, so this is a saved sample of a recorded scan from ${poolScanSampleCaptureLabel(props.asOf ?? undefined)}, not live pools.`;
   }
   const what = `${props.rows.length} ${props.mode === "new" ? "newest" : "trending"} Solana pool(s)`;
   return `Scanned ${what} from CoinGecko onchain data with mint, freeze and holder checks. Risk tags are app-computed, not advice.`;

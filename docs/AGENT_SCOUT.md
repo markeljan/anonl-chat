@@ -137,7 +137,7 @@ dry-run post (not sent; use --post to send):
   Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
 ```
 
-Without a CoinGecko key the scan is the labelled saved sample, and the scout prints `dataFreshness is saved_sample (not fully live CoinGecko data): nothing to post.` and never touches the snapshot.
+Without a CoinGecko key the scan is the labelled saved sample of a recorded live capture (`6 rows · saved_sample · as of 2026-12-05T18:30:30Z`), and the scout prints `dataFreshness is saved_sample (not fully live CoinGecko data): nothing to post.` and never touches the snapshot.
 
 Bad flags are refused before anything is fetched (exit code 2):
 
