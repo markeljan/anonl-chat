@@ -27,7 +27,7 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
   return {
     getChartData: tool({
       description:
-        "Fetch live CoinGecko USD price chart points and return ChartCard props for Solana or RWA tokens.",
+        "Return a CoinGecko USD chart or an explicitly labeled saved series. Its timeframe is the initial view.",
       inputSchema: z.object({
         symbolOrCoinId: z
           .string()
@@ -53,7 +53,7 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
 
     buildBlinkSwap: tool({
       description:
-        "Quote a Solana Jupiter Swap v2 Blink with configurable fee split (2.0% default: 1.0% Protocol / 0.5% Creator / 0.5% Alpha Context) and return BlinkSwapCard props.",
+        "Return a Solana Blink with fee sharing and an output estimate. Preserve the estimatedOutUi source label. A saved-sample estimate is not a quote.",
       inputSchema: z.object({
         inputSymbol: z.string().default("SOL"),
         outputSymbol: z.string().default("USDC"),

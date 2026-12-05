@@ -22,6 +22,8 @@ import {
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
+import { readBlinkOutput } from "./blink-quote";
+import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -50,7 +52,9 @@ export function buildAnOnLInstructions(params: {
       "You are AnOnL.fun's autonomous market intelligence & Solana Blink co-pilot inside an AOL-style anonymous alpha room.",
       `Current room: #${room}. Active wallet: ${params.activeWallet ?? "unconnected"}. Referral: ${params.referralCode ?? "none"}.`,
       citedNote,
-      "Always call the matching tool first to retrieve real CoinGecko Pro, RWA, Jupiter v2, Confidential Vault, Raw Bin, or Launchpad metrics before generating a ```spec block.",
+      "Always call the matching tool first and preserve its data source, sample labels and estimates before generating a ```spec block.",
+      "Keep the source suffix from estimatedOutUi unchanged. Identify saved-sample estimates as not a quote in prose. Only the original amount can use a Jupiter quote obtained at card creation. Never promise receipt or execution.",
+      "The user can change the chart timeframe after the reply. Qualify any timeframe or price in prose as the initial view.",
       "Whenever displaying CoinGecko market or RWA data, preserve attribution ('Data by CoinGecko API' or 'RWA & Solana data by CoinGecko API').",
       "Whenever displaying sentiment/conviction scores or NYSE session splits, preserve the app-computed disclaimer.",
     ]
@@ -80,6 +84,18 @@ export function createAnOnLAgent(
       console.warn(`[AnOnL AI] Gateway stream fallback triggered: ${msg}`);
     },
   });
+}
+
+function chartSummary(chart: ChartCardProps): string {
+  return isSampleChart(chart)
+    ? `The initial chart for ${chart.title} uses a saved sample, not live data.`
+    : `The initial chart for ${chart.title} uses CoinGecko market history.`;
+}
+
+function swapSummary(card: BlinkSwapCardProps): string {
+  if (!card.blinkUrl) return `Swap preview for ${card.inputSymbol} → ${card.outputSymbol}. A registered Action is unavailable for this pair.`;
+  const estimate = readBlinkOutput(card);
+  return `${estimate.label}: ${card.suggestedAmount} ${card.inputSymbol} → ${estimate.output}. The Blink shows a ${(card.feeBps / 100).toFixed(2)}% fee split.`;
 }
 
 export async function generateDeterministicFallback(params: {
@@ -152,7 +168,7 @@ export async function generateDeterministicFallback(params: {
     ];
 
     return {
-      summaryText: `Pulled ${chartProps.title} (${chartProps.timeframe}: $${chartProps.currentPriceUsd}, ${chartProps.changePct >= 0 ? "+" : ""}${chartProps.changePct}%) and prepared a ${swapProps.inputSymbol} -> ${swapProps.outputSymbol} Jupiter Blink (${(swapProps.feeBps / 100).toFixed(1)}% split fee).`,
+      summaryText: `${chartSummary(chartProps)} ${swapSummary(swapProps)}`,
       spec: specFromCards(cards, {
         title: `${chartProps.symbol} Signal + Blink`,
         subtitle: `#${room} desk bundle`,
@@ -189,7 +205,7 @@ export async function generateDeterministicFallback(params: {
           ? ` Crediting ${props.contextSources.length} cited alpha contributor(s) pro-rata (${(props.alphaBps / 100).toFixed(2)}%).`
           : "";
       return {
-        summaryText: !props.blinkUrl ? `Swap preview for ${props.inputSymbol} → ${props.outputSymbol}. A registered Action is unavailable for this pair.` : `Prepared Jupiter v2 Blink for ${props.suggestedAmount} ${props.inputSymbol} -> ~${props.estimatedOutUi} (${(props.feeBps / 100).toFixed(2)}% total fee${props.referralApplied ? " w/ 10% referral discount" : ""}).${citedSuffix}`,
+        summaryText: swapSummary(props) + (props.blinkUrl ? citedSuffix : ""),
         spec: specFromCard("BlinkSwapCard", props),
         cards: [{ type: "BlinkSwapCard", props }],
       };
@@ -267,9 +283,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: isSampleChart(props)
-          ? `CoinGecko is unavailable right now, so this ${props.timeframe} chart for ${props.title} is a saved sample, not live data.`
-          : `Here is the ${props.timeframe} CoinGecko chart for ${props.title}: $${props.currentPriceUsd} (${props.changePct >= 0 ? "+" : ""}${props.changePct}% over ${props.timeframe}).`,
+        summaryText: chartSummary(props),
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
       };
