@@ -86,6 +86,26 @@ test("bin quotes and unlock challenges use the listed price and a scoped grant d
     const response = await unlock(post(path, { grantId }), ctx);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ payload: "fixture text" });
+    const setCookie = response.headers.get("set-cookie")!;
+    expect(setCookie).toContain("Path=" + path + ";");
+    expect(setCookie).toContain("HttpOnly");
+    const cookie = setCookie.split(";")[0];
+    const readWithCookie = (id: string) => unlock(new Request(origin + "/api/bin/" + id + "/unlock", {
+      method: "POST", body: "{}", headers: { cookie },
+    }), { params: Promise.resolve({ id }) });
+    expect(await (await readWithCookie(item.id)).json()).toMatchObject({ payload: "fixture text" });
+    expect((await readWithCookie("bin-sample-orderflow")).status).toBe(402);
+    // A Board grant includes the fixed demo drop. Privately priced drops retain their own scope.
+    await updateRewards(state => { state.payments[key]!.scope = "board"; });
+    const boardRequest = (id: string) => unlock(new Request(origin + "/api/bin/" + id + "/unlock", {
+      method: "POST", body: "{}", headers: { cookie: "anonl_board_grant=" + grantId },
+    }), { params: Promise.resolve({ id }) });
+    expect((await boardRequest(item.id)).status).toBe(402);
+    expect(await (await boardRequest("bin-sample-orderflow")).json()).toMatchObject({
+      payload: expect.stringContaining('"sample":true'),
+    });
+    await updateRewards(state => { state.payments[key]!.expiresAt = new Date(0).toISOString(); });
+    expect((await boardRequest("bin-sample-orderflow")).status).toBe(402);
   } finally {
     await updateRewards(state => { delete state.payments[key]; });
   }

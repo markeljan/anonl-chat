@@ -197,15 +197,25 @@ export async function executeTerminalCommand(
         const res = await api(`/api/bin/${encodeURIComponent(args[1])}/unlock`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ viewerAnonId: "terminal", rail: "x402" }),
+          credentials: "same-origin",
+          body: JSON.stringify({}),
         }).catch(() => null);
         const json = res ? await readJson(res) : null;
-        if (res?.ok && json && typeof json === "object") {
-          const payload = (json as { payload?: string }).payload;
+        if (res?.ok && json && typeof json === "object" && "payload" in json && typeof json.payload === "string") {
+          const payload = json.payload;
           lines.push(c("green", `unlocked ${args[1]}`));
-          for (const l of String(payload ?? "").split("\n").slice(0, 10)) {
+          for (const l of payload.split("\n").slice(0, 10)) {
             lines.push(`  ${l}`);
           }
+        } else if (res?.status === 402) {
+          const access = await api("/api/board/access", { credentials: "same-origin" }).catch(() => null);
+          const session = access?.ok ? await readJson(access) as { unlocked?: boolean } | null : null;
+          const message = session?.unlocked === true
+            ? "Unlock this drop in the Raw Bin panel, then run the command again."
+            : session?.unlocked === false
+              ? "Unlock the Board first to read the included sample. Other drops need their own grant."
+              : "Unable to check your Board grant. Try again shortly.";
+          lines.push(c("yellow", message));
         } else {
           lines.push(
             c("red", `unlock failed (${res?.status ?? "network"}): ${JSON.stringify(json)?.slice(0, 140) ?? "no response"}`),

@@ -30,3 +30,17 @@ test("a Blink distributes all contributor weight among the four retained citatio
     ["alpha-0", 0.25], ["alpha-1", 0.25], ["alpha-2", 0.25], ["alpha-3", 0.25],
   ]);
 });
+
+test("natural language and slash commands use the specified swap legs", () => {
+  const examples = [
+    { text: "I want to swap 1 SOL for BONK", inputSymbol: "SOL", outputSymbol: "BONK", suggestedAmount: 1 },
+    { text: "Can you convert 5 USDC into SOL?", inputSymbol: "USDC", outputSymbol: "SOL", suggestedAmount: 5 },
+    { text: "Buy BONK with 0.25 SOL", inputSymbol: "SOL", outputSymbol: "BONK", suggestedAmount: 0.25 },
+    { text: "I want to swap SOL for UNLISTED", inputSymbol: "SOL", outputSymbol: "UNLISTED", suggestedAmount: 0.5 },
+    { text: "Swap 2 USDC for CRCL", inputSymbol: "USDC", outputSymbol: "CRCL", suggestedAmount: 2 },
+    { text: "/swap 0.1 $SOL to $USDC", inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: 0.1 },
+  ];
+  for (const { text, ...pair } of examples) {
+    expect(detectChatIntent(text)).toMatchObject({ kind: "swap", ...pair });
+  }
+});

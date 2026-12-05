@@ -1,7 +1,6 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { fetchChartCardProps } from "@/lib/ai/data-sources";
 import { cgFetchJson } from "@/lib/coingecko/client";
 import {
   checkMarketRequest, invalidMarketQuery, marketMethodNotAllowed, onlyQueryKeys, unknownMarketRoute,
@@ -17,7 +16,6 @@ export {
 
 const coinId = /^[a-z0-9-]{1,100}$/;
 const mint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const chartTimeframe = z.enum(["24h", "7d", "30d", "90d"]);
 const trendDuration = z.enum(["5m", "1h", "6h", "24h"]);
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -27,15 +25,6 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   const route = path.join("/");
   const query = request.nextUrl.searchParams;
   try {
-    if (route === "chart") {
-      const id = query.get("coinId") ?? "solana";
-      const timeframe = chartTimeframe.safeParse(query.get("timeframe") ?? "7d");
-      if (!coinId.test(id) || !timeframe.success || !onlyQueryKeys(query, ["coinId", "timeframe"])) {
-        return invalidMarketQuery();
-      }
-      return NextResponse.json(await fetchChartCardProps({ coinId: id, timeframe: timeframe.data }));
-    }
-
     if (route === "solana/trending") {
       const duration = trendDuration.safeParse(query.get("duration") ?? "24h");
       const page = Number(query.get("page") ?? "1");

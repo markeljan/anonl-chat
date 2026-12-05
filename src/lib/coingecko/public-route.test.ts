@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { USDC_SOLANA_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
+const chart = await import("@/app/api/chart/route");
 const market = await import("@/app/api/coingecko/[...path]/route");
 const live = await import("@/app/api/cg-live/[...path]/route");
 
@@ -13,9 +14,14 @@ function request(prefix: "coingecko" | "cg-live", path: string, query = "", head
   });
 }
 
+function chartRequest(query: string, headers?: HeadersInit) {
+  return chart.GET(new NextRequest(`https://test.invalid/api/chart${query}`, { headers }));
+}
+
 test("unsupported public CoinGecko paths and verbs return JSON errors", async () => {
   for (const response of await Promise.all([
     request("coingecko", "ping"),
+    request("coingecko", "chart", "?coinId=solana"),
     request("coingecko", "onchain/pools/megafilter"),
     request("coingecko", "solana/token/" + USDC_SOLANA_MINT),
     request("cg-live", "coins/markets"),
@@ -25,7 +31,7 @@ test("unsupported public CoinGecko paths and verbs return JSON errors", async ()
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: expect.any(String) });
   }
-  for (const route of [market, live]) {
+  for (const route of [chart, market, live]) {
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] as const) {
       const response = route[method]();
       expect(response.status).toBe(405);
@@ -36,14 +42,24 @@ test("unsupported public CoinGecko paths and verbs return JSON errors", async ()
 });
 
 test("query size and parameter checks run before a market request", async () => {
-  for (const [prefix, path] of [["coingecko", "chart"], ["cg-live", "rwa/gold/trades"]] as const) {
-    const response = await request(prefix, path, "?q=" + "a".repeat(1025));
+  for (const queryRoute of [
+    chartRequest,
+    (query: string) => request("coingecko", "solana/trending", query),
+    (query: string) => request("cg-live", "rwa/gold/trades", query),
+  ]) {
+    const response = await queryRoute("?q=" + "a".repeat(1025));
     expect(response.status).toBe(414);
     expect(await response.json()).toMatchObject({ error: expect.any(String) });
-    expect((await request(prefix, path, "?unused=1")).status).toBe(400);
+    expect((await queryRoute("?unused=1")).status).toBe(400);
   }
   expect((await request("coingecko", "simple/price", "?ids=solana,bitcoin&vs_currencies=usd")).status).toBe(400);
-  expect((await request("coingecko", "chart", "?coinId=solana&coinId=bitcoin")).status).toBe(400);
+  for (const duplicate of ["coinId=solana", "timeframe=7d", "symbol=ANONL"]) {
+    const response = await chartRequest("?coinId=anonl&timeframe=24h&symbol=ANONL&" + duplicate);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: expect.any(String) });
+  }
+  // A valid three-parameter request reaches the existing no-liquidity response.
+  expect((await chartRequest("?coinId=anonl&timeframe=24h&symbol=ANONL")).status).toBe(409);
 });
 
 test("the public market endpoints share a per-IP budget and advertise when to retry", async () => {
@@ -54,8 +70,9 @@ test("the public market endpoints share a per-IP budget and advertise when to re
     const other = { "x-vercel-forwarded-for": "192.0.2.17" };
     // A validation-only query exercises the admission budget without touching any upstream.
     for (let i = 0; i < 60; i++) {
-      expect((await request("coingecko", "chart", "?timeframe=invalid", ip)).status).toBe(400);
+      expect((await chartRequest("?timeframe=invalid", ip)).status).toBe(400);
     }
+    expect((await chartRequest("?coinId=solana", ip)).status).toBe(429);
     const limited = await request("cg-live", "rwa/gold/trades", "?unused=1", ip);
     expect(limited.status).toBe(429);
     const retry = Number(limited.headers.get("retry-after"));

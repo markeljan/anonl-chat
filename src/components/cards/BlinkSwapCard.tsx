@@ -94,6 +94,16 @@ export function BlinkSwapCard({
     );
   }
 
+  if (!shareable) {
+    return (
+      <CardShell badge="SWAP PREVIEW" badgeTone="amber" title={props.title}>
+        <p className="text-sm text-amber-100">
+          Preview only · No route available for {props.inputSymbol} to {props.outputSymbol}.
+        </p>
+      </CardShell>
+    );
+  }
+
   return (
     <CardShell
       badge="SOLANA BLINK"
@@ -153,7 +163,7 @@ export function BlinkSwapCard({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Estimated Out ({props.outputSymbol})</span>
             <span className="tabular-nums text-slate-300">
-              Impact {shareable ? `${props.priceImpactPct.toFixed(2)}%` : "—"}
+              Impact {props.priceImpactPct.toFixed(2)}%
             </span>
           </div>
           <div className="mt-1.5 flex items-center gap-2 font-mono text-base font-bold tabular-nums text-emerald-300">
@@ -227,12 +237,12 @@ export function BlinkSwapCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {shareable ? <CopyPillButton
+          <CopyPillButton
             value={props.blinkUrl}
             absoluteUrl
             label="Copy Blink URL"
             onCopy={() => onCopyBlink?.(props.blinkUrl)}
-          /> : <span className="text-xs text-slate-400">Preview · share link unavailable</span>}
+          />
           <button
             type="button"
             disabled={submitting || !validAmount || !shareable || !onExecuteSwap}

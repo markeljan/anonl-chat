@@ -103,24 +103,26 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
     }
   }
 
-  function unlock(item: PublicBinItem, rail: PaymentRail) {
-    if (!onUnlockBin) return;
+  async function unlock(item: PublicBinItem, rail: PaymentRail, grantId?: string) {
     setError("");
-    void onUnlockBin(item.id, rail, item.unlockPriceUsd, async (grantId) => {
-      try {
-        const response = await fetch(`/api/bin/${encodeURIComponent(item.id)}/unlock`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ grantId, rail }),
-        });
-        if (!response.ok) throw new Error();
-        const { payload } = await response.json();
-        if (typeof payload !== "string") throw new Error();
-        setUnlocked((previous) => ({ ...previous, [item.id]: payload }));
-      } catch {
-        setError("Unable to open this drop with the supplied grant.");
+    try {
+      const response = await fetch(`/api/bin/${encodeURIComponent(item.id)}/unlock`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grantId, rail }),
+      });
+      if (response.status === 402 && !grantId && onUnlockBin) {
+        await onUnlockBin(item.id, rail, item.unlockPriceUsd, grant => void unlock(item, rail, grant));
+        return;
       }
-    });
+      if (!response.ok) throw new Error();
+      const { payload } = await response.json();
+      if (typeof payload !== "string") throw new Error();
+      setUnlocked(previous => ({ ...previous, [item.id]: payload }));
+    } catch {
+      setError("Unable to open this drop. Try again shortly.");
+    }
   }
 
   async function verify(id: string, verdict: "pass" | "fail") {

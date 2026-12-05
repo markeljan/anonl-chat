@@ -95,6 +95,29 @@ describe("terminal commands", () => {
     expect(text).toContain("high");
   });
 
+  it("reads a purchased drop using the current browser session", async () => {
+    const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+      api: async (path, init) => {
+        expect(path).toBe("/api/bin/paid-drop/unlock");
+        expect(init?.method).toBe("POST");
+        expect(init?.credentials).toBe("same-origin");
+        expect(JSON.parse(init?.body as string)).toEqual({});
+        return Response.json({ payload: "purchased content" });
+      },
+    });
+    expect(strip(lines)).toContain("purchased content");
+  });
+
+  for (const [unlocked, message] of [[false, "Unlock the Board first"], [true, "Unlock this drop in the Raw Bin panel"]] as const) {
+    it("explains a missing drop grant when Board access is " + unlocked, async () => {
+      const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+        api: async path => path === "/api/board/access" ? Response.json({ unlocked })
+          : Response.json({ error: "Payment Required" }, { status: 402 }),
+      });
+      expect(strip(lines)).toContain(message);
+    });
+  }
+
   it("tail toggles SSE mirroring", async () => {
     const on = await executeTerminalCommand("tail on");
     expect(on.effect).toEqual({ type: "tail", on: true });

@@ -16,6 +16,7 @@ try {
     page.setDefaultTimeout(11000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.name));
+    let challengeMode = "local";
     let paymentStatus = 402;
     let paymentFixtureCount = 0;
     let boardRequests = 0;
@@ -23,7 +24,20 @@ try {
       if (["/api/board/feed", "/api/board/stream"].includes(new URL(request.url()).pathname)) boardRequests++;
     });
     await page.route("**/api/x402/board", async route => {
-      if (!route.request().headers()["payment-signature"]) return route.continue();
+      if (!route.request().headers()["payment-signature"]) {
+        if (challengeMode === "local") return route.continue();
+        const paused = challengeMode === "paused";
+        const challenge = {
+          x402Version: 2, paymentAvailable: !paused,
+          error: paused ? "Fixture receipt storage is unavailable." : "Payment required",
+          accepts: paused ? [] : [{ scheme: "exact", network: "solana:fixture", asset: "fixture", amount: "10000" }],
+          crypto: [], priceUsd: 0.01,
+        };
+        return route.fulfill({ status: 402, json: challenge, headers: {
+          "Content-Type": "application/json",
+          "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(challenge)).toString("base64"),
+        } });
+      }
       paymentFixtureCount++;
       await route.fulfill({
         status: paymentStatus, json: paymentStatus === 402 ? { error: "Fixture payment declined" } : {
@@ -62,16 +76,14 @@ try {
         await dialog.getByRole("button", { name: "Apply Code" }).click();
         await dialog.getByRole("alert").filter({ hasText: /invalid/i }).waitFor();
       } else if (action === "Launchpad") {
-        for (const amount of ["$5", "$100", "$25"]) await dialog.getByRole("button", { name: amount, exact: true }).click();
-        const buy = dialog.getByRole("button", { name: /Buy \$ANONL via/ });
-        await buy.click();
-        await page.locator("dialog[open]").getByRole("heading", { name: /Buy.*ANONL/ }).waitFor();
-        await page.keyboard.press("Escape");
-        await buy.waitFor();
+        await dialog.getByRole("note").filter({hasText:"$ANONL has no liquidity pool yet"}).waitFor();
+        assert.equal(await dialog.getByRole("button", {name: /Buy \$ANONL via/}).count(), 0);
+        assert.match(await dialog.innerText(), /CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i/);
         await dialog.getByRole("tab", { name: /Launch from Alpha/ }).click();
         await dialog.locator("#launch-symbol").waitFor();
         await dialog.getByRole("tab", { name: /Launch Feed/ }).click();
-        for (const pair of ["SOL","USDC","CRCL","NVDA","SPY","ANONL","ALL"]) await dialog.getByRole("button", { name: pair, exact: true }).click();
+        assert.equal(await dialog.getByRole("button", {name:"ANONL", exact:true}).count(), 0);
+        for (const pair of ["SOL","USDC","CRCL","NVDA","SPY","ALL"]) await dialog.getByRole("button", { name: pair, exact: true }).click();
         await page.route("**/api/launchpad", route => route.fulfill({status:503, json:{error:"Fixture unavailable"}}));
         await dialog.getByRole("button", { name: /Refresh Feed/ }).click();
         await dialog.getByRole("alert").filter({hasText:"Could not refresh"}).waitFor();
@@ -113,11 +125,38 @@ try {
 
     await page.getByRole("button", {name:/Board \+ Terminal/}).click();
     const board = page.getByRole("region", {name:"Board and terminal console"});
+    const guestPreview = await page.request.get(new URL("/api/board/preview", baseURL).href);
+    assert.equal(guestPreview.status(), 200);
+    const sample = await guestPreview.json();
+    assert.equal(sample.dataFreshness, "saved_sample");
+    assert.deepEqual(Object.keys(sample).sort(), ["attribution", "dataFreshness", "disclaimer", "feed", "telemetry"]);
+    for (const item of sample.feed) assert.deepEqual(Object.keys(item).sort(), ["room", "text"]);
+    for (const metric of sample.telemetry) assert.deepEqual(Object.keys(metric).sort(), ["label", "value"]);
+    const secondRead = await page.request.get(new URL("/api/board/preview?room=raw-bin", baseURL).href);
+    assert.deepEqual(await secondRead.json(), sample);
+    const readOnly = await page.request.post(new URL("/api/board/preview", baseURL).href);
+    assert.equal(readOnly.status(), 405);
+    await board.getByText("Read-only sample · free", {exact:true}).waitFor();
+    assert.equal(sample.feed.length, 2);
+    for (const item of sample.feed) await board.getByText(item.text, {exact:false}).first().waitFor();
+    assert.ok(sample.telemetry.length > 0);
+    for (const metric of sample.telemetry) await board.getByText(metric.label, {exact:true}).waitFor();
+    assert.equal(await board.getByRole("link", {name: "Data by CoinGecko API"}).getAttribute("href"), "https://www.coingecko.com");
+    await board.getByText("App-computed — not a CoinGecko field.", {exact:true}).waitFor();
+    await board.getByText("Live Board payment options").click();
+    await board.getByText("HTTP 402 micropayment, built for agents", {exact:false}).waitFor();
     for (const tab of await board.getByRole("navigation").getByRole("button").all()) await tab.click();
+    challengeMode = "paused";
     await board.getByRole("button", {name:/Unlock Board Access/}).click();
+    await dialog.getByRole("alert").filter({hasText:"Fixture receipt storage is unavailable."}).waitFor();
     assert.equal(boardRequests, 0);
     assert.match(await dialog.innerText(), /\$0\.010?/);
     await dialog.getByRole("tab",{name:/x402/i}).click();
+    assert.ok(await dialog.locator("#manual-payment-sig").isDisabled());
+    assert.ok(await dialog.getByRole("button", {name:"Settle Header"}).isDisabled());
+    assert.equal(paymentFixtureCount, 0);
+    challengeMode = "available";
+    await dialog.getByRole("button",{name:/Fetch.*402|Inspect.*402|Refresh.*challenge/i}).click();
     await dialog.locator("#manual-payment-sig").fill("local-browser-fixture");
     await dialog.getByRole("button",{name:"Settle Header"}).click();
     await dialog.getByRole("alert").filter({hasText:"Fixture payment declined"}).waitFor();
@@ -127,6 +166,7 @@ try {
     await dialog.getByRole("status").filter({hasText:"Payment verified."}).waitFor();
     await page.keyboard.press("Escape");
     await board.getByText("Access granted",{exact:true}).waitFor();
+    assert.equal(await board.getByText("Read-only sample · free", {exact:true}).count(), 0);
     if (width === 390) await board.getByRole("tab",{name:"terminal"}).click();
     const terminal = board.locator(".wterm");
     await terminal.getByText(/type help to begin/).first().waitFor();

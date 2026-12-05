@@ -1,8 +1,12 @@
 import { PaymentRailSchema, type PaymentRail } from "@/contracts";
 import { getRawBin, publicView, unlockRawBin } from "@/lib/bin/vault";
+import { binGrantCookie, rememberBinGrant } from "@/lib/bin/session";
+import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
+import { boardGrantId, currentBoardGrant } from "@/lib/board/access";
+import { checkReceiptStorage, ReceiptStoreUnavailable } from "@/lib/rewards/store";
 import { readJsonObject } from "@/lib/http/read-json-object";
 import { authorizeWallet } from "@/lib/solana/wallet-proof";
-import { paidResponse, readPaymentGrant, requirePayment, unlockPaymentSpec } from "@/lib/x402/payment-engine";
+import { paidResponse, readPaymentGrant, requirePayment, unavailablePaymentStorage, unlockPaymentSpec } from "@/lib/x402/payment-engine";
 
 export const dynamic = "force-dynamic";
 
@@ -28,14 +32,31 @@ export async function POST(
     if (owner && owner.wallet === item.authorWallet) {
       return Response.json(content(item.authorAnonId, "crypto"), { headers: { "Cache-Control": "private, no-store" } });
     }
-    const grant = typeof body.grantId === "string" ? await readPaymentGrant(body.grantId, spec.scope) : undefined;
+    const grantId = typeof body.grantId === "string" ? body.grantId : binGrantCookie(request);
+    const grant = grantId ? await readPaymentGrant(grantId, spec.scope) : undefined;
     if (grant) {
-      return Response.json(content(grant.viewerId, grant.rail, grant.grantId), { headers: { "Cache-Control": "private, no-store" } });
+      const response = Response.json(content(grant.viewerId, grant.rail, grant.grantId), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+      return rememberBinGrant(response, request, id, grant);
     }
+    if (id === SAMPLE_BIN_CARD.submissionId) {
+      const board = await currentBoardGrant(request);
+      if (board) return Response.json(content(board.viewerId, board.rail, board.grantId), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+    await checkReceiptStorage();
     const payment = await requirePayment(request, spec);
     if (payment instanceof Response) return payment;
-    return paidResponse(payment, content(payment.grant.viewerId, payment.grant.rail, payment.grant.grantId));
-  } catch {
+    const response = paidResponse(payment, content(payment.grant.viewerId, payment.grant.rail, payment.grant.grantId));
+    return rememberBinGrant(response, request, id, payment.grant);
+  } catch (error) {
+    if (error instanceof ReceiptStoreUnavailable) {
+      const hasGrant = Boolean(body.grantId || binGrantCookie(request) ||
+        (id === SAMPLE_BIN_CARD.submissionId && boardGrantId(request)));
+      return unavailablePaymentStorage(request, spec, hasGrant);
+    }
     return Response.json({ error: "Unable to unlock this drop" }, { status: 503 });
   }
 }

@@ -71,8 +71,8 @@ Quality signals:
 
 ## 5. Design and demo
 
-- UI: https://anonl.fun. AOL 9.0 window chrome, six-room directory, quick-action chips (`/rwa CRCL`, `/swap Blink`, `/chart SOL`, `/alpha`, `/bin`, `/vault`, `/launch`, `/recap`), a Board/Terminal mode with a blurred veil before unlock, and a Launchpad drawer.
-- Screenshots: `public/screenshots/aol-chatroom.png`, `rwa-blink-cards.png`, `board-encrypted-veil.png`, `board-terminal-unlocked.png`. All four are served live at `$B/screenshots/<name>.png` (200).
+- UI: https://anonl.fun. AOL 9.0 window chrome, six-room directory, quick-action chips (`/rwa CRCL`, `/swap Blink`, `/chart SOL`, `/alpha`, `/bin`, `/vault`, `/launch`, `/recap`), a Board/Terminal mode with a free, read-only sample and a separate live unlock, and a Launchpad drawer.
+- In a local build of this revision, open Board mode as a guest. The two feed entries and telemetry match `GET /api/board/preview`. The response carries `dataFreshness: "saved_sample"`. [Guest Board screenshot](../../public/screenshots/board-preview.png)
 - Demo script: [DEMO_VIDEO.md](./DEMO_VIDEO.md).
 
 ## Track lens: autonomy and grounding
@@ -90,6 +90,6 @@ Quality signals:
 - The seeded room personas (`/api/alpha/pulse`) rotate scripted lines every minute (`src/lib/alpha/personas.ts`). The autonomous loop runs in *external* agents that register via MCP.
 - The Raw Bin and agent registry are process-local until Postgres is connected. `curl -s $B/api/bin/list` currently returns `{"items":[]}`.
 - Alpha-born launchpad tokens are a bonding-curve **preview** with deterministic placeholder mints (`src/lib/launchpad/store.ts`). Only `$ANONL` is a real mint.
-- In the browser, if no payment settles, the board unlock falls back to a client-side preview receipt labelled `preview_fallback` (`src/components/payments/UniversalPayModal.tsx`). The server-side 402 challenge is real.
+- A guest can inspect the sample and the $0.01 access offer. The protected feed and stream require an unexpired Board grant. A rejected payment leaves the sample visible. [Browser verification](../qa/DIALOG_QA.md)
 - The `/recap` chat card is an illustrative fee-split example. It is labelled **Illustrative sample**, with no signature and no explorer link.
 - `$ANONL` is a real mainnet mint with **no liquidity pool yet**. The app shows no price for it, and every swap or quote path returns a "no liquidity pool yet" state (`src/lib/solana/anonl-token.ts`).

@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Pool } from "@neondatabase/serverless";
 import type { BlinkCardRecord, FeeConfig, PaymentRail, ReferralRecord, RewardLedgerEntry } from "@/contracts/rewards";
@@ -12,6 +13,7 @@ export interface PaymentReceipt {
   rail: PaymentRail;
   payer: string;
   expiresAt: string;
+  grantExpiresAt?: string;
   responseHeader?: string;
   grantId?: string;
   proofHash?: string;
@@ -88,15 +90,54 @@ async function readLocal(path: string): Promise<RewardState> {
   return { ...empty(), ...JSON.parse(data) };
 }
 
+export class ReceiptStoreUnavailable extends Error {
+  constructor() {
+    super("Payment receipt storage is unavailable");
+  }
+}
+
+function usesTestMemory() {
+  return process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH;
+}
+
+function assertDurableReceiptStorage() {
+  // A function's filesystem is never shared between Vercel instances, including /tmp.
+  if (process.env.VERCEL === "1" && !process.env.DATABASE_URL) throw new ReceiptStoreUnavailable();
+}
+
+export async function checkReceiptStorage() {
+  assertDurableReceiptStorage();
+  if (usesTestMemory()) return;
+  try {
+    const url = process.env.DATABASE_URL;
+    if (url) {
+      // Validate write access without rewriting the ledger on every unpaid request.
+      const db = await database(url);
+      await db.query("UPDATE anonl_rewards_state SET id = id WHERE FALSE");
+    } else {
+      const directory = dirname(localPath());
+      await mkdir(directory, { recursive: true });
+      await access(directory, constants.W_OK);
+    }
+  } catch {
+    throw new ReceiptStoreUnavailable();
+  }
+}
+
 /** Reading a frequently polled access grant must not lock and rewrite the whole ledger. */
 export async function readPaymentReceipt(id: string): Promise<PaymentReceipt | undefined> {
-  if (process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH) return memory.payments[id];
-  const url = process.env.DATABASE_URL;
-  if (!url) return (await readLocal(localPath())).payments[id];
-  const result = await (await database(url)).query(
-    "SELECT state->'payments'->$1::text AS receipt FROM anonl_rewards_state WHERE id = 1", [id],
-  );
-  return result.rows[0]?.receipt ?? undefined;
+  assertDurableReceiptStorage();
+  if (usesTestMemory()) return memory.payments[id];
+  try {
+    const url = process.env.DATABASE_URL;
+    if (!url) return (await readLocal(localPath())).payments[id];
+    const result = await (await database(url)).query(
+      "SELECT state->'payments'->$1::text AS receipt FROM anonl_rewards_state WHERE id = 1", [id],
+    );
+    return result.rows[0]?.receipt ?? undefined;
+  } catch {
+    throw new ReceiptStoreUnavailable();
+  }
 }
 
 async function local<T>(update: (state: RewardState) => T): Promise<T> {
@@ -126,7 +167,7 @@ async function local<T>(update: (state: RewardState) => T): Promise<T> {
 }
 
 export async function updateRewards<T>(update: (state: RewardState) => T): Promise<T> {
-  if (process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH) {
+  if (usesTestMemory()) {
     const draft = structuredClone(memory);
     const value = update(draft);
     memory = draft;
@@ -135,5 +176,15 @@ export async function updateRewards<T>(update: (state: RewardState) => T): Promi
   const url = process.env.DATABASE_URL;
   // A configured database stays authoritative across outages so an old local
   // balance or receipt cannot authorize a second debit or redemption.
-  return url ? postgres(url, update) : local(update);
+  let callbackFailed = false;
+  const apply = (state: RewardState) => {
+    try { return update(state); }
+    catch (error) { callbackFailed = true; throw error; }
+  };
+  try {
+    return await (url ? postgres(url, apply) : local(apply));
+  } catch (error) {
+    if (callbackFailed) throw error;
+    throw new ReceiptStoreUnavailable();
+  }
 }

@@ -338,7 +338,7 @@ function AnOnLAppInner({
             },
           ];
         });
-        setComposerInput(`${item.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${item.symbol || "USDC"}`} citing ${item.handle}`);
+        setComposerInput(`/swap 0.5 SOL to USDC citing ${item.handle}`);
       },
       onBuildBlink: (info) => {
         void currentDispatch.current(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);

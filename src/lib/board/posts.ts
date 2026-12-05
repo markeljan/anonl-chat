@@ -184,10 +184,10 @@ export interface NewBoardPost {
   binId?: string;
 }
 
-export function addBoardPost(input: NewBoardPost): BoardPostRecord {
+export function addBoardPost(input: NewBoardPost, paidPostId?: string): BoardPostRecord {
   postSeq += 1;
   const record: BoardPostRecord = {
-    id: `post_${Date.now().toString(36)}_${postSeq.toString(36)}`,
+    id: paidPostId ?? `post_${Date.now().toString(36)}_${postSeq.toString(36)}`,
     channel: input.channel,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
@@ -219,6 +219,13 @@ export function addBoardPost(input: NewBoardPost): BoardPostRecord {
     },
   });
   return record;
+}
+
+/** Paid retries share the feed's existing record. The opaque post ID does not expose its grant. */
+export function publishPaidPost(input: NewBoardPost, paidPostId: string) {
+  const existing = getBoardPost(paidPostId);
+  if (existing) return { post: existing, created: false };
+  return { post: addBoardPost(input, paidPostId), created: true };
 }
 
 export function flagBoardPost(id: string, reporterAnonId?: string): BoardPostRecord | null {

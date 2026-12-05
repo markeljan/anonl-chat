@@ -89,6 +89,7 @@ export interface X402ChallengePreview {
   x402Version: number;
   source: "live_402" | "preview_sample";
   priceUsd?: number;
+  paymentAvailable?: boolean;
   crypto?: Array<{asset: string; amount: string; decimals: number; payTo: string; memo: string}>;
   walletProofScope?: string;
   rawHeader: string;
@@ -288,6 +289,10 @@ export function UniversalPayModal({
             status: 402, x402Version: 2, source: "live_402", rawHeader: headerVal,
             endpoint: effectiveEndpoint, accepts: decoded.accepts, priceUsd: details.priceUsd,
             crypto: details.crypto, walletProofScope: details.credits?.walletProofScope,
+            paymentAvailable: details.paymentAvailable,
+            errorNote: details.paymentAvailable === false
+              ? (typeof details.error === "string" ? details.error : "Payments are temporarily unavailable.")
+              : undefined,
           };
         }
       }
@@ -330,6 +335,8 @@ export function UniversalPayModal({
     };
   }, [open, challenge, fetchX402Challenge, setChallenge]);
 
+  const paymentsPaused = challenge?.paymentAvailable === false;
+  const x402Available = !paymentsPaused && challenge?.source === "live_402" && challenge.accepts.length > 0;
   const chargeUsd = challenge?.priceUsd ?? (swap ? null : effectiveAmountUsd);
   const cryptoOffer = challenge?.crypto?.find(offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT);
   const cryptoQuote = useMemo(() => {
@@ -372,7 +379,7 @@ export function UniversalPayModal({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      if (previewOnly || challenge?.source !== "live_402" || chargeUsd === null) throw new Error("A live quote is required.");
+      if (paymentsPaused || previewOnly || challenge?.source !== "live_402" || chargeUsd === null || (rail === "x402" && !x402Available)) throw new Error("A live quote is required.");
       const headers: Record<string, string> = { "Content-Type": "application/json", "x-payment-rail": rail };
       if (rail === "x402") {
         const signature = useManualHeader ? manualPaymentSignature.trim() :
@@ -467,6 +474,7 @@ export function UniversalPayModal({
           </div>
         </div>
 
+        {paymentsPaused && <p role="alert" className="text-sm text-amber-200">{challenge?.errorNote}</p>}
         {previewOnly && <p className="text-sm text-amber-200">Saved sample · payment preview only.</p>}
         {swap && !previewOnly && <p className="text-xs text-zinc-300">
           Swap preparation fee: {chargeUsd === null ? "connect a wallet for a live quote" : `$${chargeUsd.toFixed(4)}`}
@@ -641,7 +649,7 @@ export function UniversalPayModal({
               </label>}
               <button
                 type="button"
-                disabled={submitting || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()}
+                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()}
                 onClick={() => void submitPayment("crypto")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
               >
@@ -697,7 +705,7 @@ export function UniversalPayModal({
                     </span>
                   </div>
 
-                  {challenge.errorNote ? (
+                  {challenge.errorNote && !paymentsPaused ? (
                     <p className="text-[11px] text-zinc-400">
                       {challenge.errorNote}
                     </p>
@@ -766,7 +774,7 @@ export function UniversalPayModal({
 
               <button
                 type="button"
-                disabled={submitting || previewOnly || !onSignX402 || !challenge?.accepts.length}
+                disabled={submitting || previewOnly || !onSignX402 || !x402Available}
                 onClick={() => void submitPayment("x402")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:opacity-60"
               >
@@ -787,6 +795,7 @@ export function UniversalPayModal({
                   <textarea
                     id="manual-payment-sig"
                     name="paymentSignature"
+                    disabled={paymentsPaused}
                     rows={2}
                     value={manualPaymentSignature}
                     onChange={(e) => setManualPaymentSignature(e.target.value)}
@@ -795,7 +804,7 @@ export function UniversalPayModal({
                   />
                   <button
                     type="button"
-                    disabled={submitting || previewOnly || challenge?.source !== "live_402" || !manualPaymentSignature.trim()}
+                    disabled={submitting || previewOnly || !x402Available || !manualPaymentSignature.trim()}
                     onClick={() => void submitPayment("x402", true)}
                     className="self-end rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
                   >
@@ -881,7 +890,7 @@ export function UniversalPayModal({
 
               <button
                 type="button"
-                disabled={submitting || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd}
+                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd}
                 onClick={() => void submitPayment("anonl_credits")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
               >

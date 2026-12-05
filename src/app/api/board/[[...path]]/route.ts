@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { paidResponse, requirePayment } from "@/lib/x402/payment-engine";
-import { currentBoardGrant, requireBoardGrant } from "@/lib/board/access";
+import { boardStorageUnavailable, currentBoardGrant, requireBoardGrant } from "@/lib/board/access";
+import { ReceiptStoreUnavailable } from "@/lib/rewards/store";
 import { readJsonObject } from "@/lib/http/read-json-object";
 import { getBoardTeam, checkPostGate, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
-import { addBoardPost, BOARD_CHANNELS, flagBoardPost, listBoardPosts } from "@/lib/board/posts";
+import { addBoardPost, BOARD_CHANNELS, flagBoardPost, listBoardPosts, publishPaidPost } from "@/lib/board/posts";
 
 export const dynamic = "force-dynamic";
-
-const paidPosts = new Map<string, ReturnType<typeof addBoardPost>>();
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status });
@@ -26,7 +25,8 @@ async function handleCustom(
       return Response.json({ unlocked: Boolean(grant), expiresAt: grant?.expiresAt }, {
         headers: { "Cache-Control": "private, no-store" },
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof ReceiptStoreUnavailable) return boardStorageUnavailable(request);
       return json({ error: "Board access service unavailable" }, 503);
     }
   }
@@ -88,12 +88,9 @@ async function handleCustom(
       try {
         const payment = await requirePayment(request, { scope, usd: gate.feeUsd, description: "Board posting fee" });
         if (payment instanceof Response) return payment;
-        const { grantId } = payment.grant;
-        const prior = paidPosts.get(grantId);
-        if (prior) return paidResponse(payment, { post: prior, gate });
-        const post = addBoardPost(postInput);
-        paidPosts.set(grantId, post);
-        recordPostForGate(authorAnonId);
+        const paidPostId = "post_paid_" + createHash("sha256").update(payment.grant.grantId).digest("hex");
+        const { post, created } = publishPaidPost(postInput, paidPostId);
+        if (created) recordPostForGate(authorAnonId);
         return paidResponse(payment, { post, gate });
       } catch {
         return json({ error: "Payment service unavailable" }, 503);
@@ -128,7 +125,19 @@ async function route(
   const custom = await handleCustom(request, path);
   if (custom) return custom;
   const { team } = await getBoardTeam();
-  return team.fetch(request);
+  const response = await team.fetch(request);
+  if (request.method === "GET" && path.length === 0 && response.status === 500) {
+    // A self-hosted production board cannot derive its OIDC audience from Host.
+    // Its discovery page can report setup status without enabling SDK authentication.
+    const details = await response.clone().json().catch(() => null);
+    if (details?.error?.code === "no_board_url") {
+      return Response.json({
+        configured: false, url: null, audience: null, reason: "no_board_url",
+        message: "Board protocol discovery requires a configured public board URL.",
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+  }
+  return response;
 }
 
 export const GET = route;

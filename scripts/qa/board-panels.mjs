@@ -59,6 +59,12 @@ try {
       assert.match(await dialog.getByRole("tab", { selected: true }).innerText(), tab);
       await page.keyboard.press("Escape");
     }
+    await page.route("**/api/bin/bin-sample-orderflow/unlock", route => route.fulfill({
+      json: { payload: "Included sample from the Board grant" },
+    }));
+    await item.getByRole("button", { name: "x402 micropayment", exact: true }).click();
+    await item.getByText("Included sample from the Board grant").waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
     seconds = 1;
     await page.reload();
     await page.getByText("Access granted", { exact: true }).waitFor();

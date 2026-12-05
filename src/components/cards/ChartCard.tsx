@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
+import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import { isSampleChart } from "@/lib/ai/sample-labels";
 import {
   CardShell,
@@ -181,7 +182,7 @@ export function ChartCard({
         <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
           <span>L: {formatUsd(minPrice)}</span>
           <span>H: {formatUsd(maxPrice)}</span>
-          {onBuildBlink && chartState.solanaMint ? (
+          {onBuildBlink && chartState.solanaMint && SWAP_ASSETS[chartState.symbol]?.mint === chartState.solanaMint ? (
             <button
               type="button"
               onClick={() =>

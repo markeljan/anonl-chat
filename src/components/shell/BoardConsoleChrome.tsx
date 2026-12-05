@@ -87,7 +87,7 @@ export function BoardConsoleChrome({
         </h1>
         <span className="board-access" data-state={unlocked ? "granted" : "locked"}>
           {unlocked ? <LockOpen size={12} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
-          {unlocked ? "Access granted" : "Encrypted"}
+          {unlocked ? "Access granted" : "Sample preview · live locked"}
         </span>
       </div>
 

@@ -141,18 +141,22 @@ try {
       await chart.getByRole("tab",{name:timeframe,exact:true}).click();
       await chart.locator('[role="tab"][aria-selected="true"]').filter({hasText:timeframe}).waitFor();
     }
-    await page.route("**/api/coingecko/chart?**", route => route.fulfill({status:503,json:{error:"temporarily unavailable"}}));
+    await page.route("**/api/chart?**", route => route.fulfill({status:503,json:{error:"temporarily unavailable"}}));
     await chart.getByRole("tab",{name:"24h"}).click();
-    await chart.getByText("Could not load the 24h chart. Try again.").waitFor();
+    await chart.getByText("Could not load 24h data. Still showing 7d.").waitFor();
     await chart.getByRole("tab",{name:"7d",selected:true}).waitFor();
-    await page.unroute("**/api/coingecko/chart?**");
+    await page.unroute("**/api/chart?**");
     await attribution(chart);
     const fromChart = await command("", () => button(chart, "Swap Blink").click());
     await fromChart.getByLabel("Pay (USDC)").waitFor();
     const news = await command("/alpha");
     await attribution(news);
     await button(news,"Cite as Alpha & Build Blink").click();
-    assert.match(await composer.inputValue(), /citing/);
+    assert.match(await composer.inputValue(), /^\/swap 0\.5 SOL to USDC citing /);
+    const citedBlink = await command("", () => composer.press("Enter"));
+    await citedBlink.getByText("Cited Alpha Contributors (1)", {exact:true}).waitFor();
+    assert.equal(await button(citedBlink, "Swap via Privy / 3-Way Pay").isEnabled(),true);
+    assert.equal((await page.request.get(await copy(citedBlink, "Copy Blink URL"))).status(),200);
     await button(page,"Clear").click();
     await command("/bin");
     const vault = await command("/vault");
@@ -185,7 +189,8 @@ try {
     const preview = await command("", () => composer.press("Enter"));
     await preview.getByRole("heading",{name:/SOL -> UNLISTED/}).waitFor();
     assert.equal(await button(preview,"Copy Blink URL").count(),0);
-    assert.equal(await button(preview,"Swap via Privy / 3-Way Pay").isEnabled(),false);
+    await preview.getByText("Preview only · No route available for SOL to UNLISTED.").waitFor();
+    assert.equal(await button(preview,"Swap via Privy / 3-Way Pay").count(),0);
     const sample = await command("/recap");
     await verifyRecap(sample);
     // The entered amount survives rendering later messages in the same room.

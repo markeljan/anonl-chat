@@ -1,6 +1,6 @@
 # Local API sweep
 
-All 27 route files under `src/app/api` received HTTP requests against the keyless Next.js dev server. The 69-request matrix below returned no 500s. The sweep checked response content types, parsed JSON bodies and decoded x402 headers. Extra lifecycle checks against both the development server and a local production build (`next start`) followed a synthetic Raw Bin drop across independently served HTTP routes. Each returned 201 on submission, included the new ID in the public list and challenged both unlock URLs for the specified $0.15. The production build also returned private, no-store responses for guest Board access, feed, stream and both unlock challenges.
+The final local production build passed 75 HTTP requests across all 29 route files, with zero 5xx responses. This includes the public Board preview, canonical chart route and keyless production discovery. The original 27 route files under `src/app/api` received HTTP requests against the keyless Next.js dev server. The 69-request matrix below returned no 500s. The sweep checked response content types, parsed JSON bodies and decoded x402 headers. Extra lifecycle checks against both the development server and a local production build (`next start`) followed a synthetic Raw Bin drop across independently served HTTP routes. Each returned 201 on submission, included the new ID in the public list and challenged both unlock URLs for the specified $0.15. The production build also returned private, no-store responses for guest Board access, feed, stream and both unlock challenges.
 
 ## Request matrix
 
@@ -20,10 +20,12 @@ Paths are relative to `/api`. Successful paid reads used an expiring fixture rec
 | bin/[id]/unlock | POST missing item 404, unpaid sample 402. Newly submitted drop quoted its specified $0.15. |
 | bin/[id]/verify | Invalid verdict 400. Valid verdict for missing item 404. |
 | board/[[...path]] | GET discovery 200, channels without Board protocol credentials 401, guest access status 200, guest feed 402. Incomplete post and flag requests 400. |
+| board/preview | Guest GET 200 with a fixed public sample of two feed entries, two telemetry counts and `dataFreshness: "saved_sample"`. Guest POST returned 405. |
 | board/stream | Guest GET 402. Handler test with short-lived grant received SSE health and closed at expiry. |
 | cg-live/[...path] | RWA live-trades GET 200, unknown path 404 JSON. |
+| chart | GET SOL seven-day chart 200 with the picker’s coin ID, symbol and timeframe. Invalid or duplicate query keys 400, oversized query 414, unsupported method 405. Shares the market-data rate limit. |
 | chat | User text POST 200 SSE. Empty object 400 JSON. |
-| coingecko/[...path] | GET Solana trending and SOL seven-day chart 200. Unknown path 404 JSON. |
+| coingecko/[...path] | GET Solana trending 200. Unknown paths, including the retired chart alias, return 404 JSON. |
 | confidential | Missing wallet GET 400. Invalid plan POST 400. |
 | feeds/unified | GET 200 with feed, source-health and launch data. |
 | launchpad | GET listings and SOL quote preview 200. Malformed quote GET and invalid launch POST 400. |
@@ -51,3 +53,15 @@ All tested Actions responses, including error and preflight responses, supplied 
 | Low | SSE replay of zero sent an old event. A canceled reader could leave timers active and each connection started a separate sample rotation. | A zero replay starts with current health, readers share the sample timer, cancellation frees resources and sample telemetry is labeled. |
 
 The route-level regressions run with `bun test src/lib/http/api-routes.test.ts`. Platform tests use Bun's test-memory receipt store. New checks neither sign wallet requests nor contact a settlement facilitator. Local custom Board posts, moderation and Raw Bin items use process memory. Shared persistence across deployment instances and authenticated moderator identities are follow-ups.
+
+## Board receipt persistence and expiry
+
+A newly purchased Board grant lasts 24 hours from issuance, including across midnight UTC. Direct payment proof freshness remains 10 minutes. Sponsored credits still reset at midnight, and their proof retry window retains the earlier of midnight and ten minutes. Previously issued grants keep their recorded expiry.
+
+The production path requires a writable PostgreSQL `DATABASE_URL` shared by the app instances. QA used an isolated local PostgreSQL cluster with the app's Neon driver through a loopback WebSocket bridge. Four concurrent retries of the same fixture debit consumed $0.01 in fixture credit once. A separate handler read the resulting 24-hour grant. Stopping the database produced a retryable 409 for a payment request. The configured local fallback file remained absent. This checks the storage implementation and does not establish production database health.
+
+Local development can use the JSON ledger on a writable disk. On Vercel without a configured database, or when the ledger is unavailable, the unpaid Board and Raw Bin unlock routes return a 402 with `paymentAvailable: false` and no payment offers. Submitted proofs and existing grants receive 409 and `Retry-After` while storage is unavailable. The app restores access only after it can verify the existing receipt. Paid-post retries reuse their existing feed record by stable ID, eliminating the additional unbounded receipt-to-post map.
+
+## Keyless production discovery
+
+An additional pass against local `next start` found that `GET /api/board` returned SDK error `no_board_url` (500) while unauthenticated `GET /api/board/channels` returned 401. The SDK does not trust the incoming Host as an OIDC audience outside Vercel in production. The root GET now reports that specific unconfigured state as 200 JSON with `configured: false` and null URL and audience. Configured discovery and authenticated SDK methods continue through `team.fetch`. A keyless production subprocess test exercises both routes against the actual SDK.
