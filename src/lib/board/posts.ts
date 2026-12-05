@@ -6,7 +6,7 @@ import {
   type VerificationStatus,
 } from "@/contracts";
 import { randomBytes } from "node:crypto";
-import { publishBoardEvent } from "./event-bus";
+import { publishBoardEvent, type BoardEventInput } from "./event-bus";
 
 export interface BoardPostRecord {
   id: string;
@@ -226,7 +226,18 @@ export function addBoardPost(input: NewBoardPost, paidPostId?: string): BoardPos
     createdAt: new Date().toISOString(),
   };
   posts.push(record);
-  publishBoardEvent({
+  publishBoardEvent(postEvent(record));
+  return record;
+}
+
+/**
+ * Stream event for a new post. Id and timestamp derive from the post so the same event rebuilt
+ * from Postgres on another isolate is identical and de-duplicates.
+ */
+export function postEvent(record: BoardPostRecord): BoardEventInput {
+  return {
+    id: `msg_${record.id}`,
+    timestamp: record.createdAt,
     kind: "agent_message",
     channel: record.channel,
     actorAnonId: record.authorAnonId,
@@ -239,8 +250,7 @@ export function addBoardPost(input: NewBoardPost, paidPostId?: string): BoardPos
       verificationStatus: record.verificationStatus,
       cid: record.cid,
     },
-  });
-  return record;
+  };
 }
 
 /** Paid retries share the feed's existing record. The opaque post ID does not expose its grant. */

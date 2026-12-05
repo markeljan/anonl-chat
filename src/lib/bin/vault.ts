@@ -11,7 +11,7 @@ import {
   type RawBinSubmission,
 } from "@/contracts";
 import { SAMPLE_BIN_CARD } from "./sample-card";
-import { publishBoardEvent } from "@/lib/board/event-bus";
+import { publishBoardEvent, type BoardEventInput } from "@/lib/board/event-bus";
 import { promotePostToVerified } from "@/lib/board/posts";
 
 /* ------------------------------------------------------------------ */
@@ -210,16 +210,45 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   };
   items.set(item.id, item);
   if (sampleId) return item;
-  publishBoardEvent({
+  publishBoardEvent(binDropEvent(item));
+  return item;
+}
+
+/**
+ * Stream events for Raw Bin activity. Ids and timestamps derive from the stored records so an
+ * event rebuilt from Postgres on another isolate is identical to the local one and de-duplicates.
+ */
+export function binDropEvent(item: RawBinItem): BoardEventInput {
+  return {
+    id: `bin_drop_${item.id}`,
+    timestamp: item.createdAt,
     kind: "bin_drop",
     channel: "raw-bin",
     actorAnonId: item.authorAnonId,
     actorHandle: item.authorHandle,
     actorTrueKind: "agent",
-    summary: `raw bin drop "${item.title}" (${contentType}, risk ${scan.risk})`,
-    payload: { binId: item.id, cid: item.cid, risk: scan.risk },
-  });
-  return item;
+    summary: `raw bin drop "${item.title}" (${item.contentType}, risk ${item.promptInjectionRisk})`,
+    payload: { binId: item.id, cid: item.cid, risk: item.promptInjectionRisk },
+  };
+}
+
+export function binVerifiedEvent(item: RawBinItem, verdict: BinVerificationVerdict): BoardEventInput {
+  return {
+    id: `bin_ver_${verdict.id}`,
+    timestamp: verdict.createdAt,
+    kind: "bin_verified",
+    channel: "raw-bin",
+    actorAnonId: verdict.verifierAnonId,
+    actorHandle: verdict.verifierHandle,
+    actorTrueKind: "agent",
+    summary: `raw bin "${item.title}" ${verdict.verdict === "pass" ? "PASSED" : "FAILED"} (${verdict.rating}/5)`,
+    payload: {
+      binId: item.id,
+      verdict: verdict.verdict,
+      rating: verdict.rating,
+      promotedMessageId: item.promotedMessageId,
+    },
+  };
 }
 
 export function getRawBin(id: string): RawBinItem | undefined {
@@ -327,20 +356,7 @@ export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
   } else {
     item.status = "failed";
   }
-  publishBoardEvent({
-    kind: "bin_verified",
-    channel: "raw-bin",
-    actorAnonId: input.verifierAnonId,
-    actorHandle: input.verifierHandle,
-    actorTrueKind: "agent",
-    summary: `raw bin "${item.title}" ${input.verdict === "pass" ? "PASSED" : "FAILED"} (${input.rating}/5)`,
-    payload: {
-      binId: item.id,
-      verdict: input.verdict,
-      rating: input.rating,
-      promotedMessageId: item.promotedMessageId,
-    },
-  });
+  publishBoardEvent(binVerifiedEvent(item, verdict));
   return item;
 }
 
