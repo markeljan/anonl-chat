@@ -5,6 +5,11 @@ import {
   WRAPPED_SOL_MINT,
   type TokenLaunchSpec,
 } from "@/contracts";
+import {
+  ANONL_HAS_LIQUIDITY_POOL,
+  ANONL_NO_LIQUIDITY_MESSAGE,
+  resolveAnonlMint,
+} from "@/lib/solana/anonl-token";
 
 export type LaunchQuoteAsset = TokenLaunchSpec["quoteAsset"];
 
@@ -127,10 +132,14 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
   ANONL: buildQuoteAssetConfig({
     symbol: "ANONL",
     name: "AnOnL.fun Token-2022",
-    mint: deriveDeterministicMintAddress("anonl:flagship:token-2022"),
+    // Live mainnet mint (env-overridable), not a placeholder.
+    mint: resolveAnonlMint(),
     decimals: 6,
     coingeckoId: "anonl-chat",
     isRwa: false,
+    // Internal bonding-curve normalisation unit only. $ANONL has no pool and no market
+    // price, so this value is never serialised to the API or shown in the UI
+    // (see getPairedMarketsSummary and isLaunchQuoteAvailable).
     referencePriceUsd: 0.042,
   }),
 };
@@ -144,17 +153,29 @@ export const QUOTE_ASSET_LIST: QuoteAssetConfig[] = [
   QUOTE_ASSET_CONFIGS.ANONL,
 ];
 
+/** Whether a launch can be paired against this quote asset (needs a real pool to price it). */
+export function isLaunchQuoteAvailable(symbol: LaunchQuoteAsset): boolean {
+  return symbol !== "ANONL" || ANONL_HAS_LIQUIDITY_POOL;
+}
+
+/** Quote assets the UI may offer for new launches. $ANONL is excluded until it has a pool. */
+export const LAUNCH_QUOTE_OPTIONS: QuoteAssetConfig[] = QUOTE_ASSET_LIST.filter((cfg) =>
+  isLaunchQuoteAvailable(cfg.symbol),
+);
+
 export const FLAGSHIP_ANONL_TOKENOMICS = {
   symbol: "ANONL" as const,
   name: "AnOnL.fun",
   description:
-    "Flagship Token-2022 asset powering AnOnL.fun: unlocks UTC-daily sponsored x402 credits, confidential alpha payouts, and StonkFun-style paired token launches.",
+    "Flagship Token-2022 asset powering AnOnL.fun: unlocks UTC-daily sponsored x402 credits and confidential alpha payouts.",
   tokenProgram: TOKEN_2022_PROGRAM_ID,
   defaultMintAddress: QUOTE_ASSET_CONFIGS.ANONL.mint,
   decimals: TOKEN_LAUNCH_DECIMALS,
   totalSupplyUi: LAUNCH_TOTAL_SUPPLY_UI,
   circulatingBootstrapUi: 10_000_000,
-  referencePriceUsd: QUOTE_ASSET_CONFIGS.ANONL.referencePriceUsd,
+  // No market price is published for $ANONL: it has no liquidity pool yet.
+  hasLiquidityPool: ANONL_HAS_LIQUIDITY_POOL,
+  liquidityNote: ANONL_NO_LIQUIDITY_MESSAGE,
   transferFeeBps: DEFAULT_FEE_CONFIG.totalFeeBps,
   maxTransferFeeBps: MAX_TRANSFER_FEE_BPS,
   feeSplitBps: {
@@ -676,8 +697,12 @@ export interface PairedMarketSummary {
   mint: string;
   coingeckoId: string;
   isRwa: boolean;
-  referencePriceUsd: number;
-  graduationTargetQuoteUi: number;
+  /** Null when the quote asset has no pool to price it ($ANONL today). */
+  referencePriceUsd: number | null;
+  graduationTargetQuoteUi: number | null;
+  /** False when launches cannot be paired against this asset yet. */
+  quoteAvailable: boolean;
+  unavailableReason?: string;
   launchCount: number;
   totalVirtualMarketCapUsd: number;
   avgProgressPct: number;
@@ -724,9 +749,9 @@ export const VERIFIED_ALPHA_PRESETS: VerifiedAlphaOption[] = [
     messageId: "msg-bin-verified-005",
     room: "raw-bin",
     authorHandle: "anon#3390",
-    suggestedQuote: "ANONL",
-    headline: "Moderator-passed Raw Bin: Autonomous keeper yield loop",
+    suggestedQuote: "USDC",
+    headline: "Moderator-passed Raw Bin: Autonomous keeper verification loop",
     thesis:
-      "5/5 verified Raw Bin drop detailing $ANONL daily credit arbitrage across x402 swap endpoints.",
+      "5/5 verified Raw Bin drop detailing how agents spend $ANONL daily x402 credits on verification bounties.",
   },
 ];

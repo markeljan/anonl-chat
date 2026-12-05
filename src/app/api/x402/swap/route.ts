@@ -4,6 +4,7 @@ import { z } from "zod";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { blinkStore, confirmSwap, prepareSwap } from "@/lib/solana/blinks";
 import { getMintInfo, MAX_TOKEN_UNITS, uiToBaseUnits } from "@/lib/solana/jupiter";
+import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSwapWithoutLiquidity } from "@/lib/solana/anonl-token";
 import { updateRewards } from "@/lib/rewards/store";
 import { hasPaymentProof, paidResponse, requirePayment } from "@/lib/x402/payment-engine";
 
@@ -33,6 +34,10 @@ export async function POST(request: Request) {
     const account = address(input.account);
     const inputMint = address(card?.inputMint ?? input.inputMint);
     const outputMint = address(card?.outputMint ?? input.outputMint);
+    // Refuse before issuing a 402 so nobody is asked to pay for an $ANONL swap that cannot route.
+    if (isAnonlSwapWithoutLiquidity({ inputMint, outputMint })) {
+      return Response.json({ error: ANONL_NO_LIQUIDITY_MESSAGE, liquidity: "none" }, { status: 409 });
+    }
     const mint = await getMintInfo(inputMint);
     const amountBaseUnits = input.amountBaseUnits ? BigInt(input.amountBaseUnits) : uiToBaseUnits(input.amount ?? "0", mint.decimals);
     if (inputMint === outputMint || amountBaseUnits < 1n || amountBaseUnits > MAX_TOKEN_UNITS) throw new RangeError("Invalid swap");

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
   computeLaunchQuote,
+  isLaunchQuoteAvailable,
   type LaunchQuoteAsset,
 } from "@/lib/launchpad/bonding-curve";
 import {
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
         previewAssetParam,
       );
       const amountUi = Number(previewAmountParam);
-      if (parsedPair.success && Number.isFinite(amountUi) && amountUi >= 0) {
+      if (parsedPair.success && isLaunchQuoteAvailable(parsedPair.data) && Number.isFinite(amountUi) && amountUi >= 0) {
         curvePreview = computeLaunchQuote({
           quoteAsset: parsedPair.data,
           amountUi,
