@@ -206,6 +206,8 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     asOf: "2026-12-05T12:00:00.000Z",
     watchingSince: "2026-12-05T11:00:00.000Z",
     scansCompared: 4,
+    lastScanAt: "2026-12-05T11:40:00.000Z",
+    staleNote: null,
     status: "changes",
     events: [
       {
