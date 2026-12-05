@@ -18,6 +18,7 @@ import {
   detectChatIntent,
   normalizeRoomSlug,
   type CitedMessageInput,
+  type ParsedChatIntent,
 } from "./intent";
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
@@ -98,6 +99,12 @@ function swapSummary(card: BlinkSwapCardProps): string {
   return `${estimate.label}: ${card.suggestedAmount} ${card.inputSymbol} → ${estimate.output}. The Blink shows a ${(card.feeBps / 100).toFixed(2)}% fee split.`;
 }
 
+export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
+  return (intent.kind === "chart" || intent.kind === "swap") &&
+    (intent.coinId === "anonl" || isAnonlSymbol(intent.symbol) ||
+      isAnonlSymbol(intent.inputSymbol) || isAnonlSymbol(intent.outputSymbol));
+}
+
 export async function generateDeterministicFallback(params: {
   promptText: string;
   room?: string;
@@ -119,13 +126,7 @@ export async function generateDeterministicFallback(params: {
   const lower = params.promptText.toLowerCase();
 
   // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
-  const touchesAnonl =
-    (intent.kind === "chart" || intent.kind === "swap") &&
-    (intent.coinId === "anonl" ||
-      isAnonlSymbol(intent.symbol) ||
-      isAnonlSymbol(intent.inputSymbol) ||
-      isAnonlSymbol(intent.outputSymbol));
-  if (touchesAnonl) {
+  if (isAnonlNoLiquidityIntent(intent)) {
     const props = buildAnonlNoLiquiditySwapProps({
       inputSymbol: intent.kind === "swap" && isAnonlSymbol(intent.inputSymbol) ? "ANONL" : intent.inputSymbol || "SOL",
       outputSymbol:

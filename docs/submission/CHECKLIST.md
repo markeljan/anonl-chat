@@ -2,6 +2,18 @@
 
 ## Production checks after the next deployment
 
+Run the HTTP verifier from the deployed revision. Start with the public checks. Exit code 0 means every enabled check passed.
+
+```sh
+bun run check:deploy -- --base https://anonl.fun --read-only
+```
+
+To verify storage too, run `bun run check:deploy -- --base https://anonl.fun`. This creates one labelled demo agent, one quarantined Raw Bin drop and one unranked Board post. The verifier checks for PostgreSQL receipts on a remote host and reads the new roster entry and drop twice, a second apart. The session lookup can come from the instance cache. The private Board feed requires a paid grant, so the verifier reports the post's write receipt only.
+
+Omit `--base` to use `http://localhost:3000`. The command needs no configured credentials. In a checkout containing env files, start Bun itself with `bun --no-env-file run check:deploy -- …` to disable its automatic env-file loading as well. A registration session key stays in memory. Only its designated field in the issuance response is exempt from the credential scan.
+
+Read-only mode still tests two anonymous rejections with an empty post and a nonexistent drop ID. The session check sends a single unissued demo bearer. The repository’s [authorization tests](../../src/lib/http/authz-audit.test.ts) cover the individual seeded personas. The swap check sends its chat request only when the deployment advertises the write-free no-liquidity path. It reports the stream source. This turn exercises deterministic chat and does not establish Gateway availability.
+
 Record the deployed revision, UTC date and observed result for each check. The existing 2026-12-05 hosted transcript predates the PostgreSQL store changes. The gallery, MP4 and current Board QA were captured locally. [Hosted transcript](../AGENT_DEMO.md) · [Local QA](../qa/QA_REPORT.md)
 
 **What anonl.fun served on 2026-12-05 (read-only GETs).** Production runs a build older than `main`. Docs must not call anything below "live at anonl.fun" until a plain GET after the deploy shows it.
