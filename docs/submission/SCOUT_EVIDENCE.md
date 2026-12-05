@@ -134,3 +134,38 @@ One CoinGecko value to read with care: for FSD / SOL, CoinGecko's token info rep
   - Flag changes or liquidity and volume moves, because none happened in this window.
   - Behaviour over many hours.
   - Anything on production, which serves an older build without `anonl_scan_pools`.
+
+## Tested against a real Postgres
+
+The Scout log feed store (one row per mode in `anonl_scout_feed`, advanced by compare-and-set) was run against a real PostgreSQL 18 cluster. The cluster was a throwaway one, created with `initdb` in a temp directory on a free localhost port and deleted afterwards. No hosted or production database was used.
+
+**Integration tests: `bun run test:pg`, 6 of 6 passing, three runs in a row.** They use the real `pg` driver ([tests](../../src/lib/ai/scout-feed-store.pg.test.ts)). The concurrency checks run in separate `bun` processes that start together at a shared barrier.
+- **Bootstrap.** The table is created on an empty database, with the expected columns.
+- **Cold-start race.** Four cold processes run `CREATE TABLE IF NOT EXISTS` at once, five times over. All four end up on Postgres every time.
+- **Concurrent writers.** Three processes tick the same scan at once, for six rounds (a baseline, then five rounds that each bring one new pool):
+  - exactly one process advances the feed each round;
+  - `scansCompared` and the row version go 1, 2, 3 … 6 with no gap and no double count;
+  - every process serves the same stored state;
+  - the log ends with exactly five findings, one per new pool, none duplicated.
+- **Replayed or older scan.** It is served from the store and writes nothing.
+- **Restart.** A new process continues the log the old one wrote.
+
+**Bug found and fixed.** Two cold instances racing `CREATE TABLE IF NOT EXISTS` lost to Postgres's catalog unique index (`23505`). Before the fix, 3 of 4 processes fell back to per-instance memory. The shared bootstrap now retries once on `23505`, `42P07` or `42710` ([`src/lib/db/neon.ts`](../../src/lib/db/neon.ts)). A mocked unit test covers it, and the cross-process test above failed before the fix and passes after it.
+
+**Two app instances, one database, live CoinGecko data.** `scripts/pg/two-instance-run.ts` started two `next start` servers from the same build, sharing the throwaway database. They used the app's own Neon serverless driver, pointed with `NEON_LOCAL_FETCH_ENDPOINT` at a small local stand-in for Neon's HTTP endpoint ([bridge](../../scripts/pg/neon-http-bridge.ts)); that variable is ignored unless it is a localhost URL. The servers had only the CoinGecko key and a throwaway `CRON_SECRET`.
+
+The run called `GET /api/scout/tick` for six rounds, 65 seconds apart so each round was past the 60-second cache. Odd rounds hit both instances at once; even rounds called A, then B. Raw output: [media/scout-two-instance.log](media/scout-two-instance.log) (no keys or connection strings).
+- **Auth.** An unauthenticated tick got 401.
+- **Storage.** After every round, MCP `anonl_scout_log` on both instances reported `storageBackend: "postgres"` and the same `watchingSince` as the stored row.
+- **Rounds at once.** In each mode, exactly one instance advanced and the other served the stored log (`from_store`). Rounds 1, 3 and 5 show this, and the winner varied: in round 1, B won `new` while A won `trending`.
+- **Rounds A then B.** Both advanced, because B's own pool list was newer than A's.
+- **Counts.** After every round, the stored `scansCompared` equalled the row version and the number of advances counted from the tick responses. Both modes ended at version 9 with `scansCompared` 9. The live findings were one in `new` (round 4) and two in `trending` (rounds 3 and 5), each logged once. The run had 0 failed checks.
+- **An earlier run.** A run made before the final bootstrap-retry refactor also ended with 0 failed checks, at 9 and 9.
+- **Lag.** An instance's own MCP view can trail the row by at most its 60-second cache. For example, after round 4 A showed 5 and B showed 6, and the row was at 6.
+
+**Limits.**
+- Production uses the Neon serverless HTTP driver against Neon. These runs prove the SQL, the bootstrap and the compare-and-set semantics on Postgres itself, through `pg` in the tests and through the Neon driver with a local bridge in the two-instance run.
+- Neon's real HTTP service, its latency and its connection limits were not exercised.
+- The two-instance run lasted about 6 minutes. It did not cover hours or Vercel's cron scheduler.
+- The bridge implements single queries only. The store does not use batched transactions.
+
