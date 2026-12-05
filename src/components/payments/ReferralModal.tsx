@@ -31,6 +31,11 @@ export interface ReferralModalProps {
   onApplyReferral?: (code: string) => void;
 }
 
+/** Referral codes are 3–32 letters or digits; Apply stays disabled until the input is one. */
+export function isApplicableInviteCode(input: string): boolean {
+  return /^[a-z0-9]{3,32}$/.test(input.trim().toLowerCase());
+}
+
 export function ReferralModal({
   open,
   onClose,
@@ -118,7 +123,7 @@ export function ReferralModal({
     const clean = applyCodeInput.trim().toLowerCase();
     setErrorMsg(null);
     setStatusMessage(null);
-    if (!/^[a-z0-9]{3,32}$/.test(clean)) {
+    if (!isApplicableInviteCode(clean)) {
       setErrorMsg("Enter a referral code with 3–32 letters or digits.");
       return;
     }
@@ -284,18 +289,24 @@ export function ReferralModal({
               autoCorrect="off"
               autoCapitalize="characters"
               spellCheck={false}
-              placeholder="ANON1234"
+              placeholder="Enter invite code"
+              aria-describedby="apply-ref-code-hint"
               className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
             />
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || !isApplicableInviteCode(applyCodeInput)}
               onClick={handleApplyInviteCode}
-              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
             >
               Apply Code
             </button>
           </div>
+          <p id="apply-ref-code-hint" className="text-[11px] text-zinc-500">
+            {ownerWallet
+              ? "Enter a code someone shared with you. It is checked before anything changes."
+              : "Enter a code someone shared with you. As a guest it only discounts trade quotes in this session; signup credits need a connected wallet."}
+          </p>
         </div>
 
         {errorMsg ? (

@@ -52,6 +52,8 @@ export interface DualModeShellProps {
   onSelectAnon?: (anonId: string) => void;
   boardPriceUsd?: number;
   boardUnlockPending?: boolean;
+  /** The server has no market-data key: room topics are tagged "Saved samples". */
+  savedSamplesOnly?: boolean;
   className?: string;
 }
 
@@ -87,6 +89,7 @@ export function DualModeShell({
   onSelectAnon,
   boardPriceUsd,
   boardUnlockPending,
+  savedSamplesOnly = false,
   className,
 }: DualModeShellProps) {
   const { enabled: pingEnabled, setEnabled: setPingEnabled, ping } = useAlphaPing();
@@ -134,6 +137,7 @@ export function DualModeShell({
           <div className="aol-desktop">
             <AolChatChrome
               room={room}
+              savedSamplesOnly={savedSamplesOnly}
               participantCount={onlineCount}
               unreadTotal={unreadTotal}
               pingEnabled={pingEnabled}

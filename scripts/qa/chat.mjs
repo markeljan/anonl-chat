@@ -44,7 +44,10 @@ try {
       await dialog.waitFor({ state: "hidden" });
     }
     async function attribution(card) {
-      assert.equal(await card.getByRole("link", { name: "Data by CoinGecko API" }).getAttribute("href"), "https://www.coingecko.com");
+      // A card can carry more than one attribution (the RWA card's live tape has its own); check every one.
+      const links = card.getByRole("link", { name: "Data by CoinGecko API" });
+      await links.first().waitFor();
+      for (const link of await links.all()) assert.equal(await link.getAttribute("href"), "https://www.coingecko.com");
       await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
     }
     async function swap(card) {

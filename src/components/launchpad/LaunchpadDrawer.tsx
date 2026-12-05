@@ -30,6 +30,8 @@ import {
   computeLaunchQuote,
   computeTransferFeeBps,
   deriveDeterministicMintAddress,
+  formatQuoteAmount,
+  formatReferencePriceUsd,
   formatTokenAmount,
   formatUsdCompact,
   type LaunchQuoteAsset,
@@ -547,17 +549,22 @@ export function LaunchpadDrawer({
                             / {mkt.quoteAsset}
                           </span>
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                            {mkt.launchCount} plans
+                            {mkt.launchCount} {mkt.launchCount === 1 ? "plan" : "plans"}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-zinc-400 truncate">
                           {mkt.name}
                         </div>
                         {mkt.quoteAvailable && mkt.referencePriceUsd !== null && mkt.graduationTargetQuoteUi !== null ? (
-                          <div className="mt-1 font-mono text-[10px] text-emerald-300">
-                            Ref ${mkt.referencePriceUsd} • Grad{" "}
-                            {formatTokenAmount(mkt.graduationTargetQuoteUi)}{" "}
-                            {mkt.quoteAsset}
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-emerald-300">
+                            <span title="Fixed planning price">
+                              <span className="text-zinc-500">Ref </span>
+                              {formatReferencePriceUsd(mkt.referencePriceUsd)}
+                            </span>
+                            <span title="Quote raised at curve graduation">
+                              <span className="text-zinc-500">Grad </span>
+                              {formatQuoteAmount(mkt.graduationTargetQuoteUi)} {mkt.quoteAsset}
+                            </span>
                           </div>
                         ) : (
                           <div className="mt-1 font-mono text-[10px] text-amber-300">
