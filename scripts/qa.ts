@@ -1,0 +1,46 @@
+#!/usr/bin/env bun
+/**
+ * Boot a keyless production server from an existing `next build` and run the
+ * chat, dialogs, and board-panels browser QA scripts against it.
+ *
+ * Does not load `.env*` files. Does not pass CoinGecko, database, or gateway keys
+ * to the server. Never targets https://anonl.fun.
+ */
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-server";
+
+const QA_SCRIPTS = ["chat.mjs", "dialogs.mjs", "board-panels.mjs"] as const;
+
+function runScript(file: string, env: NodeJS.ProcessEnv): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join("scripts", "qa", file)], {
+      env,
+      cwd: process.cwd(),
+      stdio: "inherit",
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => resolve(code ?? 1));
+  });
+}
+
+let stop: (() => Promise<void>) | undefined;
+try {
+  const port = await allocateLoopbackPort();
+  const { base, env, stop: stopServer } = await startKeylessProductionServer(port);
+  stop = stopServer;
+  const childEnv: NodeJS.ProcessEnv = { ...env, QA_BASE_URL: base };
+  if (process.env.CHROME_PATH) childEnv.CHROME_PATH = process.env.CHROME_PATH;
+  if (process.env.QA_SCREENSHOT_DIR) childEnv.QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR;
+  console.log(`AnOnL.fun keyless browser QA — ${base}`);
+  for (const file of QA_SCRIPTS) {
+    console.log(`qa: ${file}`);
+    const code = await runScript(file, childEnv);
+    if (code !== 0) throw new Error(`${file} exited ${code}`);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "qa failed");
+  process.exitCode = 1;
+} finally {
+  await stop?.();
+}

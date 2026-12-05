@@ -32,3 +32,28 @@ jobs:
         run: bun run build
       - name: Smoke keyless production server
         run: bun run smoke
+      - name: Browser QA
+        id: browser-qa
+        env:
+          QA_SCREENSHOT_DIR: qa-screenshots
+        run: |
+          if [ -z "${CHROME_PATH:-}" ]; then
+            for candidate in /usr/bin/google-chrome /usr/bin/google-chrome-stable; do
+              if [ -x "$candidate" ]; then
+                export CHROME_PATH="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "${CHROME_PATH:-}" ]; then
+            echo "google-chrome not found on the runner; not downloading Playwright browsers"
+            exit 1
+          fi
+          bun run qa
+      - name: Upload browser QA screenshots
+        if: failure() && steps.browser-qa.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-qa-screenshots
+          path: qa-screenshots/
+          if-no-files-found: ignore

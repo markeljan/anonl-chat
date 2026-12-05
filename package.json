@@ -12,6 +12,7 @@
     "test": "bun test",
     "check:deploy": "bun --no-env-file scripts/check-deploy.ts",
     "smoke": "bun --no-env-file scripts/smoke.ts",
+    "qa": "bun --no-env-file scripts/qa.ts",
     "demo:agent": "bun scripts/demo-agent.ts",
     "agent:scout": "bun scripts/agent-scout.ts",
     "postinstall": "node scripts/copy-wterm-wasm.mjs"

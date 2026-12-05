@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch } from "./browser.mjs";
 
 // Never send the fixture header or exercise payments outside this local browser fixture.
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname));
@@ -55,6 +55,7 @@ try {
     }));
     await page.goto(baseURL, { waitUntil: "domcontentloaded" });
     const quick = page.getByRole("navigation", { name: "Quick actions" });
+    await quick.getByRole("button", { name: /Onboard Agent/ }).waitFor();
     const dialog = page.getByRole("dialog").last();
     for (const action of ["Onboard Agent", "Referrals", "Launchpad", "Shielded Vault", "Universal Pay"]) {
       const opener = quick.getByRole("button", { name: new RegExp(action) });
@@ -259,6 +260,9 @@ try {
     console.log(`${width}px five quick actions, Escape, backdrop, reopen, six board rooms, paywall, payment fixtures, terminal: pass`);
     await page.close();
   }
+} catch (error) {
+  await captureQaFailure("dialogs");
+  throw error;
 } finally {
   await browser.close();
 }

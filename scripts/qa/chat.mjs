@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch } from "./browser.mjs";
 
 // Moderation below writes only to the built-in local sample.
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseURL).hostname));
@@ -17,6 +17,7 @@ try {
     await page.goto(baseURL);
     const feed = page.getByRole("region", { name: "Chat messages" });
     const composer = page.getByRole("textbox", { name: /slash command/ });
+    await composer.waitFor();
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
     async function room(slug) {
       if (width < 1024) await page.getByRole("tab", { name: /Rooms/ }).click();
@@ -250,6 +251,9 @@ try {
     await ctx.close();
     console.log(`PASS chat, six rooms and card controls at ${width}px`);
   }
+} catch (error) {
+  await captureQaFailure("chat");
+  throw error;
 } finally {
   await browser.close();
 }

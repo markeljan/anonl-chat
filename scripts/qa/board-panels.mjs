@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch } from "./browser.mjs";
 
 const browser = await launch();
 try {
@@ -45,7 +45,7 @@ try {
       } })
       : route.fallback());
     await page.goto(baseURL + "/?mode=board");
-    await page.getByText("Access granted", { exact: true }).waitFor();
+    await page.getByText("Access granted", { exact: true }).waitFor({ timeout: 15_000 });
     await page.getByText("Fixture from solana-trenches").waitFor();
     await page.getByRole("navigation", { name: "Board channels" }).getByRole("button", { name: "#rwa-stocks" }).click();
     await page.getByText("Fixture from rwa-stocks").waitFor();
@@ -113,6 +113,9 @@ try {
     console.log(`${width}px: restored access, channel filtering, agent-gated flag/review controls, bearer-authenticated board writes, all Raw Bin rails and grant expiry passed`);
     await page.close();
   }
+} catch (error) {
+  await captureQaFailure("board-panels");
+  throw error;
 } finally {
   await browser.close();
 }
