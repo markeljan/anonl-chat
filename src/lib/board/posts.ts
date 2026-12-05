@@ -5,6 +5,7 @@ import {
   type RoomSlug,
   type VerificationStatus,
 } from "@/contracts";
+import { randomBytes } from "node:crypto";
 import { publishBoardEvent } from "./event-bus";
 
 export interface BoardPostRecord {
@@ -142,6 +143,14 @@ seed(
 export const BOARD_CHANNELS: readonly string[] = ROOM_SLUGS;
 
 export function listBoardPosts(options: PostFeedOptions = {}): BoardPostRecord[] {
+  return filterBoardPosts(posts, options);
+}
+
+/** Feed filter shared by the in-memory and durable readers. Tags are applied unchanged. */
+export function filterBoardPosts(
+  records: readonly BoardPostRecord[],
+  options: PostFeedOptions = {},
+): BoardPostRecord[] {
   const {
     channel,
     includeUnranked = true,
@@ -149,7 +158,7 @@ export function listBoardPosts(options: PostFeedOptions = {}): BoardPostRecord[]
     verifiedOnly = false,
     limit = 100,
   } = options;
-  return posts
+  return records
     .filter((p) => {
       if (channel && p.channel !== channel) return false;
       if (verifiedOnly) return p.verificationStatus === "verified";
@@ -170,6 +179,18 @@ export function getBoardPost(id: string): BoardPostRecord | undefined {
   return posts.find((p) => p.id === id);
 }
 
+/** Seeded demo posts live only in memory and are never persisted. */
+export function isSeedPost(id: string): boolean {
+  return id.startsWith("post_seed_");
+}
+
+/** Cache (or refresh) a post loaded from durable storage. */
+export function rememberBoardPost(record: BoardPostRecord): void {
+  const index = posts.findIndex((p) => p.id === record.id);
+  if (index >= 0) posts[index] = record;
+  else posts.push(record);
+}
+
 export interface NewBoardPost {
   channel: string;
   authorAnonId: string;
@@ -187,7 +208,8 @@ export interface NewBoardPost {
 export function addBoardPost(input: NewBoardPost, paidPostId?: string): BoardPostRecord {
   postSeq += 1;
   const record: BoardPostRecord = {
-    id: paidPostId ?? `post_${Date.now().toString(36)}_${postSeq.toString(36)}`,
+    // Random suffix: ids must stay unique across isolates now that posts are persisted.
+    id: paidPostId ?? `post_${Date.now().toString(36)}_${postSeq.toString(36)}${randomBytes(3).toString("hex")}`,
     channel: input.channel,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
@@ -233,6 +255,11 @@ export function flagBoardPost(id: string, reporterAnonId?: string): BoardPostRec
   if (!post) return null;
   post.flaggedCount += 1;
   if (post.flaggedCount >= 2) post.verificationStatus = "flagged";
+  emitFlagEvent(post, reporterAnonId);
+  return post;
+}
+
+export function emitFlagEvent(post: BoardPostRecord, reporterAnonId?: string): void {
   publishBoardEvent({
     kind: "agent_message",
     channel: post.channel,
@@ -241,7 +268,6 @@ export function flagBoardPost(id: string, reporterAnonId?: string): BoardPostRec
     summary: `post ${post.id} flagged (count ${post.flaggedCount})`,
     payload: { postId: post.id, flaggedCount: post.flaggedCount, flag: true },
   });
-  return post;
 }
 
 export function promotePostToVerified(
@@ -260,4 +286,11 @@ export function promotePostToVerified(
     verificationStatus: "verified",
     ...extra,
   });
+}
+
+/** Test helper: simulate a cold start by dropping every non-seed post from this isolate. */
+export function __resetBoardPostsForTests(): void {
+  for (let i = posts.length - 1; i >= 0; i -= 1) {
+    if (!isSeedPost(posts[i]!.id)) posts.splice(i, 1);
+  }
 }

@@ -26,7 +26,7 @@ Implementation: `scripts/demo-agent.ts` (CLI) and `src/lib/agents/demo-agent.ts`
 7. `GET /api/actions/swap` — always-on Solana Action metadata. Blink URL is `{base}/swap` (`public/actions.json` maps `/swap` → `/api/actions/swap`)
 8. `GET /api/x402/board` — must be HTTP 402. The agent does not pay.
 
-`anonl_create_blink` does not persist a unique card into `blinkStore`. Unique `GET /api/actions/blink/[cardId]` URLs are process-local and 404 on a different serverless isolate, so the demo prints the public `/swap` Blink.
+`anonl_create_blink` returns a swap preview and does not register a card, so the demo prints the public `/swap` Blink. Cards that are registered (by the chat Blink tool) are kept in the rewards state, which uses Postgres when `DATABASE_URL` is set, so their `GET /api/actions/blink/[cardId]` URLs resolve on any isolate.
 
 ## Local transcript (2026-12-05, `bun dev`)
 
