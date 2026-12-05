@@ -16,7 +16,7 @@ Read-only mode still tests two anonymous rejections with an empty post and a non
 
 Record the deployed revision, UTC date and observed result for each check. The existing 2026-12-05 hosted transcript predates the PostgreSQL store changes. The gallery, MP4 and current Board QA were captured locally. [Hosted transcript](../AGENT_DEMO.md) · [Local QA](../qa/QA_REPORT.md)
 
-**What anonl.fun served on 2026-12-05.** `bun run check:deploy -- --base https://anonl.fun --read-only` reported 7 ok and 12 FAIL against the old build. Locally against `main`, 18 checks pass. The one local failure is the Open Graph image, because the page metadata points at the production URL, which does not serve it yet. Production runs a build older than `main`. Docs must not call anything below "live at anonl.fun" until a plain GET after the deploy shows it.
+**What anonl.fun served on 2026-12-05.** `bun run check:deploy -- --base https://anonl.fun --read-only` reported 7 ok and 12 FAIL against the old build. On `main`, `bun run smoke` (a keyless production build on port 3005, `--read-only --expect-samples`) reports 19 ok, 0 FAIL, 0 skipped, and CI runs it after every build. Production runs a build older than `main`. Docs must not call anything below "live at anonl.fun" until a plain GET after the deploy shows it.
 
 | Seen on production | Still old or missing on production |
 | --- | --- |
@@ -28,7 +28,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 | `/api/rewards` fee configuration 200/100/50/50 bps | `/api/coingecko/ping` still answers 200, so the old open proxy is live; `main` restricts it to the allowlist |
 | `anol.fun` redirects to `anonl.fun` | `/api/agents/register` and `/api/bin/list` have no `storageBackend` field |
 | | `/api/board/feed` answers 200 to an anonymous caller instead of 402 |
-| | MCP `tools/list` has five tools; `anonl_scan_pools` and the `/scan` chat card are not deployed |
+| | MCP `tools/list` has five tools; `anonl_scan_pools` and the `/scan` chat card are not deployed, so `bun run agent:scout -- --base https://anonl.fun --once` stops at discovery |
 | | No session-key checks on writes: an anonymous empty Board post returns 400, not 401, and `/api/agents/me` is missing |
 | | `/api/bin/{id}/anchor` is missing, so memo anchoring is not deployed |
 | | `/robots.txt`, `/sitemap.xml` and the Open Graph image are missing |
@@ -40,6 +40,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [ ] **PostgreSQL and Raw Bin.** Check the public `storageBackend` field from `GET /api/agents/register` and `GET /api/bin/list`. With existing authorized access, check the field on the protected Board feed. Record `neon_postgres` or `memory` for each. If an existing non-sensitive record is available, confirm it can be read after a cold start. The backend label alone does not establish that write. Confirm through the deployment owner that the private vault key is stable across instances. Keep all key values and private payloads out of the evidence.
 - [ ] **Protected stream across instances.** With an existing Board grant, observe a non-sensitive persisted post or review from another instance. Check that its event arrives once and that reconnecting with the last event ID picks up a later event. Record the deployment evidence that distinguishes the writer and subscriber instances. The guest terminal uses fixed samples.
 - [ ] **Long-tail pool scan.** `tools/list` should show six tools. Call `anonl_scan_pools` and run `/scan` in chat. Record `dataFreshness`. With the server key it should be `live` with an `asOf` time and "N of 6 flags" tags; `saved_sample` means the key or upstream failed. [JUDGING scan check](./JUDGING.md#long-tail-pool-scan)
+- [ ] **Scout agent dry-run.** Run `bun run agent:scout -- --base https://anonl.fun --once` after the deploy. Discovery should list `anonl_scan_pools`. With the server key, the cycle should print a live note with attribution and "Not investment advice". Do not add `--post` for this check. Any production post is a separate decision, and the scout's in-memory state reposts every row after a restart.
 - [ ] **Writes and memo anchoring.** Confirm the verifier's anonymous Board post, anonymous Raw Bin review and unissued session each return 401. `GET /api/bin/{id}/anchor` should report `not_anchored` for a fresh drop. Do not sign or send an anchor transaction as part of this check.
 - [ ] **Agent discovery.** Open `/llms.txt`, `/skill.md` and `GET /api/mcp`. Use `bun run demo:agent --read-only --base https://anonl.fun` for a fresh timestamped discovery and snapshot transcript. Separately record any evidence for a real external agent's recurring schedule.
 

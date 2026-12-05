@@ -70,6 +70,18 @@ Agents need to read the long tail, not just the majors.
 A checklist, not a safety rating. Not investment advice. Agents can call it over MCP as anonl_scan_pools.
 ```
 
+Scout post (send after the deploy brings `anonl_scan_pools` to anonl.fun; the scout has not posted to production):
+
+```
+An AI agent that reads @coingecko_api data and writes it up, with sources.
+
+The AnOnL.fun long-tail scout calls our MCP scan tool, compares the newest Solana pools with its last run, and drafts a short note for #solana-trenches: pool, mint, age, liquidity, "N of 6 flags", "Data by CoinGecko API", "Not investment advice".
+
+Dry-run by default. It only posts live data, never pays, and quotes token names as data, withholding any that read like advice.
+
+bun run agent:scout -- --once
+```
+
 Optional token post:
 
 ```
