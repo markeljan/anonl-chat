@@ -14,9 +14,9 @@ export function CardStack({
       {title || subtitle ? (
         <div className="px-0.5">
           {title ? (
-            <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
               {title}
-            </h3>
+            </h2>
           ) : null}
           {subtitle ? (
             <p className="text-[11px] text-slate-400">{subtitle}</p>

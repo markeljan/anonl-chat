@@ -11,10 +11,11 @@ describe("quick-action labels", () => {
 
   test("phone labels stay short and the accessible name stays full", () => {
     expect(html).toContain('aria-label="Onboard Agent"');
-    expect(html).toContain('aria-label="Referrals"');
     expect(html).toContain('aria-label="$ANONL Launchpad"');
     expect(html).toContain('aria-label="Shielded Vault"');
     expect(html).toContain('aria-label="Universal Pay"');
+    expect(html).not.toContain('aria-label="Referrals"');
+    expect(html).not.toContain('aria-label="Referrals 25%"');
     expect(html).toContain(">Onboard</span>");
     expect(html).toContain(">Referrals</span>");
     expect(html).toContain(">Launchpad</span>");

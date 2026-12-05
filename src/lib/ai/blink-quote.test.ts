@@ -41,7 +41,10 @@ test("a matching Jupiter response quotes the original amount and keeps the full 
   expect(html).toContain("Live Jupiter quote at card creation");
   expect(html).toContain("0.05%");
   expect(html).toContain("Jupiter price impact");
-  expect(readBlinkOutput(card, 1)).toEqual({ output: "82.47 USDC", label: "Scaled estimate · not a quote", scaledFromJupiter: true, showImpact: false });
+  expect(readBlinkOutput(card, 1)).toEqual({
+    output: "82.47 USDC", label: "Scaled estimate · not a quote", scaledFromJupiter: true, showImpact: false,
+    origin: "jupiter_scaled", originLabel: "Scaled from a Jupiter quote · not CoinGecko data",
+  });
   expect(readBlinkOutput(card, 0.5).label).toBe("Live Jupiter quote at card creation");
   expect(readBlinkOutput(card, Number.MAX_VALUE).output).toBe("—");
 });
@@ -110,6 +113,8 @@ test("an issuer-token estimate keeps its live quote when the card ticker is the 
     label: "Live Jupiter quote at card creation",
     scaledFromJupiter: false,
     showImpact: true,
+    origin: "jupiter_live",
+    originLabel: "Live quote from Jupiter · not CoinGecko data",
   });
   expect(readBlinkOutput(card, 1)).toMatchObject({
     output: "2.4690 CRCLON",
@@ -224,4 +229,26 @@ test("chat prose labels the swap source and leaves the chart range to the intera
   const chart = await generateDeterministicFallback({ promptText: "/chart SOL 7d" });
   expect(chart.summaryText).toContain("The initial chart");
   expect(chart.summaryText).not.toContain("7d");
+});
+
+test("the quote carries its own source pill: Jupiter when live, a sample label otherwise", async () => {
+  quoteResponse(jupiter);
+  const live = await fetchBlinkSwapProps({});
+  const liveHtml = rendered(live);
+  expect(liveHtml).toContain('data-testid="blink-quote-origin"');
+  expect(liveHtml).toContain("Live quote from Jupiter · not CoinGecko data");
+  expect(liveHtml).not.toContain("Saved sample · not a live quote");
+  expect(readBlinkOutput(live, 1)).toMatchObject({ origin: "jupiter_scaled", originLabel: "Scaled from a Jupiter quote · not CoinGecko data" });
+  mock.restore();
+
+  quoteResponse({}, 503);
+  const sample = await fetchBlinkSwapProps({});
+  const sampleHtml = rendered(sample);
+  expect(sampleHtml).toContain("Saved sample · not a live quote");
+  expect(sampleHtml).not.toContain("Live quote from Jupiter");
+  expect(readBlinkOutput(sample, 1).origin).toBe("sample");
+
+  expect(readBlinkOutput({ estimatedOutUi: "95.46 USDC", suggestedAmount: 0.5, outputSymbol: "USDC" })).toMatchObject({
+    origin: "unknown", originLabel: "Source unknown · not a live quote",
+  });
 });

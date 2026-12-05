@@ -309,9 +309,9 @@ export function LaunchpadDrawer({
                   {storageBackend}
                 </span>
               </div>
-              <h1 id={headingId} className="text-base font-semibold text-white">
+              <h2 id={headingId} className="text-base font-semibold text-white">
                 $ANONL Tokenomics &amp; Alpha-Born Launches
-              </h1>
+              </h2>
             </div>
           </div>
           <button

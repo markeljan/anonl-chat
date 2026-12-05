@@ -21,6 +21,7 @@ export function scheduleShowModal(dialog: { open: boolean; showModal: () => void
 export function useModalDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -31,7 +32,11 @@ export function useModalDialog(open: boolean, onClose: () => void) {
     if (!dialog) return;
 
     if (open) {
-      if (!dialog.open) return scheduleShowModal(dialog);
+      if (!dialog.open) {
+        const active = document.activeElement;
+        openerRef.current = active instanceof HTMLElement ? active : null;
+        return scheduleShowModal(dialog);
+      }
     } else if (dialog.open) {
       dialog.close();
     }
@@ -43,7 +48,12 @@ export function useModalDialog(open: boolean, onClose: () => void) {
 
     const handleClose = () => {
       dialog.returnValue = "";
+      const opener = openerRef.current;
+      openerRef.current = null;
       onCloseRef.current();
+      if (opener && document.contains(opener)) {
+        opener.focus();
+      }
     };
 
     dialog.addEventListener("close", handleClose);

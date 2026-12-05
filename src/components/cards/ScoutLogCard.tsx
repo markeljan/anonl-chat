@@ -61,7 +61,7 @@ function EventRow({
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${KIND_TONE[event.kind]}`} title="App-computed — not a CoinGecko field.">
               {KIND_LABEL[event.kind]}*
             </span>
-            <time dateTime={event.at} title={event.at} className="font-mono text-[10px] text-slate-500">
+            <time dateTime={event.at} title={event.at} className="font-mono text-[10px] text-slate-400">
               {when(event.at, reference)}
             </time>
           </div>
@@ -127,10 +127,10 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
       ) : null}
       <p className="text-[11px] leading-snug text-slate-300">{props.note}</p>
 
-      <h4 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+      <h3 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
         <Radar className="h-3.5 w-3.5" aria-hidden="true" />
         Findings
-      </h4>
+      </h3>
       {props.events.length === 0 ? (
         <p className="mt-1 text-xs text-slate-400">
           {props.status === "not_live"
@@ -149,10 +149,10 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
 
       {props.watched.length > 0 ? (
         <>
-          <h4 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <h3 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             {saved ? "Sample pools (not watched)" : "Watching now"}
-          </h4>
+          </h3>
           <ul className="mt-1">
             {props.watched.map((row, i) => (
               <WatchedRow key={`${row.mint}-${i}`} row={row} saved={saved} />

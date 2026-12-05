@@ -444,9 +444,9 @@ export function UniversalPayModal({
                 </span>
               ) : null}
             </div>
-            <h1 id={headingId} className="text-sm font-semibold text-zinc-100">
+            <h2 id={headingId} className="text-sm font-semibold text-zinc-100">
               {effectiveTitle}
-            </h1>
+            </h2>
           </div>
         </div>
         <button

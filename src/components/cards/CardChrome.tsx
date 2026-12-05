@@ -166,7 +166,7 @@ export function CardShell({
             >
               {badge}
             </span>
-            <h3 className="break-words text-sm font-semibold text-white">{title}</h3>
+            <h2 className="break-words text-sm font-semibold text-white">{title}</h2>
           </div>
           {subtitle ? (
             <p className={`mt-0.5 text-xs text-slate-300 ${subtitleWrap ? "break-words" : "truncate"}`}>{subtitle}</p>
