@@ -532,11 +532,22 @@ export function buildAnonlNoLiquiditySwapProps(params: {
   };
 }
 
+export type AlphaNewsFreshness = "live" | "partly_saved" | "saved_sample";
+
 export async function fetchAlphaNewsProps(params: {
   topic?: string;
   symbol?: string;
   origin?: string;
 }): Promise<NewsTweetCardProps> {
+  return (await fetchAlphaNews(params)).props;
+}
+
+/** The alpha card plus the freshness of the feed it came from, so desk prose can name samples. */
+export async function fetchAlphaNews(params: {
+  topic?: string;
+  symbol?: string;
+  origin?: string;
+}): Promise<{ props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness }> {
   const symbol = (params.symbol || "CRCL").toUpperCase();
   const coinMatch = SAMPLE_SPOT_PRICES[symbol.toLowerCase()]
     ? symbol.toLowerCase()
@@ -560,10 +571,13 @@ export async function fetchAlphaNewsProps(params: {
         convictionScore?: number;
         publishedAt: string;
       }>;
+      dataFreshness?: string;
     }>(`${params.origin}/api/alpha/feed`);
     const top = internal?.items?.[0];
     if (top) {
-      return {
+      const dataFreshness: AlphaNewsFreshness =
+        internal?.dataFreshness === "live" || internal?.dataFreshness === "partly_saved" ? internal.dataFreshness : "saved_sample";
+      return { dataFreshness, props: {
         itemId: top.id,
         authorLabel: "AnOnL Alpha Wire",
         handle: top.handle || "@anonl_alpha",
@@ -576,7 +590,7 @@ export async function fetchAlphaNewsProps(params: {
         convictionScore: top.convictionScore ?? 82,
         publishedAt: top.publishedAt,
         disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
-      };
+      } };
     }
   }
 
@@ -595,7 +609,7 @@ export async function fetchAlphaNewsProps(params: {
   const delta = topCoin?.data?.price_change_percentage_24h?.usd ?? 4.65;
   const activeSymbol = (topCoin?.symbol || symbol).toUpperCase();
 
-  return {
+  return { dataFreshness: topCoin ? "live" : "saved_sample", props: {
     itemId: `alpha-${activeSymbol.toLowerCase()}-${Date.now().toString(36).slice(-4)}`,
     authorLabel: topCoin ? "CoinGecko Trending Pulse" : "Solana RWA Alpha Desk",
     handle: topCoin ? "@coingecko_pulse" : "@solanarwa_desk",
@@ -613,7 +627,7 @@ export async function fetchAlphaNewsProps(params: {
     convictionScore: 84,
     publishedAt: new Date().toISOString(),
     disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
-  };
+  } };
 }
 
 export async function fetchConfidentialVaultProps(params: {

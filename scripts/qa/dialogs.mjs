@@ -105,6 +105,7 @@ try {
         }), "Onboarding close is reachable at the end of the dialog");
       } else if (action === "Referrals") {
         assert.ok(await dialog.getByRole("button", { name: "Copy Link" }).isDisabled());
+        assert.ok(await dialog.getByRole("button", { name: "Apply Code" }).isDisabled());
         await dialog.locator("#apply-ref-code").fill("qaunknowncode");
         await dialog.getByRole("button", { name: "Apply Code" }).click();
         await dialog.getByRole("alert").filter({ hasText: /invalid/i }).waitFor();
@@ -135,11 +136,12 @@ try {
         await page.keyboard.press("Escape");
         await preview.waitFor();
       } else if (action === "Shielded Vault") {
+        await dialog.getByTestId("vault-preview-notice").filter({ hasText: "no wallet or proof keys attached" }).waitFor();
         for (const value of ["deposit","apply_pending_balance","confidential_transfer","withdraw","claim"]) {
           await dialog.getByLabel("Operation").selectOption(value);
           await dialog.getByRole("button", { name: "Review plan" }).click();
           if (value === "claim") await dialog.getByRole("status").filter({hasText:"Connect a wallet"}).waitFor();
-          else await dialog.getByText("Transaction plan preview", { exact: true }).waitFor();
+          else await dialog.getByText("Plan preview · steps only, nothing was signed", { exact: true }).waitFor();
         }
       } else {
         for (const name of [/^USDC/, /^SOLNative|^SOL Native/, /Any SPL/]) await dialog.getByRole("button", { name }).click();
@@ -154,6 +156,30 @@ try {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       assert.ok(await opener.evaluate(el => el === document.activeElement), action + " focus return");
+      await opener.click();
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(el => el.open), action + " reopen after Escape");
+      // Vault has no closedby="any"; full-bleed panels leave no clickable backdrop.
+      const backdrop = action === "Shielded Vault" ? null : await dialog.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        for (const [x, y] of [[8, 8], [vw - 8, 8], [8, Math.floor(vh / 2)], [vw - 8, Math.floor(vh / 2)]]) {
+          if (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1) return { x, y };
+        }
+        return null;
+      });
+      if (backdrop) {
+        await page.mouse.click(backdrop.x, backdrop.y);
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await dialog.waitFor({ state: "hidden" });
+      await opener.click();
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(el => el.open), action + " reopen after close");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
     }
 
     await page.getByRole("button", {name:/Board \+ Terminal/}).click();
@@ -230,7 +256,7 @@ try {
     await terminal.getByText(/live tail OFF/).first().waitFor();
     assert.equal(paymentFixtureCount, 2);
     assert.deepEqual(errors, []);
-    console.log(`${width}px five quick actions, six board rooms, paywall, payment fixtures, terminal: pass`);
+    console.log(`${width}px five quick actions, Escape, backdrop, reopen, six board rooms, paywall, payment fixtures, terminal: pass`);
     await page.close();
   }
 } finally {

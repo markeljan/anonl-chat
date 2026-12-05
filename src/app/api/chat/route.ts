@@ -177,7 +177,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
     // The scout log renders only from this server part (see groundScoutLogSpec).
     if (card.type === "ScoutLogCard") chunks.push({ type: "data-scout-log", data: card.props });
   }
-  return [...chunks, ...specDataPartsFromSpec(spec)];
+  // A text-only reply (unrecognised request) has no card to render.
+  return spec.root ? [...chunks, ...specDataPartsFromSpec(spec)] : chunks;
 }
 
 async function prepareVerifiedGatewayStream(
@@ -420,7 +421,7 @@ export async function POST(request: Request) {
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          requireCard: Boolean(intent.slashCommand) || isMarketIntent(intent.kind),
+          requireCard: (Boolean(intent.slashCommand) && intent.kind !== "unknown") || isMarketIntent(intent.kind),
           loadFallbackCards: async () => {
             const fallback = await generateDeterministicFallback({
               promptText,

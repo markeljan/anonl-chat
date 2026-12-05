@@ -4,6 +4,7 @@ import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import {
   DOSSIER_BUSY,
   DOSSIER_NOT_FOUND,
+  TOP_POOL_RULE,
   loadSolanaTokenDossier,
   type SolanaTokenDossier,
   type SolanaTokenDossierOptions,
@@ -66,9 +67,9 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
   const { holdersTraders, missing } = checkedHoldersTraders(result);
   const capture = `a saved ${result.symbol} capture from ${result.asOf?.slice(0, 16).replace("T", " ")} UTC`;
   const note = saved
-    ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows ${capture}${
-        result.requestedMint === result.mint ? "" : ", not data for the mint you asked about"
-      }. No swap is offered. Not investment advice.`
+    ? result.requestedMint === result.mint
+      ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows ${capture}. No swap is offered. Not investment advice.`
+      : `Saved sample, not live: ${result.requestedMint} was not looked up because live CoinGecko data is unavailable, so this shows ${capture}, not data for the mint you asked about. No swap is offered. Not investment advice.`
     : missing.length > 0
       ? `Live CoinGecko onchain data. Unavailable this time: ${missing.map((m) => MISSING_LABEL[m]).join(", ")}. Not investment advice.`
       : "Live CoinGecko onchain data for the token's top pool. Not investment advice.";
@@ -96,6 +97,7 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     missing,
     partial: result.dataFreshness === "live" && missing.length > 0,
     holdersTraders,
+    poolPick: { skipped: result.poolsSkipped, rule: TOP_POOL_RULE },
     untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
     // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
     swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,
@@ -128,7 +130,7 @@ export function tokenDossierSummary(props: TokenDossierCardProps): string {
   if (props.dataFreshness === "saved_sample") {
     return props.requestedMint === props.mint
       ? `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not live data.`
-      : `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not a dossier for ${props.requestedMint}.`;
+      : `${props.requestedMint} was not looked up: live CoinGecko data is unavailable. Showing a saved ${props.symbol} sample instead, not data for that mint.`;
   }
   return `Dossier for ${props.symbol} from CoinGecko onchain data: ${formatPoolRiskTag(props)} (app-computed red-flag count, not advice).`;
 }

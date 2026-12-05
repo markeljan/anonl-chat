@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfidentialBalanceState } from "@/contracts/solana";
 import type { ConfidentialOperation } from "@/lib/solana/confidential-transfer";
+import { scheduleShowModal } from "@/components/payments/ModalDialogShell";
 import { useAnonWallet } from "./PrivySolanaProvider";
 
 const operations = {
@@ -21,6 +22,25 @@ type Plan = {
   simulation?: "passed" | "failed";
   claimable?: { mint: string; amountBaseUnits: string; decimals: number }[];
 };
+
+/**
+ * The drawer is a preview whenever it cannot build a signable transaction: no wallet is
+ * connected, or an operation that needs client ZK proof keys has none attached.
+ */
+export function vaultPreviewNotice(args: { connected: boolean; proofAttached: boolean; operation: Operation }): string | null {
+  if (!args.connected) {
+    return "Preview: no wallet or proof keys attached. Review plan lists the steps for an example account; nothing is signed or sent.";
+  }
+  if (args.operation !== "deposit" && args.operation !== "claim" && !args.proofAttached) {
+    return "Preview: no proof keys attached, so this plan cannot be signed. Paste a client-generated proof context to build a transaction.";
+  }
+  return null;
+}
+
+export function vaultPlanHeading(plan: Pick<Plan, "mode" | "transaction">): string {
+  if (plan.mode === "token2022_mainnet") return "Solana mainnet · simulation passed";
+  return plan.transaction ? "Transaction plan" : "Plan preview · steps only, nothing was signed";
+}
 
 export type VaultSelection = { operation: Operation; amount: string; recipient: string };
 
@@ -53,7 +73,7 @@ export function ConfidentialVaultDrawer({
     const el = dialog.current;
     if (!el || open === undefined) return;
     if (open && !el.open) {
-      el.showModal();
+      return scheduleShowModal(el);
     } else if (!open && el.open) {
       el.close();
     }
@@ -68,6 +88,8 @@ export function ConfidentialVaultDrawer({
       .catch(() => {});
     return () => abort.abort();
   }, [address, refresh]);
+
+  const previewNotice = vaultPreviewNotice({ connected, proofAttached: Boolean(proof.trim()), operation });
 
   async function prepare() {
     setBusy(true);
@@ -134,6 +156,11 @@ export function ConfidentialVaultDrawer({
         <p className="mb-4 text-sm">
           {balance?.ownerWallet === address ? `Public balance ${balance.publicBalanceUi} ANONL` : "Token-2022 Confidential Balances"}
         </p>
+        {previewNotice && (
+          <p className="mb-4 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="vault-preview-notice">
+            {previewNotice}
+          </p>
+        )}
         {!connected && available && <button type="button" onClick={connect}>Connect wallet</button>}
         <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void prepare(); }}
           onChange={() => { setPlan(undefined); setStatus(""); }}>
@@ -168,8 +195,8 @@ export function ConfidentialVaultDrawer({
           <button disabled={busy} className="rounded border px-3 py-2">Review plan</button>
         </form>
         {plan && (
-          <section className="my-4 grid gap-2 text-sm">
-            <p>{plan.mode === "token2022_mainnet" ? "Solana mainnet · simulation passed" : "Transaction plan preview"}</p>
+          <section role="status" aria-live="polite" className="my-4 grid gap-2 rounded border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
+            <p className="font-semibold text-emerald-200">{vaultPlanHeading(plan)}</p>
             {plan.status === "awaiting_keeper" && <p>Claim reserved. Waiting for the keeper to submit a shielded transfer.</p>}
             {plan.simulation === "failed" && <p>Simulation failed. Check the account balance and proof context.</p>}
             <ol className="list-decimal pl-5">{plan.steps.map((step) => <li key={step}>{step}</li>)}</ol>

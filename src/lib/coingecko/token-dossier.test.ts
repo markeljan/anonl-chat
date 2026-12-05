@@ -20,6 +20,7 @@ const {
   loadSolanaTokenDossier,
   mapHoldersChart,
   mapTopHolders,
+  pickTopPool,
   mapTopTraders,
   pickCandleTimeframe,
   resetTokenDossierGuardsForTests,
@@ -1146,6 +1147,112 @@ describe("holders and traders", () => {
     expect(description).toContain("holdersTraders");
     expect(description).toContain("holdersTraders.computed is app-computed");
     expect(description).toContain("not_covered");
+  });
+});
+
+// Shaped like the live USDC pools response of 2026-12-05: day-old Raydium CLMM pools stating
+// billions in reserve on almost no trading, ahead of the real SOL / USDC pool. USDC is the quote.
+const FAKE_A = "TestPoo1FakeAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const FAKE_B = "TestPoo1FakeBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const REAL = "TestPoo1Rea1Cccccccccccccccccccccccccccccccc";
+function quotePool(address: string, name: string, base: string, reserve: string, volume: string, buys: number, sells: number, created: string) {
+  return {
+    id: `solana_${address}`,
+    type: "pool",
+    attributes: {
+      address,
+      name,
+      pool_created_at: created,
+      base_token_price_usd: "190.5",
+      quote_token_price_usd: "1.0",
+      token_price_usd: "1.0",
+      fdv_usd: "8093424125.13",
+      reserve_in_usd: reserve,
+      volume_usd: { h24: volume, h1: "1" },
+      price_change_percentage: { h24: "-0.1" },
+      transactions: { h24: { buys, sells } },
+    },
+    relationships: {
+      base_token: { data: { id: `solana_${base}`, type: "token" } },
+      quote_token: { data: { id: `solana_${TOKEN}`, type: "token" } },
+      dex: { data: { id: "raydium-clmm", type: "dex" } },
+    },
+  };
+}
+const QUOTE_HEAVY_POOLS = {
+  data: [
+    quotePool(FAKE_A, "ACR / USDC", "TestBaseAcrAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2438462212.9", "2652344.1", 20, 26, "2026-12-05T01:00:00Z"),
+    quotePool(FAKE_B, "MONERO / USDC", "TestBaseMonAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "8008631100.2", "410221.7", 80, 89, "2026-12-01T01:00:00Z"),
+    quotePool(REAL, "SOL / USDC", WRAPPED_SOL_MINT, "12823114.5", "239690112.3", 120000, 116843, "2026-05-01T01:00:00Z"),
+  ],
+  included: [
+    { id: `solana_${TOKEN}`, type: "token", attributes: { address: TOKEN, symbol: "TDOS" } },
+    { id: `solana_${WRAPPED_SOL_MINT}`, type: "token", attributes: { address: WRAPPED_SOL_MINT, symbol: "SOL" } },
+    { id: "raydium-clmm", type: "dex", attributes: { name: "Raydium (CLMM)" } },
+  ],
+};
+
+describe("top pool choice", () => {
+  it("skips pools whose stated liquidity is not backed by trading (the live USDC case) and says so as app-computed", async () => {
+    const { client } = mockedClient({ pools: QUOTE_HEAVY_POOLS });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool?.address).toBe(REAL);
+    expect(result.pool?.name).toBe("SOL / USDC");
+    expect(result.pool?.liquidityUsd).toBe(12823114.5);
+    expect(result.poolsSkipped).toBe(2);
+    const props = buildTokenDossierCardProps(result);
+    expect(props.poolPick).toEqual({ skipped: 2, rule: expect.stringContaining("skipping pools that state over $10M liquidity but traded under 1% of it in 24h") });
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, props));
+    expect(html).toContain("Skipped 2 earlier pools in CoinGecko&#x27;s order that state over");
+    expect(html).toContain("$10M liquidity but traded under 1% of it in 24h.");
+    expect(html).not.toContain("ACR / USDC");
+    expect(html).toContain("App-computed — not a CoinGecko field.");
+    expect(html).toContain("Data by CoinGecko API");
+  });
+
+  it("keeps CoinGecko's first pool for a long-tail mint, with no skip line", async () => {
+    const { client } = mockedClient();
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool?.address).toBe(POOL);
+    expect(result.poolsSkipped).toBe(0);
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, buildTokenDossierCardProps(result)));
+    expect(html).not.toContain("earlier pool");
+  });
+
+  it("pickTopPool: under $10M is never skipped, the 1% line is exact, and all-skipped keeps the first pool", () => {
+    const pool = (id: string, reserveUsd: number, volume24hUsd: number) => ({ id, reserveUsd, volume24hUsd }) as never;
+    expect(pickTopPool([pool("tiny-no-volume", 9_000_000, 0), pool("b", 1, 1)])).toEqual({ pool: expect.objectContaining({ id: "tiny-no-volume" }), skipped: 0 });
+    expect(pickTopPool([pool("deep-1pct", 50_000_000, 500_000), pool("b", 1, 1)]).skipped).toBe(0);
+    expect(pickTopPool([pool("deep-under", 50_000_000, 499_999), pool("b", 1, 1)])).toEqual({ pool: expect.objectContaining({ id: "b" }), skipped: 1 });
+    expect(pickTopPool([pool("x", 2e9, 1), pool("y", 3e9, 1)])).toEqual({ pool: expect.objectContaining({ id: "x" }), skipped: 0 });
+    expect(pickTopPool([])).toEqual({ pool: null, skipped: 0 });
+  });
+});
+
+describe("keyless sample for another mint", () => {
+  it("the card says first that the requested mint was not looked up, shows its address, and labels the figures as the WIF sample", async () => {
+    const props = await fetchTokenDossierProps(TOKEN);
+    expect(props.note).toContain(`${TOKEN} was not looked up`);
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, props));
+    const notice = html.indexOf("Requested mint not looked up");
+    expect(notice).toBeGreaterThan(-1);
+    expect(html).toContain(TOKEN);
+    expect(html).toContain("Everything below is a saved WIF sample from 2026-12-05 11:09 UTC, not data for this mint.");
+    expect(html).toContain(`Sample mint (WIF) ${SWAP_ASSETS.WIF.mint.slice(0, 6)}`);
+    expect(html).toContain("Copy WIF sample mint");
+    // The notice comes before any figure.
+    expect(notice).toBeLessThan(html.indexOf("Liquidity"));
+    expect(html).not.toMatch(/>Mint [1-9A-HJ-NP-Za-km-z]{6}…/);
+    expect(html).toContain("Data by CoinGecko API");
+  });
+
+  it("the desk line names the requested mint as not looked up; asking for WIF itself shows no notice", async () => {
+    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    expect(reply.summaryText).toBe(`${TOKEN} was not looked up: live CoinGecko data is unavailable. Showing a saved WIF sample instead, not data for that mint.`);
+    const own = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, own));
+    expect(html).not.toContain("Requested mint not looked up");
+    expect(html).toContain(`Mint ${SWAP_ASSETS.WIF.mint.slice(0, 6)}`);
   });
 });
 

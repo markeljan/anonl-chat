@@ -85,14 +85,14 @@ A keyless local server returns `Solana pools · saved sample | saved_sample | go
 
 ### Token dossier
 
-On `main`, not yet deployed. The dossier inspects one long-tail mint. It makes up to four CoinGecko calls: token info, the token's pools, the top pool's USD OHLCV candles and the token's last eight trades. It shows the scanner's six flag checks by name.
+On `main`, not yet deployed. The dossier inspects one long-tail mint. It makes up to seven CoinGecko calls: token info, the token's pools, the top pool's USD OHLCV candles, the token's last eight trades, and three beta endpoints on CoinGecko's Analyst plan and above for the top 10 holders, the top 10 traders and the holders chart. It shows the scanner's six flag checks by name.
 
 ```bash
-curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"mint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["found"], "|", d["title"], "|", d["freshness"], "| partial", d["partial"], "| swap", d["swapSymbol"], "|", len(d["candles"]), "candles |", len(d["trades"]), "trades |", len(d["flags"]), "of 6 flags |", d["missing"]); print(d["note"]); print(d["attribution"]["label"], "|", d["disclaimer"])'
+curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"mint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["found"], "|", d["title"], "|", d["freshness"], "| partial", d["partial"], "| swap", d["swapSymbol"], "|", len(d["candles"]), "candles |", len(d["trades"]), "trades |", len(d["flags"]), "of 6 flags |", d["missing"], "| holders", (d.get("holdersTraders") or {}).get("status")); print(d["note"]); print(d["attribution"]["label"], "|", d["disclaimer"])'
 curl -fsS "$B/api/chat" -H 'Content-Type: application/json' -d '{"messages":[{"id":"judge","role":"user","parts":[{"type":"text","text":"/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}]}]}' | python3 -c 'import sys; body=sys.stdin.read(); print({marker: marker in body for marker in ("TokenDossierCard","Not investment advice","[DONE]")})'
 ```
 
-A keyless server prints `True | Token dossier · saved sample (WIF) | saved_sample | partial False | swap None | 48 candles | …`. The note reads "Saved sample, not live: … a saved WIF capture from 2026-12-05 11:09 UTC. No swap is offered. Not investment advice." The attribution is `Data by CoinGecko API · saved sample | App-computed — not a CoinGecko field.` Without a key every valid mint, including a wallet address, gets this same WIF sample. The chat check prints `True` for each marker. A malformed mint returns a JSON-RPC `Invalid params` error.
+A keyless server prints `True | Token dossier · saved sample (WIF) | saved_sample | partial False | swap None | 48 candles | … | holders None`. The saved sample has `holdersTraders: null`, so it shows no holders and traders section. The note reads "Saved sample, not live: … a saved WIF capture from 2026-12-05 11:09 UTC. No swap is offered. Not investment advice." The attribution is `Data by CoinGecko API · saved sample | App-computed — not a CoinGecko field.` Without a key every valid mint, including a wallet address, gets this same WIF sample. The chat check prints `True` for each marker. A malformed mint returns a JSON-RPC `Invalid params` error.
 
 With a server key, a few results depend on the request and on CoinGecko:
 - A dossier for the requested mint comes back with `freshness: "live"` and an `asOf` time.
@@ -100,6 +100,7 @@ With a server key, a few results depend on the request and on CoinGecko:
 - `found: false` with "CoinGecko has no token data for this mint" comes back for a mint CoinGecko does not know, with no card.
 - `reason: "busy"` and `retryAfterSeconds` come back past 60 new mints a minute per instance or 15 per caller.
 - After a CoinGecko 429, new lookups return the labelled sample for 30 seconds.
+- `holdersTraders.status` gives `holders`, `topTraders` and `holdersChart` one of `ok`, `unavailable` (named in `missing`, so `partial: true`), `not_covered` (CoinGecko publishes no top traders for stablecoins, wrapped native tokens and tokens created before 2023-09-01) or `not_on_plan` (the server's plan refused the endpoint with 401 or 403, so it is skipped for an hour). The last two are neutral, not partial. The card quotes labels as "CoinGecko label: …", and the holder change carries "App-computed — not a CoinGecko field."
 - `swapSymbol` is set only for live data on a mint the verified Blink path supports (WIF, BONK, JUP), and never when CoinGecko flags a honeypot.
 
 [Loader](../../src/lib/coingecko/token-dossier.ts) · [Props](../../src/lib/ai/token-dossier-props.ts) · [Card](../../src/components/cards/TokenDossierCard.tsx) · [Tests](../../src/lib/coingecko/token-dossier.test.ts)

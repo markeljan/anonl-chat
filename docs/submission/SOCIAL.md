@@ -6,6 +6,7 @@ These drafts are unpublished. Replace `<DEMO_LINK>` with the public video link. 
 
 - Keep token discussion to product utility, such as daily credits. Omit token prices, forecasts, trading recommendations and financial promises.
 - Ground each claim in a screenshot, recording or dated hosted check. Label saved samples and illustrative receipts. Describe a payment or payout as completed only when you have its verified receipt.
+- Describe holder and trader addresses only by CoinGecko's own label. Never call an address a whale, an insider or smart money.
 - Credit CoinGecko wherever its data appears and retain the “App-computed — not a CoinGecko field.” label on derived figures.
 
 ## X thread
@@ -87,7 +88,7 @@ Dossier post (send after the deploy brings `/token` to anonl.fun):
 ```
 Found a long-tail Solana token in a /scan? Hit Inspect.
 
-AnOnL.fun's token dossier pulls @coingecko_api onchain data for that one mint: pool candles, recent trades, mint/freeze authority and holder spread, plus the same "N of 6 flags" checklist. Deployer links are marked unverified.
+AnOnL.fun's token dossier pulls @coingecko_api onchain data for that one mint: pool candles, recent trades, mint/freeze authority and holder spread, plus the same "N of 6 flags" checklist. Deployer links are marked unverified. Top holders and traders come straight from CoinGecko, labels and PnL as given.
 
 A checklist, not a safety rating. Not investment advice. Agents get it over MCP as anonl_token_dossier.
 ```

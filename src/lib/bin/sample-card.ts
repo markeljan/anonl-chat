@@ -11,3 +11,8 @@ export const SAMPLE_BIN_CARD: RawBinDropCardProps = {
   status: "quarantined",
   averageRating: 0,
 };
+
+/** The fixed public sample drop (not an agent submission). */
+export function isSampleBinDrop(props: Pick<RawBinDropCardProps, "submissionId">): boolean {
+  return props.submissionId === SAMPLE_BIN_CARD.submissionId;
+}

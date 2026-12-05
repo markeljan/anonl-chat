@@ -682,6 +682,29 @@ export function formatTokenAmount(value: number): string {
   return value.toPrecision(4);
 }
 
+/**
+ * A quote-asset amount for display in market chips: at most 2 decimals, grouped thousands,
+ * and compact K/M above 10,000 (275.6757 -> "275.68", 51000 -> "51K").
+ */
+export function formatQuoteAmount(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  if (value >= 10_000) {
+    return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  }
+  if (value >= 1) return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+  return value.toPrecision(3);
+}
+
+/** A reference USD price for display: 2 decimals below $10, none above. */
+export function formatReferencePriceUsd(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: value < 10 ? 2 : 0,
+  }).format(value);
+}
+
 export interface VerifiedAlphaOption {
   messageId: string;
   room: string;

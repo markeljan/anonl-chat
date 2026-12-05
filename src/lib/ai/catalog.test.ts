@@ -182,6 +182,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     flags: [],
     flagChecks: 6,
     missing: [],
+    poolPick: { skipped: 2, rule: "Top pool rule." },
     holdersTraders: {
       holders: [{ rank: 1, address: "6QBZTrQjWFe5o57yVivdHbjizXoWRV4pw5nZ9iCSgBby", label: "LP", sharePct: 5.17, valueUsd: 29833.52, realizedPnlUsd: null, unrealizedPnlUsd: null }],
       holdersUpdatedAt: "2026-12-05T12:13:08.645Z",

@@ -40,7 +40,7 @@ import {
   rawPoolAmounts,
   type TokenSafetyFacts,
 } from "./pool-scan";
-import { normalizeSolanaPools } from "./solana";
+import { normalizeSolanaPools, type SolanaPoolSummary } from "./solana";
 import { TOKEN_DOSSIER_SAMPLE, TOKEN_DOSSIER_SAMPLE_CAPTURED_AT } from "./token-dossier-sample";
 
 /** Thrown for a mint that is not 32 to 44 base58 characters. Its message is fixed. */
@@ -100,6 +100,8 @@ export interface SolanaTokenDossier {
   missing: DossierSection[];
   /** Live CoinGecko holders and traders; null for the saved sample. */
   holdersTraders: DossierHoldersTraders | null;
+  /** Pools ahead of the chosen one in CoinGecko's order that TOP_POOL_RULE skipped. */
+  poolsSkipped: number;
   error?: string;
 }
 
@@ -490,6 +492,28 @@ function mapPart<T, R>(part: OptionalPart<T>, mapper: (value: T) => R | null): {
 
 const UNAVAILABLE_PART = { status: "unavailable" } as const;
 
+/**
+ * Top pool rule (app-computed). Walk CoinGecko's own pool order for the token and skip any pool
+ * whose stated liquidity is not backed by trading: reserve_in_usd above $10M with 24h volume
+ * under 1% of it. Seen live 2026-12-05: USDC's and wSOL's first pools were day-old Raydium CLMM
+ * pools stating $0.7B-$9.6B reserves on at most 0.2% daily turnover and a few hundred trades,
+ * ahead of SOL / USDC ($12.8M reserve, $240M volume). Pools under $10M are never skipped, so
+ * long-tail mints keep CoinGecko's first pool (checked on 17 live mints, all unchanged). If every
+ * pool is skipped, CoinGecko's first pool is kept.
+ */
+export const TOP_POOL_RESERVE_CHECK_USD = 10_000_000;
+export const TOP_POOL_MIN_VOLUME_TO_RESERVE = 0.01;
+export const TOP_POOL_RULE =
+  "Top pool: CoinGecko's first pool for this token, skipping pools that state over $10M liquidity but traded under 1% of it in 24h.";
+
+export function pickTopPool(pools: SolanaPoolSummary[]): { pool: SolanaPoolSummary | null; skipped: number } {
+  const backed = (p: SolanaPoolSummary) =>
+    !(p.reserveUsd > TOP_POOL_RESERVE_CHECK_USD && p.volume24hUsd < p.reserveUsd * TOP_POOL_MIN_VOLUME_TO_RESERVE);
+  const index = pools.findIndex(backed);
+  if (index === -1) return { pool: pools[0] ?? null, skipped: 0 };
+  return { pool: pools[index], skipped: index };
+}
+
 const DAY_MS = 86_400_000;
 
 /** Pools under a day old get 15-minute candles over 24h; older pools get hourly candles over 48h. */
@@ -539,6 +563,7 @@ export function sampleDossier(requestedMint: string, error: string): SolanaToken
     missing: [],
     // The saved capture has no holders section: nothing is shown rather than a stale list.
     holdersTraders: null,
+    poolsSkipped: 0,
     error,
   };
 }
@@ -617,7 +642,8 @@ export async function loadSolanaTokenDossier(
           ),
         }
       : null;
-  const topPool = poolsResponse ? normalizeSolanaPools(poolsResponse)[0] ?? null : null;
+  const picked = poolsResponse ? pickTopPool(normalizeSolanaPools(poolsResponse)) : { pool: null, skipped: 0 };
+  const topPool = picked.pool;
   if (!topPool) missing.push("pool");
   // No token info (404 or an empty record) and no pool (404 or an empty list) is the same answer
   // as both 404s: CoinGecko does not know this mint, so there is nothing live to show.
@@ -756,5 +782,6 @@ export async function loadSolanaTokenDossier(
     flags,
     missing,
     holdersTraders,
+    poolsSkipped: picked.skipped,
   };
 }

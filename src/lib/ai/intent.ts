@@ -15,7 +15,9 @@ export type ChatIntentKind =
   | "recap"
   | "scan"
   | "token"
-  | "scout";
+  | "scout"
+  /** Nothing in the text matched a command, keyword or known symbol: reply with help, no card. */
+  | "unknown";
 
 export interface CitedMessageInput {
   id?: string;
@@ -234,6 +236,12 @@ function extractSwapPair(text: string): {
   return { inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: 0.5 };
 }
 
+function namesKnownSymbol(text: string): boolean {
+  return text
+    .split(/[\s,!?()]+/)
+    .some((token) => Boolean(SYMBOL_TO_COINGECKO_ID[token.replace(/^\$/, "").toUpperCase()]));
+}
+
 function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symbol: string } {
   const tokens = text
     .replace(/^\s*\/\w+\s*/i, "")
@@ -373,28 +381,13 @@ export function detectChatIntent(
     }
   }
 
-  if (!kind) {
-    switch (room) {
-      case "rwa-stocks":
-        kind = "rwa";
-        break;
-      case "raw-bin":
-        kind = "bin";
-        break;
-      case "launchpad":
-        kind = "launch";
-        break;
-      case "whale-tape":
-        kind = "recap";
-        break;
-      case "alpha-desks":
-        kind = "alpha";
-        break;
-      default:
-        kind = "chart";
-        break;
-    }
+  if (!kind && !slashCommand) {
+    // A bare ticker such as "SOL" or "bonk 30d" is a chart ask.
+    if (namesKnownSymbol(text)) kind = "chart";
   }
+
+  // An unknown slash command or unrecognised free text gets a help reply, not a room's default card.
+  if (!kind) kind = "unknown";
 
   const { coinId, symbol } = extractSymbolHint(text, room);
   const rwaAssetId = resolveRwaAssetId(text);

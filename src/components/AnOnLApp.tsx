@@ -30,7 +30,7 @@ import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
-import VercelBoardView from "@/components/board/VercelBoardView";
+import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
 import { AgentOnboardModal } from "@/components/onboarding/AgentOnboardModal";
@@ -38,11 +38,11 @@ import { onAgentOnboardingRequest } from "@/components/onboarding/agent-session"
 import { ReferralModal } from "@/components/payments/ReferralModal";
 import { UniversalPayModal } from "@/components/payments/UniversalPayModal";
 
-const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
+export const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
+  { label: "/scan pools", prompt: "/scan new solana pools" },
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
-  { label: "/scan pools", prompt: "/scan new solana pools" },
   { label: "/scout log", prompt: "/scout" },
   { label: "/alpha", prompt: "/alpha CRCL Solana" },
   { label: "/bin", prompt: "/bin" },
@@ -156,12 +156,15 @@ export interface AnOnLAppProps {
   initialMode?: UiMode;
   initialRoom?: RoomSlug;
   initialReferralCode?: string | null;
+  /** The server has no market-data key, so room data are saved samples. */
+  savedSamplesOnly?: boolean;
 }
 
 function AnOnLAppInner({
   initialMode = "aol",
   initialRoom = "solana-trenches",
   initialReferralCode = null,
+  savedSamplesOnly = false,
 }: AnOnLAppProps) {
   const wallet = useAnonWallet();
 
@@ -171,6 +174,8 @@ function AnOnLAppInner({
   const [pulseMessages, setPulseMessages] = useState<ChatMessage[]>([]);
   const [boardExpiresAt, setBoardExpiresAt] = useState(0);
   const boardUnlocked = boardExpiresAt > 0;
+  // Side by side, the terminal needs little height, so Provenance sits under it and Data Streams spans the Board pane.
+  const wideBoard = useWideBoard();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -505,7 +510,7 @@ function AnOnLAppInner({
         <input
           aria-label="Send message or slash command to AnOnL room"
           className="ui-input min-w-0 flex-1"
-          placeholder="Type alpha or /rwa, /swap, /chart, /scan, /scout, /bin, /launch…"
+          placeholder="Type /scan, /token, /rwa, /swap…"
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />
@@ -524,6 +529,7 @@ function AnOnLAppInner({
   return (
     <DualModeShell
       mode={mode}
+      savedSamplesOnly={savedSamplesOnly}
       onModeChange={setMode}
       activeRoom={activeRoom}
       onRoomChange={(room) => {
@@ -557,8 +563,14 @@ function AnOnLAppInner({
       walletBarSlot={<WalletControlBar />}
       chatFeedSlot={chatFeedSlot}
       chatComposerSlot={chatComposerSlot}
-      boardViewSlot={<VercelBoardView room={activeRoom} onUnlockBin={cardCallbacks.onUnlockBin} unlocked={boardUnlocked} hideTerminal />}
-      terminalSlot={<AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} />}
+      boardViewSlot={<VercelBoardView room={activeRoom} onUnlockBin={cardCallbacks.onUnlockBin} unlocked={boardUnlocked} hideTerminal panels={wideBoard ? "main" : "all"} />}
+      terminalSlot={wideBoard ? (
+        <div className="h-full overflow-y-auto">
+          {/* The guest sample session prints a few lines; the paid terminal needs room for the full help list. */}
+          <div className={boardUnlocked ? "h-80" : "h-52"}><AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} /></div>
+          <VercelBoardView room={activeRoom} unlocked={boardUnlocked} hideTerminal panels="aside" />
+        </div>
+      ) : <AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} />}
     >
       <UniversalPayModal
         key={payIntent ? "payment-open" : "payment-closed"}
