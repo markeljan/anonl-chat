@@ -292,6 +292,11 @@ The scout's 18:33:50 scan listed STEADY / SOL (pool `FxpwNmYefw1StEjZwBYVZ9mRnvY
 
 The scanner builds its rows only from that one megafilter response (`src/lib/coingecko/pool-scan.ts`), so the most likely cause is that CoinGecko's filtered list briefly included the pool. That is not proven. I found no app defect that would produce this row, so there is no failing test to write and no code change. A possible hardening, not done here, would be for the scanner to recheck `gt_score` from token info itself.
 
+**Follow-up (later PR): settled as far as live data allows, and the scanner and scout now guard against it.**
+- Live checks at 19:03 to 19:14 UTC found no listed pool whose own GT Score was under 75 (202 readings, lowest 75.03). They did find that the filtered list's membership changes between calls a few minutes apart. The numbers are in [docs/LONG_TAIL.md](../LONG_TAIL.md#long-tail-pool-scanner-scan). Whether STEADY scored 75 or more at the moment it was listed is still unknown.
+- Every scan row now shows its token's own GT Score from the token info call the scan already makes, and a row says so when the score is below 75 or missing.
+- The scout reports a new pool at once only when its own GT Score meets 75. Otherwise the pool is "unconfirmed" until the next scan lists it again. With that rule, STEADY / SOL (GT Score 58.17) would have been printed as unconfirmed at 18:33 and not posted. The CoinGecko call count per scan is unchanged.
+
 ### Not observed in this run
 
 - No flag gained or lost, and no liquidity move (no pool crossed both the 25% and $5K liquidity thresholds).

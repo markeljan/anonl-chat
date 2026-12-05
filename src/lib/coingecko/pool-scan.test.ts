@@ -139,7 +139,7 @@ describe("safety facts", () => {
 
   it("extracts top-10 share and holder count, rejecting out-of-range percentages", () => {
     const facts = extractSafetyFacts(tokenInfo(TOKEN_A, "no", null, "31.4") as never);
-    expect(facts).toEqual({ safetyChecked: true, isHoneypot: false, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234 });
+    expect(facts).toEqual({ safetyChecked: true, isHoneypot: false, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234, gtScore: null });
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", "140") as never).top10HoldersPct).toBeNull();
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", undefined) as never).top10HoldersPct).toBeNull();
   });

@@ -191,7 +191,7 @@ describe("server scout log", () => {
             info: {
               get: async (mint: string) => {
                 calls.info += 1;
-                return { data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } } };
+                return { data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, gt_score: 80.5, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } } };
               },
             },
           },

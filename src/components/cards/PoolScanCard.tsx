@@ -4,8 +4,12 @@ import React from "react";
 import { ArrowLeftRight, ListChecks, Radar, Search, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
+  GOOD_GT_SCORE_FLOOR,
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
+  formatGtScore,
+  gtScoreRowNote,
+  gtScoreStatus,
   formatPoolAge,
   formatPoolRiskTag,
   type AuthorityStatus,
@@ -72,6 +76,20 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
   );
 }
 
+/** The row's own GT Score as CoinGecko returned it; amber when it does not meet the good_gt_score floor. */
+function gtFact(row: PoolScanRow, saved: boolean): { value: string; tone: string } {
+  switch (gtScoreStatus(row)) {
+    case "meets_floor":
+      return { value: formatGtScore(row.gtScore), tone: "text-slate-100" };
+    case "below_floor":
+      return { value: `${formatGtScore(row.gtScore)} < ${GOOD_GT_SCORE_FLOOR}`, tone: "text-amber-300" };
+    case "missing":
+      return { value: "Not returned", tone: "text-amber-300" };
+    default:
+      return { value: saved ? "Not in sample" : "n/a", tone: "text-slate-400" };
+  }
+}
+
 function PoolRow({
   row,
   asOf,
@@ -117,7 +135,7 @@ function PoolRow({
           {formatPoolRiskTag(row)}*
         </span>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-6">
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4">
         <Fact label="Liquidity" value={formatScanUsd(row.liquidityUsd, saved)} tone={row.liquidityUsd === null ? "text-slate-400" : undefined} />
         <Fact label="24h volume" value={formatScanUsd(row.volume24hUsd, saved)} tone={row.volume24hUsd === null ? "text-slate-400" : undefined} />
         <Fact label="Mint auth" {...authorityFact(row.mintAuthority, checked)} />
@@ -138,7 +156,13 @@ function PoolRow({
                 : "text-slate-100"
           }
         />
+        <Fact label="GT Score" {...gtFact(row, saved)} />
       </dl>
+      {gtScoreRowNote(row) ? (
+        <p className="mt-1.5 text-[11px] leading-snug text-amber-200" role="note">
+          {gtScoreRowNote(row)}
+        </p>
+      ) : null}
       {row.flags.length > 0 ? (
         <ul className="mt-2 flex flex-wrap gap-1">
           {row.flags.map((flag) => (
@@ -221,6 +245,9 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
       ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
         * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}
+      </p>
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">
+        GT Score is each token&apos;s own score from CoinGecko token info; checks=good_gt_score asks for at least {GOOD_GT_SCORE_FLOOR}, and a row says so when its score is below that or missing.
       </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
     </CardShell>

@@ -49,7 +49,7 @@ export function fakeCoinGecko(pools: () => FakePool[], delayMs = 0): Coingecko {
         tokens: {
           info: {
             get: async (mint: string) => ({
-              data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } },
+              data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, gt_score: 80.5, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } },
             }),
           },
         },
