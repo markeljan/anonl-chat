@@ -49,31 +49,39 @@ export function CopyPillButton({
   copiedLabel = "Copied",
   className = "",
   onCopy,
+  absoluteUrl,
 }: {
   value: string;
   label: string;
   copiedLabel?: string;
   className?: string;
   onCopy?: () => void;
+  absoluteUrl?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
+  const [manualValue, setManualValue] = useState("");
   const handleCopy = async () => {
+    const text = absoluteUrl ? new URL(value, window.location.origin).href : value;
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(text);
+      setManualValue("");
       setCopied(true);
       onCopy?.();
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
+      setManualValue(text);
       setCopied(false);
     }
   };
+
+  if (manualValue) return <label className="grid text-xs">Copy manually<input className="min-h-10" readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
 
   return (
     <button
       type="button"
       onClick={handleCopy}
-      className={`inline-flex min-h-7 items-center gap-1.5 rounded-md border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${className}`}
+      className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${className}`}
     >
       {copied ? (
         <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
@@ -95,9 +103,7 @@ export function CoinGeckoAttributionFooter({
   attribution?: string;
   disclaimer?: string;
 }) {
-  const label = attribution.toLowerCase().includes("coingecko")
-    ? attribution
-    : "Data by CoinGecko API";
+  const label = attribution.startsWith("Powered by CoinGecko API") ? "Powered by CoinGecko API" : "Data by CoinGecko API";
 
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-[11px] text-slate-400">
@@ -105,11 +111,13 @@ export function CoinGeckoAttributionFooter({
         href="https://www.coingecko.com"
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+        className="inline-flex min-h-10 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
       >
         <span>{label}</span>
         <ExternalLink className="h-3 w-3" aria-hidden="true" />
       </a>
+      {attribution.includes("saved sample") && <span>Saved sample</span>}
+      {attribution.includes("partly saved") && <span>Partly saved</span>}
       {disclaimer ? (
         <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
           {disclaimer}
@@ -124,6 +132,7 @@ export function CardShell({
   badgeTone = "cyan",
   title,
   subtitle,
+  subtitleWrap = false,
   rightSlot,
   children,
 }: {
@@ -131,6 +140,8 @@ export function CardShell({
   badgeTone?: "cyan" | "emerald" | "amber" | "violet" | "rose";
   title: string;
   subtitle?: string;
+  /** Wrap a long subtitle instead of truncating it (narrow screens). */
+  subtitleWrap?: boolean;
   rightSlot?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -145,25 +156,25 @@ export function CardShell({
   return (
     <section
       aria-label={title}
-      className="w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
+      className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-[#0e1c40] via-[#132654] to-[#0d1730] px-3.5 py-2.5">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-auto sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${toneClasses[badgeTone]}`}
             >
               {badge}
             </span>
-            <h3 className="truncate text-sm font-semibold text-white">{title}</h3>
+            <h2 className="break-words text-sm font-semibold text-white">{title}</h2>
           </div>
           {subtitle ? (
-            <p className="mt-0.5 truncate text-xs text-slate-300">{subtitle}</p>
+            <p className={`mt-0.5 text-xs text-slate-300 ${subtitleWrap ? "break-words" : "truncate"}`}>{subtitle}</p>
           ) : null}
         </div>
         {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}
       </header>
-      <div className="p-3.5">{children}</div>
+      <div className="min-w-0 p-3.5">{children}</div>
     </section>
   );
 }

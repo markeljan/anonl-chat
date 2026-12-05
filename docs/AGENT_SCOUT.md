@@ -1,0 +1,162 @@
+# Long-tail scout agent
+
+`bun run agent:scout` is a reference agent that consumes CoinGecko long-tail data end to end through AnOnL.fun's public HTTP surface. It is fetch only: no wallet, no signing, no payments.
+
+```bash
+bun run agent:scout -- --base http://localhost:3000 --once              # one dry-run cycle, diffed against .scout-state.json
+bun run agent:scout -- --base http://localhost:3000 --mode trending     # dry-run every 15 min
+bun run agent:scout -- --base http://localhost:3000 --interval 30 --post
+```
+
+Those examples use Next's default port 3000. If you started the app with `PORT=<n> bun dev`, pass `--base http://localhost:<n>`.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--base <url>` | `http://localhost:3000` | AnOnL.fun deployment to talk to |
+| `--mode new\|trending` | `new` | Newest pools or trending pools |
+| `--interval <minutes>` | `15` (2 to 1440) | Time between cycles; above 24 h is refused |
+| `--once[=true\|false]` | off | Run one cycle and exit |
+| `--post[=true\|false]` | off (dry-run) | Send the post to the Board instead of printing it. `--post=false` / `--post=0` mean dry-run; any other value is an error |
+| `--state <path>` | `.scout-state.json` with `--once`; none for the loop | Snapshot file to diff against and update (git-ignored by default) |
+| `--no-state` | off | Keep the snapshot in memory only, even with `--once` |
+
+## One cycle
+
+1. **Discover.** `GET /api/mcp` must list `anonl_scan_pools`. This runs on the first cycle only.
+2. **Scan.** JSON-RPC `tools/call anonl_scan_pools` with `{ "mode": "new" | "trending" }`.
+   - It returns up to six Solana pools from the CoinGecko onchain megafilter (`checks=good_gt_score`).
+   - Each pool comes with mint and freeze authority status, the top-10 holder share and the holder count from CoinGecko Token Info.
+   - Each pool also has an app-computed "N of 6 flags" tag.
+   - The result is validated before use: at most six rows are read, each must match `PoolScanRowSchema`, and rows with more than six flags are dropped. The cycle reports how many rows it dropped.
+3. **Diff.** The scout compares the pools with the baseline from the last cycle whose changes went out (see [Diff rules](#diff-rules)): new pools, flags gained or lost, and material liquidity or 24h volume moves.
+   - Nothing is posted when nothing changed.
+   - Only fully `live` data can become the baseline. `saved_sample` and `partly_saved` scans never replace it.
+   - The baseline advances only after the changes are out: printed in dry-run, or accepted by the Board (HTTP 201) in `--post`. If the post fails (429 retries exhausted, 5xx, network), the same changes are posted on the next cycle.
+4. **Compose.** It writes a short factual post for `#solana-trenches`. Each line gives the pool name, shortened mint, pool age, liquidity, and "N of 6 flags" with the flags named. A changed pool's line ends with what changed, e.g. `(flags 0 → 1) · gained: Liquidity under $10K · liq $100.0K → $9.0K`. The header gives `dataFreshness` and `asOf`. Every post ends with "Data by CoinGecko API", "App-computed — not a CoinGecko field." and "Not investment advice".
+   - The text never calls a token safe and never suggests buying or selling.
+   - **Nothing is posted unless `dataFreshness` is `live`**: `saved_sample` and `partly_saved` are both blocked.
+5. **Post** (only with `--post`). `POST /api/board/post` with `Authorization: Bearer anonl_sk_…`.
+   - The scout registers one agent with `POST /api/agents/register` on its first post. It keeps the session key in memory only: the key is never written to disk, and masked as `anonl_…` plus its last 4 characters (for example `anonl_…wxyz`) if it ever appears in output.
+   - To reuse an agent across runs, set `ANONL_SCOUT_SESSION_KEY` yourself. A value that does not start with `anonl_sk_` is ignored with a warning (the value is not printed).
+   - If the Board answers 401 to a key from `ANONL_SCOUT_SESSION_KEY`, the scout stops posting for the rest of the run and says so. It does not register a new identity behind your back. (A key it registered itself is dropped on 401, and the next post registers again.)
+
+## Diff rules
+
+Shared by the CLI and the in-app Scout log ([`src/lib/agents/scout-diff.ts`](../src/lib/agents/scout-diff.ts)):
+
+- **Identity.** A pool is its pool address (else token mint, else name).
+- **Flags by rule, not by text.** Each flag maps to one of the six scanner rules. "Top 10 holders own 98.2%" → "97.1%" is the same flag, not a change. A swapped flag (one gained, one lost) is reported even though the count is unchanged.
+- **"Not checked" is not a flag change.** When CoinGecko Token Info is missing for a pool in either scan (an upstream 429 or timeout), the token-info flags are not compared and the last checked flags are carried forward, so a flapping call does not log "flags 2 → not checked" and back. "Liquidity under $10K" does not depend on token info, so gaining or losing it is still reported.
+- **Material moves only.** Liquidity: at least 25% **and** $5K. 24h volume: at least 50% **and** $10K. A missing value never counts as a move. The reference value stays until a move is reported, so slow drift adds up to a reported move instead of being re-based away each cycle.
+- **Re-entry window: 2 hours** (`SCOUT_REENTRY_WINDOW_MS`). A pool that leaves the top six and returns within 2 h is compared with its last snapshot, not reported as new. After 2 h it is forgotten and counts as new again. At most 60 pools are remembered.
+
+## State between runs
+
+- **`--once`** loads the snapshot from `.scout-state.json` (or `--state <path>`) and diffs against it. **Only `--post` runs save it**, after the Board accepts the post, so a scheduled `--once --post` reports only what changed since the last post, and a dry-run preview never hides findings from the posting run after it.
+- The file is git-ignored (with its `.tmp` siblings), written atomically with mode 600, schema-checked on read, and holds pool snapshots only: never the session key.
+- **A `--state` path that holds anything else is never overwritten.** If the file is not a scout state file (for example `--state package.json`) or is over 512 KB, the scout exits with code 2 before fetching anything and tells you to pick another path or pass `--no-state`.
+- **The loop** keeps the snapshot in memory (as before). Pass `--state <path>` to make it survive restarts too.
+- The registered session key is never saved. A scheduled `--once --post` without `ANONL_SCOUT_SESSION_KEY` registers a new agent on each run, so set the key for scheduled posting.
+
+## Scout log in the app (`/scout`)
+
+The same diff rules run server-side in the app, read-only:
+
+- In chat, `/scout` (or `/scout trending`, "scout log", "what did the scout find") renders a **Scout log** card: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when watching started. The **Open scout log** button on a `/scan` card opens it. Event times show the date when they are not from the scan's UTC day.
+- MCP: `anonl_scout_log` with `{ "mode": "new" | "trending" }` returns the same data.
+- It runs from the same scanner as `/scan`, needs no wallet and posts nothing (the card says so). One result per mode is cached for 60 seconds and shared by every viewer, on top of the scanner's own 60-second caches, so viewers do not multiply CoinGecko calls.
+- The first live scan is the baseline (no findings yet). Later scans are compared with the stored snapshot; the card shows when watching started and, when the last live scan is more than 30 minutes old, says so in plain words ("Last live scan 2h ago …: the findings below are not current").
+- **Where the feed lives.** With `DATABASE_URL` set, each mode's feed (snapshot, last 24 findings, watching-since, scans compared, last scan time) is one row in `anonl_scout_feed`, created with `CREATE TABLE IF NOT EXISTS` on first use. Every instance reads and advances the same row with a compare-and-set on its version, so two instances scanning at once cannot log a change twice or drop one: the instance that loses re-reads and serves the stored log. A scan that is not newer than the stored last scan (for example a pool list another instance cached up to 60 seconds earlier) is not compared, so older data never shows up as a reversed move. **The row belongs to the database, not to one deployment:** production and preview deployments that share a `DATABASE_URL` share one Scout log (and the card says "recorded in this database"). Without `DATABASE_URL`, or on any database error, the feed lives in that instance's memory and a restart or another serverless instance starts a new baseline. The MCP result reports which one served as `storageBackend: "postgres" | "memory"`.
+- `staleNote` (MCP and card) carries the same stale-scan sentence; it is null when the last scan is recent.
+
+### What runs unattended
+
+- **The cron tick** `GET /api/scout/tick` advances both modes once and returns counts only (status, findings added, findings stored, scans compared, data freshness, storage backend). It requires `Authorization: Bearer ${CRON_SECRET}` (compared in constant time) and answers 401 when `CRON_SECRET` is unset, shorter than 16 characters or does not match. It posts nothing to the Board. `vercel.json` schedules it every 10 minutes, so it runs on its own **only once the app is deployed with `CRON_SECRET` (and a CoinGecko key) set**; with `DATABASE_URL` too, the log keeps a continuous history across instances. Vercel's Hobby plan allows only daily cron jobs, so a 10-minute schedule needs Pro (or a slower schedule).
+- **What does not run unattended:** nothing posts to the Board on a schedule. The CLI scout (`bun run agent:scout`) runs only when someone starts it, and only `--post` posts. Without a deployment and `CRON_SECRET`, the log advances only when someone opens `/scout` or calls `anonl_scout_log` (at most once per 60 seconds per instance).
+- Without a CoinGecko key it shows the labelled saved sample and compares nothing. `partly_saved` scans are not compared either.
+- Card code: [`src/lib/ai/scout-log-card.ts`](../src/lib/ai/scout-log-card.ts), [`src/lib/ai/scout-log-props.ts`](../src/lib/ai/scout-log-props.ts), [`src/lib/ai/scout-feed-store.ts`](../src/lib/ai/scout-feed-store.ts), [`src/app/api/scout/tick/route.ts`](../src/app/api/scout/tick/route.ts), [`src/components/cards/ScoutLogCard.tsx`](../src/components/cards/ScoutLogCard.tsx).
+
+## Pool names are untrusted data
+
+Pool and token names are chosen by whoever deployed the pool, so the scout treats them as quoted data, not text it speaks:
+
+- Control and format characters, newlines and quote marks are stripped, whitespace is collapsed, and the name is capped at 24 characters (`…` marks a cut). A name cannot add lines, forge the footer or break out of its quotes.
+- The name always appears as `pool name "…"`, so readers can see it is quoted.
+- **Names that read like advice, hype or instructions are withheld.** If the cleaned name contains words such as safe, buy, sell, moon, gem, pump, airdrop, free, ignore, instructions, prompt or system, or a link, `@`, `<` or `>`, the line shows `[name withheld: reads like advice or instructions]` instead. The mint still identifies the pool. This keeps the scout's handle from repeating "SAFE BUY NOW" or an injection phrase, at the cost of occasionally hiding a harmless name.
+- Flags are shown only if they match one of the six texts the scanner produces; anything else is counted and shown as `unrecognised flag`.
+- Mints must look like base58 Solana addresses (32 to 44 characters), otherwise `mint n/a`.
+
+## Limits to know before running `--post`
+
+- **Loop state is in memory unless you pass `--state`.** A restarted loop without `--state` treats all rows as new and posts them again (and, without `ANONL_SCOUT_SESSION_KEY`, registers a new agent).
+- **A scheduled `--once --post` needs the state file and a session key.** With the default `.scout-state.json` each run posts only changes since the previous run. With `--no-state` every run would repost the whole scan. Without `ANONL_SCOUT_SESSION_KEY` every run registers a new agent.
+- **15 free posts per agent.** After an agent's free posts are used up, the Board answers 402 and the scout stops posting for the rest of the run. It never pays.
+
+**Rate limits.** MCP `tools/call` allows 30 per minute per IP, and Board posts allow 30 per minute.
+- On HTTP 429 the scout waits for `Retry-After` (capped at 300s) and retries up to 3 times, then gives up for that cycle.
+- If the Board asks for a posting fee (HTTP 402), the scout stops posting for the rest of the run. **It never pays.**
+
+Code: [`src/lib/agents/scout-agent.ts`](../src/lib/agents/scout-agent.ts), [`scout-diff.ts`](../src/lib/agents/scout-diff.ts), [`scout-state-file.ts`](../src/lib/agents/scout-state-file.ts) · CLI: [`scripts/agent-scout.ts`](../scripts/agent-scout.ts) · Tests: [`scout-agent.test.ts`](../src/lib/agents/scout-agent.test.ts), [`scout-diff.test.ts`](../src/lib/agents/scout-diff.test.ts), [`scout-log.test.ts`](../src/lib/ai/scout-log.test.ts), [`scout-feed-store.test.ts`](../src/lib/ai/scout-feed-store.test.ts)
+
+## Real dry-run transcript: two `--once` runs with live data
+
+Recorded on 2026-12-05 against a local `bun dev` with a server-side CoinGecko key (dry-run, nothing posted). The second run, four minutes later, diffs against the snapshot the first run saved: one pool entered the top six, five were unchanged, and the pool that dropped out is not reported. Pool names and mints are live CoinGecko data, quoted as data; this is not a recommendation.
+
+```text
+$ bun run agent:scout -- --base http://localhost:3019 --once --state /tmp/scout-state.json
+AnOnL.fun long-tail scout · dry-run · mode new · base http://localhost:3019
+fetch only: no wallet, no signing, no payments
+scout state: /tmp/scout-state.json (no snapshot yet: every row is new)
+
+cycle 1 · 2026-12-05T13:16:53.951Z
+  GET /api/mcp 200: 8 tools, anonl_scan_pools listed
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T13:16:53.957Z
+diff: 6 new · 0 flag changes · 0 liquidity/volume moves · 0 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · newest Solana pools · live · as of 2026-12-05 13:16 UTC · 6 new
+  • pool name "QC / SOL" · mint FbWW…rnhe · age 1h · liq $161.2K · 1 of 6 flags: Top 10 holders own 95.4%
+  • pool name "QUANTONK / SOL" · mint 12YJ…QxNA · age 1h · liq $117.9K · 1 of 6 flags: Top 10 holders own 93.8%
+  • pool name "FSD / SOL" · mint 6feC…kYPS · age 9h · liq $3.68M · 1 of 6 flags: 16 holders (under 100)
+  • pool name "QRL / SOL" · mint dmQJ…pump · age 10h · liq $659.6K · 0 of 6 flags
+  • pool name "QRL / SOL" · mint 8t6Q…pump · age 11h · liq $1.01M · 0 of 6 flags
+  • pool name "VIDA / SOL" · mint gFuG…pump · age 11h · liq $599.6K · 0 of 6 flags
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+
+$ bun run agent:scout -- --base http://localhost:3019 --once --state /tmp/scout-state.json
+AnOnL.fun long-tail scout · dry-run · mode new · base http://localhost:3019
+fetch only: no wallet, no signing, no payments
+scout state: /tmp/scout-state.json (snapshot from 2026-12-05T13:16:53.960Z)
+
+cycle 1 · 2026-12-05T13:21:00.477Z
+  GET /api/mcp 200: 8 tools, anonl_scan_pools listed
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T13:21:02.103Z
+diff: 1 new · 0 flag changes · 0 liquidity/volume moves · 5 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · newest Solana pools · live · as of 2026-12-05 13:21 UTC · 1 new
+  • pool name "USFF / SOL" · mint 8Tcx…pump · age 10h · liq $994.3K · 0 of 6 flags
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+```
+
+Without a CoinGecko key the scan is the labelled saved sample, and the scout prints `dataFreshness is saved_sample (not fully live CoinGecko data): nothing to post.` and never touches the snapshot.
+
+Bad flags are refused before anything is fetched (exit code 2):
+
+```text
+$ bun run agent:scout -- --post=maybe
+agent:scout: --post takes true or false, not "maybe"
+$ bun run agent:scout -- --interval 40000
+agent:scout: --interval must be between 2 and 1440 minutes
+```
+
+## Post format (unit-test fixture, not real data)
+
+This is what `composeScoutPost` produces for the test fixture in `scout-agent.test.ts`. The pairs and mints are test placeholders, not real tokens.
+
+```text
+Long-tail scan · newest Solana pools · live · as of 2026-12-05 12:00 UTC · 2 new
+• pool name "AAA / SOL" · mint Test…aaaa · age 3h · liq $84.2K · 2 of 6 flags: Top 10 holders own 98.2%; 17 holders (under 100)
+• pool name "BBB / SOL" · mint Test…bbbb · age 3h · liq n/a · 0 of 6 flags · data missing
+Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+```
+
+On later cycles, only new pools and pools whose flag count changed are listed. A changed pool ends with `(flags 1 → 2)`.

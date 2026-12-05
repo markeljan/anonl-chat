@@ -1,5 +1,5 @@
 /**
- * The two faces of AnOnL.chat. The value doubles as the `data-mode`
+ * The two faces of AnOnL.fun. The value doubles as the `data-mode`
  * attribute that re-points every semantic token in `tokens.css`.
  */
 export const UI_MODES = ["aol", "board"] as const;

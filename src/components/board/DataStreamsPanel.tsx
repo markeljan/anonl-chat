@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Activity, Radio, WifiOff } from "lucide-react";
+import { publicBoardPreview } from "@/lib/board/public-preview";
+import BoardAttribution from "./BoardAttribution";
+import SampleLabel from "./SampleLabel";
 import type { BoardStreamEvent, DataSourceHealth } from "@/contracts";
 
 const STATUS_STYLE: Record<DataSourceHealth["status"], string> = {
@@ -10,11 +13,12 @@ const STATUS_STYLE: Record<DataSourceHealth["status"], string> = {
   degraded: "text-red-400",
 };
 
-export default function DataStreamsPanel() {
+export default function DataStreamsPanel({ preview = false }: { preview?: boolean }) {
   const [streams, setStreams] = useState<DataSourceHealth[]>([]);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
+    if (preview) return;
     const es = new EventSource("/api/board/stream?replay=0");
     es.addEventListener("health", (e) => {
       try {
@@ -52,7 +56,7 @@ export default function DataStreamsPanel() {
     });
     es.onerror = () => setConnected(false);
     return () => es.close();
-  }, []);
+  }, [preview]);
 
   const totalTicks = streams.reduce((a, s) => a + s.ticksPerMin, 0);
 
@@ -62,15 +66,23 @@ export default function DataStreamsPanel() {
         <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
           <Activity className="h-4 w-4 text-emerald-400" /> Data Streams
         </h2>
-        <span
+        {!preview && <span
           className={`flex items-center gap-1 text-xs ${connected ? "text-emerald-400" : "text-zinc-500"}`}
         >
           {connected ? <Radio className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
           {connected ? "live" : "connecting"}
-        </span>
+        </span>}
       </header>
       <ul className="space-y-1.5 text-xs">
-        {streams.map((s) => (
+        {preview && publicBoardPreview.telemetry.map(metric => (
+          <li key={metric.label} className="flex items-center justify-between gap-2">
+            <span className="text-zinc-300">{metric.label}</span>
+            <span className="flex items-center gap-2 text-zinc-300">
+              <span className="tabular-nums">{metric.value} {metric.unit}</span> <SampleLabel />
+            </span>
+          </li>
+        ))}
+        {!preview && streams.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-2">
             <span className="truncate text-zinc-300" title={s.endpoint}>
               {s.label}
@@ -81,22 +93,12 @@ export default function DataStreamsPanel() {
             </span>
           </li>
         ))}
-        {!streams.length && (
+        {!preview && !streams.length && (
           <li className="text-zinc-500">Waiting for stream health…</li>
         )}
       </ul>
-      <footer className="mt-3 border-t border-zinc-800 pt-2 text-[10px] text-zinc-500">
-        {totalTicks} ticks/min total ·{" "}
-        <a
-          href="https://www.coingecko.com"
-          target="_blank"
-          rel="noreferrer"
-          className="underline hover:text-zinc-300"
-        >
-          Data by CoinGecko API
-        </a>{" "}
-        · x4o2 feeds
-      </footer>
+      {!preview && <p className="mt-2 text-[11px] text-zinc-400">{totalTicks} ticks/min total</p>}
+      <BoardAttribution />
     </section>
   );
 }

@@ -1,12 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 
 import { NyseSessionSplitSchema } from "@/contracts/coingecko";
+import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
 import {
   NYSE_COMPUTED_NOTE,
   getNyseSessionInfo,
   isNyseRegularSession,
   splitNyseSessions,
 } from "./nyse-sessions";
+
+mock.module("server-only", () => ({}));
+const { buildSampleRwaMarketChart } = await import("./sample-fallback");
 
 describe("nyse-sessions", () => {
   it("classifies regular NYSE hours vs premarket, afterhours, and weekends in EST and EDT", () => {
@@ -102,6 +106,29 @@ describe("nyse-sessions", () => {
     const recomposed =
       ((1 + parsed.regularSessionReturnPct / 100) * (1 + parsed.offHoursReturnPct / 100) - 1) * 100;
     expect(recomposed).toBeCloseTo(parsed.totalReturnPct, 3);
+  });
+
+  it("CRCL 30-day regular and off-hours compound to the 30-day total return", () => {
+    // Live CoinGecko hourly series via GET https://anonl.fun/api/rwa/circle-internet-group (2026-12-05)
+    const regularSessionReturnPct = -21.8823;
+    const offHoursReturnPct = -21.6504;
+    const totalReturnPct = -38.7951;
+    const recomposed =
+      ((1 + regularSessionReturnPct / 100) * (1 + offHoursReturnPct / 100) - 1) * 100;
+    expect(recomposed).toBeCloseTo(totalReturnPct, 3);
+    expect(splitNyseSessions([[0, 1], [1, 1]], 30).windowDays).toBe(30);
+  });
+
+  it("captured hourly sample charts reproduce SAMPLE_RWA_CARDS session returns", () => {
+    for (const [assetId, card] of Object.entries(SAMPLE_RWA_CARDS)) {
+      const chart = buildSampleRwaMarketChart(assetId, "hourly");
+      const prices = (chart.tokenized_prices ?? []).map(
+        (pt): [number, number] => [Number(pt[0]), Number(pt[1])],
+      );
+      const split = splitNyseSessions(prices, 30);
+      expect(split.regularSessionReturnPct).toBe(card.nyseRegularPct);
+      expect(split.offHoursReturnPct).toBe(card.nyseOffHoursPct);
+    }
   });
 
   it("handles empty or single-point series safely", () => {

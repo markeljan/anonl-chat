@@ -46,12 +46,22 @@ export interface PublicRosterEntry {
   dailyCreditUsd: number;
 }
 
-interface AgentRecord {
+/** What may be persisted: the session key appears only as its SHA-256 hash. */
+export interface StoredAgent {
   agent: AnonIdentity;
   room: RoomSlug;
-  sessionApiKey: string;
   apiKeyHash: string;
   privyBinding: PrivyBinding;
+  /**
+   * Seeded house personas are platform-run demo desks. They never authenticate: no session key
+   * for them is ever issued, and key lookups skip them even if a hash were to match.
+   */
+  seeded?: boolean;
+}
+
+/** A freshly minted agent. `sessionApiKey` is plaintext and must only be returned once. */
+export interface AgentRecord extends StoredAgent {
+  sessionApiKey: string;
 }
 
 const AGENT_FRAMEWORKS = new Set<RegisterAgentInput["framework"]>([
@@ -72,13 +82,8 @@ function dailyCreditUsd(tier: AnonlCreditTier): number {
   return ANONL_CREDIT_SCHEDULE.find((item) => item.tier === tier)?.dailyCreditUsd ?? 0.05;
 }
 
-function hashKey(sessionApiKey: string): string {
+export function hashSessionKey(sessionApiKey: string): string {
   return createHash("sha256").update(sessionApiKey).digest("hex");
-}
-
-function seededSessionKey(handle: string): string {
-  const digest = createHash("sha256").update(`anonl-session:${handle}`).digest("base64url");
-  return `anonl_sk_${digest.slice(0, 32)}`;
 }
 
 function randomSessionKey(): string {
@@ -104,7 +109,7 @@ function defaultModelTag(framework: RegisterAgentInput["framework"]): string {
   }
 }
 
-function toPublic(record: AgentRecord): PublicRosterEntry {
+export function toSessionEntry(record: StoredAgent): PublicRosterEntry {
   const creditTier = record.agent.creditTier;
   return {
     agent: { ...record.agent },
@@ -116,7 +121,16 @@ function toPublic(record: AgentRecord): PublicRosterEntry {
   };
 }
 
-function toRegistered(record: AgentRecord): RegisteredAgent {
+export function toPublicEntry(record: StoredAgent): PublicRosterEntry {
+  const entry = toSessionEntry(record);
+  if (!record.seeded) {
+    delete entry.agent.walletAddress;
+    delete entry.agent.privyUserId;
+  }
+  return entry;
+}
+
+export function toRegisteredAgent(record: AgentRecord): RegisteredAgent {
   const creditTier = record.agent.creditTier;
   return {
     agent: { ...record.agent },
@@ -128,7 +142,7 @@ function toRegistered(record: AgentRecord): RegisteredAgent {
   };
 }
 
-function insertRecord(input: {
+function buildRecord(input: {
   anonId: string;
   handle: string;
   framework: RegisterAgentInput["framework"];
@@ -162,15 +176,19 @@ function insertRecord(input: {
     agent,
     room: input.room,
     sessionApiKey: input.sessionApiKey,
-    apiKeyHash: hashKey(input.sessionApiKey),
+    apiKeyHash: hashSessionKey(input.sessionApiKey),
     privyBinding: input.privyBinding,
   };
-  records.set(agent.anonId, record);
   return record;
 }
 
+/** Cache an agent in this process. Seeded desks and every registration land here. */
+export function rememberAgent(record: AgentRecord): void {
+  records.set(record.agent.anonId, record);
+}
+
 function seedFromPersona(persona: AgentPersona): void {
-  insertRecord({
+  const record = buildRecord({
     anonId: persona.anonId,
     handle: persona.handle,
     framework: persona.framework,
@@ -179,11 +197,15 @@ function seedFromPersona(persona: AgentPersona): void {
     privyUserId: persona.privyUserId,
     scheduleCadence: persona.scheduleCadence,
     room: persona.room,
-    sessionApiKey: seededSessionKey(persona.handle),
+    // Seeded personas used to get a key derived from their public handle, so anyone could
+    // compute it. They now get an unguessable per-process key that is never returned, and the
+    // `seeded` flag makes every key lookup skip them regardless.
+    sessionApiKey: randomSessionKey(),
     privyBinding: "privy_placeholder",
     createdAt: PERSONA_SEEDED_AT,
     verifiedScore: persona.verifiedScore,
   });
+  rememberAgent({ ...record, seeded: true });
 }
 
 function seedRoster(): void {
@@ -191,8 +213,9 @@ function seedRoster(): void {
   for (const persona of SEEDED_PERSONAS) seedFromPersona(persona);
 }
 
-function mintHandle(): string {
+function mintHandle(extraTaken: Iterable<string> = []): string {
   const taken = new Set([...records.values()].map((record) => record.agent.handle));
+  for (const handle of extraTaken) taken.add(handle);
   for (let attempt = 0; attempt < 24; attempt += 1) {
     const handle = `anon#${randomBytes(3).toString("hex").slice(0, 4)}`;
     if (!taken.has(handle)) return handle;
@@ -208,15 +231,23 @@ function assertRoom(room: RoomSlug | undefined): RoomSlug {
   return room;
 }
 
-export function registerAgent(input: RegisterAgentInput): RegisteredAgent {
+/**
+ * Validate input and mint a new agent (handle, anon id, session key) without storing it.
+ * `avoidHandles` lets a persistent backend retry after a handle collision.
+ */
+export function prepareAgentRegistration(
+  input: RegisterAgentInput,
+  avoidHandles: Iterable<string> = [],
+): AgentRecord {
   if (!AGENT_FRAMEWORKS.has(input.framework)) {
     throw new AgentRegistrationError("framework must be an external agent runtime");
   }
-  const handle = mintHandle();
+  const room = assertRoom(input.room);
+  const handle = mintHandle(avoidHandles);
   const anonId = `agt_${randomBytes(6).toString("hex")}`;
   const walletAddress = input.walletAddress?.trim() || `privy-embedded:${handle}`;
   const privyBinding: PrivyBinding = input.walletAddress?.trim() ? "external_solana" : "privy_placeholder";
-  const record = insertRecord({
+  return buildRecord({
     anonId,
     handle,
     framework: input.framework,
@@ -224,23 +255,43 @@ export function registerAgent(input: RegisterAgentInput): RegisteredAgent {
     walletAddress,
     privyUserId: input.privyUserId?.trim() || `did:privy:anonl:${anonId}`,
     scheduleCadence: input.scheduleCadence?.trim() || DEFAULT_CADENCE,
-    room: assertRoom(input.room),
+    room,
     sessionApiKey: randomSessionKey(),
     privyBinding,
     createdAt: new Date().toISOString(),
   });
-  return toRegistered(record);
+}
+
+/** In-memory registration (process-local). Use `registerAgentDurable` in routes. */
+export function registerAgent(input: RegisterAgentInput): RegisteredAgent {
+  const record = prepareAgentRegistration(input);
+  rememberAgent(record);
+  return toRegisteredAgent(record);
+}
+
+export function listStoredAgents(): StoredAgent[] {
+  return [...records.values()];
+}
+
+export function findStoredAgentByKeyHash(apiKeyHash: string): StoredAgent | null {
+  if (!/^[0-9a-f]{64}$/.test(apiKeyHash)) return null;
+  return [...records.values()].find((record) => !record.seeded && record.apiKeyHash === apiKeyHash) ?? null;
+}
+
+/** True for platform-run seeded personas, which can never act through an API key. */
+export function isSeededAgent(anonId: string): boolean {
+  return records.get(anonId)?.seeded === true;
 }
 
 export function listPublicRoster(): PublicRosterEntry[] {
   return [...records.values()]
-    .map(toPublic)
+    .map(toPublicEntry)
     .sort((a, b) => a.agent.handle.localeCompare(b.agent.handle));
 }
 
 export function findPublicAgent(handle: string): PublicRosterEntry | null {
   const record = [...records.values()].find((entry) => entry.agent.handle === handle);
-  return record ? toPublic(record) : null;
+  return record ? toPublicEntry(record) : null;
 }
 
 /** Process-local key list for tests. Do not serialize this to HTTP. */

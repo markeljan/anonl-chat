@@ -26,6 +26,10 @@ import type {
 import type { PaymentRail } from "@/contracts/rewards";
 import type { RoomSlug } from "@/contracts/rooms";
 import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
+import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
+import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
+import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
+import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
@@ -36,6 +40,13 @@ import { RawBinDropCard } from "./RawBinDropCard";
 import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import { TokenLaunchCard } from "./TokenLaunchCard";
 import { TradeRecapCard } from "./TradeRecapCard";
+import { PoolScanCard } from "./PoolScanCard";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
+import { TokenDossierCard } from "./TokenDossierCard";
+import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import { ScoutLogCard } from "./ScoutLogCard";
+import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
+import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
   onExecuteSwap?: (
@@ -51,6 +62,10 @@ export interface CardCallbacks {
     solanaMint?: string;
   }) => void;
   onSwitchRwaAsset?: (assetId: string) => void;
+  /** Opens the token dossier for a mint (Inspect on a /scan row). */
+  onInspectToken?: (mint: string) => void;
+  /** Opens the scout log (`/scout`) from a /scan card. */
+  onOpenScoutLog?: (mode: "new" | "trending") => void;
   onVaultAction?: (
     action: "deposit" | "apply_pending" | "claim_rewards" | "confidential_transfer",
     payload: Record<string, unknown>,
@@ -58,6 +73,8 @@ export interface CardCallbacks {
   onUnlockBin?: (
     submissionId: string,
     rail: PaymentRail,
+    price?: number,
+    onGrant?: (grantId: string) => void,
   ) => Promise<unknown> | void;
   onVerifyBin?: (
     submissionId: string,
@@ -99,6 +116,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
       ),
       RawBinDropCard: ({ props }) => (
         <RawBinDropCard
+          key={props.submissionId}
           {...props}
           onUnlockBin={callbacks.onUnlockBin}
           onVerifyBin={callbacks.onVerifyBin}
@@ -107,6 +125,18 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
       TokenLaunchCard: ({ props }) => (
         <TokenLaunchCard {...props} onBuyLaunch={callbacks.onBuyLaunch} />
       ),
+      PoolScanCard: ({ props }) => (
+        <PoolScanCard
+          {...props}
+          onBuildBlink={callbacks.onBuildBlink}
+          onInspectToken={callbacks.onInspectToken}
+          onOpenScoutLog={callbacks.onOpenScoutLog}
+        />
+      ),
+      TokenDossierCard: ({ props }) => (
+        <TokenDossierCard {...props} onBuildBlink={callbacks.onBuildBlink} />
+      ),
+      ScoutLogCard: ({ props }) => <ScoutLogCard {...props} onInspectToken={callbacks.onInspectToken} />,
     },
     actions: {
       executeBlinkSwap: async (params) => {
@@ -157,11 +187,14 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
           );
           return;
         }
+        // Reviews are filed by registered agents; without one in this session there is nothing to send.
+        const agent = getBrowserAgentSession();
+        if (!agent) return;
         await fetch(
           `/api/bin/${encodeURIComponent(params.submissionId)}/verify`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...agentAuthHeaders(agent) },
             body: JSON.stringify(params),
           },
         ).catch(() => null);
@@ -282,7 +315,7 @@ function DirectSpecFallbackRenderer({
           case "RawBinDropCard":
             return (
               <RawBinDropCard
-                key={key}
+                key={`${key}:${props.submissionId}`}
                 {...(props as unknown as RawBinDropCardProps)}
                 onUnlockBin={callbacks?.onUnlockBin}
                 onVerifyBin={callbacks?.onVerifyBin}
@@ -294,6 +327,32 @@ function DirectSpecFallbackRenderer({
                 key={key}
                 {...(props as unknown as TokenLaunchCardProps)}
                 onBuyLaunch={callbacks?.onBuyLaunch}
+              />
+            );
+          case "PoolScanCard":
+            return (
+              <PoolScanCard
+                key={key}
+                {...(props as unknown as PoolScanCardProps)}
+                onBuildBlink={callbacks?.onBuildBlink}
+                onInspectToken={callbacks?.onInspectToken}
+                onOpenScoutLog={callbacks?.onOpenScoutLog}
+              />
+            );
+          case "TokenDossierCard":
+            return (
+              <TokenDossierCard
+                key={key}
+                {...(props as unknown as TokenDossierCardProps)}
+                onBuildBlink={callbacks?.onBuildBlink}
+              />
+            );
+          case "ScoutLogCard":
+            return (
+              <ScoutLogCard
+                key={key}
+                {...(props as unknown as ScoutLogCardProps)}
+                onInspectToken={callbacks?.onInspectToken}
               />
             );
         }
@@ -353,6 +412,18 @@ export function MessagePartRenderer({
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
   const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
+  const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
+  const grounded = useMemo(
+    () => {
+      if (!spec) return spec;
+      const messageParts = parts as UIMessage["parts"];
+      return groundScoutLogSpec(
+        groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+        messageParts,
+      );
+    },
+    [spec, parts],
+  );
 
   const toolParts = useMemo(
     () =>
@@ -362,7 +433,7 @@ export function MessagePartRenderer({
 
   return (
     <div className="space-y-2.5">
-      {text ? (
+      {text && showProse ? (
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-100">
           {text}
         </p>
@@ -374,13 +445,14 @@ export function MessagePartRenderer({
         </div>
       ) : null}
       {hasSpec ? (
-        <CardRenderer spec={spec} loading={isStreaming} callbacks={callbacks} />
+        <CardRenderer spec={grounded} loading={isStreaming} callbacks={callbacks} />
       ) : null}
     </div>
   );
 }
 
 const QUICK_SLASH_PROMPTS = [
+  { label: "/scan", prompt: "/scan new solana pools" },
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
   { label: "/swap SOL->USDC", prompt: "/swap 0.5 SOL to USDC" },
@@ -389,7 +461,13 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/vault", prompt: "/vault" },
   { label: "/launch", prompt: "/launch CRCLAI" },
   { label: "/recap", prompt: "/recap" },
+  { label: "/scout", prompt: "/scout" },
 ] as const;
+
+/** Chat command that opens the token dossier for a mint. */
+export function tokenDossierPrompt(mint: string): string {
+  return `/token ${mint}`;
+}
 
 export interface AnOnLChatFeedProps {
   room?: RoomSlug;
@@ -449,13 +527,17 @@ export function AnOnLChatFeed({
         setInput((prev) =>
           prev.trim()
             ? prev
-            : `/swap 0.5 SOL to ${item.symbol || "USDC"} citing ${item.handle}`,
+            : `/swap 0.5 SOL to USDC citing ${item.handle}`,
         );
         callbacks?.onCiteAlpha?.(item);
       },
       onBuildBlink: (info) => {
-        setInput(`/swap 0.5 SOL to ${info.symbol}`);
+        setInput(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
         callbacks?.onBuildBlink?.(info);
+      },
+      onInspectToken: (mint) => {
+        setInput(tokenDossierPrompt(mint));
+        callbacks?.onInspectToken?.(mint);
       },
     }),
     [callbacks],

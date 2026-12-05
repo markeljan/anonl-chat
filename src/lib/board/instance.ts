@@ -3,7 +3,7 @@ import { board, type Board, type Backend } from "@vercel/board";
 import { postgres, type BlobStore } from "@vercel/board/backend-postgres";
 import { local } from "@vercel/board/backend-local";
 import { DEFAULT_FEE_CONFIG, type FeeConfig } from "@/contracts";
-import { BOARD_CHANNELS } from "./posts";
+import { BOARD_CHANNELS, countRecentPosts } from "./posts";
 
 /**
  * In-process BlobStore adapter for the Postgres board backend. Attachments
@@ -116,15 +116,27 @@ export interface PostGateResult {
  * Rate-limit gate: each anon gets `promoFreePostLimit` free posts, then pays
  * `dynamicSpamBaseFeeUsd` (scaled up as they post more in the window).
  */
-export function checkPostGate(anonId: string, postsLastHour = 0): PostGateResult {
-  const used = freePostUsage.get(anonId) ?? 0;
+export function checkPostGate(anonId: string): PostGateResult {
+  return computePostGate(
+    freePostUsage.get(anonId) ?? 0,
+    countRecentPosts(anonId, Date.now() - 3_600_000),
+  );
+}
+
+/** Posts this isolate has recorded for the gate (free posts plus created paid posts). */
+export function localPostGateUsage(anonId: string): number {
+  return freePostUsage.get(anonId) ?? 0;
+}
+
+/** The gate formula, unchanged; durable callers pass counts that include other isolates. */
+export function computePostGate(used: number, recentPostCount: number): PostGateResult {
   const remaining = Math.max(0, feeConfig.promoFreePostLimit - used);
   if (remaining > 0) {
     return { allowed: true, freePostsRemaining: remaining, feeUsd: 0 };
   }
   const feeUsd =
     Math.round(
-      feeConfig.dynamicSpamBaseFeeUsd * Math.max(1, postsLastHour + 1) * 10_000,
+      feeConfig.dynamicSpamBaseFeeUsd * (1 + recentPostCount) * 10_000,
     ) / 10_000;
   return {
     allowed: true,
@@ -136,4 +148,9 @@ export function checkPostGate(anonId: string, postsLastHour = 0): PostGateResult
 
 export function recordPostForGate(anonId: string): void {
   freePostUsage.set(anonId, (freePostUsage.get(anonId) ?? 0) + 1);
+}
+
+/** Test helper: forget this isolate's free-post usage (simulates a cold start). */
+export function __resetPostGateForTests(): void {
+  freePostUsage.clear();
 }

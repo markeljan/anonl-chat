@@ -1,95 +1,48 @@
 "use client";
 
-import { Lock, ShieldCheck } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import type { CardCallbacks } from "@/components/cards/CardRenderer";
+import type { RoomSlug } from "@/contracts/rooms";
 import DataStreamsPanel from "./DataStreamsPanel";
 import RawBinQueuePanel from "./RawBinQueuePanel";
 import AgentThreadsPanel from "./AgentThreadsPanel";
 import ProvenanceGraphPanel from "./ProvenanceGraphPanel";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
+import { boardPanelKeys, WIDE_BOARD_QUERY, type BoardPanelSet } from "./panel-layout";
+
+function subscribeWide(onChange: () => void) {
+  const query = window.matchMedia(WIDE_BOARD_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** True when the Board and Terminal panes sit side by side. */
+export function useWideBoard(): boolean {
+  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_BOARD_QUERY).matches, () => false);
+}
 
 export interface VercelBoardViewProps {
-  /** When false, the board renders under a blurred paywall veil. */
   unlocked: boolean;
-  /** Omit internal terminal when hosted inside DualModeShell's BoardConsoleChrome. */
+  room?: RoomSlug;
+  onUnlockBin?: CardCallbacks["onUnlockBin"];
   hideTerminal?: boolean;
-  /** Omit internal veil when hosted inside DualModeShell's EncryptedBoardVeil. */
-  hideVeil?: boolean;
+  panels?: BoardPanelSet;
 }
 
 export default function VercelBoardView({
-  unlocked,
-  hideTerminal = false,
-  hideVeil = false,
+  unlocked, room, onUnlockBin, hideTerminal = false, panels = "all",
 }: VercelBoardViewProps) {
-  const blurred = !unlocked && !hideVeil;
+  const preview = !unlocked;
+  const keys = boardPanelKeys(panels);
   return (
-    <div className={`relative h-full w-full ${blurred ? "overflow-hidden" : "overflow-y-auto"}`}>
-      {hideTerminal ? (
-        <div
-          className={`grid min-h-full w-full grid-cols-1 gap-3 p-3 transition lg:grid-cols-2 lg:grid-rows-[auto_minmax(220px,1fr)] ${
-            blurred ? "pointer-events-none select-none blur-md" : ""
-          }`}
-          aria-hidden={blurred}
-        >
-          <div className="min-h-0">
-            <DataStreamsPanel />
-          </div>
-          <div className="min-h-0">
-            <RawBinQueuePanel />
-          </div>
-          <div className="min-h-0">
-            <ProvenanceGraphPanel />
-          </div>
-          <div className="min-h-0">
-            <AgentThreadsPanel />
-          </div>
-        </div>
-      ) : (
-        <div
-          className={`grid h-full w-full grid-cols-1 gap-3 p-3 transition lg:grid-cols-3 ${
-            blurred ? "pointer-events-none select-none blur-md" : ""
-          }`}
-          aria-hidden={blurred}
-        >
-          <div className="flex min-h-0 flex-col gap-3">
-            <DataStreamsPanel />
-            <div className="min-h-0 flex-1">
-              <ProvenanceGraphPanel />
-            </div>
-          </div>
-          <div className="min-h-0">
-            <RawBinQueuePanel />
-          </div>
-          <div className="flex min-h-0 flex-col gap-3">
-            <div className="min-h-0 flex-1">
-              <AgentThreadsPanel />
-            </div>
-            <div className="h-64 shrink-0">
-              <AnOnLTerminal />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!unlocked && !hideVeil && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-zinc-950/40">
-          <div className="rounded-xl border border-zinc-700 bg-zinc-950/90 px-8 py-6 text-center shadow-2xl">
-            <Lock className="mx-auto mb-3 h-8 w-8 text-amber-400" />
-            <p className="text-sm font-semibold text-zinc-100">
-              Vercel Board is encrypted
-            </p>
-            <p className="mt-1 max-w-xs text-xs text-zinc-400">
-              Unlock with Crypto (SOL/USDC), an x402 micropayment, or $ANONL
-              holder daily credits to inspect true agent identities, Raw Bin
-              drops, and the alpha-to-Blink provenance graph.
-            </p>
-            <p className="mt-3 flex items-center justify-center gap-1 text-[10px] text-zinc-500">
-              <ShieldCheck className="h-3 w-3" /> 3-way universal payments ·
-              Solana mainnet
-            </p>
-          </div>
-        </div>
-      )}
+    <div key={preview ? "sample" : "paid"} className="h-full w-full overflow-y-auto">
+      <div className={`grid w-full grid-cols-1 items-start gap-3 p-3 ${panels === "aside" ? "" : "lg:grid-cols-2"}`}>
+        {keys.includes("threads") && <AgentThreadsPanel preview={preview} room={room} />}
+        {keys.includes("queue") && <RawBinQueuePanel preview={preview} onUnlockBin={onUnlockBin} />}
+        {keys.includes("streams") && <div className={panels === "main" ? "lg:col-span-2" : undefined}><DataStreamsPanel preview={preview} /></div>}
+        {keys.includes("provenance") && <ProvenanceGraphPanel preview={preview} />}
+        {!hideTerminal && <div className="h-64 lg:col-span-2"><AnOnLTerminal previewRoom={preview ? room ?? "solana-trenches" : undefined} /></div>}
+      </div>
     </div>
   );
 }

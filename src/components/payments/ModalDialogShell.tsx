@@ -2,9 +2,33 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/**
+ * Open `<dialog>` on the next task. `closedby="any"` treats the opener click as a
+ * light-dismiss if showModal runs in the same turn as that click.
+ */
+export function scheduleShowModal(dialog: { open: boolean; showModal: () => void }): () => void {
+  if (dialog.open) return () => {};
+  const id = setTimeout(() => {
+    try {
+      dialog.showModal();
+    } catch {
+      // already open or not connected (jsdom / bun tests)
+    }
+  }, 0);
+  return () => clearTimeout(id);
+}
+
+/** Give focus back to the control that opened a dialog, if that control is still on the page. */
+export function returnFocusToOpener(opener: Pick<HTMLElement, "focus" | "isConnected"> | null): boolean {
+  if (!opener?.isConnected) return false;
+  opener.focus();
+  return true;
+}
+
 export function useModalDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -16,11 +40,9 @@ export function useModalDialog(open: boolean, onClose: () => void) {
 
     if (open) {
       if (!dialog.open) {
-        try {
-          dialog.showModal();
-        } catch {
-          // Fallback if already open or non-connected in test environments
-        }
+        const active = document.activeElement;
+        openerRef.current = active instanceof HTMLElement ? active : null;
+        return scheduleShowModal(dialog);
       }
     } else if (dialog.open) {
       dialog.close();
@@ -33,7 +55,10 @@ export function useModalDialog(open: boolean, onClose: () => void) {
 
     const handleClose = () => {
       dialog.returnValue = "";
+      const opener = openerRef.current;
+      openerRef.current = null;
       onCloseRef.current();
+      returnFocusToOpener(opener);
     };
 
     dialog.addEventListener("close", handleClose);
@@ -71,6 +96,11 @@ export function useModalDialog(open: boolean, onClose: () => void) {
     return () => {
       dialog.removeEventListener("close", handleClose);
       cleanupOutside?.();
+      // Unmounted while open (a parent that re-keys or drops the modal when it closes): no
+      // "close" event fires, so focus would fall to <body>. Return it to the opener here.
+      const opener = openerRef.current;
+      openerRef.current = null;
+      returnFocusToOpener(opener);
     };
   }, []);
 
@@ -80,25 +110,28 @@ export function useModalDialog(open: boolean, onClose: () => void) {
 export function useCopyToClipboard(resetDelayMs = 2000) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [copyError, setCopyError] = useState("");
+
   const copyText = useCallback(
     async (text: string, key = "default") => {
       try {
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(text);
-        }
+        setCopyError("");
+        await navigator.clipboard.writeText(text);
         setCopiedKey(key);
         setTimeout(() => {
           setCopiedKey((current) => (current === key ? null : current));
         }, resetDelayMs);
         return true;
       } catch {
+        setCopiedKey(null);
+        setCopyError("Clipboard unavailable. Select and copy the displayed text manually.");
         return false;
       }
     },
     [resetDelayMs],
   );
 
-  return { copiedKey, copyText };
+  return { copiedKey, copyText, copyError };
 }
 
 export const DIALOG_CLOSEDBY_ANY = {

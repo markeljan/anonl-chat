@@ -52,11 +52,13 @@ export interface DualModeShellProps {
   onSelectAnon?: (anonId: string) => void;
   boardPriceUsd?: number;
   boardUnlockPending?: boolean;
+  /** The server has no market-data key: room topics are tagged "Saved samples". */
+  savedSamplesOnly?: boolean;
   className?: string;
 }
 
 /**
- * The whole AnOnL.chat frame: top bar, one of the two mode workspaces, and
+ * The whole AnOnL.fun frame: top bar, one of the two mode workspaces, and
  * the CoinGecko attribution footer. Purely presentational — data, wallet,
  * chat and board content all arrive through props and slots.
  */
@@ -87,6 +89,7 @@ export function DualModeShell({
   onSelectAnon,
   boardPriceUsd,
   boardUnlockPending,
+  savedSamplesOnly = false,
   className,
 }: DualModeShellProps) {
   const { enabled: pingEnabled, setEnabled: setPingEnabled, ping } = useAlphaPing();
@@ -134,6 +137,7 @@ export function DualModeShell({
           <div className="aol-desktop">
             <AolChatChrome
               room={room}
+              savedSamplesOnly={savedSamplesOnly}
               participantCount={onlineCount}
               unreadTotal={unreadTotal}
               pingEnabled={pingEnabled}

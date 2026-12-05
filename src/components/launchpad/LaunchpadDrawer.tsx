@@ -7,13 +7,13 @@ import {
   Copy,
   ExternalLink,
   Flame,
+  Info,
   Lock,
   Rocket,
   Shield,
   Sparkles,
   TrendingUp,
   X,
-  Zap,
 } from "lucide-react";
 import {
   ANONL_CREDIT_SCHEDULE,
@@ -21,19 +21,24 @@ import {
 } from "@/contracts";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
+  LAUNCH_QUOTE_OPTIONS,
   QUOTE_ASSET_CONFIGS,
   QUOTE_ASSET_LIST,
+  isLaunchQuoteAvailable,
   VERIFIED_ALPHA_PRESETS,
   buildLaunchBlinkUrl,
   computeLaunchQuote,
   computeTransferFeeBps,
   deriveDeterministicMintAddress,
+  formatQuoteAmount,
+  formatReferencePriceUsd,
   formatTokenAmount,
   formatUsdCompact,
   type LaunchQuoteAsset,
   type PairedMarketSummary,
   type VerifiedAlphaOption,
 } from "@/lib/launchpad/bonding-curve";
+import { ANONL_NO_LIQUIDITY_MESSAGE } from "@/lib/solana/anonl-token";
 import {
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
@@ -46,10 +51,11 @@ import {
 } from "@/components/payments/UniversalPayModal";
 
 export interface UniversalPayIntent {
+  previewOnly?: boolean;
   title: string;
   subtitle?: string;
   purpose: UniversalPayPurpose;
-  amountUsd: number;
+  amountUsd?: number;
   targetEndpoint?: string;
   inputMint?: string;
   outputMint?: string;
@@ -66,7 +72,6 @@ export interface LaunchpadDrawerProps {
   walletAddress?: string | null;
   userAnonId?: string;
   userHandle?: string;
-  anonlBalance?: number;
   referralCode?: string | null;
   onOpenUniversalPay?: (intent: UniversalPayIntent) => void;
   onLaunchCreated?: (launch: TokenLaunchSpec) => void;
@@ -77,7 +82,7 @@ type DrawerTab = "overview" | "create" | "feed";
 const DRAWER_TABS: readonly { id: DrawerTab; label: string }[] = [
   { id: "overview", label: "$ANONL Tokenomics" },
   { id: "create", label: "Launch from Alpha" },
-  { id: "feed", label: "Live Launch Feed" },
+  { id: "feed", label: "Launch Feed" },
 ];
 
 export function LaunchpadDrawer({
@@ -89,14 +94,13 @@ export function LaunchpadDrawer({
   walletAddress,
   userAnonId = "anon-guest-7742",
   userHandle = "anon#7742",
-  anonlBalance = 250,
   referralCode,
   onOpenUniversalPay,
   onLaunchCreated,
 }: LaunchpadDrawerProps) {
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText } = useCopyToClipboard();
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
 
   const [activeTabOverride, setActiveTabOverride] = useState<DrawerTab | null>(null);
   const activeTab = activeTabOverride ?? initialTab;
@@ -110,11 +114,9 @@ export function LaunchpadDrawer({
   const [anonlMintAddress, setAnonlMintAddress] = useState<string>(
     FLAGSHIP_ANONL_TOKENOMICS.defaultMintAddress,
   );
+  const [feedError, setFeedError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pairFilter, setPairFilter] = useState<LaunchQuoteAsset | "ALL">("ALL");
-
-  // Flagship buy amount
-  const [anonlBuyUsd, setAnonlBuyUsd] = useState<number>(25);
 
   // Create form state
   const [selectedPresetOverride, setSelectedPresetOverride] = useState<string | null>(null);
@@ -156,65 +158,27 @@ export function LaunchpadDrawer({
     [onOpenUniversalPay],
   );
 
-  const fetchLaunchpad = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/launchpad");
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        ok?: boolean;
-        launches?: TokenLaunchSpec[];
-        pairedMarkets?: PairedMarketSummary[];
-        verifiedAlphaPresets?: VerifiedAlphaOption[];
-        storageBackend?: string;
-        tokenomics?: { mintAddress?: string };
-      };
-      if (Array.isArray(data.launches)) setLaunches(data.launches);
-      if (Array.isArray(data.pairedMarkets))
-        setPairedMarkets(data.pairedMarkets);
-      if (Array.isArray(data.verifiedAlphaPresets))
-        setAlphaPresets(data.verifiedAlphaPresets);
-      if (data.storageBackend) setStorageBackend(data.storageBackend);
-      if (data.tokenomics?.mintAddress)
-        setAnonlMintAddress(data.tokenomics.mintAddress);
-    } catch {
-      // Keep current state if offline
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [feedRevision, setFeedRevision] = useState(0);
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    void (async () => {
-      try {
-        const res = await fetch("/api/launchpad");
-        if (!active || !res.ok) return;
-        const data = (await res.json()) as {
-          ok?: boolean;
-          launches?: TokenLaunchSpec[];
-          pairedMarkets?: PairedMarketSummary[];
-          verifiedAlphaPresets?: VerifiedAlphaOption[];
-          storageBackend?: string;
-          tokenomics?: { mintAddress?: string };
-        };
-        if (Array.isArray(data.launches)) setLaunches(data.launches);
-        if (Array.isArray(data.pairedMarkets))
-          setPairedMarkets(data.pairedMarkets);
-        if (Array.isArray(data.verifiedAlphaPresets))
-          setAlphaPresets(data.verifiedAlphaPresets);
+    const abort = new AbortController();
+    void fetch("/api/launchpad", { signal: abort.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (abort.signal.aborted) return;
+        if (!Array.isArray(data.launches)) throw new Error();
+        setLaunches(data.launches);
+        if (Array.isArray(data.pairedMarkets)) setPairedMarkets(data.pairedMarkets);
+        if (Array.isArray(data.verifiedAlphaPresets)) setAlphaPresets(data.verifiedAlphaPresets);
         if (data.storageBackend) setStorageBackend(data.storageBackend);
-        if (data.tokenomics?.mintAddress)
-          setAnonlMintAddress(data.tokenomics.mintAddress);
-      } catch {
-        // Keep current state if offline
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [open]);
+        if (data.tokenomics?.mintAddress) setAnonlMintAddress(data.tokenomics.mintAddress);
+        setFeedError(false);
+      })
+      .catch(() => { if (!abort.signal.aborted) setFeedError(true); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
+  }, [open, feedRevision]);
 
   const handleSelectAlphaPreset = (messageId: string) => {
     setSelectedPresetId(messageId);
@@ -345,9 +309,9 @@ export function LaunchpadDrawer({
                   {storageBackend}
                 </span>
               </div>
-              <h1 id={headingId} className="text-base font-semibold text-white">
+              <h2 id={headingId} className="text-base font-semibold text-white">
                 $ANONL Tokenomics &amp; Alpha-Born Launches
-              </h1>
+              </h2>
             </div>
           </div>
           <button
@@ -434,11 +398,10 @@ export function LaunchpadDrawer({
                         Total Supply
                       </span>
                       <span className="text-lg font-bold text-white">
-                        {FLAGSHIP_ANONL_TOKENOMICS.totalSupplyUi.toLocaleString()}
+                        {FLAGSHIP_ANONL_TOKENOMICS.totalSupplyUi.toLocaleString("en-US")}
                       </span>
-                      <span className="block text-[11px] text-emerald-300">
-                        Target LP Grad: $
-                        {FLAGSHIP_ANONL_TOKENOMICS.graduationTargetUsd.toLocaleString()}
+                      <span className="block text-[11px] text-amber-300">
+                        No liquidity pool yet
                       </span>
                     </div>
                   </div>
@@ -517,50 +480,20 @@ export function LaunchpadDrawer({
                             {tier.label}
                           </div>
                           <div className="font-mono text-[10px] text-zinc-400">
-                            Min {tier.minAnonlBalance.toLocaleString()} ANONL
+                            Min {tier.minAnonlBalance.toLocaleString("en-US")} ANONL
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  {/* Quick Buy $ANONL via 3-Way Pay */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-zinc-950/80 p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-zinc-300">Quick Size:</span>
-                      {[5, 25, 100].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setAnonlBuyUsd(amt)}
-                          className={`rounded px-2.5 py-1 font-mono text-xs border ${
-                            anonlBuyUsd === amt
-                              ? "border-emerald-400 bg-emerald-500/15 text-emerald-200"
-                              : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-                          }`}
-                        >
-                          ${amt}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerUniversalPay({
-                          title: `Buy $${anonlBuyUsd} of $ANONL (Token-2022)`,
-                          subtitle: `Est. ~${Math.round(anonlBuyUsd / FLAGSHIP_ANONL_TOKENOMICS.referencePriceUsd).toLocaleString()} $ANONL • Unlocks higher daily x402 credits`,
-                          purpose: "token_launch",
-                          amountUsd: anonlBuyUsd,
-                          targetEndpoint: "/api/x402/swap",
-                          outputMint: anonlMintAddress,
-                          symbol: "ANONL",
-                        })
-                      }
-                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
-                    >
-                      <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                      Buy $ANONL via 3-Way Pay (${anonlBuyUsd})
-                    </button>
+                  {/* $ANONL has no pool yet: no buy flow, no price, no estimate. */}
+                  <div
+                    role="note"
+                    className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-zinc-950/80 p-3 text-xs text-amber-100"
+                  >
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                    <span>{ANONL_NO_LIQUIDITY_MESSAGE}</span>
                   </div>
                 </div>
 
@@ -578,6 +511,9 @@ export function LaunchpadDrawer({
                       + Launch from Alpha →
                     </button>
                   </div>
+                  <p className="text-xs text-zinc-400">
+                    Launch estimates use the fixed planning prices shown below.
+                  </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {(pairedMarkets.length > 0
                       ? pairedMarkets
@@ -587,8 +523,11 @@ export function LaunchpadDrawer({
                           mint: cfg.mint,
                           coingeckoId: cfg.coingeckoId,
                           isRwa: cfg.isRwa,
-                          referencePriceUsd: cfg.referencePriceUsd,
-                          graduationTargetQuoteUi: cfg.graduationTargetQuoteUi,
+                          referencePriceUsd: isLaunchQuoteAvailable(cfg.symbol) ? cfg.referencePriceUsd : null,
+                          graduationTargetQuoteUi: isLaunchQuoteAvailable(cfg.symbol)
+                            ? cfg.graduationTargetQuoteUi
+                            : null,
+                          quoteAvailable: isLaunchQuoteAvailable(cfg.symbol),
                           launchCount: 0,
                           totalVirtualMarketCapUsd: 0,
                           avgProgressPct: 0,
@@ -597,28 +536,41 @@ export function LaunchpadDrawer({
                       <button
                         key={mkt.quoteAsset}
                         type="button"
+                        disabled={!mkt.quoteAvailable}
                         onClick={() => {
+                          if (!mkt.quoteAvailable) return;
                           setQuoteAsset(mkt.quoteAsset);
                           setActiveTab("create");
                         }}
-                        className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-2.5 text-left transition hover:border-amber-500/50"
+                        className="rounded-lg border disabled:cursor-not-allowed disabled:opacity-70 border-zinc-800 bg-zinc-900/70 p-2.5 text-left transition hover:border-amber-500/50"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-xs font-bold text-white">
                             / {mkt.quoteAsset}
                           </span>
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                            {mkt.launchCount} live
+                            {mkt.launchCount} {mkt.launchCount === 1 ? "plan" : "plans"}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-zinc-400 truncate">
                           {mkt.name}
                         </div>
-                        <div className="mt-1 font-mono text-[10px] text-emerald-300">
-                          Ref ${mkt.referencePriceUsd} • Grad{" "}
-                          {formatTokenAmount(mkt.graduationTargetQuoteUi)}{" "}
-                          {mkt.quoteAsset}
-                        </div>
+                        {mkt.quoteAvailable && mkt.referencePriceUsd !== null && mkt.graduationTargetQuoteUi !== null ? (
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-emerald-300">
+                            <span title="Fixed planning price">
+                              <span className="text-zinc-500">Ref </span>
+                              {formatReferencePriceUsd(mkt.referencePriceUsd)}
+                            </span>
+                            <span title="Quote raised at curve graduation">
+                              <span className="text-zinc-500">Grad </span>
+                              {formatQuoteAmount(mkt.graduationTargetQuoteUi)} {mkt.quoteAsset}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="mt-1 font-mono text-[10px] text-amber-300">
+                            No liquidity pool yet
+                          </div>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -687,10 +639,10 @@ export function LaunchpadDrawer({
                 {/* Quote Asset Pair Selector */}
                 <fieldset className="space-y-2">
                   <legend className="text-xs font-semibold text-zinc-200">
-                    2. Select Quote Asset Pair (Solana / RWA / $ANONL)
+                    2. Select Quote Asset Pair (Solana / RWA)
                   </legend>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                    {QUOTE_ASSET_LIST.map((pair) => {
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                    {LAUNCH_QUOTE_OPTIONS.map((pair) => {
                       const active = quoteAsset === pair.symbol;
                       return (
                         <button
@@ -900,7 +852,7 @@ export function LaunchpadDrawer({
                     <button
                       type="button"
                       onClick={() =>
-                        copyText(liveCurvePreview.blinkUrl, "preview-blink")
+                        copyText(new URL(liveCurvePreview.blinkUrl, window.location.origin).href, "preview-blink")
                       }
                       className="shrink-0 text-cyan-300 hover:underline"
                     >
@@ -926,7 +878,7 @@ export function LaunchpadDrawer({
                   >
                     <div className="flex items-center justify-between font-semibold text-emerald-300">
                       <span>
-                        Launched ${createdLaunch.symbol} ({createdLaunch.name})
+                        Saved launch plan for ${createdLaunch.symbol} ({createdLaunch.name})
                       </span>
                       <button
                         type="button"
@@ -937,7 +889,7 @@ export function LaunchpadDrawer({
                       </button>
                     </div>
                     <div className="font-mono text-[11px] text-zinc-300 break-all">
-                      Mint: {createdLaunch.mintAddress}
+                      Preview mint: {createdLaunch.mintAddress}
                     </div>
                     <div className="font-mono text-[11px] text-cyan-300 break-all">
                       Blink: {createdLaunch.blinkUrl}
@@ -952,8 +904,8 @@ export function LaunchpadDrawer({
                 >
                   <Rocket className="h-4 w-4" aria-hidden="true" />
                   {submitting
-                    ? "Deploying Token-2022 Launch..."
-                    : `Launch $${liveCurvePreview.cleanSymbol} / ${quoteAsset} + Generate Blink`}
+                    ? "Saving launch plan..."
+                    : `Save $${liveCurvePreview.cleanSymbol} / ${quoteAsset} launch plan`}
                 </button>
               </form>
             ) : null}
@@ -970,7 +922,7 @@ export function LaunchpadDrawer({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1.5">
-                    {(["ALL", "SOL", "USDC", "CRCL", "NVDA", "SPY", "ANONL"] as const).map(
+                    {(["ALL", "SOL", "USDC", "CRCL", "NVDA", "SPY"] as const).map(
                       (pair) => (
                         <button
                           key={pair}
@@ -989,14 +941,16 @@ export function LaunchpadDrawer({
                   </div>
                   <button
                     type="button"
-                    onClick={fetchLaunchpad}
+                    disabled={loading}
+                    onClick={() => { setLoading(true); setFeedRevision(revision => revision + 1); }}
                     className="font-mono text-[11px] text-cyan-300 hover:underline"
                   >
                     {loading ? "Refreshing..." : "Refresh Feed"}
                   </button>
                 </div>
 
-                {filteredLaunches.length === 0 ? (
+                {feedError && <p role="alert" className="text-xs text-amber-200">Could not refresh the launch feed. Try Refresh Feed again.</p>}
+                {filteredLaunches.length === 0 && !feedError ? (
                   <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-400">
                     No Token-2022 launches match {pairFilter} yet.
                   </div>
@@ -1069,7 +1023,7 @@ export function LaunchpadDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              copyText(item.blinkUrl, `blink-${item.launchId}`)
+                              copyText(new URL(item.blinkUrl, window.location.origin).href, `blink-${item.launchId}`)
                             }
                             className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:border-cyan-500 hover:text-cyan-200"
                           >
@@ -1093,6 +1047,7 @@ export function LaunchpadDrawer({
                                 title: `Buy $${item.symbol} (${item.quoteAsset} Pair)`,
                                 subtitle: `Token-2022 ${item.mintAddress.slice(0, 8)}... • Curve ${item.bondingCurveProgressPct.toFixed(1)}%`,
                                 purpose: "token_launch",
+                                previewOnly: true,
                                 amountUsd: 10,
                                 targetEndpoint: "/api/x402/swap",
                                 inputMint: item.quoteMint,
@@ -1107,7 +1062,7 @@ export function LaunchpadDrawer({
                             className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
                           >
                             <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                            Buy ${item.symbol} via 3-Way Pay
+                            Preview ${item.symbol} purchase
                           </button>
                         </div>
                       </article>
@@ -1132,7 +1087,8 @@ export function LaunchpadDrawer({
             <span>App-computed — not a CoinGecko field.</span>
           </footer>
         </div>
-      </dialog>
+        {copyError && <p role="alert" className="px-4 pb-3 text-xs text-amber-200">{copyError}</p>}
+    </dialog>
 
       {/* Self-contained UniversalPayModal fallback when parent doesn't manage global modal */}
       {!onOpenUniversalPay && internalPayIntent ? (
@@ -1150,7 +1106,7 @@ export function LaunchpadDrawer({
           requestPayload={internalPayIntent.requestPayload}
           walletAddress={walletAddress}
           anonId={userAnonId}
-          anonlBalance={anonlBalance}
+          previewOnly={internalPayIntent.previewOnly}
           referralCode={referralCode}
         />
       ) : null}

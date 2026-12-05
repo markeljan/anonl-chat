@@ -56,6 +56,27 @@ describe("terminal commands", () => {
     expect(text).toContain("Data by CoinGecko API");
   });
 
+  it("displays a USD price and its freshness for a SOL ticker lookup", async () => {
+    const { lines } = await executeTerminalCommand("cg SOL", {
+      api: async (path) => path === "/api/coingecko/simple/price?ids=solana&vs_currencies=usd"
+        ? Response.json({ data: { solana: { usd: 198.75 } }, dataFreshness: "saved_sample" })
+        : new Response(null, { status: 404 }),
+    });
+    expect(strip(lines)).toContain("$198.75");
+    expect(strip(lines)).toContain("saved_sample");
+  });
+
+  for (const [command, source] of [["fomo", "fomo"], ["pump", "pump"], ["stonk", "stonkfun"]]) {
+    it(`prints ${source} entries from the unified feed`, async () => {
+      const { lines } = await executeTerminalCommand(command, {
+        api: async (path) => path === `/api/feeds/unified?source=${source}&limit=8`
+          ? Response.json({ items: [{ symbol: "SOL", title: "Fresh entry" }] })
+          : new Response(null, { status: 404 }),
+      });
+      expect(strip(lines)).toContain("SOL Fresh entry");
+    });
+  }
+
   it("bin list renders queue entries", async () => {
     const api = fakeApi({
       items: [
@@ -73,6 +94,29 @@ describe("terminal commands", () => {
     expect(text).toContain("quarantined");
     expect(text).toContain("high");
   });
+
+  it("reads a purchased drop using the current browser session", async () => {
+    const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+      api: async (path, init) => {
+        expect(path).toBe("/api/bin/paid-drop/unlock");
+        expect(init?.method).toBe("POST");
+        expect(init?.credentials).toBe("same-origin");
+        expect(JSON.parse(init?.body as string)).toEqual({});
+        return Response.json({ payload: "purchased content" });
+      },
+    });
+    expect(strip(lines)).toContain("purchased content");
+  });
+
+  for (const [unlocked, message] of [[false, "Unlock the Board first"], [true, "Unlock this drop in the Raw Bin panel"]] as const) {
+    it("explains a missing drop grant when Board access is " + unlocked, async () => {
+      const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+        api: async path => path === "/api/board/access" ? Response.json({ unlocked })
+          : Response.json({ error: "Payment Required" }, { status: 402 }),
+      });
+      expect(strip(lines)).toContain(message);
+    });
+  }
 
   it("tail toggles SSE mirroring", async () => {
     const on = await executeTerminalCommand("tail on");
@@ -104,5 +148,91 @@ describe("terminal commands", () => {
   it("ansi codes are emitted for coloring", async () => {
     const { lines } = await executeTerminalCommand("help");
     expect(lines[0]).toContain(ANSI.bold);
+  });
+});
+
+describe("read-only guest terminal", () => {
+  it("rejects live commands without issuing requests or returning terminal effects", async () => {
+    const paths: string[] = [];
+    const guest = {
+      previewRoom: "whale-tape" as const,
+      api: async (path: string) => {
+        paths.push(path);
+        return Response.json({});
+      },
+    };
+    for (const command of ["tail on", "tail off", "bin unlock test-drop", "cg SOL", "rwa circle-internet-group", "fomo", "pump", "stonk", "rewards"]) {
+      const result = await executeTerminalCommand(command, guest);
+      expect(strip(result.lines)).toContain("Unlock the Board first");
+      expect(result.effect).toBeUndefined();
+    }
+    expect(paths).toEqual([]);
+  });
+
+  it("lists the public example from the selected room and switches rooms", async () => {
+    const first = strip((await executeTerminalCommand("feed", { previewRoom: "rwa-stocks" })).lines);
+    const second = strip((await executeTerminalCommand("list", { previewRoom: "solana-trenches" })).lines);
+    expect(first).toContain("#rwa-stocks");
+    expect(first).toContain("Issuer Desk [sample · verified]");
+    expect(first).not.toContain("Pool Scout");
+    expect(first).not.toContain("#solana-trenches");
+    expect(second).toContain("#solana-trenches");
+    expect(second).toContain("Pool Scout [sample · verified]");
+    expect(second).not.toContain("Issuer Desk");
+    expect(second).not.toContain("#rwa-stocks");
+  });
+
+  it("lists sample Blinks from public provenance without opening a route", async () => {
+    const requested: string[] = [];
+    const preview = {
+      previewRoom: "alpha-desks" as const,
+      api: async (path: string) => {
+        requested.push(path);
+        return Response.json({});
+      },
+    };
+    const result = await executeTerminalCommand(" BLINK   LIST ", preview);
+    const output = strip(result.lines);
+    expect(output).toContain("[sample] Context Desk linked the issuer comparison to a sample Blink.");
+    expect(output).not.toContain("Issuer notes submitted for review.");
+    expect(output).not.toMatch(/https?:\/\/|solana-action:|[1-9A-HJ-NP-Za-km-z]{64,}/i);
+    expect(result.effect).toBeUndefined();
+    expect(strip((await executeTerminalCommand("help", preview)).lines)).toContain("blink list");
+    expect(requested).toEqual([]);
+  });
+
+  it("directs unknown commands to guest help without offering paid access", async () => {
+    for (const command of ["bleenk list", "blink missing", "bin mystery", "tail upside-down"]) {
+      const result = await executeTerminalCommand(command, { previewRoom: "raw-bin" });
+      const output = strip(result.lines);
+      expect(output).toMatch(/unknown command/i);
+      expect(output).toContain("help");
+      expect(output).not.toMatch(/unlock|pay/i);
+      expect(result.effect).toBeUndefined();
+    }
+  });
+
+  it("prints the saved queue and telemetry without opening a live stream or calling the API", async () => {
+    const requested: string[] = [];
+    const preview = {
+      previewRoom: "raw-bin" as const,
+      api: async (path: string) => {
+        requested.push(path);
+        return Response.json({});
+      },
+    };
+    const queue = await executeTerminalCommand("bin list", preview);
+    expect(strip(queue.lines)).toContain("[sample · pass] Circle issuer notes");
+    expect(strip(queue.lines)).toContain("[sample · fail] Pool volume comparison");
+    for (const command of ["streams", "telemetry"]) {
+      const telemetry = await executeTerminalCommand(command, preview);
+      expect(strip(telemetry.lines)).toContain("[sample] Trade tape: 24 fills");
+      expect(telemetry.effect).toBeUndefined();
+    }
+    const help = await executeTerminalCommand("help", preview);
+    expect(strip(help.lines)).toContain("read-only saved sample");
+    expect(strip(help.lines)).toContain("feed / list");
+    expect((await executeTerminalCommand("clear", preview)).effect).toEqual({ type: "clear" });
+    expect(requested).toEqual([]);
   });
 });

@@ -151,6 +151,23 @@ export function redactErrorMessage(err: unknown): string {
 }
 
 /**
+ * How long `cgFetchJson` remembers a 5xx, 429 or network failure for one URL, so a failing upstream
+ * path is not refetched on every request. Callers get the saved-sample fallback meanwhile.
+ */
+export const CG_FETCH_FAILURE_TTL_MS = 8_000;
+
+type CachedFetchFailure = { status: number; error: string };
+
+function cgFetchFailureCacheKey(cacheKey: string): string {
+  return `cgfail:${cacheKey}`;
+}
+
+/** 429, any 5xx, or no HTTP status at all (network error or timeout, reported as 502). */
+export function isTransientUpstreamFailure(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+/**
  * Direct Pro API fetch helper with short-TTL caching and automatic fallback
  * to saved_sample snapshots when the API key is missing or upstream fails/rate-limits.
  */
@@ -184,12 +201,27 @@ export async function cgFetchJson<T>(
       status: 200,
       cacheHit: false,
       rateLimited: false,
-      error: "COINGECKO_API_KEY not configured",
+      error: "Live market data is unavailable",
     };
   }
 
   const cache = getCoinGeckoCache();
   const fetchFn = options?.fetchImpl ?? fetch;
+  const failureKey = cgFetchFailureCacheKey(cacheKey);
+
+  if (!options?.bypassCache) {
+    const failed = cache.get<CachedFetchFailure>(failureKey);
+    if (failed !== undefined) {
+      return {
+        data: fallbackValue(),
+        dataFreshness: "saved_sample",
+        status: failed.status,
+        cacheHit: true,
+        rateLimited: failed.status === 429,
+        error: failed.error,
+      };
+    }
+  }
 
   try {
     const { value, cacheHit } = await cache.getOrLoad(
@@ -230,15 +262,27 @@ export async function cgFetchJson<T>(
     };
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 502;
+    const error = redactErrorMessage(err);
+    // Only transient failures are remembered; a 404 or other 4xx is never cached, as a failure or as data.
+    if (!options?.bypassCache && isTransientUpstreamFailure(status)) {
+      cache.set<CachedFetchFailure>(failureKey, { status, error }, CG_FETCH_FAILURE_TTL_MS);
+    }
     return {
       data: fallbackValue(),
       dataFreshness: "saved_sample",
       status,
       cacheHit: false,
       rateLimited: status === 429,
-      error: redactErrorMessage(err),
+      error,
     };
   }
+}
+
+/** Brief negative cache so a 429/5xx does not re-fire on every 5s client poll. */
+export const COINGECKO_UPSTREAM_FAILURE_TTL_MS = 15_000;
+
+function upstreamFailureCacheKey(cacheKey: string): string {
+  return `fail:${cacheKey}`;
 }
 
 export async function runWithFallback<T>(
@@ -258,11 +302,24 @@ export async function runWithFallback<T>(
       data: fallbackLoader(),
       dataFreshness: "saved_sample",
       cacheHit: false,
-      error: "COINGECKO_API_KEY not configured",
+      error: "Live market data is unavailable",
     };
   }
 
   const cache = getCoinGeckoCache();
+  const failureKey = upstreamFailureCacheKey(cacheKey);
+  if (!options?.bypassCache) {
+    const cachedError = cache.get<string>(failureKey);
+    if (cachedError !== undefined) {
+      return {
+        data: fallbackLoader(),
+        dataFreshness: "saved_sample",
+        cacheHit: true,
+        error: cachedError,
+      };
+    }
+  }
+
   try {
     const { value, cacheHit } = await cache.getOrLoad(
       cacheKey,
@@ -276,11 +333,15 @@ export async function runWithFallback<T>(
       cacheHit,
     };
   } catch (err) {
+    const error = redactErrorMessage(err);
+    if (!options?.bypassCache) {
+      cache.set(failureKey, error, COINGECKO_UPSTREAM_FAILURE_TTL_MS);
+    }
     return {
       data: fallbackLoader(),
       dataFreshness: "saved_sample",
       cacheHit: false,
-      error: redactErrorMessage(err),
+      error,
     };
   }
 }

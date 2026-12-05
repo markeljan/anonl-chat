@@ -1,0 +1,21 @@
+two instances up (A 50244, B 50249); throwaway Postgres on localhost:50236; key set
+round 1 (at once): A new:from_store/+0/sc1/postgres trending:baseline/+0/sc1/postgres | B new:baseline/+0/sc1/postgres trending:from_store/+0/sc1/postgres
+  new: MCP A sc1 B sc1 · backend postgres/postgres · same watchingSince true · row v1 sc1 events 0 · advances so far 1
+  trending: MCP A sc1 B sc1 · backend postgres/postgres · same watchingSince true · row v1 sc1 events 0 · advances so far 1
+round 2 (A then B): A new:no_changes/+0/sc2/postgres trending:no_changes/+0/sc2/postgres | B new:no_changes/+0/sc3/postgres trending:no_changes/+0/sc3/postgres
+  new: MCP A sc2 B sc3 · backend postgres/postgres · same watchingSince true · row v3 sc3 events 0 · advances so far 3
+  trending: MCP A sc2 B sc3 · backend postgres/postgres · same watchingSince true · row v3 sc3 events 0 · advances so far 3
+round 3 (at once): A new:no_changes/+0/sc4/postgres trending:changes/+1/sc4/postgres | B new:from_store/+0/sc4/postgres trending:from_store/+0/sc4/postgres
+  new: MCP A sc4 B sc4 · backend postgres/postgres · same watchingSince true · row v4 sc4 events 0 · advances so far 4
+  trending: MCP A sc4 B sc4 · backend postgres/postgres · same watchingSince true · row v4 sc4 events 1 · advances so far 4
+round 4 (A then B): A new:changes/+1/sc5/postgres trending:no_changes/+0/sc5/postgres | B new:no_changes/+0/sc6/postgres trending:no_changes/+0/sc6/postgres
+  new: MCP A sc5 B sc6 · backend postgres/postgres · same watchingSince true · row v6 sc6 events 1 · advances so far 6
+  trending: MCP A sc5 B sc6 · backend postgres/postgres · same watchingSince true · row v6 sc6 events 1 · advances so far 6
+round 5 (at once): A new:from_store/+0/sc7/postgres trending:from_store/+0/sc7/postgres | B new:no_changes/+0/sc7/postgres trending:changes/+1/sc7/postgres
+  new: MCP A sc7 B sc7 · backend postgres/postgres · same watchingSince true · row v7 sc7 events 1 · advances so far 7
+  trending: MCP A sc7 B sc7 · backend postgres/postgres · same watchingSince true · row v7 sc7 events 2 · advances so far 7
+round 6 (A then B): A new:no_changes/+0/sc8/postgres trending:no_changes/+0/sc8/postgres | B new:no_changes/+0/sc9/postgres trending:no_changes/+0/sc9/postgres
+  new: MCP A sc8 B sc9 · backend postgres/postgres · same watchingSince true · row v9 sc9 events 1 · advances so far 9
+  trending: MCP A sc8 B sc9 · backend postgres/postgres · same watchingSince true · row v9 sc9 events 2 · advances so far 9
+final rows: new v9 scansCompared 9 events 1; trending v9 scansCompared 9 events 2; bridge queries 56; failures 0
+servers, bridge and cluster stopped; cluster directory deleted

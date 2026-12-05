@@ -37,7 +37,7 @@
 }
 
 .board-crumb > i {
-  color: var(--void-500);
+  color: var(--void-300);
   font-style: normal;
 }
 
@@ -91,13 +91,18 @@
   display: none;
 }
 
+.board-channels {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
 .board-tab {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  min-height: 40px;
   padding: 0 9px;
   color: var(--void-300);
   font-family: var(--ff-mono);
@@ -143,11 +148,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   min-height: 0;
-  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
   background: var(--void-700); /* shows through the 1px gap as a hairline */
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .board-panes {
     grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr);
   }
@@ -184,7 +189,7 @@
 
 .board-pane__head > span:last-child {
   margin-left: auto;
-  color: var(--void-400);
+  color: var(--void-300);
   letter-spacing: 0.04em;
   text-transform: none;
 }
@@ -202,308 +207,55 @@
   background: var(--void-900);
 }
 
-/* placeholder rows shown while a slot is empty */
-.board-skeleton {
-  display: grid;
-  gap: 1px;
-  background: var(--void-700);
-  border-bottom: 1px solid var(--void-700);
+/* The banner stays in view while the Board and terminal panes scroll independently. */
+.board-preview-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #25403c;
+  background: #10201e;
 }
 
-.board-skeleton > div {
-  display: flex;
+.board-preview-icon { color: var(--sol-green); }
+
+.board-preview-banner summary {
+  min-height: 40px;
+  align-content: center;
+}
+
+.board-unlock {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 10px;
-  height: 40px;
+  gap: 6px;
+  min-height: 40px;
+  margin-left: auto;
   padding: 0 12px;
-  background: var(--void-950);
-  color: var(--void-400);
-  font-family: var(--ff-mono);
-  font-size: 11.5px;
-}
-
-.board-skeleton i {
-  display: block;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--void-700);
-}
-
-/* ------------------------------------------------------- encrypted veil */
-
-.veil {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  isolation: isolate;
-}
-
-.veil__content {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.veil[data-locked="true"] > .veil__content {
-  filter: blur(9px) saturate(0.6);
-  opacity: 0.5;
-  pointer-events: none;
-  user-select: none;
-}
-
-.veil__overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  padding: 12px;
-  overflow: hidden auto;
-  background: radial-gradient(70% 60% at 50% 45%, rgb(5 5 7 / 0.6), rgb(5 5 7 / 0.93));
-  color: var(--void-100);
-}
-
-.veil__matrix {
-  position: absolute;
-  inset: 0;
-  padding: 8px 12px;
-  overflow: hidden;
-  color: var(--sol-green);
-  font-family: var(--ff-mono);
-  font-size: 13px;
-  line-height: 1.6;
-  letter-spacing: 0.2em;
-  white-space: nowrap;
-  opacity: 0.3;
-  pointer-events: none;
-  user-select: none;
-  -webkit-mask-image: radial-gradient(75% 62% at 50% 46%, transparent 0 30%, #000 82%);
-  mask-image: radial-gradient(75% 62% at 50% 46%, transparent 0 30%, #000 82%);
-}
-
-.veil__row {
-  position: relative;
-  display: block;
-  height: 1.6em;
-}
-
-.veil__row > span {
-  position: absolute;
-  top: 0;
-  left: 0;
-  animation: veil-swap var(--d, 2.4s) steps(1, end) var(--o, 0s) infinite;
-}
-
-.veil__row > span + span {
-  animation-name: veil-swap-alt;
-}
-
-.veil__row:nth-child(5n + 2) {
-  color: var(--sol-purple);
-}
-
-@keyframes veil-swap {
-  0%,
-  49.99% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes veil-swap-alt {
-  0%,
-  49.99% {
-    opacity: 0;
-  }
-  50%,
-  100% {
-    opacity: 1;
-  }
-}
-
-.veil__scan {
-  position: absolute;
-  inset-inline: 0;
-  top: -140px;
-  height: 140px;
-  background: linear-gradient(180deg, transparent, rgb(20 241 149 / 0.09), transparent);
-  pointer-events: none;
-  animation: veil-scan 6.5s linear infinite;
-}
-
-@keyframes veil-scan {
-  to {
-    transform: translateY(calc(100vh + 140px));
-  }
-}
-
-.veil__card {
-  position: relative;
-  width: min(452px, 100%);
-  margin: auto; /* centres, but lets a short viewport scroll from the top */
-  padding: 20px;
-  border: 1px solid var(--void-600);
-  border-radius: 12px;
-  background: var(--void-900);
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.03) inset,
-    0 30px 80px -24px #000,
-    0 0 70px -34px var(--sol-green);
-}
-
-.veil__eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--neon-amber);
-  font-family: var(--ff-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.veil__title {
-  margin-top: 12px;
-  color: #fff;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-}
-
-.veil__lede {
-  margin-top: 6px;
-  color: var(--void-300);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.veil__price {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 16px;
-  padding: 12px;
-  border: 1px solid var(--void-700);
-  border-radius: 8px;
-  background: var(--void-950);
-}
-
-.veil__amount {
-  color: #fff;
-  font-family: var(--ff-mono);
-  font-size: 28px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.veil__units {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.veil__unit {
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--void-600);
-  border-radius: 4px;
-  color: var(--void-100);
-  font-family: var(--ff-mono);
-  font-size: 11px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.veil__rails {
-  display: grid;
-  gap: 1px;
-  margin-top: 10px;
-  overflow: hidden;
-  border: 1px solid var(--void-700);
-  border-radius: 8px;
-  background: var(--void-700);
-}
-
-.veil__rail {
-  display: grid;
-  grid-template-columns: 22px 16px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: var(--void-900);
-  font-size: 12.5px;
-  line-height: 1.3;
-}
-
-.veil__rail > i {
-  color: var(--void-400);
-  font-family: var(--ff-mono);
-  font-size: 10.5px;
-  font-style: normal;
-}
-
-.veil__rail > svg {
-  color: var(--sol-green);
-}
-
-.veil__rail strong {
-  color: #fff;
+  border: 1px solid #427466;
+  border-radius: 6px;
+  background: #19362d;
+  color: #c7ffe7;
+  font-size: 12px;
   font-weight: 600;
 }
 
-.veil__rail span {
-  color: var(--void-300);
+.board-unlock:hover { background: #234938; }
+.board-unlock:disabled { opacity: 0.65; }
+
+@media (width < 64rem) {
+  .board-pane[data-selected="false"] { display: none; }
 }
 
-.veil__cta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 42px;
-  margin-top: 14px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  background: #fafafa;
-  color: var(--void-950);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.2;
-  transition:
-    background var(--dur-fast) linear,
-    box-shadow var(--dur-base) linear;
+@media (min-width: 64rem) {
+  .board-pane-chooser { display: none; }
 }
 
-.veil__cta:hover {
-  background: #fff;
-  box-shadow:
-    0 0 0 1px #fff,
-    0 0 28px -4px rgb(20 241 149 / 0.7);
-}
-
-.veil__cta:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.veil__fine {
-  margin-top: 10px;
-  color: var(--void-400);
-  font-family: var(--ff-mono);
-  font-size: 10.5px;
-  line-height: 1.4;
-  text-align: center;
+@media (max-width: 480px) {
+  .board-preview-banner { gap: 8px; padding: 9px; }
+  .board-preview-icon { display: none; }
+  .board-unlock { padding: 0 8px; }
 }
 
 /* ---------------------------------------------- @wterm/react console skin */
@@ -529,28 +281,9 @@
   --term-color-13: #cfa9ff;
   --term-color-14: #8af5e6;
   --term-color-15: #ffffff;
-  border-radius: 0;
+  /* Inline inset only: block padding would leave a fractional row that clips the first line. */
+  padding-inline: 12px;
+  padding-block: 0;
+  border-radius: 8px;
   box-shadow: none;
-}
-
-/* short viewports: keep the unlock button above the fold */
-@media (max-height: 700px) {
-  .veil__card {
-    padding: 14px;
-  }
-
-  .veil__lede,
-  .veil__fine,
-  .veil__rail span {
-    display: none;
-  }
-
-  .veil__price {
-    margin-top: 10px;
-    padding: 8px 10px;
-  }
-
-  .veil__rail {
-    padding: 6px 10px;
-  }
 }

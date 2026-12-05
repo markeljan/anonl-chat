@@ -1,0 +1,92 @@
+# AnOnL.fun long-tail scout · dry-run evidence · raw transcript
+# Two loops ran in parallel against a local bun dev server on port 3490 with a server-side CoinGecko key (not shown). Nothing was posted.
+
+## mode new
+# start 2026-12-05T15:03:58Z mode new
+$ bun run agent:scout -- --base http://localhost:3490 --mode new
+$ bun scripts/agent-scout.ts --base "http://localhost:3490" --mode new
+AnOnL.fun long-tail scout · dry-run · mode new · base http://localhost:3490
+fetch only: no wallet, no signing, no payments
+scout state: in memory only (a restart treats every row as new)
+
+cycle 1 · 2026-12-05T15:03:58.357Z
+  GET /api/mcp 200: 8 tools, anonl_scan_pools listed
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:03:58.967Z
+diff: 6 new · 0 flag changes · 0 liquidity/volume moves · 0 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · newest Solana pools · live · as of 2026-12-05 15:03 UTC · 6 new
+  • pool name "ACR / SOL" · mint 25ip…bx7v · age 2h · liq $136.8K · 1 of 6 flags: Top 10 holders own 94.1%
+  • pool name "UOX / SOL" · mint VVhq…pump · age 10h · liq $659.6K · 0 of 6 flags
+  • pool name "FSD / SOL" · mint 6feC…kYPS · age 11h · liq $3.76M · 1 of 6 flags: 16 holders (under 100)
+  • pool name "USFF / SOL" · mint 8Tcx…pump · age 12h · liq $1.05M · 0 of 6 flags
+  • pool name "QRL / SOL" · mint 8t6Q…pump · age 12h · liq $1.05M · 0 of 6 flags
+  • pool name "VIDA / SOL" · mint gFuG…pump · age 13h · liq $616.7K · 0 of 6 flags
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 2 · 2026-12-05T15:18:58.974Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:18:59.461Z
+diff: 1 new · 0 flag changes · 0 liquidity/volume moves · 5 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · newest Solana pools · live · as of 2026-12-05 15:18 UTC · 1 new
+  • pool name "NOF / SOL" · mint FRuy…mWUt · age 1h · liq $133.0K · 1 of 6 flags: Top 10 holders own 80.7%
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 3 · 2026-12-05T15:33:59.478Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:34:00.184Z
+diff: 1 new · 0 flag changes · 0 liquidity/volume moves · 5 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · newest Solana pools · live · as of 2026-12-05 15:34 UTC · 1 new
+  • pool name "USAR / SOL" · mint AVEH…RVV9 · age 2h · liq $155.2K · 1 of 6 flags: Top 10 holders own 92.4%
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 4 · 2026-12-05T15:49:00.196Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:49:02.973Z
+diff: 0 new · 0 flag changes · 0 liquidity/volume moves · 6 unchanged · 1 back in the top six (not new)
+no new pools or flag changes since the last cycle: nothing to post.
+next cycle in 15 min (Ctrl+C to stop)
+# stopped 2026-12-05T15:50:01Z (SIGINT after 46 min)
+
+## mode trending
+# start 2026-12-05T15:03:58Z mode trending
+$ bun run agent:scout -- --base http://localhost:3490 --mode trending
+$ bun scripts/agent-scout.ts --base "http://localhost:3490" --mode trending
+AnOnL.fun long-tail scout · dry-run · mode trending · base http://localhost:3490
+fetch only: no wallet, no signing, no payments
+scout state: in memory only (a restart treats every row as new)
+
+cycle 1 · 2026-12-05T15:03:58.357Z
+  GET /api/mcp 200: 8 tools, anonl_scan_pools listed
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:03:58.923Z
+diff: 6 new · 0 flag changes · 0 liquidity/volume moves · 0 unchanged
+dry-run post (not sent; use --post to send):
+  Long-tail scan · trending Solana pools · live · as of 2026-12-05 15:03 UTC · 6 new
+  • pool name "P=NIS / SOL" · mint 8qaU…pump · age 14h · liq $72.8K · 0 of 6 flags
+  • pool name "Pois / SOL" · mint CM65…pump · age 14mo · liq $111.5K · 0 of 6 flags
+  • pool name "QI / SOL" · mint 8TiM…iXaQ · age 57d · liq $78.0K · 0 of 6 flags
+  • pool name "TROLL / SOL" · mint 5UUH…hgH2 · age 19mo · liq $1.51M · 0 of 6 flags
+  • pool name "TRUMP / USDC" · mint 6p6x…GiPN · age 22mo · liq $3.00M · 1 of 6 flags: Top 10 holders own 88.0%
+  • pool name "mihao / SOL" · mint 4Cxj…pump · age 40d · liq $179.9K · 0 of 6 flags
+  Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 2 · 2026-12-05T15:18:58.930Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:18:59.480Z
+diff: 0 new · 0 flag changes · 0 liquidity/volume moves · 6 unchanged
+no new pools or flag changes since the last cycle: nothing to post.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 3 · 2026-12-05T15:33:59.489Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:34:00.165Z
+diff: 0 new · 0 flag changes · 0 liquidity/volume moves · 6 unchanged
+no new pools or flag changes since the last cycle: nothing to post.
+next cycle in 15 min (Ctrl+C to stop)
+
+cycle 4 · 2026-12-05T15:49:00.191Z
+  tools/call anonl_scan_pools 200: 6 rows · live · as of 2026-12-05T15:49:04.304Z
+diff: 0 new · 0 flag changes · 0 liquidity/volume moves · 6 unchanged
+no new pools or flag changes since the last cycle: nothing to post.
+next cycle in 15 min (Ctrl+C to stop)
+# stopped 2026-12-05T15:50:01Z (SIGINT after 46 min)

@@ -4,7 +4,8 @@ import { isStepCount, ToolLoopAgent } from "ai";
 import type { Spec } from "@json-render/core";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
 import {
-  fetchAlphaNewsProps,
+  fetchAlphaNews,
+  buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
@@ -17,8 +18,19 @@ import {
   detectChatIntent,
   normalizeRoomSlug,
   type CitedMessageInput,
+  type ParsedChatIntent,
 } from "./intent";
+import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
+import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
+import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
+import { rwaBreakdownSummary } from "./rwa-card";
+import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
+import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
+import { scoutLogSummary } from "./scout-log-card";
+import { fetchScoutLogProps } from "./scout-log-props";
+import { readBlinkOutput } from "./blink-quote";
+import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -39,12 +51,16 @@ export function buildAnOnLInstructions(params: {
   return anonlCatalog.prompt({
     mode: "inline",
     system: [
-      "You are AnOnL.chat's autonomous market intelligence & Solana Blink co-pilot inside an AOL-style anonymous alpha room.",
+      "You are AnOnL.fun's autonomous market intelligence & Solana Blink co-pilot inside an AOL-style anonymous alpha room.",
       `Current room: #${room}. Active wallet: ${params.activeWallet ?? "unconnected"}. Referral: ${params.referralCode ?? "none"}.`,
       citedNote,
-      "Always call the matching tool first to retrieve real CoinGecko Pro, RWA, Jupiter v2, Confidential Vault, Raw Bin, or Launchpad metrics before generating a ```spec block.",
+      "Always call the matching tool first and preserve its data source, sample labels and estimates before generating a ```spec block.",
+      "Keep the source suffix from estimatedOutUi unchanged. Identify saved-sample estimates as not a quote in prose. Only the original amount can use a Jupiter quote obtained at card creation. Never promise receipt or execution.",
+      "The user can change the chart timeframe after the reply. Qualify any timeframe or price in prose as the initial view.",
       "Whenever displaying CoinGecko market or RWA data, preserve attribution ('Data by CoinGecko API' or 'RWA & Solana data by CoinGecko API').",
       "Whenever displaying sentiment/conviction scores or NYSE session splits, preserve the app-computed disclaimer.",
+      "For new, trending or long-tail Solana pools call scanSolanaPools. Never add pools, mint addresses, price predictions or buy/sell advice; risk tags are app-computed red-flag counts.",
+      "For one Solana token mint (/token <mint>, 'tell me about <mint>', Inspect on a scan row) call getTokenDossier with that exact mint. Never invent a mint or add figures; a saved sample is not live data.",
     ]
       .filter(Boolean)
       .join(" "),
@@ -74,6 +90,44 @@ export function createAnOnLAgent(
   });
 }
 
+/** No mint to look up: a card-free stub so the reply never shows invented token data. */
+export function tokenDossierUnavailableSpec(
+  subtitle = "No valid Solana mint address in this message",
+  title = "Token dossier unavailable",
+): Spec {
+  return {
+    root: "card-token-dossier-unavailable",
+    elements: {
+      "card-token-dossier-unavailable": { type: "CardStack", props: { title, subtitle }, children: [] },
+    },
+  };
+}
+
+function chartSummary(chart: ChartCardProps): string {
+  return isSampleChart(chart)
+    ? `The initial chart for ${chart.title} uses a saved sample, not live data.`
+    : `The initial chart for ${chart.title} uses CoinGecko market history.`;
+}
+
+function swapSummary(card: BlinkSwapCardProps): string {
+  if (!card.blinkUrl) return `Swap preview for ${card.inputSymbol} → ${card.outputSymbol}. A registered Action is unavailable for this pair.`;
+  const estimate = readBlinkOutput(card);
+  return `${estimate.label}: ${card.suggestedAmount} ${card.inputSymbol} → ${estimate.output}. The Blink shows a ${(card.feeBps / 100).toFixed(2)}% fee split.`;
+}
+
+export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
+  return (intent.kind === "chart" || intent.kind === "swap") &&
+    (intent.coinId === "anonl" || isAnonlSymbol(intent.symbol) ||
+      isAnonlSymbol(intent.inputSymbol) || isAnonlSymbol(intent.outputSymbol));
+}
+
+/** Reply for text that matched no command, keyword or symbol. It carries no card. */
+const COMMAND_LIST = "/scan pools, /scout, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
+export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
+export const HELP_REPLY = `Commands you can run: ${COMMAND_LIST}.`;
+
+export const TEXT_ONLY_SPEC: Spec = { root: "", elements: {} };
+
 export async function generateDeterministicFallback(params: {
   promptText: string;
   room?: string;
@@ -81,8 +135,11 @@ export async function generateDeterministicFallback(params: {
   referralCode?: string;
   citedMessages?: CitedMessageInput[];
   origin?: string;
+  /** Per-IP key for the token dossier's per-caller lookup budget. */
+  callerKey?: string;
 }): Promise<{
   summaryText: string;
+  /** A spec with an empty root means a text-only reply (an unrecognised request). */
   spec: Spec;
   cards: AnyCardPayload[];
 }> {
@@ -93,6 +150,22 @@ export async function generateDeterministicFallback(params: {
   );
   const room = normalizeRoomSlug(params.room);
   const lower = params.promptText.toLowerCase();
+
+  // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
+  if (isAnonlNoLiquidityIntent(intent)) {
+    const props = buildAnonlNoLiquiditySwapProps({
+      inputSymbol: intent.kind === "swap" && isAnonlSymbol(intent.inputSymbol) ? "ANONL" : intent.inputSymbol || "SOL",
+      outputSymbol:
+        intent.kind === "swap" && isAnonlSymbol(intent.inputSymbol) ? intent.outputSymbol || "USDC" : "ANONL",
+      suggestedAmount: intent.suggestedAmount,
+      origin: params.origin,
+    });
+    return {
+      summaryText: ANONL_NO_LIQUIDITY_MESSAGE,
+      spec: specFromCard("BlinkSwapCard", props),
+      cards: [{ type: "BlinkSwapCard", props }],
+    };
+  }
 
   // Support explicit multi-card prompts (e.g., "chart and swap SOL", "rwa and blink crcl")
   const wantsMultiChartAndSwap =
@@ -122,24 +195,74 @@ export async function generateDeterministicFallback(params: {
     ];
 
     return {
-      summaryText: `Pulled ${chartProps.title} (${chartProps.timeframe}: $${chartProps.currentPriceUsd}, ${chartProps.changePct >= 0 ? "+" : ""}${chartProps.changePct}%) and staged an executable ${swapProps.inputSymbol} -> ${swapProps.outputSymbol} Jupiter Blink (${(swapProps.feeBps / 100).toFixed(1)}% split fee).`,
+      summaryText: `${chartSummary(chartProps)} ${swapSummary(swapProps)}`,
       spec: specFromCards(cards, {
         title: `${chartProps.symbol} Signal + Blink`,
-        subtitle: `#${room} live desk bundle`,
+        subtitle: `#${room} desk bundle`,
       }),
       cards,
     };
   }
 
   switch (intent.kind) {
+    case "unknown":
+      return { summaryText: intent.slashCommand === "/help" ? HELP_REPLY : UNKNOWN_INTENT_REPLY, spec: TEXT_ONLY_SPEC, cards: [] };
+
+    case "scan": {
+      const props = await fetchPoolScanProps({ mode: intent.scanMode });
+      return {
+        summaryText: poolScanSummary(props),
+        spec: specFromCard("PoolScanCard", props),
+        cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
+    case "scout": {
+      const props = await fetchScoutLogProps({ mode: intent.scanMode });
+      return {
+        summaryText: scoutLogSummary(props),
+        spec: specFromCard("ScoutLogCard", props),
+        cards: [{ type: "ScoutLogCard", props }],
+      };
+    }
+
+    case "token": {
+      if (!intent.tokenMint) {
+        return {
+          summaryText: "Send /token followed by a Solana mint address (32 to 44 base58 characters).",
+          spec: tokenDossierUnavailableSpec(),
+          cards: [],
+        };
+      }
+      const lookup = await fetchTokenDossier(intent.tokenMint, { callerKey: params.callerKey });
+      if (!lookup.found) {
+        const busy = lookup.reason === "busy";
+        return {
+          summaryText: busy
+            ? `${lookup.message}.`
+            : `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
+          spec: tokenDossierUnavailableSpec(
+            lookup.requestedMint,
+            busy ? `Busy: try again in ${lookup.retryAfterSeconds ?? 60} seconds` : "No CoinGecko token data for this mint",
+          ),
+          cards: [],
+        };
+      }
+      const props = lookup.props;
+      return {
+        summaryText: tokenDossierSummary(props),
+        spec: specFromCard("TokenDossierCard", props),
+        cards: [{ type: "TokenDossierCard", props }],
+      };
+    }
+
     case "rwa": {
       const props = await fetchRwaBreakdownProps({
         assetId: intent.rwaAssetId,
         origin: params.origin,
       });
-      const priceLabel = props.priceUsd != null ? `$${props.priceUsd.toFixed(2)}` : "N/A";
       return {
-        summaryText: `Loaded tokenized RWA telemetry for ${props.name} (${props.symbol}) at ${priceLabel} across ${props.issuerCount} issuers (${props.solanaIssuerCount} live on Solana), including app-computed NYSE regular vs off-hours attribution.`,
+        summaryText: rwaBreakdownSummary(props),
         spec: specFromCard("RwaBreakdownCard", props),
         cards: [{ type: "RwaBreakdownCard", props }],
       };
@@ -159,20 +282,20 @@ export async function generateDeterministicFallback(params: {
           ? ` Crediting ${props.contextSources.length} cited alpha contributor(s) pro-rata (${(props.alphaBps / 100).toFixed(2)}%).`
           : "";
       return {
-        summaryText: `Prepared Jupiter v2 Blink for ${props.suggestedAmount} ${props.inputSymbol} -> ~${props.estimatedOutUi} (${(props.feeBps / 100).toFixed(2)}% total fee${props.referralApplied ? " w/ 10% referral discount" : ""}).${citedSuffix}`,
+        summaryText: swapSummary(props) + (props.blinkUrl ? citedSuffix : ""),
         spec: specFromCard("BlinkSwapCard", props),
         cards: [{ type: "BlinkSwapCard", props }],
       };
     }
 
     case "alpha": {
-      const props = await fetchAlphaNewsProps({
+      const { props, dataFreshness } = await fetchAlphaNews({
         topic: intent.query,
         symbol: intent.symbol,
         origin: params.origin,
       });
       return {
-        summaryText: `Surfaced latest alpha signal from ${props.handle} (${props.symbol ?? "SOL"}): ${props.headline}. Click "Cite as Alpha & Build Blink" to route trade fees back to this source.`,
+        summaryText: alphaDeskLine(props, dataFreshness),
         spec: specFromCard("NewsTweetCard", props),
         cards: [{ type: "NewsTweetCard", props }],
       };
@@ -184,7 +307,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Retrieved Raw Bin drop "${props.title}" (${props.cid}) — status: ${props.status.toUpperCase()}, unlock $${props.unlockPriceUsd.toFixed(2)} via 3-Way Pay or submit a sandboxed Pass/Fail verdict.`,
+        summaryText: binDeskLine(props),
         spec: specFromCard("RawBinDropCard", props),
         cards: [{ type: "RawBinDropCard", props }],
       };
@@ -196,7 +319,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Loaded Token-2022 Confidential Transfers vault for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`,
+        summaryText: `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`,
         spec: specFromCard("ConfidentialVaultCard", props),
         cards: [{ type: "ConfidentialVaultCard", props }],
       };
@@ -205,11 +328,11 @@ export async function generateDeterministicFallback(params: {
     case "launch": {
       const props = await fetchTokenLaunchProps({
         symbol:
-          intent.symbol && intent.symbol !== "SOL" ? `${intent.symbol}AI` : "CRCLAI",
+          params.promptText.match(/^\s*\/launch\s+\$?([A-Z0-9]{1,10})\b/i)?.[1].toUpperCase() ?? "CRCLAI",
         origin: params.origin,
       });
       return {
-        summaryText: `Staged StonkFun Token-2022 launch $${props.symbol} paired to ${props.quoteAsset} — bonding curve at ${props.bondingCurveProgressPct}% ($${props.virtualMarketCapUsd.toLocaleString()} virtual mcap).`,
+        summaryText: launchDeskLine(props),
         spec: specFromCard("TokenLaunchCard", props),
         cards: [{ type: "TokenLaunchCard", props }],
       };
@@ -220,14 +343,15 @@ export async function generateDeterministicFallback(params: {
         referralCode: params.referralCode,
       });
       return {
-        summaryText: `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
+        summaryText: isIllustrativeTradeRecap(props)
+          ? `Illustrative sample, not an executed trade: how a ${props.pair} swap (${props.inAmountUi} -> ${props.outAmountUi}) would split fees across protocol, creator, alpha contributors, and referrer.`
+          : `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
         spec: specFromCard("TradeRecapCard", props),
         cards: [{ type: "TradeRecapCard", props }],
       };
     }
 
-    case "chart":
-    default: {
+    case "chart": {
       const props = await fetchChartCardProps({
         coinId: intent.coinId,
         symbol: intent.symbol,
@@ -235,7 +359,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Here is the ${props.timeframe} CoinGecko chart for ${props.title}: $${props.currentPriceUsd} (${props.changePct >= 0 ? "+" : ""}${props.changePct}% over ${props.timeframe}).`,
+        summaryText: chartSummary(props),
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
       };

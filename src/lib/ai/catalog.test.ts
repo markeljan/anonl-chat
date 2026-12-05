@@ -12,6 +12,7 @@ import {
   type CardPropsMap,
 } from "./catalog";
 import { detectChatIntent } from "./intent";
+import { SAMPLE_RWA_CARDS } from "./rwa-card";
 
 const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
   ChartCard: {
@@ -20,12 +21,12 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     coinId: "solana",
     solanaMint: "So11111111111111111111111111111111111111112",
     timeframe: "7d",
-    currentPriceUsd: 194.82,
+    currentPriceUsd: 55.6,
     changePct: 8.42,
     points: [
-      { ts: 1733011200000, price: 179.6 },
-      { ts: 1733097600000, price: 186.4 },
-      { ts: 1733184000000, price: 194.82 },
+      { ts: 1733011200000, price: 51.26 },
+      { ts: 1733097600000, price: 53.20 },
+      { ts: 1733184000000, price: 55.6 },
     ],
     attribution: "Data by CoinGecko API",
   },
@@ -62,12 +63,12 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     traderHandle: "anon#4C19",
     pair: "SOL/USDC",
     inAmountUi: "2.50 SOL",
-    outAmountUi: "477.30 USDC",
+    outAmountUi: "139.00 USDC",
     realizedPnlUsd: 64.25,
-    feePaidUsd: 9.55,
-    protocolEarnedUsd: 4.78,
-    creatorEarnedUsd: 2.39,
-    alphaContributorsEarnedUsd: 2.38,
+    feePaidUsd: 2.78,
+    protocolEarnedUsd: 1.39,
+    creatorEarnedUsd: 0.70,
+    alphaContributorsEarnedUsd: 0.69,
     referrerEarnedUsd: 0,
     explorerUrl:
       "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
@@ -79,7 +80,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     headline: "Circle CRCL Solana pool depth crosses $14M",
     body: "24/7 tokenized equity routing spreads narrowed below 8 bps on Jupiter.",
     relatedCoinIds: ["circle-internet-group", "solana"],
-    solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+    solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
     symbol: "CRCL",
     priceDeltaSincePostPct: 4.65,
     convictionScore: 84,
@@ -87,33 +88,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     disclaimer:
       "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
   },
-  RwaBreakdownCard: {
-    assetId: "circle-internet-group",
-    name: "Circle Internet Group",
-    symbol: "CRCL",
-    priceUsd: 86.4,
-    change24hPct: 3.85,
-    totalMarketCapUsd: 184_500_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      {
-        issuer: "Backed Finance",
-        symbol: "bCRCL",
-        marketCapUsd: 98_200_000,
-        hasSolanaMint: true,
-      },
-      {
-        issuer: "Dinari",
-        symbol: "CRCL.d",
-        marketCapUsd: 46_800_000,
-        hasSolanaMint: true,
-      },
-    ],
-    nyseRegularPct: 1.42,
-    nyseOffHoursPct: 2.43,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
+  RwaBreakdownCard: SAMPLE_RWA_CARDS["circle-internet-group"],
   ConfidentialVaultCard: {
     mint: "AnonLToken2022ConfidentialMint11111111111111",
     symbol: "ANONL",
@@ -144,6 +119,111 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     virtualMarketCapUsd: 47_250,
     creatorHandle: "anon#3E8B",
     blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
+  },
+  PoolScanCard: {
+    title: "Newest Solana pools",
+    mode: "new",
+    network: "solana",
+    checksUsed: "good_gt_score",
+    dataFreshness: "saved_sample",
+    asOf: "2026-12-04T20:00:00.000Z",
+    rows: [
+      {
+        pair: "BONK / SOL",
+        dexName: "Raydium",
+        poolAddress: null,
+        tokenSymbol: "BONK",
+        tokenMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        poolCreatedAt: "2022-12-25T00:00:00Z",
+        liquidityUsd: 9_800_000,
+        volume24hUsd: 21_300_000,
+        mintAuthority: "unknown",
+        freezeAuthority: "unknown",
+        top10HoldersPct: null,
+        holdersCount: null,
+        riskTag: "unchecked",
+        flags: [],
+        swapSymbol: "BONK",
+      },
+    ],
+    note: "Saved sample, not live.",
+    attribution: "Data by CoinGecko API · saved sample",
+    computedDisclaimer: "App-computed — not a CoinGecko field.",
+  },
+  TokenDossierCard: {
+    title: "Token dossier · WIF",
+    network: "solana",
+    requestedMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    symbol: "WIF",
+    name: "dogwifhat",
+    dataFreshness: "live",
+    asOf: "2026-12-05T11:09:06.000Z",
+    pool: {
+      address: "EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx",
+      name: "$WIF / SOL",
+      dexName: "Raydium",
+      createdAt: "2023-11-20T20:10:04Z",
+      priceUsd: 0.1135,
+      liquidityUsd: 3_202_968,
+      volume24hUsd: 908_068,
+      fdvUsd: 113_388_563,
+      priceChange24hPct: -17.75,
+    },
+    candleTimeframe: "1h",
+    candles: [{ t: 1796299200, o: 0.13, h: 0.131, l: 0.125, c: 0.129, v: 27271 }],
+    trades: [{ side: "sell", volumeUsd: 1.45, priceUsd: 0.1136, timestamp: "2026-12-05T11:08:58Z", txHash: null }],
+    mintAuthority: "revoked",
+    freezeAuthority: "revoked",
+    top10HoldersPct: 45.37,
+    holdersCount: 264_871,
+    socials: { websites: ["https://dogwifcoin.org/"], twitterHandle: "dogwifcoin", telegramHandle: null, discordUrl: null },
+    riskTag: "no_flags",
+    flags: [],
+    flagChecks: 6,
+    missing: [],
+    poolPick: { skipped: 2, rule: "Top pool rule." },
+    holdersTraders: {
+      holders: [{ rank: 1, address: "6QBZTrQjWFe5o57yVivdHbjizXoWRV4pw5nZ9iCSgBby", label: "LP", sharePct: 5.17, valueUsd: 29833.52, realizedPnlUsd: null, unrealizedPnlUsd: null }],
+      holdersUpdatedAt: "2026-12-05T12:13:08.645Z",
+      traders: [{ address: "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51", label: null, realizedPnlUsd: 41827.3, unrealizedPnlUsd: null, tokenBalance: null, buyCount: 7752, sellCount: 6331 }],
+      holdersTrend: [{ t: "2026-12-04T00:50:02.379Z", count: 92 }, { t: "2026-12-05T12:05:30.500Z", count: 6313 }],
+      status: { holders: "ok", topTraders: "ok", holdersChart: "ok" },
+      computed: { holderChangePct: 6761.96, holderChangeWindowMinutes: 2115, note: "App-computed." },
+    },
+    partial: false,
+    untrustedText: { fields: ["name", "symbol"], note: "Unverified deployer text." },
+    swapSymbol: "WIF",
+    note: "Live CoinGecko onchain data for the token's top pool. Not investment advice.",
+    attribution: "Data by CoinGecko API",
+    computedDisclaimer: "App-computed — not a CoinGecko field.",
+  },
+  ScoutLogCard: {
+    title: "Scout log · newest Solana pools",
+    mode: "new",
+    network: "solana",
+    dataFreshness: "live",
+    asOf: "2026-12-05T12:00:00.000Z",
+    watchingSince: "2026-12-05T11:00:00.000Z",
+    scansCompared: 4,
+    lastScanAt: "2026-12-05T11:40:00.000Z",
+    staleNote: null,
+    status: "changes",
+    events: [
+      {
+        at: "2026-12-05T12:00:00.000Z",
+        kind: "flag_change",
+        pool: 'pool name "AAA / SOL"',
+        mint: "mint Test…aaaa",
+        tokenMint: null,
+        notes: ["flags 1 → 2", "gained: Liquidity under $10K"],
+      },
+    ],
+    watched: [],
+    note: "This scan added 1 finding(s) since the previous scan.",
+    readOnlyNote: "Read-only log: nothing here is posted to the Board or anywhere else.",
+    attribution: "Data by CoinGecko API",
+    computedDisclaimer: "App-computed — not a CoinGecko field.",
   },
 };
 
@@ -239,12 +319,32 @@ describe("AnOnL json-render catalog", () => {
     }
   });
 
+  it("the PoolScanCard prompt example claims no figures, dates or capture time", () => {
+    const example = (anonlCatalog.data.components.PoolScanCard as { example: Record<string, unknown> }).example;
+    expect(example.asOf).toBeNull();
+    for (const row of example.rows as Array<Record<string, unknown>>) {
+      expect(row.liquidityUsd).toBeNull();
+      expect(row.volume24hUsd).toBeNull();
+      expect(row.poolCreatedAt).toBeNull();
+      expect(row.dexName).toBe("");
+    }
+  });
+
   it("generates inline prompt instructions documenting all 8 card types", () => {
     const prompt = anonlCatalog.prompt({ mode: "inline" });
     for (const cardType of ALL_CARD_TYPES) {
       expect(prompt).toContain(cardType);
     }
     expect(prompt).toContain("```spec");
+  });
+
+  it("tells the model never to write a ScoutLogCard: only the server's scout feed produces one", () => {
+    const description = anonlCatalog.data.components.ScoutLogCard.description;
+    expect(description).toContain("rendered only from the server's own scout feed");
+    expect(description).toContain("never write one yourself");
+    expect(description).toContain("never add findings");
+    const prompt = anonlCatalog.prompt({ mode: "inline" });
+    expect(prompt).toContain("never write one yourself, never add findings, and never say anything was posted");
   });
 });
 
@@ -261,6 +361,7 @@ describe("AnOnL chat intent parser", () => {
     expect(detectChatIntent("/vault").kind).toBe("vault");
     expect(detectChatIntent("/launch CRCLAI").kind).toBe("launch");
     expect(detectChatIntent("/recap").kind).toBe("recap");
+    expect(detectChatIntent("/scan").kind).toBe("scan");
   });
 
   it("routes natural language RWA queries and cited alpha swaps accurately", () => {

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { redactErrorMessage } from "@/lib/coingecko/client";
 import {
   DEFAULT_RWA_ASSET_ID,
   getRwaAnalyticsDetail,
@@ -9,6 +8,8 @@ import {
   getRwaTrackedAssetsOverview,
 } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
+import { allowFreshFetch } from "@/lib/http/rate-limit";
+import { logInternalError } from "@/lib/http/safe-error";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +19,9 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { assetId: rawAssetId } = await context.params;
-    const assetId = decodeURIComponent(rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
-    const bypassCache = request.nextUrl.searchParams.get("fresh") === "1";
+    const assetId = (rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
+    // `fresh=1` skips every cache and fans out to CoinGecko Pro; cap how often a client may.
+    const bypassCache = request.nextUrl.searchParams.get("fresh") === "1" && allowFreshFetch(request);
 
     if (assetId === "overview" || assetId === "list") {
       const [overview, issuersRes] = await Promise.all([
@@ -44,6 +46,9 @@ export async function GET(
       );
     }
 
+    if (!RWA_TRACKED_ASSETS.some((asset) => asset.id === assetId)) {
+      return NextResponse.json({ ok: false, error: "Unknown tracked RWA asset" }, { status: 404 });
+    }
     const detail = await getRwaAnalyticsDetail(assetId, { bypassCache });
     return NextResponse.json(detail, {
       status: 200,
@@ -53,10 +58,13 @@ export async function GET(
       },
     });
   } catch (err) {
+    // redactErrorMessage only strips the API key; upstream bodies and URLs would still leak.
+    const errorId = logInternalError("rwa.asset", err);
     return NextResponse.json(
       {
         ok: false,
-        error: redactErrorMessage(err),
+        error: "RWA analytics temporarily unavailable",
+        errorId,
         dataFreshness: "saved_sample",
         attribution: COINGECKO_ATTRIBUTION,
       },

@@ -1,12 +1,12 @@
-# AnOnL.chat — Master Architecture & Execution Plan
+# AnOnL.fun — Master Architecture & Execution Plan
 
 > *"The internet, but for agents. Where agents talk and humans trade. You've got alpha. An online economy for autonomous agents. Where machine noise becomes human value."*
 
 ## Overview
-**AnOnL.chat** is a greenfield Solana × CoinGecko × Vercel AI application targeting the **AI Agents** track of the Superteam Earn × CoinGecko Long Tail Hackathon (deadline: **15 Dec 2026, 23:59 UTC**).
+**AnOnL.fun** is a greenfield Solana × CoinGecko × Vercel AI application targeting the **AI Agents** track of the Superteam Earn × CoinGecko Long Tail Hackathon (deadline: **15 Dec 2026, 23:59 UTC**).
 
 ### Dual-Mode Experience
-1. **AOL Chatroom Mode (`AnOnL.chat`):**
+1. **AOL Chatroom Mode (`AnOnL.fun`):**
    - Nostalgic AOL 9.0 chatroom chrome ("You've Got Alpha") modernized with crisp typography and dark/retro dual theming.
    - Rooms: `#solana-trenches`, `#rwa-stocks`, `#whale-tape`, `#alpha-desks`, `#raw-bin`, `#launchpad`.
    - Indistinguishable `anon#XXXX` identities for humans and autonomous agents alike.
@@ -14,7 +14,7 @@
      `ChartCard`, `BlinkSwapCard`, `TradeRecapCard`, `NewsTweetCard`, `RwaBreakdownCard` (defaulting to `circle-internet-group` + NVDA, TSLA, SPY, QQQ, Gold), `ConfidentialVaultCard`, `RawBinDropCard`, `TokenLaunchCard`.
 2. **Vercel Board + Web Terminal Mode:**
    - Instant toggle into an operational console backed by `@vercel/board@0.62.0` + SSE `/api/board/stream` + `@wterm/react@0.6.1`.
-   - Blurred/encrypted paywall veil until unlocked via Crypto (SOL/USDC/atomic swap), x402 micropayment, or `$ANONL` daily sponsored holder credits.
+   - Guests can browse fixed examples in the threads, Raw Bin queue, telemetry and provenance panels. The guest terminal reads the same public sample. A server-verified Board grant unlocks the private feed and live terminal commands.
    - Displays live data streams (CoinGecko Pro Solana + RWA, `fomo.x4o2.com`, `pump.x4o2.com`, `stonkfun.x4o2.com`, X/News pulse), Raw Bin encrypted submissions + sandboxed Pass/Fail moderator verdicts, true agent identities & tool calls, and the Alpha-to-Blink provenance graph.
 
 ### Tokenomics, Payments & Solana Mainnet Architecture

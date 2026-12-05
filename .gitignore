@@ -20,6 +20,9 @@
 /.board-data/
 /data/local-store.json
 
+# Browser QA failure screenshots (CI uploads these on failure only)
+/qa-screenshots/
+
 # Logs & OS
 npm-debug.log*
 yarn-debug.log*
@@ -31,3 +34,7 @@ yarn-error.log*
 next-env.d.ts
 .vercel
 .env*
+
+# Scout agent snapshot (bun run agent:scout --once)
+/.scout-state*.json
+/.scout-state*.json.*.tmp

@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   fetchAlphaNewsProps,
+  buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
@@ -13,19 +14,25 @@ import {
   fetchTradeRecapProps,
 } from "./data-sources";
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
+import { isAnonlSymbol } from "@/lib/solana/anonl-token";
+import { fetchPoolScanProps } from "./pool-scan-props";
+import { fetchTokenDossier } from "./token-dossier-props";
+import { SOLANA_MINT_PATTERN } from "./token-dossier-card";
 
 export interface AnOnLToolContext {
   origin?: string;
   activeWallet?: string;
   referralCode?: string;
   citedMessages?: CitedMessageInput[];
+  /** Per-IP key for the token dossier's per-caller lookup budget. */
+  callerKey?: string;
 }
 
 export function createAnOnLTools(context: AnOnLToolContext = {}) {
   return {
     getChartData: tool({
       description:
-        "Fetch live CoinGecko USD price chart points and return ChartCard props for Solana or RWA tokens.",
+        "Return a CoinGecko USD chart or an explicitly labeled saved series. Its timeframe is the initial view.",
       inputSchema: z.object({
         symbolOrCoinId: z
           .string()
@@ -34,6 +41,11 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
       }),
       execute: async ({ symbolOrCoinId, timeframe }) => {
         const resolved = resolveCoinGeckoId(symbolOrCoinId);
+        if (resolved.coinId === "anonl" || isAnonlSymbol(resolved.symbol)) {
+          // No pool and no CoinGecko price for $ANONL: return the honest no-liquidity card.
+          const props = buildAnonlNoLiquiditySwapProps({ inputSymbol: "SOL", outputSymbol: "ANONL", origin: context.origin });
+          return { cardType: "BlinkSwapCard" as const, props };
+        }
         const props = await fetchChartCardProps({
           coinId: resolved.coinId,
           symbol: resolved.symbol,
@@ -44,9 +56,35 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
       },
     }),
 
+    scanSolanaPools: tool({
+      description:
+        "Scan up to 6 newest or trending long-tail Solana pools from CoinGecko onchain data (checks=good_gt_score) with mint/freeze authority and top-10 holder facts. Risk tags are app-computed. A saved sample is not live data.",
+      inputSchema: z.object({
+        mode: z.enum(["new", "trending"]).default("new"),
+      }),
+      execute: async ({ mode }) => {
+        const props = await fetchPoolScanProps({ mode });
+        return { cardType: "PoolScanCard" as const, props };
+      },
+    }),
+
+    getTokenDossier: tool({
+      description:
+        "Drill into one Solana token mint with CoinGecko onchain data: token info (mint/freeze authority, holders, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), price candles and recent trades, top holders and top traders (CoinGecko fields as given; holdersTraders.status not_covered or not_on_plan is not an outage; holdersTraders.computed is app-computed), plus the six app-computed red-flag checks. A saved sample is not live data and describes a different token. partial true means live data with the sections in missing unavailable. found false (reason not_found or busy) means no dossier: say so, never invent one.",
+      inputSchema: z.object({
+        mint: z.string().regex(SOLANA_MINT_PATTERN).describe("Solana token mint address, copied exactly from the user or a scan row"),
+      }),
+      execute: async ({ mint }) => {
+        const lookup = await fetchTokenDossier(mint, { callerKey: context.callerKey });
+        // Not found or busy: no card, no flags. Say so in prose.
+        if (!lookup.found) return lookup;
+        return { cardType: "TokenDossierCard" as const, props: lookup.props };
+      },
+    }),
+
     buildBlinkSwap: tool({
       description:
-        "Quote a Solana Jupiter Swap v2 Blink with configurable fee split (2.0% default: 1.0% Protocol / 0.5% Creator / 0.5% Alpha Context) and return BlinkSwapCard props.",
+        "Return a Solana Blink with fee sharing and an output estimate. Preserve the estimatedOutUi source label. A saved-sample estimate is not a quote.",
       inputSchema: z.object({
         inputSymbol: z.string().default("SOL"),
         outputSymbol: z.string().default("USDC"),
@@ -67,7 +105,7 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
 
     getTradeRecap: tool({
       description:
-        "Return an executed Solana swap TradeRecapCard with Explorer link, PnL delta, and fee distribution receipt.",
+        "Return an ILLUSTRATIVE SAMPLE TradeRecapCard (fixed example, not an executed trade, no explorer link) showing how fees split across protocol, creator, alpha contributors, and referrer. Always say it is a sample.",
       inputSchema: z.object({
         pair: z.string().default("SOL/USDC"),
         inAmountUi: z.string().default("2.50 SOL"),

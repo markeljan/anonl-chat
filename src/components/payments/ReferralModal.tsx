@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import {
   DEFAULT_FEE_CONFIG,
   type ReferralRecord,
@@ -30,182 +31,119 @@ export interface ReferralModalProps {
   onApplyReferral?: (code: string) => void;
 }
 
-function buildDefaultCode(handle: string): string {
-  const digits = handle.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  return `ANON${digits.slice(-4) || "7742"}`;
+/** Referral codes are 3–32 letters or digits; Apply stays disabled until the input is one. */
+export function isApplicableInviteCode(input: string): boolean {
+  return /^[a-z0-9]{3,32}$/.test(input.trim().toLowerCase());
 }
 
 export function ReferralModal({
   open,
   onClose,
   ownerAnonId = "anon-guest-7742",
-  ownerHandle = "anon#7742",
   ownerWallet,
   activeAppliedReferral,
   onReferralCreated,
   onApplyReferral,
 }: ReferralModalProps) {
+  const wallet = useAnonWallet();
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText } = useCopyToClipboard();
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
 
   const [liveRecord, setLiveRecord] = useState<ReferralRecord | null>(null);
-  const record: ReferralRecord = liveRecord ?? {
-    code: buildDefaultCode(ownerHandle),
+  const savedRecord = ownerWallet && liveRecord?.ownerWallet === ownerWallet ? liveRecord : null;
+  const record: ReferralRecord = savedRecord ?? {
+    code: "",
     ownerAnonId,
     ownerWallet: ownerWallet ?? undefined,
     invitesCount: 0,
     totalVolumeUsd: 0,
     totalEarnedUsd: 0,
     bonusCreditsGrantedUsd: 0,
-    createdAt: "2026-12-04T00:00:00.000Z",
+    createdAt: "",
   };
-  const [customCodeOverride, setCustomCodeOverride] = useState<string | null>(null);
-  const customCodeInput = customCodeOverride ?? record.code;
-  const setCustomCodeInput = (v: string) => setCustomCodeOverride(v);
   const [applyCodeOverride, setApplyCodeOverride] = useState<string | null>(null);
   const applyCodeInput = applyCodeOverride ?? activeAppliedReferral ?? "";
   const setApplyCodeInput = (v: string) => setApplyCodeOverride(v);
-  const backendMode: "live_api" | "preview_local" = liveRecord ? "live_api" : "preview_local";
+  const backendMode: "live_api" | "preview_local" = savedRecord ? "live_api" : "preview_local";
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const origin =
-    typeof window !== "undefined"
+    open && typeof window !== "undefined"
       ? window.location.origin
-      : "http://localhost:3000";
+      : "";
 
   const inviteUrl = useMemo(
-    () => `${origin}/?ref=${encodeURIComponent(record.code)}`,
+    () => record.code ? `${origin}/?ref=${encodeURIComponent(record.code)}` : "",
     [origin, record.code],
   );
 
   useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/referrals?anonId=${encodeURIComponent(ownerAnonId)}`,
-        );
-        if (!active || !res.ok) return;
-        const contentType = res.headers.get("content-type") ?? "";
-        if (!contentType.includes("application/json")) return;
-        const data = (await res.json()) as {
-          referral?: ReferralRecord;
-          record?: ReferralRecord;
-          referrals?: ReferralRecord[];
-        };
-        const found =
-          data.referral ??
-          data.record ??
-          (Array.isArray(data.referrals)
-            ? data.referrals.find((r) => r.ownerAnonId === ownerAnonId) ??
-              data.referrals[0]
-            : undefined);
-        if (active && found && found.code) {
-          setLiveRecord(found);
-          setCustomCodeOverride(found.code);
-        }
-      } catch {
-        // Keep local fallback record
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [open, ownerAnonId]);
+    if (!open || !ownerWallet) return;
+    const abort = new AbortController();
+    void fetch(`/api/referrals?wallet=${encodeURIComponent(ownerWallet)}`, { signal: abort.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!abort.signal.aborted) setLiveRecord(data.referral ?? null);
+      })
+      .catch(() => { if (!abort.signal.aborted) setErrorMsg("Could not load referral information."); });
+    return () => abort.abort();
+  }, [open, ownerWallet]);
 
-  const handleGenerateOrUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  async function generateInvite() {
+    if (!ownerWallet) return;
+    setLoading(true);
     setErrorMsg(null);
     setStatusMessage(null);
-
-    const sanitized = customCodeInput
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, "");
-    if (sanitized.length < 3) {
-      setErrorMsg("Referral code must be at least 3 alphanumeric characters.");
-      return;
-    }
-
-    setLoading(true);
     try {
+      const ref = activeAppliedReferral?.toLowerCase();
+      const auth = await wallet.authorize(`referrals:${ref ?? ""}`);
       const res = await fetch("/api/referrals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create",
-          code: sanitized,
-          ownerAnonId,
-          ownerWallet: ownerWallet ?? undefined,
-        }),
+        method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ ref }),
       });
-      const contentType = res.headers.get("content-type") ?? "";
-      if (res.ok && contentType.includes("application/json")) {
-        const data = (await res.json()) as {
-          referral?: ReferralRecord;
-          record?: ReferralRecord;
-        };
-        const updated = data.referral ?? data.record;
-        if (updated) {
-          setLiveRecord(updated);
-          setCustomCodeInput(updated.code);
-          setStatusMessage(`Referral link ?ref=${updated.code} ready!`);
-          onReferralCreated?.(updated);
-          return;
-        }
-      }
-
-      const localUpdated: ReferralRecord = {
-        ...record,
-        code: sanitized,
-        ownerAnonId,
-        ownerWallet: ownerWallet ?? undefined,
-      };
-      setLiveRecord(null);
-      setCustomCodeOverride(sanitized);
-      setStatusMessage(
-        `Preview invite ?ref=${sanitized} generated (awaiting /api/referrals).`,
-      );
-      onReferralCreated?.(localUpdated);
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (data.referral?.ownerWallet !== ownerWallet || !data.referral.code) throw new Error();
+      setLiveRecord(data.referral);
+      onReferralCreated?.(data.referral);
+      wallet.refreshCredits();
+      setStatusMessage("Your referral link is ready.");
     } catch {
-      setErrorMsg("Failed to save referral code.");
+      setErrorMsg("Could not register this referral link.");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  const handleApplyInviteCode = async () => {
-    const clean = applyCodeInput
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, "");
-    if (clean.length < 3) {
-      setErrorMsg("Enter a valid invite code (at least 3 chars).");
+  async function handleApplyInviteCode() {
+    const clean = applyCodeInput.trim().toLowerCase();
+    setErrorMsg(null);
+    setStatusMessage(null);
+    if (!isApplicableInviteCode(clean)) {
+      setErrorMsg("Enter a referral code with 3–32 letters or digits.");
       return;
     }
-    setErrorMsg(null);
+    setLoading(true);
     try {
-      await fetch("/api/referrals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "redeem",
-          code: clean,
-          inviteeAnonId: ownerAnonId,
-          inviteeWallet: ownerWallet ?? undefined,
-        }),
-      }).catch(() => null);
-    } finally {
+      const res = await fetch(`/api/referrals?code=${encodeURIComponent(clean)}`);
+      if (!res.ok) throw new Error();
+      const { referral } = await res.json();
+      if (referral?.code !== clean || (ownerWallet && referral.ownerWallet === ownerWallet)) {
+        setErrorMsg("This invite code is invalid for your session.");
+        return;
+      }
       onApplyReferral?.(clean);
-      setStatusMessage(
-        `Applied ?ref=${clean}: 10% trade fee discount + bonus board credits active!`,
-      );
+      setStatusMessage("Invite code applied to trade quotes. Signup credits require wallet registration.");
+    } catch {
+      setErrorMsg("Could not verify this invite code.");
+    } finally {
+      setLoading(false);
     }
-  };
+  }
 
   return (
     <dialog
@@ -229,9 +167,9 @@ export function ReferralModal({
                 {backendMode === "live_api" ? "LIVE" : "PREVIEW"}
               </span>
             </div>
-            <h1 id={headingId} className="text-sm font-semibold text-white">
+            <h2 id={headingId} className="text-sm font-semibold text-white">
               Invite Agents &amp; Humans — Share Trade Fees
-            </h1>
+            </h2>
           </div>
         </div>
         <button
@@ -280,10 +218,12 @@ export function ReferralModal({
               readOnly
               aria-label="Referral invite URL"
               value={inviteUrl}
-              className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-cyan-300"
+              placeholder="Register a wallet referral link"
+              className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-cyan-300"
             />
             <button
               type="button"
+              disabled={!inviteUrl}
               onClick={() => copyText(inviteUrl, "invite-url")}
               className="inline-flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
             >
@@ -324,41 +264,13 @@ export function ReferralModal({
           </div>
         </div>
 
-        {/* Customize Referral Code Form */}
-        <form
-          onSubmit={handleGenerateOrUpdate}
-          className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2"
-        >
-          <label
-            htmlFor="custom-ref-code"
-            className="block text-xs font-medium text-zinc-300"
-          >
-            Customize Your <code className="text-amber-300">?ref=</code> Code
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="custom-ref-code"
-              name="code"
-              type="text"
-              minLength={3}
-              maxLength={20}
-              value={customCodeInput}
-              onChange={(e) => setCustomCodeInput(e.target.value.toUpperCase())}
-              autoCorrect="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-50"
-            >
-              {loading ? "Saving..." : "Save Code"}
-            </button>
-          </div>
-        </form>
-
+        {!savedRecord && (
+          <button type="button" disabled={loading || (!ownerWallet && !wallet.available)}
+            onClick={() => ownerWallet ? void generateInvite() : wallet.connect()}
+            className="rounded-md border border-zinc-700 px-3 py-2 text-xs disabled:opacity-60">
+            {ownerWallet ? "Generate referral link" : "Connect a wallet to generate a referral link"}
+          </button>
+        )}
         {/* Apply an Invitee Referral Code */}
         <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
           <label
@@ -377,17 +289,24 @@ export function ReferralModal({
               autoCorrect="off"
               autoCapitalize="characters"
               spellCheck={false}
-              placeholder="ANON1234"
-              className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
+              placeholder="Enter invite code"
+              aria-describedby="apply-ref-code-hint"
+              className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
             />
             <button
               type="button"
+              disabled={loading || !isApplicableInviteCode(applyCodeInput)}
               onClick={handleApplyInviteCode}
-              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
             >
               Apply Code
             </button>
           </div>
+          <p id="apply-ref-code-hint" className="text-[11px] text-zinc-500">
+            {ownerWallet
+              ? "Enter a code someone shared with you. It is checked before anything changes."
+              : "Enter a code someone shared with you. As a guest it only discounts trade quotes in this session; signup credits need a connected wallet."}
+          </p>
         </div>
 
         {errorMsg ? (
@@ -409,6 +328,7 @@ export function ReferralModal({
           </div>
         ) : null}
       </div>
+      {copyError && <p role="alert" className="px-4 pb-3 text-xs text-amber-200">{copyError}</p>}
     </dialog>
   );
 }

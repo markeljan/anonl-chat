@@ -16,6 +16,7 @@ import type { PnlGetResponse } from "@coingecko/coingecko-typescript/resources/o
 
 import type { Attribution } from "@/contracts/coingecko";
 import { NATIVE_SOL_WALLET_ADDRESS } from "@/contracts/solana";
+import { isAuthorityRevoked } from "./authority";
 import { type DataFreshness, runWithFallback, sanitizeMegafilterChecksForNetworks } from "./client";
 import {
   COINGECKO_ATTRIBUTION,
@@ -202,7 +203,9 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
     const baseInc = includedMap.get(baseRelId)?.attributes;
     const quoteInc = includedMap.get(quoteRelId)?.attributes;
 
-    const [nameBase, nameQuote] = (attr.name ?? "").split("/").map((s) => s.trim());
+    // Upstream payloads are not trusted to match the SDK types: a non-string name or date is dropped.
+    const poolName = typeof attr.name === "string" ? attr.name : "";
+    const [nameBase, nameQuote] = poolName.split("/").map((s) => s.trim());
     const baseSymbol =
       typeof baseInc?.symbol === "string" && baseInc.symbol ? baseInc.symbol : nameBase || "TOKEN";
     const quoteSymbol =
@@ -227,7 +230,7 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
     return {
       id: pool.id,
       address: attr.address,
-      name: attr.name,
+      name: poolName,
       dexId,
       dexName,
       baseTokenAddress,
@@ -243,7 +246,7 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
       priceChange24hPct: parseFiniteNum(attr.price_change_percentage?.h24),
       priceChange1hPct: parseFiniteNum(attr.price_change_percentage?.h1),
       txCount24h,
-      poolCreatedAt: attr.pool_created_at,
+      poolCreatedAt: typeof attr.pool_created_at === "string" ? attr.pool_created_at : "",
     };
   });
 }
@@ -402,8 +405,9 @@ export async function getSolanaTokenInfo(
     imageUrl: a.image?.small ?? a.image_url ?? null,
     mintAuthority: a.mint_authority ?? null,
     freezeAuthority: a.freeze_authority ?? null,
-    mintRevoked: !a.mint_authority,
-    freezeRevoked: !a.freeze_authority,
+    // CoinGecko reports a revoked authority as "no"; null is undocumented, so not revoked.
+    mintRevoked: isAuthorityRevoked(a.mint_authority),
+    freezeRevoked: isAuthorityRevoked(a.freeze_authority),
     gtScore: a.gt_score ?? 0,
     gtScoreDetails: a.gt_score_details ?? {},
     gtVerified: Boolean(a.gt_verified),

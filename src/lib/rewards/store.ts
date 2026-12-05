@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Pool } from "@neondatabase/serverless";
 import type { BlinkCardRecord, FeeConfig, PaymentRail, ReferralRecord, RewardLedgerEntry } from "@/contracts/rewards";
@@ -12,6 +13,7 @@ export interface PaymentReceipt {
   rail: PaymentRail;
   payer: string;
   expiresAt: string;
+  grantExpiresAt?: string;
   responseHeader?: string;
   grantId?: string;
   proofHash?: string;
@@ -47,14 +49,18 @@ let memory = empty();
 let pool: Pool | undefined;
 let schema: Promise<unknown> | undefined;
 
-async function postgres<T>(url: string, update: (state: RewardState) => T): Promise<T> {
+async function database(url: string) {
   pool ??= new Pool({ connectionString: url, connectionTimeoutMillis: 4_000, max: 4 });
   schema ??= pool.query(`CREATE TABLE IF NOT EXISTS anonl_rewards_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     state JSONB NOT NULL
   )`).catch((error) => { schema = undefined; throw error; });
   await schema;
-  const client = await pool.connect();
+  return pool;
+}
+
+async function postgres<T>(url: string, update: (state: RewardState) => T): Promise<T> {
+  const client = await (await database(url)).connect();
   try {
     await client.query("BEGIN");
     await client.query("INSERT INTO anonl_rewards_state VALUES (1, $1) ON CONFLICT DO NOTHING", [JSON.stringify(empty())]);
@@ -72,8 +78,70 @@ async function postgres<T>(url: string, update: (state: RewardState) => T): Prom
   }
 }
 
+function localPath() {
+  return resolve(/*turbopackIgnore: true*/ process.env.ANONL_LOCAL_STORE_PATH || "data/local-store.json");
+}
+
+async function readLocal(path: string): Promise<RewardState> {
+  const data = await readFile(/*turbopackIgnore: true*/ path, "utf8").catch(error => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "{}";
+    throw error;
+  });
+  return { ...empty(), ...JSON.parse(data) };
+}
+
+export class ReceiptStoreUnavailable extends Error {
+  constructor() {
+    super("Payment receipt storage is unavailable");
+  }
+}
+
+function usesTestMemory() {
+  return process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH;
+}
+
+function assertDurableReceiptStorage() {
+  // A function's filesystem is never shared between Vercel instances, including /tmp.
+  if (process.env.VERCEL === "1" && !process.env.DATABASE_URL) throw new ReceiptStoreUnavailable();
+}
+
+export async function checkReceiptStorage() {
+  assertDurableReceiptStorage();
+  if (usesTestMemory()) return;
+  try {
+    const url = process.env.DATABASE_URL;
+    if (url) {
+      // Validate write access without rewriting the ledger on every unpaid request.
+      const db = await database(url);
+      await db.query("UPDATE anonl_rewards_state SET id = id WHERE FALSE");
+    } else {
+      const directory = dirname(localPath());
+      await mkdir(directory, { recursive: true });
+      await access(directory, constants.W_OK);
+    }
+  } catch {
+    throw new ReceiptStoreUnavailable();
+  }
+}
+
+/** Reading a frequently polled access grant must not lock and rewrite the whole ledger. */
+export async function readPaymentReceipt(id: string): Promise<PaymentReceipt | undefined> {
+  assertDurableReceiptStorage();
+  if (usesTestMemory()) return memory.payments[id];
+  try {
+    const url = process.env.DATABASE_URL;
+    if (!url) return (await readLocal(localPath())).payments[id];
+    const result = await (await database(url)).query(
+      "SELECT state->'payments'->$1::text AS receipt FROM anonl_rewards_state WHERE id = 1", [id],
+    );
+    return result.rows[0]?.receipt ?? undefined;
+  } catch {
+    throw new ReceiptStoreUnavailable();
+  }
+}
+
 async function local<T>(update: (state: RewardState) => T): Promise<T> {
-  const path = resolve(/*turbopackIgnore: true*/ process.env.ANONL_LOCAL_STORE_PATH || "data/local-store.json");
+  const path = localPath();
   await mkdir(dirname(path), { recursive: true });
   const lock = path + ".lock";
   const timeout = Date.now() + 5_000;
@@ -87,11 +155,7 @@ async function local<T>(update: (state: RewardState) => T): Promise<T> {
     }
   }
   try {
-    const previous = await readFile(/*turbopackIgnore: true*/ path, "utf8").then((data) => JSON.parse(data) as object).catch((error) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-      throw error;
-    });
-    const state = { ...empty(), ...previous };
+    const state = await readLocal(path);
     const result = update(state);
     const temporary = path + "." + randomUUID();
     await writeFile(temporary, JSON.stringify(state), { mode: 0o600, flush: true });
@@ -103,7 +167,7 @@ async function local<T>(update: (state: RewardState) => T): Promise<T> {
 }
 
 export async function updateRewards<T>(update: (state: RewardState) => T): Promise<T> {
-  if (process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH) {
+  if (usesTestMemory()) {
     const draft = structuredClone(memory);
     const value = update(draft);
     memory = draft;
@@ -112,5 +176,15 @@ export async function updateRewards<T>(update: (state: RewardState) => T): Promi
   const url = process.env.DATABASE_URL;
   // A configured database stays authoritative across outages so an old local
   // balance or receipt cannot authorize a second debit or redemption.
-  return url ? postgres(url, update) : local(update);
+  let callbackFailed = false;
+  const apply = (state: RewardState) => {
+    try { return update(state); }
+    catch (error) { callbackFailed = true; throw error; }
+  };
+  try {
+    return await (url ? postgres(url, apply) : local(apply));
+  } catch (error) {
+    if (callbackFailed) throw error;
+    throw new ReceiptStoreUnavailable();
+  }
 }

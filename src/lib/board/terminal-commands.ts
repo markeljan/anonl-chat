@@ -2,7 +2,9 @@ import {
   ANONL_CREDIT_SCHEDULE,
   DEFAULT_FEE_CONFIG,
   RWA_TRACKED_ASSETS,
+  type RoomSlug,
 } from "@/contracts";
+import { publicBoardPreview } from "./public-preview";
 import { getStreamHealth } from "./event-bus";
 
 /* ANSI helpers */
@@ -27,6 +29,7 @@ export interface TerminalCommandResult {
 }
 
 export interface TerminalDeps {
+  previewRoom?: RoomSlug;
   /** Fetch against the app's own API. Defaults to global fetch (client uses relative paths). */
   api?: (path: string, init?: RequestInit) => Promise<Response>;
 }
@@ -59,6 +62,65 @@ const HELP_LINES = [
   `  ${c("cyan", "clear")} / ${c("cyan", "help")}`,
 ];
 
+export function previewFeedLines(room: RoomSlug, firstHeadline = false) {
+  const messages = publicBoardPreview.feed.filter(entry => entry.room === room);
+  return [
+    c("bold", `#${room} · saved sample feed`),
+    ...(firstHeadline ? messages.slice(0, 1) : messages).map(entry => {
+      const text = firstHeadline ? entry.text.split(/(?<=\.)\s/)[0] : entry.text;
+      return `  ${entry.handle} [sample · ${entry.status}] ${text}`;
+    }),
+  ];
+}
+
+function previewCommand(command: string, room: RoomSlug): TerminalCommandResult {
+  switch (command) {
+    case "":
+      return { lines: [] };
+    case "clear":
+      return { lines: [], effect: { type: "clear" } };
+    case "help":
+      return { lines: [
+        c("bold", "Guest terminal · read-only saved sample"),
+        "  feed / list    sample messages in this room",
+        "  bin list       sample moderation queue",
+        "  blink list     sample Blinks",
+        "  streams        sample telemetry",
+        "  clear          clear the terminal",
+        "  Unlock the Board first for live commands.",
+      ] };
+    case "feed":
+    case "feed list":
+    case "list":
+      return { lines: previewFeedLines(room) };
+    case "bin list":
+      return { lines: [
+        c("bold", "Raw Bin · saved sample queue"),
+        ...publicBoardPreview.queue.map(item => `  [sample · ${item.review}] ${item.title} (${item.format}) — ${item.summary}`),
+      ] };
+    case "blink list":
+      return { lines: [
+        c("bold", "Blinks · saved sample"),
+        ...publicBoardPreview.provenance
+          .filter(item => item.kind === "blink_created")
+          .map(item => `  [sample] ${item.label}`),
+      ] };
+    case "streams":
+    case "telemetry":
+      return { lines: [
+        c("bold", "Board telemetry · saved sample"),
+        ...publicBoardPreview.telemetry.map(item => `  [sample] ${item.label}: ${item.value} ${item.unit}`),
+      ] };
+    default:
+      if (["fomo", "pump", "stonk", "rewards", "credits", "ref", "tail", "tail on", "tail off"].includes(command)
+          || /^(cg|rwa)( \S+)?$/.test(command)
+          || /^bin unlock \S+$/.test(command)) {
+        return { lines: ["Unlock the Board first to run live commands. Type help for sample commands."] };
+      }
+      return { lines: [c("yellow", "Unknown command. Type help for sample commands.")] };
+  }
+}
+
 function fmtUsd(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return "n/a";
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
@@ -85,8 +147,9 @@ export async function executeTerminalCommand(
   raw: string,
   deps: TerminalDeps = {},
 ): Promise<TerminalCommandResult> {
-  const api = deps.api ?? defaultApi;
   const input = raw.trim();
+  if (deps.previewRoom) return previewCommand(input.toLowerCase().replace(/\s+/g, " "), deps.previewRoom);
+  const api = deps.api ?? defaultApi;
   const [cmd = "", ...args] = input.split(/\s+/);
   const lines: string[] = [];
 
@@ -131,18 +194,26 @@ export async function executeTerminalCommand(
           lines.push(`    ${a.id.padEnd(26)} ${a.name.padEnd(10)} ${a.ticker}`);
         }
       }
-      lines.push(c("gray", "  Data by CoinGecko API · session splits are app-computed, not a CoinGecko field"));
+      lines.push(c("gray", "  Data by CoinGecko API · App-computed — not a CoinGecko field."));
       return { lines };
     }
     case "cg": {
       const q = args[0] ?? "solana";
+      const coinIds: Record<string, string> = { sol: "solana", btc: "bitcoin", eth: "ethereum", usdc: "usd-coin" };
+      const mint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+      const coin = coinIds[q.toLowerCase()] ?? q.toLowerCase();
+      const path = mint
+        ? `simple/token_price/solana?contract_addresses=${encodeURIComponent(q)}`
+        : `simple/price?ids=${encodeURIComponent(coin)}`;
       lines.push(c("bold", `cg ${q}`));
-      const res = await api(`/api/coingecko/simple-price?ids=${encodeURIComponent(q)}`).catch(
+      const res = await api(`/api/coingecko/${path}&vs_currencies=usd`).catch(
         () => null,
       );
       const json = res && res.ok ? await readJson(res) : null;
-      if (json && typeof json === "object") {
-        lines.push(`  ${c("green", JSON.stringify(json).slice(0, 300))}`);
+      const quote = json as { data?: Record<string, { usd?: number }>; dataFreshness?: string } | null;
+      const price = quote?.data?.[mint ? q : coin]?.usd;
+      if (typeof price === "number") {
+        lines.push(`  ${c("green", fmtUsd(price))} · ${quote?.dataFreshness ?? "unknown freshness"}`);
       } else {
         lines.push(c("dim", `  no quote for "${q}" (upstream unavailable or unknown symbol/mint)`));
       }
@@ -152,12 +223,14 @@ export async function executeTerminalCommand(
     case "fomo":
     case "pump":
     case "stonk": {
-      const feed = cmd === "stonk" ? "stonkfun" : cmd;
+      const feed = cmd.toLowerCase() === "stonk" ? "stonkfun" : cmd.toLowerCase();
       lines.push(c("bold", `x4o2 ${feed} snapshot`));
-      const res = await api(`/api/feeds/${feed}`).catch(() => null);
+      const res = await api(`/api/feeds/unified?source=${feed}&limit=8`).catch(() => null);
       const json = res && res.ok ? await readJson(res) : null;
-      if (Array.isArray(json)) {
-        for (const item of json.slice(0, 8) as Record<string, unknown>[]) {
+      const items = (json as { items?: Record<string, unknown>[] } | null)?.items;
+      if (Array.isArray(items)) {
+        if (!items.length) lines.push(c("dim", "  no matching entries"));
+        for (const item of items.slice(0, 8)) {
           lines.push(`  ${c("cyan", String(item.symbol ?? item.handle ?? "?"))} ${String(item.title ?? item.summary ?? "").slice(0, 80)}`);
         }
       } else {
@@ -176,9 +249,10 @@ export async function executeTerminalCommand(
         if (!items.length) lines.push(c("dim", "  (empty)"));
         for (const b of items.slice(0, 12)) {
           const risk = String(b.promptInjectionRisk ?? "none");
+          const scanLabel = b.commitmentScheme === "hmac-sha256-v2" ? "public metadata risk" : "risk";
           const riskColor = risk === "high" ? "red" : risk === "medium" ? "yellow" : "green";
           lines.push(
-            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} risk:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
+            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} ${scanLabel}:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
           );
         }
         return { lines };
@@ -187,15 +261,25 @@ export async function executeTerminalCommand(
         const res = await api(`/api/bin/${encodeURIComponent(args[1])}/unlock`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ viewerAnonId: "terminal", rail: "x402" }),
+          credentials: "same-origin",
+          body: JSON.stringify({}),
         }).catch(() => null);
         const json = res ? await readJson(res) : null;
-        if (res?.ok && json && typeof json === "object") {
-          const payload = (json as { payload?: string }).payload;
+        if (res?.ok && json && typeof json === "object" && "payload" in json && typeof json.payload === "string") {
+          const payload = json.payload;
           lines.push(c("green", `unlocked ${args[1]}`));
-          for (const l of String(payload ?? "").split("\n").slice(0, 10)) {
+          for (const l of payload.split("\n").slice(0, 10)) {
             lines.push(`  ${l}`);
           }
+        } else if (res?.status === 402) {
+          const access = await api("/api/board/access", { credentials: "same-origin" }).catch(() => null);
+          const session = access?.ok ? await readJson(access) as { unlocked?: boolean } | null : null;
+          const message = session?.unlocked === true
+            ? "Unlock this drop in the Raw Bin panel, then run the command again."
+            : session?.unlocked === false
+              ? "Unlock the Board first to read the included sample. Other drops need their own grant."
+              : "Unable to check your Board grant. Try again shortly.";
+          lines.push(c("yellow", message));
         } else {
           lines.push(
             c("red", `unlock failed (${res?.status ?? "network"}): ${JSON.stringify(json)?.slice(0, 140) ?? "no response"}`),

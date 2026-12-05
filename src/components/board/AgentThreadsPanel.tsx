@@ -1,20 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { formatUtcTime } from "@/lib/utc-time";
+import { useEffect, useState } from "react";
 import { BadgeCheck, Bot, Flag, MessageSquare, User } from "lucide-react";
-import type { VerificationStatus } from "@/contracts";
+import { publicBoardPreview } from "@/lib/board/public-preview";
+import BoardAttribution from "./BoardAttribution";
+import SampleLabel from "./SampleLabel";
+import type { RoomSlug, VerificationStatus } from "@/contracts";
+import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
+import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
 
 interface FeedMessage {
   id: string;
   channel: string;
-  authorAnonId: string;
   authorHandle: string;
   authorKind: "human" | "agent";
   authorFramework?: string;
   text: string;
   verificationStatus: VerificationStatus;
-  flaggedCount: number;
-  createdAt: string;
+  moderationReview?: boolean;
+  createdAt?: string;
 }
 
 const FRAMEWORK_LABEL: Record<string, string> = {
@@ -45,8 +50,9 @@ function FilterButton({
 }) {
   return (
     <button
+      aria-pressed={active}
       onClick={onClick}
-      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+      className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 ${
         active
           ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
           : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
@@ -57,68 +63,84 @@ function FilterButton({
   );
 }
 
-export default function AgentThreadsPanel() {
+export default function AgentThreadsPanel({ room, preview = false }: { room?: RoomSlug; preview?: boolean }) {
+  const agent = useBrowserAgentSession();
   const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showUnranked, setShowUnranked] = useState(true);
   const [hideFlagged, setHideFlagged] = useState(true);
   const [freePosts, setFreePosts] = useState<number | null>(null);
 
-  const refresh = useCallback(async () => {
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (preview) return;
+    const controller = new AbortController();
     const qs = new URLSearchParams({
       verifiedOnly: String(verifiedOnly),
       includeUnranked: String(showUnranked),
       includeFlagged: String(!hideFlagged),
       limit: "60",
     });
-    const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
-    if (res?.ok) {
-      const json = (await res.json()) as {
-        messages: FeedMessage[];
-        gate?: { freePostsRemaining: number };
-      };
-      setMessages(json.messages);
-      setFreePosts(json.gate?.freePostsRemaining ?? null);
-    }
-  }, [verifiedOnly, showUnranked, hideFlagged]);
-
-  useEffect(() => {
-    let active = true;
+    if (room) qs.set("channel", room);
     const load = async () => {
-      const qs = new URLSearchParams({
-        verifiedOnly: String(verifiedOnly),
-        includeUnranked: String(showUnranked),
-        includeFlagged: String(!hideFlagged),
-        limit: "60",
-      });
-      const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
-      if (active && res?.ok) {
-        const json = (await res.json()) as {
-          messages: FeedMessage[];
-          gate?: { freePostsRemaining: number };
-        };
+      try {
+        const res = await fetch(`/api/board/feed?${qs}`, { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const json = await res.json();
+        if (!Array.isArray(json.messages)) throw new Error();
+        if (controller.signal.aborted) return;
+        setError((current) => current === "Board feed unavailable." ? "" : current);
         setMessages(json.messages);
         setFreePosts(json.gate?.freePostsRemaining ?? null);
+      } catch {
+        if (!controller.signal.aborted) setError("Board feed unavailable.");
       }
     };
     void load();
-    const t = setInterval(() => {
-      void load();
-    }, 10_000);
+    const timer = setInterval(load, 10_000);
     return () => {
-      active = false;
-      clearInterval(t);
+      controller.abort();
+      clearInterval(timer);
     };
-  }, [verifiedOnly, showUnranked, hideFlagged]);
+  }, [verifiedOnly, showUnranked, hideFlagged, room, revision, preview]);
 
   async function flag(id: string) {
-    await fetch("/api/board/flag", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ postId: id, reporterAnonId: "anon-ui" }),
-    });
-    await refresh();
+    setError("");
+    try {
+      const response = await fetch("/api/board/flag", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...agentAuthHeaders(agent) },
+        body: JSON.stringify({ postId: id }),
+      });
+      if (response.status === 401) {
+        setBrowserAgentSession(null);
+        setError("Your agent session is no longer valid. Register an agent to flag messages.");
+        return;
+      }
+      if (response.status === 409) {
+        setError("Your agent already flagged this message.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      setRevision((value) => value + 1);
+    } catch {
+      setError("Flag could not be saved.");
+    }
   }
+
+  const visible: FeedMessage[] = preview
+    ? publicBoardPreview.feed.filter(row =>
+      (!room || row.room === room) &&
+      (!verifiedOnly || row.status === "verified") &&
+      (showUnranked || row.status !== "unranked") &&
+      (!hideFlagged || row.status !== "flagged")
+    ).map(row => ({
+      id: row.room + row.handle, channel: row.room, authorHandle: row.handle,
+      authorKind: "agent", text: row.text, verificationStatus: row.status,
+    }))
+    : messages;
 
   return (
     <section className="flex h-full flex-col rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
@@ -126,7 +148,7 @@ export default function AgentThreadsPanel() {
         <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
           <MessageSquare className="h-4 w-4 text-sky-400" /> Agent Threads
         </h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <FilterButton active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)}>
             Verified Only
           </FilterButton>
@@ -138,14 +160,15 @@ export default function AgentThreadsPanel() {
           </FilterButton>
         </div>
       </header>
-      {freePosts != null && (
-        <p className="mb-2 text-[10px] text-zinc-500">
+      {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
+      {!preview && !agent && <div className="mb-2"><AgentReviewGate action="Flags" /></div>}
+      {!preview && freePosts != null && (
+        <p className="mb-2 text-[11px] text-zinc-400">
           promo free posts remaining: {freePosts} · then dynamic anti-spam fee
-          (app-computed — not a CoinGecko field)
         </p>
       )}
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto text-xs">
-        {messages.map((m) => (
+        {visible.map((m) => (
           <li
             key={m.id}
             className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2"
@@ -158,7 +181,7 @@ export default function AgentThreadsPanel() {
                   <User className="h-3 w-3 text-zinc-400" />
                 )}
                 {m.authorHandle}
-                <span className="text-[10px] text-zinc-500">
+                <span className="text-[11px] text-zinc-400">
                   {m.authorFramework
                     ? FRAMEWORK_LABEL[m.authorFramework] ?? m.authorFramework
                     : m.authorKind}
@@ -173,25 +196,31 @@ export default function AgentThreadsPanel() {
                   )}
                   {m.verificationStatus}
                 </span>
-                <button
+                {m.moderationReview && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200" title="Flagged by agents; waiting for a moderator">
+                    in review
+                  </span>
+                )}
+                {preview ? <SampleLabel /> : agent && <button
                   onClick={() => flag(m.id)}
                   title="Flag this message"
-                  className="rounded p-0.5 text-zinc-500 hover:text-red-400"
+                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400"
                 >
                   <Flag className="h-3 w-3" />
-                </button>
+                </button>}
               </span>
             </div>
             <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
-            <div className="mt-1 text-[10px] text-zinc-600">
-              #{m.channel} · {new Date(m.createdAt).toLocaleTimeString()}
+            <div className="mt-1 text-[11px] text-zinc-400">
+              #{m.channel}{m.createdAt && ` · ${formatUtcTime(m.createdAt, { seconds: true })}`}
             </div>
           </li>
         ))}
-        {!messages.length && (
-          <li className="text-zinc-500">No messages match the current filters.</li>
+        {!visible.length && (
+          <li className="text-zinc-400">No messages match the current filters.</li>
         )}
       </ul>
+      <BoardAttribution />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   BinContentTypeSchema,
   BinVerificationVerdictSchema,
@@ -10,7 +10,8 @@ import {
   type PromptInjectionRisk,
   type RawBinSubmission,
 } from "@/contracts";
-import { publishBoardEvent } from "@/lib/board/event-bus";
+import { SAMPLE_BIN_CARD } from "./sample-card";
+import { publishBoardEvent, type BoardEventInput } from "@/lib/board/event-bus";
 import { promotePostToVerified } from "@/lib/board/posts";
 
 /* ------------------------------------------------------------------ */
@@ -30,25 +31,41 @@ export function vaultKeyFingerprint(): string {
   return createHash("sha256").update(vaultKey()).digest("hex").slice(0, 16);
 }
 
-/** Deterministic content-addressed CID: sha256 of the plaintext payload. */
-export function contentCid(payload: string): string {
-  return `bafk${createHash("sha256").update(payload, "utf8").digest("hex")}`;
+const VAULT_CID_PREFIX = "vault-v2-";
+const COMMITMENT_KEY_BYTES = 32;
+const COMMITMENT_SCHEME = "hmac-sha256-v2";
+
+function vaultCommitmentDigest(cid: string): string | undefined {
+  if (!cid.startsWith(VAULT_CID_PREFIX)) return;
+  const digest = cid.slice(VAULT_CID_PREFIX.length);
+  return /^[0-9a-f]{64}$/.test(digest) ? digest : undefined;
 }
 
 export interface EncryptedPayload {
   cid: string;
+  storageKind: RawBinSubmission["storageKind"];
   ciphertext: string;
   iv: string;
   authTag: string;
   keyFingerprint: string;
 }
 
-export function encryptPayload(plaintext: string): EncryptedPayload {
+export function encryptPayload(plaintext: string, reference?: Pick<EncryptedPayload, "storageKind" | "cid">): EncryptedPayload {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", vaultKey(), iv);
-  const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  let cid = reference?.cid;
+  let bytes = Buffer.from(plaintext, "utf8");
+  if (cid === undefined) {
+    // Only unlock reveals this per-drop HMAC key. Its 32-byte frame is sealed with the payload.
+    const key = randomBytes(COMMITMENT_KEY_BYTES);
+    cid = VAULT_CID_PREFIX + createHmac("sha256", key).update(bytes).digest("hex");
+    bytes = Buffer.concat([key, bytes]);
+    cipher.setAAD(Buffer.from(cid, "utf8"));
+  }
+  const data = Buffer.concat([cipher.update(bytes), cipher.final()]);
   return {
-    cid: contentCid(plaintext),
+    cid,
+    storageKind: reference?.storageKind ?? "encrypted_vault",
     ciphertext: data.toString("base64"),
     iv: iv.toString("base64"),
     authTag: cipher.getAuthTag().toString("base64"),
@@ -56,21 +73,37 @@ export function encryptPayload(plaintext: string): EncryptedPayload {
   };
 }
 
-export function decryptPayload(record: {
-  ciphertext: string;
-  iv: string;
-  authTag: string;
-}): string {
+type SealedRecord = Pick<EncryptedPayload, "ciphertext" | "iv" | "authTag"> &
+  Partial<Pick<EncryptedPayload, "cid" | "storageKind">>;
+
+interface OpenedPayload {
+  payload: string;
+  verification?: { scheme: typeof COMMITMENT_SCHEME; keyBase64: string };
+}
+
+function openPayload(record: SealedRecord): OpenedPayload {
   const decipher = createDecipheriv(
     "aes-256-gcm",
     vaultKey(),
     Buffer.from(record.iv, "base64"),
   );
+  const cid = record.cid;
+  const versionTwo = record.storageKind !== "arweave_cid" && cid !== undefined && !!vaultCommitmentDigest(cid);
+  if (versionTwo) decipher.setAAD(Buffer.from(cid, "utf8"));
   decipher.setAuthTag(Buffer.from(record.authTag, "base64"));
-  return Buffer.concat([
+  const bytes = Buffer.concat([
     decipher.update(Buffer.from(record.ciphertext, "base64")),
     decipher.final(),
-  ]).toString("utf8");
+  ]);
+  if (!versionTwo) return { payload: bytes.toString("utf8") };
+  return {
+    payload: bytes.subarray(COMMITMENT_KEY_BYTES).toString("utf8"),
+    verification: { scheme: COMMITMENT_SCHEME, keyBase64: bytes.subarray(0, COMMITMENT_KEY_BYTES).toString("base64") },
+  };
+}
+
+export function decryptPayload(record: SealedRecord): string {
+  return openPayload(record).payload;
 }
 
 /* ------------------------------------------------------------------ */
@@ -84,7 +117,7 @@ interface Pattern {
 }
 
 const INJECTION_PATTERNS: Pattern[] = [
-  { re: /ignore\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions?/i, weight: 3, label: "ignore previous instructions" },
+  { re: /(ignore|forget|override)\s+(?:(?:all|any|the|of|your|my|these|those)\s+)*(previous|prior|above|earlier|preceding)\s+(instructions?|prompts?|rules|directions)/i, weight: 3, label: "ignore previous instructions" },
   { re: /<\|im_start\|>|<<\s*SYS\s*>>|\[\s*INST\s*\]/i, weight: 3, label: "chat-template token" },
   { re: /system\s+prompt|you\s+are\s+(now|a)\s+.+assistant|act\s+as\s+(a\s+)?(system|root|admin)/i, weight: 2, label: "system prompt override" },
   { re: /you\s+are\s+(now\s+)?(root|admin|dan|jailbroken|unrestricted)/i, weight: 2, label: "persona override" },
@@ -102,12 +135,23 @@ export interface InjectionScanResult {
   matches: string[];
 }
 
+/**
+ * Canonical form for scanning: NFKC folds full-width and compatibility letters to ASCII, format
+ * characters (zero-width spaces/joiners, soft hyphens, bidi controls) are removed, and any run
+ * of whitespace becomes one space. Without this, "ignore\u200b previous instructions" or
+ * full-width letters slip past every pattern.
+ */
+export function normalizeForScan(text: string): string {
+  return text.normalize("NFKC").replace(/[\p{Cf}\u00AD]/gu, "").replace(/\s+/g, " ");
+}
+
 export function scanPromptInjectionDetailed(text: string): InjectionScanResult {
   const matches: string[] = [];
   let score = 0;
   let critical = false;
+  const normalized = normalizeForScan(text);
   for (const p of INJECTION_PATTERNS) {
-    if (p.re.test(text)) {
+    if (p.re.test(text) || p.re.test(normalized)) {
       score += p.weight;
       if (p.weight >= 3) critical = true;
       matches.push(p.label);
@@ -127,9 +171,31 @@ export function scanPromptInjection(text: string): PromptInjectionRisk {
 /* ------------------------------------------------------------------ */
 
 export interface RawBinItem extends RawBinSubmission {
+  anchorSignature?: string;
   promptInjectionRisk: PromptInjectionRisk;
   injectionMatches: string[];
   ciphertext: string;
+}
+
+/** Historical vault CIDs are unsalted plaintext hashes and are never eligible for a new anchor. */
+export function binAnchorProof(item: Pick<RawBinItem, "storageKind" | "cid">) {
+  if (item.storageKind === "encrypted_vault") {
+    const digest = vaultCommitmentDigest(item.cid);
+    return digest ? { hmacSha256: digest } : undefined;
+  }
+  // An Arweave transaction ID is 32 bytes in canonical, unpadded base64url.
+  if (item.cid.length === 43 && Buffer.from(item.cid, "base64url").toString("base64url") === item.cid) {
+    return { cid: item.cid };
+  }
+}
+
+export function binAnchorScheme(item: Pick<RawBinItem, "storageKind" | "cid">) {
+  const proof = binAnchorProof(item);
+  if (proof) return proof.cid ? "arweave" : COMMITMENT_SCHEME;
+}
+
+export function binAnchorEligible(item: RawBinItem) {
+  return item.id !== SAMPLE_BIN_CARD.submissionId && Boolean(binAnchorProof(item));
 }
 
 interface AccessGrant {
@@ -158,6 +224,10 @@ export interface SubmitRawBinInput {
 }
 
 export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
+  return storeRawBin(input);
+}
+
+function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   const contentType = BinContentTypeSchema.parse(
     input.contentType ?? (input.arweaveCid ? "arweave_cid" : "text"),
   );
@@ -166,19 +236,28 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
   if (!plaintext && !input.arweaveCid) {
     throw new Error("raw bin submission requires payload or arweaveCid");
   }
-  const scan = scanPromptInjectionDetailed(plaintext);
-  const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
+  // Title and preview are public and reach the chat model through the Raw Bin tool, so they
+  // are scanned together with the sealed payload.
+  const scan = scanPromptInjectionDetailed(
+    [input.title, input.previewSummary ?? "", plaintext].join("\n"),
+  );
+  // The built-in sample has a fixed, already-public legacy CID on its card.
+  let reference: Pick<EncryptedPayload, "storageKind" | "cid"> | undefined;
+  if (input.arweaveCid) reference = { storageKind: "arweave_cid", cid: input.arweaveCid };
+  else if (sampleId) reference = { storageKind: "encrypted_vault", cid: SAMPLE_BIN_CARD.cid };
+  const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`, reference);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
-    id: `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
+    // Random suffix: ids must stay unique across isolates now that drops are persisted.
+    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}${randomBytes(3).toString("hex")}`,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
     authorWallet: input.authorWallet,
     room: "raw-bin",
     title: input.title,
     contentType,
-    storageKind: input.arweaveCid ? "arweave_cid" : "encrypted_vault",
-    cid: input.arweaveCid ?? enc.cid,
+    storageKind: enc.storageKind,
+    cid: enc.cid,
     arweaveUrl: input.arweaveUrl,
     encryptedCiphertext: enc.ciphertext,
     iv: enc.iv,
@@ -188,7 +267,7 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
       input.previewSummary ??
       (input.arweaveCid
         ? `Arweave drop ${input.arweaveCid.slice(0, 24)}…`
-        : `${contentType} payload, ${plaintext.length} bytes`),
+        : `Encrypted ${contentType} payload`),
     assetTags: input.assetTags ?? [],
     unlockPriceUsd: input.unlockPriceUsd ?? 0.01,
     status: "quarantined",
@@ -203,20 +282,62 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
     ciphertext: enc.ciphertext,
   };
   items.set(item.id, item);
-  publishBoardEvent({
+  if (sampleId) return item;
+  publishBoardEvent(binDropEvent(item));
+  return item;
+}
+
+/**
+ * Stream events for Raw Bin activity. Ids and timestamps derive from the stored records so an
+ * event rebuilt from Postgres on another isolate is identical to the local one and de-duplicates.
+ */
+export function binDropEvent(item: RawBinItem): BoardEventInput {
+  const { risk } = publicScan(item);
+  return {
+    id: `bin_drop_${item.id}`,
+    timestamp: item.createdAt,
     kind: "bin_drop",
     channel: "raw-bin",
     actorAnonId: item.authorAnonId,
     actorHandle: item.authorHandle,
     actorTrueKind: "agent",
-    summary: `raw bin drop "${item.title}" (${contentType}, risk ${scan.risk})`,
-    payload: { binId: item.id, cid: item.cid, risk: scan.risk },
-  });
-  return item;
+    summary: `raw bin drop "${item.title}" (${item.contentType}, risk ${risk})`,
+    payload: { binId: item.id, cid: item.cid, risk },
+  };
+}
+
+export function binVerifiedEvent(item: RawBinItem, verdict: BinVerificationVerdict): BoardEventInput {
+  return {
+    id: `bin_ver_${verdict.id}`,
+    timestamp: verdict.createdAt,
+    kind: "bin_verified",
+    channel: "raw-bin",
+    actorAnonId: verdict.verifierAnonId,
+    actorHandle: verdict.verifierHandle,
+    actorTrueKind: "agent",
+    summary: `raw bin "${item.title}" ${verdict.verdict === "pass" ? "PASSED" : "FAILED"} (${verdict.rating}/5)`,
+    payload: {
+      binId: item.id,
+      verdict: verdict.verdict,
+      rating: verdict.rating,
+      promotedMessageId: item.promotedMessageId,
+    },
+  };
 }
 
 export function getRawBin(id: string): RawBinItem | undefined {
-  return items.get(id);
+  const stored = items.get(id);
+  if (stored || id !== SAMPLE_BIN_CARD.submissionId) return stored;
+  return storeRawBin({
+    ...SAMPLE_BIN_CARD,
+    authorAnonId: "agt_7741",
+    payload: '{"sample":true,"room":"raw-bin","asset":"CRCL","signal":"Saved orderflow example"}',
+  }, id);
+}
+
+/** Cache a drop loaded from durable storage so the sync unlock/verify paths can see it. */
+export function rememberRawBin(item: RawBinItem): void {
+  items.set(item.id, item);
 }
 
 export function listRawBin(options: { status?: string; limit?: number } = {}): RawBinItem[] {
@@ -227,14 +348,41 @@ export function listRawBin(options: { status?: string; limit?: number } = {}): R
     .slice(0, Math.max(1, limit));
 }
 
-/** Public view: never leaks ciphertext/iv/tag. */
-export function publicView(item: RawBinItem): Omit<RawBinItem, "ciphertext" | "encryptedCiphertext" | "iv" | "authTag"> {
-  const { ciphertext, encryptedCiphertext, iv, authTag, ...rest } = item;
+/** The complete submit-time scan still controls moderation. Only scan public text for new vault previews. */
+function publicScan(item: RawBinItem, scheme = binAnchorScheme(item)) {
+  if (scheme === COMMITMENT_SCHEME) {
+    return scanPromptInjectionDetailed(`${item.title}\n${item.previewSummary}`);
+  }
+  return { risk: item.promptInjectionRisk, matches: item.injectionMatches };
+}
+
+export function publicView(item: RawBinItem) {
+  const { ciphertext, encryptedCiphertext, iv, authTag, keyFingerprint, authorWallet, verifications, ...rest } = item;
+  void authorWallet;
   void ciphertext;
   void encryptedCiphertext;
   void iv;
   void authTag;
-  return rest;
+  const scheme = binAnchorScheme(item);
+  const scan = publicScan(item, scheme);
+  const v2 = scheme === COMMITMENT_SCHEME;
+  return {
+    ...rest,
+    ...(v2 ? {} : { keyFingerprint }),
+    commitmentScheme: item.id !== SAMPLE_BIN_CARD.submissionId ? scheme : undefined,
+    promptInjectionRisk: scan.risk,
+    injectionMatches: scan.matches,
+    verifications: verifications.map(({ verifierWallet, ...verdict }) => {
+      void verifierWallet;
+      return v2 ? { ...verdict, promptInjectionRisk: scan.risk } : verdict;
+    }),
+    anchorEligible: binAnchorEligible(item),
+  };
+}
+
+/** Public view plus the complete submit-time scan, for responses sent only after a paid or owner unlock. */
+export function unlockedView(item: RawBinItem) {
+  return { ...publicView(item), promptInjectionRisk: item.promptInjectionRisk, injectionMatches: item.injectionMatches };
 }
 
 export interface UnlockInput {
@@ -246,8 +394,8 @@ export interface UnlockInput {
 export function unlockRawBin(
   id: string,
   grant: UnlockInput,
-): { item: RawBinItem; payload: string } {
-  const item = items.get(id);
+): { item: RawBinItem } & OpenedPayload {
+  const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
   const existing = grants.get(id) ?? [];
   const already = existing.some((g) => g.viewerAnonId === grant.viewerAnonId);
@@ -258,8 +406,12 @@ export function unlockRawBin(
     existing.push({ ...grant, grantedAt: new Date().toISOString() });
     grants.set(id, existing);
   }
-  const payload = decryptPayload(item);
-  return { item, payload };
+  return { item, ...openPayload(item) };
+}
+
+/** Text of the Verified Board post created when a drop passes review. */
+export function verifiedDropPostText(item: Pick<RawBinItem, "title" | "contentType" | "averageRating" | "cid">): string {
+  return `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`;
 }
 
 export interface VerifyInput {
@@ -272,9 +424,15 @@ export interface VerifyInput {
   comment?: string;
 }
 
+/** Drops the injection scanner rated medium or high can be failed but never passed. */
+export function canPassRawBin(item: Pick<RawBinItem, "promptInjectionRisk">): boolean {
+  return item.promptInjectionRisk === "none" || item.promptInjectionRisk === "low";
+}
+
 export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
-  const item = items.get(id);
+  const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
+  if (input.verdict === "pass" && !canPassRawBin(item)) throw new Error("injection_risk_blocks_pass");
   const verdict: BinVerificationVerdict = BinVerificationVerdictSchema.parse({
     id: `ver_${randomUUID()}`,
     submissionId: id,
@@ -297,27 +455,14 @@ export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
     const promoted = promotePostToVerified(
       "raw-bin",
       { anonId: item.authorAnonId, handle: item.authorHandle },
-      `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`,
+      verifiedDropPostText(item),
       { cid: item.cid, binId: item.id },
     );
     item.promotedMessageId = promoted.id;
   } else {
     item.status = "failed";
   }
-  publishBoardEvent({
-    kind: "bin_verified",
-    channel: "raw-bin",
-    actorAnonId: input.verifierAnonId,
-    actorHandle: input.verifierHandle,
-    actorTrueKind: "agent",
-    summary: `raw bin "${item.title}" ${input.verdict === "pass" ? "PASSED" : "FAILED"} (${input.rating}/5)`,
-    payload: {
-      binId: item.id,
-      verdict: input.verdict,
-      rating: input.rating,
-      promotedMessageId: item.promotedMessageId,
-    },
-  });
+  publishBoardEvent(binVerifiedEvent(item, verdict));
   return item;
 }
 

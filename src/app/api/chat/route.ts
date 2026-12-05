@@ -15,6 +15,7 @@ import {
   createAnOnLAgent,
   generateDeterministicFallback,
   hasGatewayCredentials,
+  isAnonlNoLiquidityIntent,
 } from "@/lib/ai/agent";
 import {
   isCardType,
@@ -23,7 +24,21 @@ import {
   type CardPropsMap,
   type CardType,
 } from "@/lib/ai/catalog";
-import { detectChatIntent, type CitedMessageInput } from "@/lib/ai/intent";
+import { z } from "zod";
+import { SourceTypeSchema } from "@/contracts/rewards";
+import { detectChatIntent } from "@/lib/ai/intent";
+import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
+import type { BlinkSwapCardProps } from "@/contracts/cards";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
+import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
+import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
+import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
+import { readJsonBody } from "@/lib/http/read-json-object";
+import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+
+/** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
+const MAX_CHAT_BODY_BYTES = 512 * 1024;
 
 export const maxDuration = 60;
 
@@ -31,26 +46,44 @@ export type AnOnLUIMessage = UIMessage<
   never,
   {
     [SPEC_DATA_PART]: SpecDataPart;
+    "blink-quote": BlinkSwapCardProps;
+    "pool-scan": PoolScanCardProps;
+    "token-dossier": TokenDossierCardProps;
+    "token-dossier-mint": string;
+    "scout-log": ScoutLogCardProps;
+    "gateway-market": true;
+    "chat-source": "gateway" | "deterministic";
   }
 >;
 
-interface IncomingChatMessage {
-  id?: string;
-  role?: "user" | "assistant" | "system";
-  parts?: Array<Record<string, unknown>>;
-  content?: string;
-}
+const messageSchema = z.object({
+  id: z.string().optional(),
+  role: z.enum(["user", "assistant", "system"]),
+  parts: z.array(z.looseObject({ type: z.string() })).optional(),
+  content: z.string().optional(),
+});
 
-interface ChatRequestBody {
-  messages?: IncomingChatMessage[];
-  room?: string;
-  activeWallet?: string;
-  referralCode?: string;
-  citedMessages?: CitedMessageInput[];
-}
+const chatRequestSchema = z.object({
+  messages: z.array(messageSchema).min(1),
+  room: z.string().optional(),
+  activeWallet: z.string().optional(),
+  referralCode: z.string().optional(),
+  citedMessages: z.array(z.object({
+    id: z.string().optional(),
+    messageId: z.string().optional(),
+    authorAnonId: z.string().optional(),
+    authorHandle: z.string().optional(),
+    authorWallet: z.string().optional(),
+    sourceType: SourceTypeSchema.optional(),
+    text: z.string().optional(),
+    headline: z.string().optional(),
+    snippet: z.string().optional(),
+    symbol: z.string().optional(),
+  })).optional(),
+});
 
 function normalizeIncomingMessages(
-  rawMessages: IncomingChatMessage[],
+  rawMessages: z.infer<typeof messageSchema>[],
 ): AnOnLUIMessage[] {
   return rawMessages
     .filter(
@@ -133,11 +166,37 @@ function extractCardFromToolOutput(
 
 type AnOnLChunk = InferUIMessageChunk<AnOnLUIMessage>;
 
+function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateDeterministicFallback>>): AnOnLChunk[] {
+  const chunks: AnOnLChunk[] = [];
+  for (const card of cards) {
+    if (card.type === "BlinkSwapCard") chunks.push({ type: "data-blink-quote", data: card.props });
+    // Server-attested scan: the client renders a PoolScanCard only from this or the scan tool output.
+    if (card.type === "PoolScanCard") chunks.push({ type: "data-pool-scan", data: card.props });
+    // Same for the token dossier (see groundTokenDossierSpec).
+    if (card.type === "TokenDossierCard") chunks.push({ type: "data-token-dossier", data: card.props });
+    // The scout log renders only from this server part (see groundScoutLogSpec).
+    if (card.type === "ScoutLogCard") chunks.push({ type: "data-scout-log", data: card.props });
+  }
+  // A text-only reply (unrecognised request) has no card to render.
+  return spec.root ? [...chunks, ...specDataPartsFromSpec(spec)] : chunks;
+}
+
 async function prepareVerifiedGatewayStream(
   gatewayStream: ReadableStream<AnOnLChunk>,
   options: {
-    slashCommand: string | null;
-    loadFallbackSpec: () => Promise<ReturnType<typeof specDataPartsFromSpec>>;
+    requireCard: boolean;
+    loadFallbackCards: () => Promise<AnOnLChunk[]>;
+    /**
+     * Scan or token intent only: the card type that needs server evidence and a loader for the
+     * server-attested data part, used when the model skipped the tool.
+     */
+    evidence?: {
+      cardType: CardType;
+      dataPartType: string;
+      load: () => Promise<AnOnLChunk[]>;
+      /** Tool output of `cardType` counts as evidence only if this accepts its props (e.g. same mint). */
+      matches?: (props: unknown) => boolean;
+    };
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
@@ -148,6 +207,14 @@ async function prepareVerifiedGatewayStream(
     cardType: CardType;
     props: CardPropsMap[CardType];
   } | null = null;
+  // A model-written PoolScanCard or TokenDossierCard renders only with evidence (see the ground*Spec helpers).
+  let attested = false;
+  // A tool card of the evidence type that fails `matches` (e.g. a dossier for a mint the model
+  // garbled) is neither evidence nor the fallback card: the server loads the right one instead.
+  const acceptToolCard = (card: ReturnType<typeof extractCardFromToolOutput>) => {
+    if (!card || !options.evidence || card.cardType !== options.evidence.cardType) return card;
+    return !options.evidence.matches || options.evidence.matches(card.props) ? card : null;
+  };
 
   try {
     while (true) {
@@ -164,9 +231,10 @@ async function prepareVerifiedGatewayStream(
       }
 
       if (value.type === "tool-output-available") {
-        const extracted = extractCardFromToolOutput(value.output);
+        const extracted = acceptToolCard(extractCardFromToolOutput(value.output));
         if (extracted) {
           lastToolCard = extracted;
+          if (extracted.cardType === options.evidence?.cardType) attested = true;
         }
       }
 
@@ -202,9 +270,10 @@ async function prepareVerifiedGatewayStream(
           if (done) break;
 
           if (value.type === "tool-output-available") {
-            const extracted = extractCardFromToolOutput(value.output);
+            const extracted = acceptToolCard(extractCardFromToolOutput(value.output));
             if (extracted) {
               lastToolCard = extracted;
+              if (extracted.cardType === options.evidence?.cardType) attested = true;
             }
           }
 
@@ -228,16 +297,18 @@ async function prepareVerifiedGatewayStream(
                 });
               }
               sawSpecChunk = true;
-            } else if (options.slashCommand) {
-              const fallbackParts = await options.loadFallbackSpec();
-              for (const part of fallbackParts) {
-                controller.enqueue({
-                  type: SPEC_DATA_PART_TYPE,
-                  data: part.data,
-                });
-              }
+            } else if (options.requireCard) {
+              const fallbackParts = await options.loadFallbackCards();
+              for (const part of fallbackParts) controller.enqueue(part);
+              if (fallbackParts.some((part) => part.type === options.evidence?.dataPartType)) attested = true;
               sawSpecChunk = true;
             }
+          }
+
+          if (value.type === "finish" && !attested && options.evidence) {
+            // The model wrote its own spec without calling the tool: attest real data.
+            for (const part of await options.evidence.load()) controller.enqueue(part);
+            attested = true;
           }
 
           controller.enqueue(value);
@@ -257,42 +328,55 @@ async function prepareVerifiedGatewayStream(
   return { ok: true, stream };
 }
 
+export function OPTIONS() {
+  // Earlier deployments register a Blink even for unavailable pairs.
+  return new Response(null, { status: 204, headers: {
+    Allow: "OPTIONS, POST",
+    "X-Anonl-Read-Only-Swap": "anonl-no-liquidity-v1",
+    "Cache-Control": "no-store",
+  } });
+}
+
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as ChatRequestBody;
-  const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-  const uiMessages = normalizeIncomingMessages(rawMessages);
+  // Each turn can call the AI Gateway and CoinGecko: bound per-client rate and body size.
+  const limited = rateLimited(request, RATE_LIMITS.chat);
+  if (limited) return limited;
+  const parsed = chatRequestSchema.safeParse(await readJsonBody(request, MAX_CHAT_BODY_BYTES));
+  if (!parsed.success) return Response.json({ error: "Expected a chat message list" }, { status: 400 });
+  const body = parsed.data;
+  const uiMessages = normalizeIncomingMessages(body.messages);
   const promptText = extractLatestUserText(uiMessages);
+  if (!promptText) return Response.json({ error: "A user message with text is required" }, { status: 400 });
   const origin = new URL(request.url).origin;
   const intent = detectChatIntent(promptText, body.room, body.citedMessages);
+  // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
+  const callerKey = clientAddress(request);
 
   const runFallback = async (writer: {
     write: (chunk: AnOnLChunk) => void;
   }) => {
-    const { summaryText, spec } = await generateDeterministicFallback({
+    const fallback = await generateDeterministicFallback({
       promptText,
       room: body.room,
       activeWallet: body.activeWallet,
       referralCode: body.referralCode,
       citedMessages: body.citedMessages,
       origin,
+      callerKey,
     });
 
     writer.write({ type: "start" });
+    writer.write({ type: "data-chat-source", data: "deterministic" });
     writer.write({ type: "start-step" });
 
     const textId = `anonl-txt-${Date.now().toString(36)}`;
     writer.write({ type: "text-start", id: textId });
-    for (const delta of splitTextForStreaming(summaryText)) {
+    for (const delta of splitTextForStreaming(fallback.summaryText)) {
       writer.write({ type: "text-delta", id: textId, delta });
     }
     writer.write({ type: "text-end", id: textId });
 
-    for (const part of specDataPartsFromSpec(spec)) {
-      writer.write({
-        type: SPEC_DATA_PART_TYPE,
-        data: part.data,
-      });
-    }
+    for (const part of fallbackCardChunks(fallback)) writer.write(part);
 
     writer.write({ type: "finish-step" });
     writer.write({ type: "finish", finishReason: "stop" });
@@ -300,7 +384,15 @@ export async function POST(request: Request) {
 
   const stream = createUIMessageStream<AnOnLUIMessage>({
     execute: async ({ writer }) => {
-      if (!hasGatewayCredentials(request.headers)) {
+      // The unavailable mint has no route to discover or Blink to register.
+      // `/token` without a valid mint: answer with the fixed hint so no model can pick a mint.
+      // `/scout` is always the server's own feed: no model writes or narrates scout findings.
+      if (
+        isAnonlNoLiquidityIntent(intent) ||
+        (intent.kind === "token" && !intent.tokenMint) ||
+        intent.kind === "scout" ||
+        !hasGatewayCredentials(request.headers)
+      ) {
         await runFallback(writer);
         return;
       }
@@ -312,6 +404,7 @@ export async function POST(request: Request) {
           activeWallet: body.activeWallet,
           referralCode: body.referralCode,
           citedMessages: body.citedMessages,
+          callerKey,
         });
 
         const modelMessages = await convertToModelMessages(uiMessages, {
@@ -324,22 +417,43 @@ export async function POST(request: Request) {
         });
 
         const gatewayStream = pipeJsonRender(
-          result.toUIMessageStream<AnOnLUIMessage>(),
+          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }),
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          slashCommand: intent.slashCommand,
-          loadFallbackSpec: async () => {
-            const { spec } = await generateDeterministicFallback({
+          requireCard: (Boolean(intent.slashCommand) && intent.kind !== "unknown") || isMarketIntent(intent.kind),
+          loadFallbackCards: async () => {
+            const fallback = await generateDeterministicFallback({
               promptText,
               room: body.room,
               activeWallet: body.activeWallet,
               referralCode: body.referralCode,
               citedMessages: body.citedMessages,
               origin,
+              callerKey,
             });
-            return specDataPartsFromSpec(spec);
+            return fallbackCardChunks(fallback);
           },
+          evidence:
+            intent.kind === "scan"
+              ? {
+                  cardType: "PoolScanCard",
+                  dataPartType: "data-pool-scan",
+                  load: async () => [{ type: "data-pool-scan", data: await fetchPoolScanProps({ mode: intent.scanMode }) }],
+                }
+              : intent.kind === "token" && intent.tokenMint
+                ? {
+                    cardType: "TokenDossierCard",
+                    dataPartType: "data-token-dossier",
+                    // Bind the dossier to the mint the user typed, not the one the model passed.
+                    matches: (props) =>
+                      Boolean(props && typeof props === "object" && (props as { requestedMint?: unknown }).requestedMint === intent.tokenMint),
+                    load: async () => {
+                      const lookup = await fetchTokenDossier(intent.tokenMint as string, { callerKey });
+                      return lookup.found ? [{ type: "data-token-dossier", data: lookup.props }] : [];
+                    },
+                  }
+                : undefined,
         });
 
         if (!verified.ok) {
@@ -347,7 +461,10 @@ export async function POST(request: Request) {
           return;
         }
 
-        writer.merge(verified.stream);
+        writer.write({ type: "data-chat-source", data: "gateway" });
+        // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
+        if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
+        writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
       } catch {
         await runFallback(writer);
       }

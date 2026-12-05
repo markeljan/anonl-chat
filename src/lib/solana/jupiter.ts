@@ -1,3 +1,4 @@
+import "server-only";
 import {
   AccountRole, address, appendTransactionMessageInstructions, assertIsTransactionWithinSizeLimit, blockhash, compileTransaction,
   compressTransactionMessageUsingAddressLookupTables, createNoopSigner, createSolanaRpc, createTransactionMessage,
@@ -13,6 +14,7 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT, type JupiterQuotePreview } from "@/
 import { calculateFeeSplit, effectiveFeeBps, type FeeSplitInput } from "@/lib/rewards/fee-split";
 import { DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
 import { mainnetRpc } from "./tx-bridge";
+import { AnonlNoLiquidityError, isAnonlSwapWithoutLiquidity } from "./anonl-token";
 
 const instructionSchema = z.object({
   programId: z.string(), data: z.string(),
@@ -82,10 +84,35 @@ function toInstruction(ix: z.infer<typeof instructionSchema>): Instruction {
   };
 }
 
-async function jupiterFetch(url: string, init: RequestInit = {}) {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(5_000), cache: "no-store" });
+async function jupiterFetch(url: string, init: RequestInit = {}, timeoutMs = 5_000) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   if (!response.ok) throw new Error("Jupiter route unavailable");
   return response.json();
+}
+
+/**
+ * Callers can skip a mismatched quote and continue to the next host. `timeoutMs` bounds each host;
+ * `totalMs`, when given, bounds the whole walk (a host that never answers then cannot add its full
+ * timeout per remaining host, and hosts left once it runs out are skipped).
+ */
+export async function* getJupiterV1Quotes(search: URLSearchParams, timeoutMs = 5_000, totalMs?: number) {
+  const hosts = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"];
+  if (process.env.JUPITER_V1_URL) hosts.unshift(process.env.JUPITER_V1_URL);
+  const deadline = totalMs === undefined ? Infinity : Date.now() + totalMs;
+  for (const base of new Set(hosts)) {
+    const remainingMs = Math.min(timeoutMs, deadline - Date.now());
+    if (remainingMs <= 0) return;
+    try {
+      const apiKey = process.env.JUPITER_API_KEY;
+      const apiHeaders = apiKey && new URL(base).origin === "https://api.jup.ag" ? { "x-api-key": apiKey } : undefined;
+      const response: Record<string, unknown> | null = await jupiterFetch(
+        `${base}/quote?${search}`, { headers: apiHeaders, redirect: "error" }, remainingMs,
+      );
+      if (response && typeof response === "object") yield { base, apiHeaders, response };
+    } catch {
+      // An unavailable host or invalid JSON leaves the remaining hosts usable.
+    }
+  }
 }
 
 function preview(input: SwapRequest, feeBps: number, quote: z.infer<typeof quoteSchema>, live: boolean): JupiterQuotePreview {
@@ -115,6 +142,8 @@ export interface JupiterSwap {
 const feeTreasury = () => process.env.PROTOCOL_FEE_TREASURY_WALLET;
 
 export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap> {
+  // $ANONL has no pool yet: refuse before any quote, simulation, or sample rate is produced.
+  if (isAnonlSwapWithoutLiquidity(input)) throw new AnonlNoLiquidityError();
   address(input.inputMint);
   address(input.outputMint);
   if (input.account) address(input.account);
@@ -218,13 +247,9 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
       return { quote: preview(input, bps, result, true), transaction, feeAccount, api: "v2" };
     } catch {
       // The V1 fallback preserves the same fee policy and payer.
-      const hosts = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"];
-      if (process.env.JUPITER_V1_URL) hosts.unshift(process.env.JUPITER_V1_URL);
       search.set("instructionVersion", "V2");
-      for (const base of bps && !feeAccount ? [] : hosts) {
+      for await (const { base, apiHeaders, response } of bps && !feeAccount ? [] : getJupiterV1Quotes(search)) {
         try {
-          const apiHeaders = base.startsWith("https://api.jup.ag/") ? headers : undefined;
-          const response = await jupiterFetch(`${base}/quote?${search}`, { headers: apiHeaders });
           const result = quoteSchema.parse(response);
           verifyQuote(input, result);
           const swap = input.account ? z.object({ swapTransaction: z.string().min(1), simulationError: z.unknown().nullish() })

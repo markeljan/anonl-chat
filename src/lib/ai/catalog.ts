@@ -10,6 +10,13 @@ import {
 } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
+import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
+import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { SAMPLE_RWA_CARDS } from "./rwa-card";
+import { markBlinkOutput } from "./blink-quote";
+import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
+import { SCOUT_LOG_READ_ONLY_NOTE, ScoutLogCardPropsSchema, type ScoutLogCardProps } from "./scout-log-card";
+import { DOSSIER_UNTRUSTED_TEXT, TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -41,6 +48,9 @@ export const ALL_CARD_TYPES = [
   "ConfidentialVaultCard",
   "RawBinDropCard",
   "TokenLaunchCard",
+  "PoolScanCard",
+  "TokenDossierCard",
+  "ScoutLogCard",
 ] as const;
 
 export type CardType = (typeof ALL_CARD_TYPES)[number];
@@ -54,7 +64,22 @@ export interface CardPropsMap {
   ConfidentialVaultCard: ConfidentialVaultCardProps;
   RawBinDropCard: RawBinDropCardProps;
   TokenLaunchCard: TokenLaunchCardProps;
+  PoolScanCard: PoolScanCardProps;
+  TokenDossierCard: TokenDossierCardProps;
+  ScoutLogCard: ScoutLogCardProps;
 }
+
+/**
+ * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard, TokenDossierCard,
+ * ScoutLogCard).
+ * Every spec builder and validator in this file reads from this map.
+ */
+export const CARD_PROPS_SCHEMAS = {
+  ...GEN_UI_CARD_SCHEMAS,
+  PoolScanCard: PoolScanCardPropsSchema,
+  TokenDossierCard: TokenDossierCardPropsSchema,
+  ScoutLogCard: ScoutLogCardPropsSchema,
+} as const;
 
 export type AnyCardPayload = {
   [K in CardType]: { type: K; props: CardPropsMap[K] };
@@ -66,7 +91,7 @@ export const anonlCatalog = defineCatalog(schema, {
       props: CardStackPropsSchema,
       slots: ["default"],
       description:
-        "Vertical stack container grouping multiple inline AnOnL.chat generative cards with optional heading.",
+        "Vertical stack container grouping multiple inline AnOnL.fun generative cards with optional heading.",
       example: {
         title: "Solana Alpha Bundle",
         subtitle: "Live market chart + executable Blink",
@@ -84,12 +109,12 @@ export const anonlCatalog = defineCatalog(schema, {
         coinId: "solana",
         solanaMint: "So11111111111111111111111111111111111111112",
         timeframe: "7d",
-        currentPriceUsd: 194.82,
+        currentPriceUsd: 55.6,
         changePct: 8.42,
         points: [
-          { ts: 1733011200000, price: 179.6 },
-          { ts: 1733097600000, price: 184.1 },
-          { ts: 1733184000000, price: 194.82 },
+          { ts: 1733011200000, price: 51.26 },
+          { ts: 1733097600000, price: 52.54 },
+          { ts: 1733184000000, price: 55.6 },
         ],
         attribution: "Data by CoinGecko API",
       },
@@ -98,7 +123,7 @@ export const anonlCatalog = defineCatalog(schema, {
       props: GEN_UI_CARD_SCHEMAS.BlinkSwapCard,
       slots: [],
       description:
-        "Live Jupiter Solana Blink swap card with configurable 2.0% fee split (1.0% Protocol / 0.5% Creator / 0.5% Alpha Context), referral discount badge, and cited alpha sources.",
+        "Solana Blink with a sourced output estimate, fee split, referral discount, and cited alpha sources. Preserve the estimate source from the tool.",
       example: {
         cardId: "blink-sol-usdc-demo",
         title: "Swap SOL -> USDC via Jupiter Blink",
@@ -107,7 +132,7 @@ export const anonlCatalog = defineCatalog(schema, {
         inputSymbol: "SOL",
         outputSymbol: "USDC",
         suggestedAmount: 0.5,
-        estimatedOutUi: "95.46 USDC",
+        estimatedOutUi: markBlinkOutput("95.46 USDC", "sample"),
         priceImpactPct: 0.08,
         feeBps: 200,
         protocolBps: 100,
@@ -123,20 +148,20 @@ export const anonlCatalog = defineCatalog(schema, {
       props: GEN_UI_CARD_SCHEMAS.TradeRecapCard,
       slots: [],
       description:
-        "Executed Solana swap receipt showing explorer link, realized PnL delta, and exact fee distribution breakdown.",
+        "Solana swap fee receipt: realized PnL delta and exact fee distribution breakdown. A non-signature txSignature marks an illustrative sample (badge shown, no explorer link).",
       example: {
-        txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+        txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
         traderHandle: "anon#4C19",
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
-        outAmountUi: "477.30 USDC",
+        outAmountUi: "139.00 USDC",
         realizedPnlUsd: 64.25,
-        feePaidUsd: 9.55,
-        protocolEarnedUsd: 4.78,
-        creatorEarnedUsd: 2.39,
-        alphaContributorsEarnedUsd: 2.38,
+        feePaidUsd: 2.78,
+        protocolEarnedUsd: 1.39,
+        creatorEarnedUsd: 0.70,
+        alphaContributorsEarnedUsd: 0.69,
         referrerEarnedUsd: 0,
-        explorerUrl: "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+        explorerUrl: "",
       },
     },
     NewsTweetCard: {
@@ -151,7 +176,7 @@ export const anonlCatalog = defineCatalog(schema, {
         headline: "Circle CRCL tokenized equity liquidity surges on Solana DEX pools",
         body: "Off-hours CRCL Mint volume crossed $14.2M with tight spreads on Meteora & Jupiter routing.",
         relatedCoinIds: ["circle-internet-group", "solana"],
-        solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+        solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
         symbol: "CRCL",
         priceDeltaSincePostPct: 4.65,
         convictionScore: 84,
@@ -165,27 +190,7 @@ export const anonlCatalog = defineCatalog(schema, {
       slots: [],
       description:
         "Tokenized equities and RWA breakdown card (defaulting to Circle CRCL, plus NVDA, TSLA, SPY, QQQ, Gold) with Solana issuer counts and NYSE session split.",
-      example: {
-        assetId: "circle-internet-group",
-        name: "Circle Internet Group",
-        symbol: "CRCL",
-        priceUsd: 86.4,
-        change24hPct: 3.85,
-        totalMarketCapUsd: 184500000,
-        issuerCount: 4,
-        solanaIssuerCount: 2,
-        topIssuers: [
-          {
-            issuer: "Backed Finance",
-            symbol: "bCRCL",
-            marketCapUsd: 98200000,
-            hasSolanaMint: true,
-          },
-        ],
-        nyseRegularPct: 1.42,
-        nyseOffHoursPct: 2.43,
-        attribution: "RWA & Solana data by CoinGecko API",
-      },
+      example: SAMPLE_RWA_CARDS["circle-internet-group"],
     },
     ConfidentialVaultCard: {
       props: GEN_UI_CARD_SCHEMAS.ConfidentialVaultCard,
@@ -193,7 +198,7 @@ export const anonlCatalog = defineCatalog(schema, {
       description:
         "Token-2022 Confidential Transfers balance card with encrypted pending/available ciphertexts and shielded reward claims.",
       example: {
-        mint: "AnonLToken2022ConfidentialMint11111111111111",
+        mint: ANONL_MAINNET_MINT,
         symbol: "ANONL",
         publicBalanceUi: 12500,
         pendingCiphertextPreview: "0x8f3a91c4...e012b7",
@@ -237,6 +242,103 @@ export const anonlCatalog = defineCatalog(schema, {
         blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
       },
     },
+    PoolScanCard: {
+      props: PoolScanCardPropsSchema,
+      slots: [],
+      description:
+        "Long-tail Solana pool scanner (newest or trending CoinGecko onchain pools, checks=good_gt_score). Each row: pair, pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and an app-computed red-flag tag. Copy rows from the tool verbatim; never add pools, prices or advice. A swap button appears only on rows the verified Blink path supports.",
+      example: {
+        title: "Solana pools · saved sample",
+        mode: "new",
+        network: "solana",
+        checksUsed: "good_gt_score",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        rows: [
+          {
+            pair: "WIF / SOL",
+            dexName: "",
+            poolAddress: null,
+            tokenSymbol: "WIF",
+            tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+            poolCreatedAt: null,
+            liquidityUsd: null,
+            volume24hUsd: null,
+            mintAuthority: "unknown",
+            freezeAuthority: "unknown",
+            top10HoldersPct: null,
+            holdersCount: null,
+            riskTag: "unchecked",
+            flags: [],
+            swapSymbol: "WIF",
+          },
+        ],
+        note: "Saved sample, not live.",
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
+    TokenDossierCard: {
+      props: TokenDossierCardPropsSchema,
+      slots: [],
+      description:
+        "Drill-down for one Solana token mint from CoinGecko onchain data: top pool, price candles, liquidity, 24h volume, FDV, pool age, mint/freeze authority, holder concentration, socials, recent trades and the same six app-computed red-flag checks as PoolScanCard. Copy the getTokenDossier tool output verbatim; never add figures, predictions or advice. A swap button appears only for live data on a mint the verified Blink path supports.",
+      example: {
+        title: "Token dossier · saved sample (WIF)",
+        network: "solana",
+        requestedMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        symbol: "WIF",
+        name: "dogwifhat",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        pool: null,
+        candleTimeframe: "1h",
+        candles: [],
+        trades: [],
+        mintAuthority: "unknown",
+        freezeAuthority: "unknown",
+        top10HoldersPct: null,
+        holdersCount: null,
+        socials: { websites: [], twitterHandle: null, telegramHandle: null, discordUrl: null },
+        riskTag: "unchecked",
+        flags: [],
+        flagChecks: 6,
+        missing: [],
+        holdersTraders: null,
+        poolPick: { skipped: 0, rule: "Top pool: CoinGecko's first pool for this token." },
+        partial: false,
+        untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
+        swapSymbol: null,
+        note: "Saved sample, not live.",
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
+    ScoutLogCard: {
+      props: ScoutLogCardPropsSchema,
+      slots: [],
+      description:
+        "Read-only scout log for /scout: what changed between the server's live long-tail Solana pool scans (new pools, flags gained or lost, material liquidity or 24h volume moves). It is rendered only from the server's own scout feed; never write one yourself, never add findings, and never say anything was posted.",
+      example: {
+        title: "Scout log · saved sample",
+        mode: "new",
+        network: "solana",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        watchingSince: null,
+        scansCompared: 0,
+        lastScanAt: null,
+        staleNote: null,
+        status: "not_live",
+        events: [],
+        watched: [],
+        note: "Saved sample, not live: nothing was compared.",
+        readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
   },
   actions: {
     executeBlinkSwap: {
@@ -245,7 +347,7 @@ export const anonlCatalog = defineCatalog(schema, {
         amount: z.number().positive(),
         rail: z.enum(["crypto", "x402", "anonl_credits"]).default("crypto"),
       }),
-      description: "Execute a Jupiter Blink swap using Crypto, x402, or $ANONL daily credits.",
+      description: "Open swap preparation and payment options for a Solana Blink.",
     },
     citeAlphaSource: {
       params: z.object({
@@ -306,7 +408,7 @@ export function specFromCard<K extends CardType>(
   props: CardPropsMap[K],
   options?: { key?: string; state?: Record<string, unknown> },
 ): Spec {
-  const schemaForType = GEN_UI_CARD_SCHEMAS[type] as unknown as z.ZodType<
+  const schemaForType = CARD_PROPS_SCHEMAS[type] as unknown as z.ZodType<
     CardPropsMap[K]
   >;
   const parsedProps = schemaForType.parse(props);
@@ -346,7 +448,7 @@ export function specFromCards(
 
   cards.forEach((card, index) => {
     const childKey = `card-${index}-${card.type.toLowerCase()}`;
-    const schemaForType = GEN_UI_CARD_SCHEMAS[card.type] as z.ZodType<unknown>;
+    const schemaForType = CARD_PROPS_SCHEMAS[card.type] as z.ZodType<unknown>;
     const parsedProps = schemaForType.parse(card.props) as Record<string, unknown>;
     childKeys.push(childKey);
     elements[childKey] = {
@@ -419,7 +521,7 @@ export function isCardType(type: string): type is CardType {
 }
 
 /**
- * Validate structural integrity AND every element's card props against GEN_UI_CARD_SCHEMAS.
+ * Validate structural integrity AND every element's card props against CARD_PROPS_SCHEMAS.
  */
 export function validateAnonlSpec(spec: Spec): {
   valid: boolean;
@@ -456,7 +558,7 @@ export function validateAnonlSpec(spec: Spec): {
       continue;
     }
 
-    const schemaForType = GEN_UI_CARD_SCHEMAS[element.type];
+    const schemaForType = CARD_PROPS_SCHEMAS[element.type] as z.ZodType<unknown>;
     const parsed = schemaForType.safeParse(element.props);
     if (!parsed.success) {
       errors.push(`Element "${key}" (${element.type}): ${parsed.error.message}`);
