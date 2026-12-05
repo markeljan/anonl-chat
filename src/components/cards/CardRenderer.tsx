@@ -27,6 +27,7 @@ import type { PaymentRail } from "@/contracts/rewards";
 import type { RoomSlug } from "@/contracts/rooms";
 import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
 import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
+import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
@@ -37,6 +38,8 @@ import { RawBinDropCard } from "./RawBinDropCard";
 import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import { TokenLaunchCard } from "./TokenLaunchCard";
 import { TradeRecapCard } from "./TradeRecapCard";
+import { PoolScanCard } from "./PoolScanCard";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -110,6 +113,9 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
       ),
       TokenLaunchCard: ({ props }) => (
         <TokenLaunchCard {...props} onBuyLaunch={callbacks.onBuyLaunch} />
+      ),
+      PoolScanCard: ({ props }) => (
+        <PoolScanCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
     },
     actions: {
@@ -303,6 +309,14 @@ function DirectSpecFallbackRenderer({
                 onBuyLaunch={callbacks?.onBuyLaunch}
               />
             );
+          case "PoolScanCard":
+            return (
+              <PoolScanCard
+                key={key}
+                {...(props as unknown as PoolScanCardProps)}
+                onBuildBlink={callbacks?.onBuildBlink}
+              />
+            );
         }
       })}
     </div>
@@ -361,7 +375,10 @@ export function MessagePartRenderer({
   const normalizedParts = parts as DataPart[];
   const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
   const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
-  const grounded = useMemo(() => spec && groundBlinkSpec(spec, parts as UIMessage["parts"]), [spec, parts]);
+  const grounded = useMemo(
+    () => spec && groundPoolScanSpec(groundBlinkSpec(spec, parts as UIMessage["parts"]), parts as UIMessage["parts"]),
+    [spec, parts],
+  );
 
   const toolParts = useMemo(
     () =>
@@ -398,6 +415,7 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/vault", prompt: "/vault" },
   { label: "/launch", prompt: "/launch CRCLAI" },
   { label: "/recap", prompt: "/recap" },
+  { label: "/scan", prompt: "/scan new solana pools" },
 ] as const;
 
 export interface AnOnLChatFeedProps {

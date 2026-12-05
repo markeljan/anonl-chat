@@ -23,6 +23,7 @@ import {
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
+import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -58,6 +59,7 @@ export function buildAnOnLInstructions(params: {
       "The user can change the chart timeframe after the reply. Qualify any timeframe or price in prose as the initial view.",
       "Whenever displaying CoinGecko market or RWA data, preserve attribution ('Data by CoinGecko API' or 'RWA & Solana data by CoinGecko API').",
       "Whenever displaying sentiment/conviction scores or NYSE session splits, preserve the app-computed disclaimer.",
+      "For new, trending or long-tail Solana pools call scanSolanaPools. Never add pools, mint addresses, price predictions or buy/sell advice; risk tags are app-computed red-flag counts.",
     ]
       .filter(Boolean)
       .join(" "),
@@ -179,6 +181,15 @@ export async function generateDeterministicFallback(params: {
   }
 
   switch (intent.kind) {
+    case "scan": {
+      const props = await fetchPoolScanProps({ mode: intent.scanMode });
+      return {
+        summaryText: poolScanSummary(props),
+        spec: specFromCard("PoolScanCard", props),
+        cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
     case "rwa": {
       const props = await fetchRwaBreakdownProps({
         assetId: intent.rwaAssetId,
