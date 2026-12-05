@@ -245,6 +245,14 @@ describe("/scout routing and grounding", () => {
     expect(detectChatIntent("what did the scout find?").kind).toBe("scout");
     expect(isScoutLogRequest("scout the trenches for me")).toBe(false);
     expect(detectChatIntent("/scan").kind).toBe("scan");
+    // Unknown commands still get the text-only help reply; /scout is a listed command.
+    expect(detectChatIntent("/scouts").kind).toBe("unknown");
+  });
+
+  it("lists /scout in /help and the unknown-command reply", async () => {
+    const { HELP_REPLY, UNKNOWN_INTENT_REPLY } = await import("./agent");
+    expect(HELP_REPLY).toContain("/scout");
+    expect(UNKNOWN_INTENT_REPLY).toContain("/scout");
   });
 
   it("replaces a model-written ScoutLogCard with the server's part, or an unavailable stub", () => {
