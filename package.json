@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "bun test",
+    "test:pg": "bun --no-env-file scripts/test-pg.ts",
     "check:deploy": "bun --no-env-file scripts/check-deploy.ts",
     "smoke": "bun --no-env-file scripts/smoke.ts",
     "qa": "bun --no-env-file scripts/qa.ts",

@@ -5,7 +5,7 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
 
-const { getReadySqlClient, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
+const { getReadySqlClient, isConcurrentCreateError, localNeonFetchEndpoint, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed, resetMemoryFeeds } = await import("./scout-feed-store");
 const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, isNewerScan, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
@@ -238,6 +238,58 @@ describe("real database guard under bun test", () => {
     setSqlClientFactoryForTests(createFakeNeon().factory);
     expect(isRealDatabaseBlockedForTests()).toBe(false);
     expect((await readScoutFeed("new")).backend).toBe("postgres");
+  });
+});
+
+describe("concurrent table bootstrap", () => {
+  const pgError = (code: string) => Object.assign(new Error("duplicate key value violates unique constraint \"pg_type_typname_nsp_index\""), { code });
+
+  it("retries once when another instance won the CREATE TABLE race, then serves postgres", async () => {
+    const db = createFakeNeon();
+    let creates = 0;
+    const inner = db.factory();
+    const client: SqlClient = async (strings, ...values) => {
+      if (strings.join("$").trim().startsWith("CREATE TABLE") && ++creates === 1) throw pgError("23505");
+      return inner(strings, ...values);
+    };
+    setSqlClientFactoryForTests(() => client);
+    expect(await readScoutFeed("new")).toMatchObject({ backend: "postgres", version: null });
+    expect(creates).toBe(2);
+  });
+
+  it("honours NEON_LOCAL_FETCH_ENDPOINT only for loopback URLs", () => {
+    expect(localNeonFetchEndpoint(undefined)).toBeNull();
+    expect(localNeonFetchEndpoint("")).toBeNull();
+    expect(localNeonFetchEndpoint("http://localhost:4444/sql")).toBe("http://localhost:4444/sql");
+    expect(localNeonFetchEndpoint("http://127.0.0.1:4444/sql")).toBe("http://127.0.0.1:4444/sql");
+    expect(localNeonFetchEndpoint("https://api.example.neon.tech/sql")).toBeNull();
+    expect(localNeonFetchEndpoint("http://localhost.evil.test/sql")).toBeNull();
+    expect(localNeonFetchEndpoint("ftp://localhost/sql")).toBeNull();
+    expect(localNeonFetchEndpoint("not a url")).toBeNull();
+  });
+
+  it("recognises the concurrent-create codes only", () => {
+    expect(isConcurrentCreateError(pgError("23505"))).toBe(true);
+    expect(isConcurrentCreateError(pgError("42P07"))).toBe(true);
+    expect(isConcurrentCreateError(pgError("42710"))).toBe(true);
+    expect(isConcurrentCreateError(pgError("08006"))).toBe(false);
+    expect(isConcurrentCreateError(new Error("connection refused"))).toBe(false);
+    expect(isConcurrentCreateError(null)).toBe(false);
+  });
+
+  it("does not retry other bootstrap errors, and a second concurrent-create failure still falls back", async () => {
+    let creates = 0;
+    const failing = (code: string): SqlClient => async () => {
+      creates += 1;
+      throw pgError(code);
+    };
+    setSqlClientFactoryForTests(() => failing("08006"));
+    expect((await readScoutFeed("new")).backend).toBe("memory");
+    expect(creates).toBe(1);
+    creates = 0;
+    setSqlClientFactoryForTests(() => failing("23505"));
+    expect((await readScoutFeed("new")).backend).toBe("memory");
+    expect(creates).toBe(2);
   });
 });
 
