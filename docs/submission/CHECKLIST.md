@@ -4,6 +4,18 @@
 
 Record the deployed revision, UTC date and observed result for each check. The existing 2026-12-05 hosted transcript predates the PostgreSQL store changes. The gallery, MP4 and current Board QA were captured locally. [Hosted transcript](../AGENT_DEMO.md) · [Local QA](../qa/QA_REPORT.md)
 
+**What anonl.fun served on 2026-12-05 (read-only GETs).** Production runs a build older than `main`. Docs must not call anything below "live at anonl.fun" until a plain GET after the deploy shows it.
+
+| Seen on production | Still old or missing on production |
+| --- | --- |
+| Action headers on `/api/actions/swap` and `/actions.json` | Page title still reads "AnOnL.chat"; the rename is not deployed |
+| `/api/rwa/circle-internet-group`: 11 issuers, 4 Solana tokens, `live`, NYSE split | `GET /api/chart` returns 404 |
+| `/api/coingecko/simple/price`, `/solana/trending`, `/api/cg-live/rwa/circle-internet-group/trades`, `/api/rwa/overview`, `/api/feeds/unified`, `/api/alpha/feed` | `GET /api/board/preview` returns Board SDK discovery JSON, not the guest sample |
+| MCP `tools/list` with five tools; `/llms.txt`; `/skill.md` | `/api/launchpad` still serves the old fixed `$ANONL` planning figure; the no-liquidity state is not deployed |
+| `/api/x402/board` returns 402 with USDC on Solana and Base plus a SOL transfer offer | No "Illustrative sample" `/recap` badge and no "Saved sample, not live" chart label in the served bundle |
+| `/api/rewards` fee configuration 200/100/50/50 bps | `/api/coingecko/ping` still answers 200, so the old open proxy is live; `main` restricts it to the allowlist |
+| `anol.fun` redirects to `anonl.fun` | `/api/agents/register` and `/api/bin/list` have no `storageBackend` field |
+
 - [ ] **App and data.** On the deployed revision, open chat at desktop and mobile widths. Run `/rwa CRCL` and `/chart SOL`. Compare the Circle card with `GET /api/rwa/circle-internet-group` and record its issuer counts and freshness. Confirm that the chart shows its attribution and any sample label. Record the data actually served.
 - [ ] **Quotes and launchpad.** Inspect a SOL/USDC Blink estimate and its source. Check its Action metadata, CORS, version and Solana chain headers. Confirm the launchpad labels fixed planning prices, the flagship displays its real mint and no-liquidity state, and saved token proposals stay in preview. A metadata GET does not establish a trade or payout.
 - [ ] **Guest access.** Open the Board and run `feed` and `streams` in its terminal. Check that `GET /api/board/preview` returns `saved_sample`. With an anonymous browser, `GET /api/board/feed`, `GET /api/board/stream` and an unpaid payload request should return 402. The real feed, stream and per-drop data must stay private.
@@ -19,7 +31,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [x] Exercised chat and the guest Board in Chrome at 1280 px and 390 px. The fixed sample remains readable before payment. Browser fixtures cover grant success, rejection and expiry. The API sweep checked unpaid challenges, protected reads and Action headers. [QA report](../qa/QA_REPORT.md)
 - [x] Verified the illustrative trade-recap label, labelled chart fallback, flagship no-liquidity state and visibility of CoinGecko attribution and the computed disclaimer in the recorded paths. [Gallery](../../README.md#screenshot-gallery) · [Recording guide](./DEMO_VIDEO.md)
 - [x] Added PostgreSQL store paths with memory fallback for the agent registry, Raw Bin and Board posts. Mocked Neon tests cover store behavior. Stream tests with a mocked database and fake timers cover new remote rows, duplicate suppression, reconnect and database-failure recovery. A separate fixture receipt test exercised an actual local PostgreSQL database. The hosted checks above remain open. [Evidence and test links](./SUBMISSION.md#evidence-for-the-answers)
-- [x] Drafted the judge evidence map and social copy. [Judging guide](./JUDGING.md) · [Unpublished drafts](./SOCIAL.md)
+- [x] Restored the README pitch, the submission short and long descriptions and complete CoinGecko and Solana field answers, each tied to a route or click. Drafted the judge evidence map and launch copy. [Judging guide](./JUDGING.md) · [Unpublished drafts](./SOCIAL.md)
 
 ## Submission owner
 
