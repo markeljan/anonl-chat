@@ -7,7 +7,7 @@ import type { BlinkSwapCardProps } from "@/contracts/cards";
 mock.module("server-only", () => ({}));
 
 const { markBlinkOutput, readBlinkOutput } = await import("./blink-quote");
-const { SEED_SWAP_CARD_ID, acceptSeedQuote, seedSampleEstimate, wantsSeedLiveQuote } = await import("./seed-swap");
+const { SEED_QUOTE_CLIENT_TIMEOUT_MS, SEED_SWAP_CARD_ID, acceptSeedQuote, requestSeedQuote, seedSampleEstimate, wantsSeedLiveQuote } = await import("./seed-swap");
 const { SEED_QUOTE_TTL_MS, fetchSeedSwapQuote, resetSeedQuoteCache } = await import("./seed-swap-quote");
 const { SOL_SAMPLE_USD, SWAP_ASSETS } = await import("./swap-assets");
 const { BlinkSwapCard } = await import("@/components/cards/BlinkSwapCard");
@@ -182,6 +182,46 @@ describe("seed quote route with Jupiter out of reach (real liveJupiterEstimate, 
     expect(ms).toBeGreaterThanOrEqual(2_400);
     expect(ms).toBeLessThan(3_000);
   }, 10_000);
+});
+
+describe("seed quote request from the browser", () => {
+  // A server that accepts the request and never answers: only the abort signal ends it.
+  const stalled = Object.assign(
+    (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+    }),
+    { preconnect: globalThis.fetch.preconnect },
+  ) as typeof fetch;
+
+  it("gives up after 2.5 s by default and resolves null, so the card keeps its sample", async () => {
+    expect(SEED_QUOTE_CLIENT_TIMEOUT_MS).toBe(2_500);
+    const started = performance.now();
+    expect(await requestSeedQuote(200, new AbortController().signal, stalled)).toBeNull();
+    const ms = performance.now() - started;
+    expect(ms).toBeGreaterThanOrEqual(2_400);
+    expect(ms).toBeLessThan(3_000);
+  }, 10_000);
+
+  it("stops at once when the card unmounts (caller abort)", async () => {
+    const controller = new AbortController();
+    const pending = requestSeedQuote(200, controller.signal, stalled);
+    controller.abort();
+    expect(await pending).toBeNull();
+  });
+
+  it("returns the body on success and null on an error status or network failure", async () => {
+    const urls: string[] = [];
+    const ok = Object.assign(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return Response.json({ live: false });
+    }, { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(180, new AbortController().signal, ok)).toEqual({ live: false });
+    expect(urls).toEqual(["/api/quote/seed?feeBps=180"]);
+    const err = Object.assign(async () => Response.json({}, { status: 500 }), { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(200, new AbortController().signal, err)).toBeNull();
+    const down = Object.assign(async () => { throw new TypeError("fetch failed"); }, { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(200, new AbortController().signal, down)).toBeNull();
+  });
 });
 
 describe("RWA tape times", () => {
