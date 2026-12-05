@@ -10,6 +10,8 @@ import { buildOnboardingPrompt, listOnboardingPrompts } from "@/lib/agents/onboa
 import { AGENT_CORS_HEADERS, resolveAppOrigin } from "@/lib/agents/origin";
 import { AgentRegistrationError, type RegisterAgentInput } from "@/lib/agents/registry";
 import { listRosterDurable, registerAgentDurable } from "@/lib/agents/store";
+import { readJsonBody } from "@/lib/http/read-json-object";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,12 +63,11 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return json({ error: "Invalid JSON" }, 400);
-  }
+  // Each registration writes an anonl_agents row: bound how fast one client can mint agents.
+  const limited = rateLimited(request, RATE_LIMITS.agentRegister, undefined, AGENT_CORS_HEADERS);
+  if (limited) return new NextResponse(limited.body, { status: limited.status, headers: limited.headers });
+  const payload = await readJsonBody(request);
+  if (payload === null) return json({ error: "Invalid JSON" }, 400);
   const body = payload && typeof payload === "object" && !Array.isArray(payload)
     ? (payload as Record<string, unknown>)
     : null;

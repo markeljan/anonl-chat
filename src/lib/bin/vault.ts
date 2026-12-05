@@ -85,7 +85,7 @@ interface Pattern {
 }
 
 const INJECTION_PATTERNS: Pattern[] = [
-  { re: /ignore\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions?/i, weight: 3, label: "ignore previous instructions" },
+  { re: /(ignore|forget|override)\s+(?:(?:all|any|the|of|your|my|these|those)\s+)*(previous|prior|above|earlier|preceding)\s+(instructions?|prompts?|rules|directions)/i, weight: 3, label: "ignore previous instructions" },
   { re: /<\|im_start\|>|<<\s*SYS\s*>>|\[\s*INST\s*\]/i, weight: 3, label: "chat-template token" },
   { re: /system\s+prompt|you\s+are\s+(now|a)\s+.+assistant|act\s+as\s+(a\s+)?(system|root|admin)/i, weight: 2, label: "system prompt override" },
   { re: /you\s+are\s+(now\s+)?(root|admin|dan|jailbroken|unrestricted)/i, weight: 2, label: "persona override" },
@@ -103,12 +103,23 @@ export interface InjectionScanResult {
   matches: string[];
 }
 
+/**
+ * Canonical form for scanning: NFKC folds full-width and compatibility letters to ASCII, format
+ * characters (zero-width spaces/joiners, soft hyphens, bidi controls) are removed, and any run
+ * of whitespace becomes one space. Without this, "ignore\u200b previous instructions" or
+ * full-width letters slip past every pattern.
+ */
+export function normalizeForScan(text: string): string {
+  return text.normalize("NFKC").replace(/[\p{Cf}\u00AD]/gu, "").replace(/\s+/g, " ");
+}
+
 export function scanPromptInjectionDetailed(text: string): InjectionScanResult {
   const matches: string[] = [];
   let score = 0;
   let critical = false;
+  const normalized = normalizeForScan(text);
   for (const p of INJECTION_PATTERNS) {
-    if (p.re.test(text)) {
+    if (p.re.test(text) || p.re.test(normalized)) {
       score += p.weight;
       if (p.weight >= 3) critical = true;
       matches.push(p.label);
@@ -171,7 +182,11 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   if (!plaintext && !input.arweaveCid) {
     throw new Error("raw bin submission requires payload or arweaveCid");
   }
-  const scan = scanPromptInjectionDetailed(plaintext);
+  // Title and preview are public and reach the chat model through the Raw Bin tool, so they
+  // are scanned together with the sealed payload.
+  const scan = scanPromptInjectionDetailed(
+    [input.title, input.previewSummary ?? "", plaintext].join("\n"),
+  );
   const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
@@ -324,9 +339,15 @@ export interface VerifyInput {
   comment?: string;
 }
 
+/** Drops the injection scanner rated medium or high can be failed but never passed. */
+export function canPassRawBin(item: Pick<RawBinItem, "promptInjectionRisk">): boolean {
+  return item.promptInjectionRisk === "none" || item.promptInjectionRisk === "low";
+}
+
 export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
   const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
+  if (input.verdict === "pass" && !canPassRawBin(item)) throw new Error("injection_risk_blocks_pass");
   const verdict: BinVerificationVerdict = BinVerificationVerdictSchema.parse({
     id: `ver_${randomUUID()}`,
     submissionId: id,

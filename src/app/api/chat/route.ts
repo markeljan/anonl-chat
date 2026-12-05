@@ -28,6 +28,11 @@ import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
+import { readJsonBody } from "@/lib/http/read-json-object";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+
+/** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
+const MAX_CHAT_BODY_BYTES = 512 * 1024;
 
 export const maxDuration = 60;
 
@@ -278,7 +283,10 @@ async function prepareVerifiedGatewayStream(
 }
 
 export async function POST(request: Request) {
-  const parsed = chatRequestSchema.safeParse(await request.json().catch(() => null));
+  // Each turn can call the AI Gateway and CoinGecko: bound per-client rate and body size.
+  const limited = rateLimited(request, RATE_LIMITS.chat);
+  if (limited) return limited;
+  const parsed = chatRequestSchema.safeParse(await readJsonBody(request, MAX_CHAT_BODY_BYTES));
   if (!parsed.success) return Response.json({ error: "Expected a chat message list" }, { status: 400 });
   const body = parsed.data;
   const uiMessages = normalizeIncomingMessages(body.messages);

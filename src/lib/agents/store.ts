@@ -7,6 +7,7 @@ import {
 import {
   findStoredAgentByKeyHash,
   hashSessionKey,
+  isSeededAgent,
   listStoredAgents,
   prepareAgentRegistration,
   rememberAgent,
@@ -255,7 +256,9 @@ export async function findAgentBySessionKey(sessionApiKey: string): Promise<{
         LIMIT 1
       `;
       const stored = rows[0] ? rowToStoredAgent(rows[0]) : null;
-      return { agent: stored ? toPublicEntry(stored) : null, storageBackend: "neon_postgres" };
+      // Seeded personas never authenticate, even if a database row were to claim their id.
+      const usable = stored && !isSeededAgent(stored.agent.anonId) ? stored : null;
+      return { agent: usable ? toPublicEntry(usable) : null, storageBackend: "neon_postgres" };
     }
   } catch {
     // fall through to memory

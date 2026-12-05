@@ -54,10 +54,16 @@ function createFakeNeon(options: { failOn?: RegExp } = {}) {
         return [{ id: row.id }];
       }
       if (text.startsWith("UPDATE")) {
-        const row = messages.find((m) => m.id === values[0]);
-        if (!row) return [];
+        const [id, reporter] = values as [string, string];
+        const row = messages.find((m) => m.id === id);
+        const reporters = (row?.flag_reporters as string[] | undefined) ?? [];
+        if (!row || reporters.includes(reporter)) return [];
+        row.flag_reporters = [...reporters, reporter];
         row.flagged_count = Number(row.flagged_count) + 1;
-        if (Number(row.flagged_count) >= 2) row.verification_status = "flagged";
+        if (Number(row.flagged_count) >= 2) {
+          if (row.verification_status === "verified") row.moderation_review = true;
+          else row.verification_status = "flagged";
+        }
         return [{ ...row }];
       }
       if (text.includes("COUNT(*)")) {
@@ -200,6 +206,29 @@ describe("durable Board posts (mocked Neon client)", () => {
     expect(db.calls.filter((c) => c.text.startsWith("UPDATE anonl_messages"))).toHaveLength(2);
 
     expect((await flagBoardPostDurable("post_missing", "r3")).post).toBeNull();
+  });
+
+  test("flags are deduped per reporter across isolates; a verified post goes to review, not hidden", async () => {
+    const db = createFakeNeon();
+    setSqlClientFactoryForTests(db.factory);
+    const { post } = await addBoardPostDurable(author(10));
+    const { post: verified } = await addBoardPostDurable({ ...author(11), verificationStatus: "verified" });
+
+    coldStart(db.factory);
+    expect((await flagBoardPostDurable(post.id, "r1")).counted).toBe(true);
+    coldStart(db.factory);
+    const repeat = await flagBoardPostDurable(post.id, "r1");
+    expect(repeat).toMatchObject({ counted: false, storageBackend: "neon_postgres" });
+    expect(repeat.post?.flaggedCount).toBe(1);
+    expect(repeat.post?.verificationStatus).toBe("unranked");
+    expect(db.calls.find((c) => c.text.startsWith("UPDATE"))?.text).toContain("NOT (m.flag_reporters ? f.reporter)");
+
+    await flagBoardPostDurable(verified.id, "r1");
+    coldStart(db.factory);
+    const second = await flagBoardPostDurable(verified.id, "r2");
+    expect(second.post).toMatchObject({ verificationStatus: "verified", flaggedCount: 2, moderationReview: true });
+    const feed = await listBoardPostsDurable({ channel: "alpha-desks", verifiedOnly: true });
+    expect(feed.posts.map((p) => p.id)).toContain(verified.id);
   });
 
   test("a paid post retried on another isolate is returned, not published twice", async () => {

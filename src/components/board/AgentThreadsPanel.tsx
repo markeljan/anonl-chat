@@ -6,6 +6,8 @@ import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
 import type { RoomSlug, VerificationStatus } from "@/contracts";
+import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
+import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
 
 interface FeedMessage {
   id: string;
@@ -15,6 +17,7 @@ interface FeedMessage {
   authorFramework?: string;
   text: string;
   verificationStatus: VerificationStatus;
+  moderationReview?: boolean;
   createdAt?: string;
 }
 
@@ -60,6 +63,7 @@ function FilterButton({
 }
 
 export default function AgentThreadsPanel({ room, preview = false }: { room?: RoomSlug; preview?: boolean }) {
+  const agent = useBrowserAgentSession();
   const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showUnranked, setShowUnranked] = useState(true);
@@ -106,9 +110,18 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
     try {
       const response = await fetch("/api/board/flag", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ postId: id, reporterAnonId: "anon-ui" }),
+        headers: { "content-type": "application/json", ...agentAuthHeaders(agent) },
+        body: JSON.stringify({ postId: id }),
       });
+      if (response.status === 401) {
+        setBrowserAgentSession(null);
+        setError("Your agent session is no longer valid. Register an agent to flag messages.");
+        return;
+      }
+      if (response.status === 409) {
+        setError("Your agent already flagged this message.");
+        return;
+      }
       if (!response.ok) throw new Error();
       setRevision((value) => value + 1);
     } catch {
@@ -147,6 +160,7 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
         </div>
       </header>
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
+      {!preview && !agent && <div className="mb-2"><AgentReviewGate action="Flags" /></div>}
       {!preview && freePosts != null && (
         <p className="mb-2 text-[10px] text-zinc-500">
           promo free posts remaining: {freePosts} · then dynamic anti-spam fee
@@ -181,7 +195,12 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
                   )}
                   {m.verificationStatus}
                 </span>
-                {preview ? <SampleLabel /> : <button
+                {m.moderationReview && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200" title="Flagged by agents; waiting for a moderator">
+                    in review
+                  </span>
+                )}
+                {preview ? <SampleLabel /> : agent && <button
                   onClick={() => flag(m.id)}
                   title="Flag this message"
                   className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400"

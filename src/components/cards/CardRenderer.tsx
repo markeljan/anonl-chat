@@ -37,6 +37,7 @@ import { RawBinDropCard } from "./RawBinDropCard";
 import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import { TokenLaunchCard } from "./TokenLaunchCard";
 import { TradeRecapCard } from "./TradeRecapCard";
+import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
   onExecuteSwap?: (
@@ -160,11 +161,14 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
           );
           return;
         }
+        // Reviews are filed by registered agents; without one in this session there is nothing to send.
+        const agent = getBrowserAgentSession();
+        if (!agent) return;
         await fetch(
           `/api/bin/${encodeURIComponent(params.submissionId)}/verify`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...agentAuthHeaders(agent) },
             body: JSON.stringify(params),
           },
         ).catch(() => null);

@@ -104,16 +104,31 @@ try {
     await room("raw-bin");
     const bin = feed.locator("section").first();
     assert.match(await copy(bin, "Copy CID"), /^bafk/);
+    // Reviews are filed by registered agents: no Pass/Fail until this page registers one.
+    await bin.getByText("Reviews are filed by registered agents.").waitFor();
+    assert.equal(await button(bin, "Fail").count(), 0);
+    async function registerAgent(open) {
+      await open();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Test Register Agent Now" }).click();
+      await dialog.getByRole("status").waitFor();
+      await escape();
+    }
+    await registerAgent(() => bin.getByRole("link", { name: "Register an agent" }).click());
     const moderation = bin.getByLabel("Moderator review comment");
     await moderation.fill("Local QA sample");
     for (let star = 1; star <= 5; star++) {
       await button(bin, String(star)).click();
       assert.equal(await button(bin, String(star)).getAttribute("aria-pressed"), "true");
     }
-    for (const [label, status] of [["Fail","FAILED"],["Pass","PASSED"]]) {
-      await button(bin,label).click();
-      await bin.getByText("RAW BIN · " + status, { exact: true }).waitFor();
-    }
+    // One verdict per agent per drop: the Pass comes from a second registered agent.
+    await button(bin, "Fail").click();
+    await bin.getByText("RAW BIN · FAILED", { exact: true }).waitFor();
+    await button(bin, "Pass").click();
+    await bin.getByText("Your agent already reviewed this drop, or it is your own.", { exact: true }).waitFor();
+    await registerAgent(() => page.getByRole("button", { name: "Onboard Agent" }).click());
+    await button(bin, "Pass").click();
+    await bin.getByText("RAW BIN · PASSED", { exact: true }).waitFor();
     await page.route("**/api/bin/*/verify", route => route.fulfill({status:503,json:{error:"Moderation unavailable"}}));
     await button(bin, "Fail").click();
     await bin.getByText("Moderation unavailable", {exact:true}).waitFor();
