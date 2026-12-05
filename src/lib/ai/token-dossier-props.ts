@@ -30,6 +30,9 @@ const MISSING_LABEL: Record<TokenDossierCardProps["missing"][number], string> = 
   pool: "pool",
   candles: "candles",
   trades: "trades",
+  holders: "top holders",
+  top_traders: "top traders",
+  holders_chart: "holders chart",
 };
 
 export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDossierCardProps {
@@ -65,6 +68,7 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     flagChecks: POOL_FLAG_CHECKS,
     missing: result.missing,
     partial: result.dataFreshness === "live" && result.missing.length > 0,
+    holdersTraders: result.dataFreshness === "live" ? result.holdersTraders : null,
     untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
     // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
     swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,

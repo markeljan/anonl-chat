@@ -79,7 +79,65 @@ export const DossierSocialsSchema = z.object({
 });
 export type DossierSocials = z.infer<typeof DossierSocialsSchema>;
 
-export const DossierSectionSchema = z.enum(["token_info", "pool", "candles", "trades"]);
+export const TOKEN_DOSSIER_MAX_HOLDERS = 10;
+export const TOKEN_DOSSIER_MAX_TRADERS = 10;
+export const TOKEN_DOSSIER_MAX_HOLDER_POINTS = 48;
+
+/** One of CoinGecko's top holders (top_holders). `label` is CoinGecko's own field, never ours. */
+export const DossierHolderSchema = z.object({
+  rank: z.number().int().positive(),
+  address: z.string().min(32).max(44),
+  label: z.string().max(40).nullable(),
+  /** CoinGecko `percentage`: share of total supply. */
+  sharePct: z.number().min(0).max(100).nullable(),
+  valueUsd: usd,
+  realizedPnlUsd: z.number().nullable(),
+  unrealizedPnlUsd: z.number().nullable(),
+});
+export type DossierHolder = z.infer<typeof DossierHolderSchema>;
+
+/** One of CoinGecko's top traders (top_traders, CoinGecko's default sort: realized PnL, highest first). */
+export const DossierTraderSchema = z.object({
+  address: z.string().min(32).max(44),
+  /** CoinGecko's label/name/type fields joined, when CoinGecko gives any. */
+  label: z.string().max(40).nullable(),
+  realizedPnlUsd: z.number().nullable(),
+  unrealizedPnlUsd: z.number().nullable(),
+  tokenBalance: z.number().nonnegative().nullable(),
+  buyCount: z.number().int().nonnegative().nullable(),
+  sellCount: z.number().int().nonnegative().nullable(),
+});
+export type DossierTrader = z.infer<typeof DossierTraderSchema>;
+
+/** holders_chart point: CoinGecko timestamp and holder count. */
+export const DossierHolderPointSchema = z.object({
+  t: z.string().max(40),
+  count: z.number().int().nonnegative(),
+});
+export type DossierHolderPoint = z.infer<typeof DossierHolderPointSchema>;
+
+/** Text for figures we derive from CoinGecko's holders and traders lists. */
+export const HOLDERS_TRADERS_COMPUTED_NOTE =
+  "In profit = CoinGecko realized + unrealized PnL above $0. Holder change = first vs last point of CoinGecko's 7-day holders chart.";
+
+export const DossierHoldersTradersSchema = z.object({
+  holders: z.array(DossierHolderSchema).max(TOKEN_DOSSIER_MAX_HOLDERS),
+  /** CoinGecko top_holders `last_updated_at`. */
+  holdersUpdatedAt: z.string().max(40).nullable(),
+  traders: z.array(DossierTraderSchema).max(TOKEN_DOSSIER_MAX_TRADERS),
+  /** Oldest first, at most TOKEN_DOSSIER_MAX_HOLDER_POINTS (evenly thinned, last point kept). */
+  holdersTrend: z.array(DossierHolderPointSchema).max(TOKEN_DOSSIER_MAX_HOLDER_POINTS),
+  /** App-computed from the lists above: not CoinGecko fields. */
+  computed: z.object({
+    tradersInProfit: z.number().int().nonnegative().nullable(),
+    tradersWithPnl: z.number().int().nonnegative(),
+    holderChangePct: z.number().nullable(),
+    note: z.string().max(240),
+  }),
+});
+export type DossierHoldersTraders = z.infer<typeof DossierHoldersTradersSchema>;
+
+export const DossierSectionSchema = z.enum(["token_info", "pool", "candles", "trades", "holders", "top_traders", "holders_chart"]);
 export type DossierSection = z.infer<typeof DossierSectionSchema>;
 
 /**
@@ -124,7 +182,9 @@ export const TokenDossierCardPropsSchema = z.object({
   flags: z.array(z.string().max(80)).max(8),
   flagChecks: z.literal(POOL_FLAG_CHECKS),
   /** Live sections CoinGecko did not return this time (shown as unavailable, never filled in). */
-  missing: z.array(DossierSectionSchema).max(4),
+  missing: z.array(DossierSectionSchema).max(7),
+  /** Live holders and traders from CoinGecko; null for the saved sample. */
+  holdersTraders: DossierHoldersTradersSchema.nullable(),
   /** true when live data is missing sections (the card reads "Partly live"); false otherwise. */
   partial: z.boolean(),
   untrustedText: DossierUntrustedTextSchema,

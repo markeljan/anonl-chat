@@ -5,13 +5,24 @@ import type { InfoGetResponse } from "@coingecko/coingecko-typescript/resources/
 import type { OhlcvGetTimeframeResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/pools/ohlcv";
 import type { PoolGetResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/tokens/pools";
 import type { TradeGetResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/tokens/trades";
+import type { TopHolderGetResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/tokens/top-holders";
+import type { TopTraderGetResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/tokens/top-traders";
+import type { HoldersChartGetResponse } from "@coingecko/coingecko-typescript/resources/onchain/networks/tokens/holders-chart";
 
 import { computePoolRisk, type AuthorityStatus, type PoolRiskTag } from "@/lib/ai/pool-scan-card";
 import {
+  HOLDERS_TRADERS_COMPUTED_NOTE,
   TOKEN_DOSSIER_MAX_CANDLES,
+  TOKEN_DOSSIER_MAX_HOLDER_POINTS,
+  TOKEN_DOSSIER_MAX_HOLDERS,
+  TOKEN_DOSSIER_MAX_TRADERS,
   TOKEN_DOSSIER_MAX_TRADES,
   isValidSolanaMint,
   type DossierCandle,
+  type DossierHolder,
+  type DossierHolderPoint,
+  type DossierHoldersTraders,
+  type DossierTrader,
   type DossierPool,
   type DossierSection,
   type DossierSocials,
@@ -86,6 +97,8 @@ export interface SolanaTokenDossier {
   riskTag: PoolRiskTag;
   flags: string[];
   missing: DossierSection[];
+  /** Live CoinGecko holders and traders; null for the saved sample. */
+  holdersTraders: DossierHoldersTraders | null;
   error?: string;
 }
 
@@ -103,6 +116,8 @@ const TOKEN_INFO_TTL_MS = 60_000;
 const TOKEN_POOLS_TTL_MS = 60_000;
 const OHLCV_TTL_MS = 60_000;
 const TRADES_TTL_MS = 15_000;
+/** top_holders, top_traders and holders_chart are cached by CoinGecko for 60s (docs CacheInfo). */
+const HOLDERS_TTL_MS = 60_000;
 /** A failed upstream call is not retried for this long (per endpoint and mint). */
 export const DOSSIER_FAILURE_TTL_MS = 30_000;
 
@@ -312,6 +327,105 @@ export function mapTrades(response: TradeGetResponse | null, mint: string): Doss
   return trades;
 }
 
+function attributesOf(response: unknown): Record<string, unknown> | null {
+  const data = (response as { data?: unknown } | null)?.data;
+  const attrs = data && typeof data === "object" ? (data as { attributes?: unknown }).attributes : undefined;
+  return attrs && typeof attrs === "object" ? (attrs as Record<string, unknown>) : null;
+}
+
+function intOrNull(raw: unknown): number | null {
+  const n = finiteOrNull(raw);
+  return n !== null && n >= 0 ? Math.floor(n) : null;
+}
+
+/** CoinGecko top_holders. null when the payload is malformed (the section is then missing). */
+export function mapTopHolders(response: TopHolderGetResponse | null): { holders: DossierHolder[]; updatedAt: string | null } | null {
+  const attrs = attributesOf(response);
+  if (!attrs || !Array.isArray(attrs.holders)) return null;
+  const holders: DossierHolder[] = [];
+  for (const raw of attrs.holders as unknown[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const h = raw as Record<string, unknown>;
+    if (!isValidSolanaMint(h.address)) continue;
+    const share = finiteOrNull(h.percentage);
+    holders.push({
+      rank: intOrNull(h.rank) || holders.length + 1,
+      address: h.address,
+      label: cleanText(h.label, 40),
+      sharePct: share !== null && share >= 0 && share <= 100 ? share : null,
+      valueUsd: parseUsdOrNull(h.value),
+      realizedPnlUsd: finiteOrNull(h.realized_pnl_usd),
+      unrealizedPnlUsd: finiteOrNull(h.unrealized_pnl_usd),
+    });
+    if (holders.length >= TOKEN_DOSSIER_MAX_HOLDERS) break;
+  }
+  holders.sort((a, b) => a.rank - b.rank);
+  const updated = typeof attrs.last_updated_at === "string" ? attrs.last_updated_at.slice(0, 40) : null;
+  return { holders, updatedAt: updated };
+}
+
+/** CoinGecko top_traders, in CoinGecko's order. null when the payload is malformed. */
+export function mapTopTraders(response: TopTraderGetResponse | null): DossierTrader[] | null {
+  const attrs = attributesOf(response);
+  if (!attrs || !Array.isArray(attrs.traders)) return null;
+  const traders: DossierTrader[] = [];
+  for (const raw of attrs.traders as unknown[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Record<string, unknown>;
+    if (!isValidSolanaMint(t.address)) continue;
+    // Only CoinGecko's own label fields, joined; we never add one.
+    const labelParts = [t.label, t.name, t.type].map((v) => cleanText(v, 40)).filter((v): v is string => Boolean(v));
+    const balance = finiteOrNull(t.token_balance);
+    traders.push({
+      address: t.address,
+      label: labelParts.length > 0 ? [...new Set(labelParts)].join(" · ").slice(0, 40) : null,
+      realizedPnlUsd: finiteOrNull(t.realized_pnl_usd),
+      unrealizedPnlUsd: finiteOrNull(t.unrealized_pnl_usd),
+      tokenBalance: balance !== null && balance >= 0 ? balance : null,
+      buyCount: intOrNull(t.total_buy_count),
+      sellCount: intOrNull(t.total_sell_count),
+    });
+    if (traders.length >= TOKEN_DOSSIER_MAX_TRADERS) break;
+  }
+  return traders;
+}
+
+/** CoinGecko holders_chart, oldest first, thinned evenly to at most 48 points (the last kept). */
+export function mapHoldersChart(response: HoldersChartGetResponse | null): DossierHolderPoint[] | null {
+  const attrs = attributesOf(response);
+  if (!attrs || !Array.isArray(attrs.token_holders_list)) return null;
+  const points: Array<DossierHolderPoint & { ms: number }> = [];
+  for (const row of attrs.token_holders_list as unknown[]) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const [rawT, rawCount] = row;
+    const ms = typeof rawT === "string" ? Date.parse(rawT) : typeof rawT === "number" ? rawT * (rawT < 1e12 ? 1000 : 1) : Number.NaN;
+    const count = intOrNull(rawCount);
+    if (!Number.isFinite(ms) || count === null) continue;
+    points.push({ t: new Date(ms).toISOString(), count, ms });
+  }
+  points.sort((a, b) => a.ms - b.ms);
+  const max = TOKEN_DOSSIER_MAX_HOLDER_POINTS;
+  const thinned =
+    points.length <= max
+      ? points
+      : Array.from({ length: max }, (_, i) => points[Math.round((i * (points.length - 1)) / (max - 1))]);
+  return thinned.map(({ t, count }) => ({ t, count }));
+}
+
+/** App-computed figures over CoinGecko's lists (labelled as such wherever shown). */
+export function computeHoldersTraders(traders: DossierTrader[], trend: DossierHolderPoint[]): DossierHoldersTraders["computed"] {
+  const withPnl = traders.filter((t) => t.realizedPnlUsd !== null || t.unrealizedPnlUsd !== null);
+  const inProfit = withPnl.filter((t) => (t.realizedPnlUsd ?? 0) + (t.unrealizedPnlUsd ?? 0) > 0).length;
+  const first = trend[0]?.count;
+  const last = trend[trend.length - 1]?.count;
+  return {
+    tradersInProfit: withPnl.length > 0 ? inProfit : null,
+    tradersWithPnl: withPnl.length,
+    holderChangePct: trend.length >= 2 && first ? ((last - first) / first) * 100 : null,
+    note: HOLDERS_TRADERS_COMPUTED_NOTE,
+  };
+}
+
 const DAY_MS = 86_400_000;
 
 /** Pools under a day old get 15-minute candles over 24h; older pools get hourly candles over 48h. */
@@ -359,6 +473,8 @@ export function sampleDossier(requestedMint: string, error: string): SolanaToken
     riskTag,
     flags,
     missing: [],
+    // The saved capture has no holders section: nothing is shown rather than a stale list.
+    holdersTraders: null,
     error,
   };
 }
@@ -473,6 +589,29 @@ export async function loadSolanaTokenDossier(
     };
   }
 
+  // Holders and traders start only once the mint is known to CoinGecko (no credits spent on a
+  // not-found or sample result) and run beside OHLCV, so the dossier is not slower. Same cache,
+  // failure cache, breaker and per-mint budget; optional: a failure only marks them missing.
+  const holdersTradersCalls = Promise.allSettled([
+    loadWithFailureCache<TopHolderGetResponse>(
+      `cg:sol:dossier-top-holders:${mint}`,
+      HOLDERS_TTL_MS,
+      () => client.onchain.networks.tokens.topHolders.get(mint, { network: "solana", holders: String(TOKEN_DOSSIER_MAX_HOLDERS), include_pnl_details: true }),
+      opts.bypassCache,
+    ),
+    loadWithFailureCache<TopTraderGetResponse>(
+      `cg:sol:dossier-top-traders:${mint}`,
+      HOLDERS_TTL_MS,
+      () => client.onchain.networks.tokens.topTraders.get(mint, { network_id: "solana", traders: String(TOKEN_DOSSIER_MAX_TRADERS), include_address_label: true }),
+      opts.bypassCache,
+    ),
+    loadWithFailureCache<HoldersChartGetResponse>(
+      `cg:sol:dossier-holders-chart:${mint}:7`,
+      HOLDERS_TTL_MS,
+      () => client.onchain.networks.tokens.holdersChart.get(mint, { network: "solana", days: "7" }),
+      opts.bypassCache,
+    ),
+  ]);
   const tf = pickCandleTimeframe(pool?.createdAt ?? null, nowMs);
   let candles: DossierCandle[] = [];
   if (pool?.address) {
@@ -500,9 +639,27 @@ export async function loadSolanaTokenDossier(
     }
   }
   if (candles.length === 0) missing.push("candles");
+  const [holdersRes, tradersRes, chartRes] = await holdersTradersCalls;
 
   const trades = tradesRes.status === "fulfilled" ? mapTrades(tradesRes.value, mint) : [];
   if (tradesRes.status === "rejected") missing.push("trades");
+
+  const holderList = holdersRes.status === "fulfilled" ? mapTopHolders(holdersRes.value) : null;
+  const traderList = tradersRes.status === "fulfilled" ? mapTopTraders(tradersRes.value) : null;
+  const trend = chartRes.status === "fulfilled" ? mapHoldersChart(chartRes.value) : null;
+  if (!holderList) missing.push("holders");
+  if (!traderList) missing.push("top_traders");
+  if (!trend) missing.push("holders_chart");
+  const holdersTraders: DossierHoldersTraders | null =
+    holderList || traderList || trend
+      ? {
+          holders: holderList?.holders ?? [],
+          holdersUpdatedAt: holderList?.updatedAt ?? null,
+          traders: traderList ?? [],
+          holdersTrend: trend ?? [],
+          computed: computeHoldersTraders(traderList ?? [], trend ?? []),
+        }
+      : null;
 
   const { riskTag, flags } = computePoolRisk({
     ...facts,
@@ -531,5 +688,6 @@ export async function loadSolanaTokenDossier(
     riskTag,
     flags,
     missing,
+    holdersTraders,
   };
 }
