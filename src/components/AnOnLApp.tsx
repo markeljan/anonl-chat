@@ -38,11 +38,11 @@ import { onAgentOnboardingRequest } from "@/components/onboarding/agent-session"
 import { ReferralModal } from "@/components/payments/ReferralModal";
 import { UniversalPayModal } from "@/components/payments/UniversalPayModal";
 
-const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
+export const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
+  { label: "/scan pools", prompt: "/scan new solana pools" },
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
-  { label: "/scan pools", prompt: "/scan new solana pools" },
   { label: "/alpha", prompt: "/alpha CRCL Solana" },
   { label: "/bin", prompt: "/bin" },
   { label: "/vault", prompt: "/vault" },
@@ -506,7 +506,7 @@ function AnOnLAppInner({
         <input
           aria-label="Send message or slash command to AnOnL room"
           className="ui-input min-w-0 flex-1"
-          placeholder="Type alpha or /rwa, /swap, /chart, /scan, /bin, /launch…"
+          placeholder="Type /scan, /token, /rwa, /swap…"
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />

@@ -429,6 +429,7 @@ export function MessagePartRenderer({
 }
 
 const QUICK_SLASH_PROMPTS = [
+  { label: "/scan", prompt: "/scan new solana pools" },
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
   { label: "/swap SOL->USDC", prompt: "/swap 0.5 SOL to USDC" },
@@ -437,7 +438,6 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/vault", prompt: "/vault" },
   { label: "/launch", prompt: "/launch CRCLAI" },
   { label: "/recap", prompt: "/recap" },
-  { label: "/scan", prompt: "/scan new solana pools" },
 ] as const;
 
 /** Chat command that opens the token dossier for a mint. */
