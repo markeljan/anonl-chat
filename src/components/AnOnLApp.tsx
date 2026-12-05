@@ -13,7 +13,8 @@ import {
   type RoomSlug,
 } from "@/contracts";
 import type { UiMode } from "@/design/modes";
-import { markBlinkOutput, readBlinkOutput } from "@/lib/ai/blink-quote";
+import { readBlinkOutput } from "@/lib/ai/blink-quote";
+import { SEED_SWAP_AMOUNT, SEED_SWAP_CARD_ID, seedSampleEstimate } from "@/lib/ai/seed-swap";
 import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { WalletControlBar } from "@/components/wallet/WalletControlBar";
@@ -121,14 +122,15 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
     default: {
       const refOn = Boolean(referralCode && referralCode.length >= 3);
       return specFromCard("BlinkSwapCard", {
-        cardId: "blink-sol-usdc-live",
+        cardId: SEED_SWAP_CARD_ID,
         title: "Swap SOL -> USDC via Jupiter Blink",
         inputMint: WRAPPED_SOL_MINT,
         outputMint: USDC_SOLANA_MINT,
         inputSymbol: "SOL",
         outputSymbol: "USDC",
-        suggestedAmount: 0.5,
-        estimatedOutUi: markBlinkOutput("95.46 USDC", "sample"),
+        suggestedAmount: SEED_SWAP_AMOUNT,
+        // Labelled saved sample until useSeedLiveQuote swaps in a live Jupiter quote.
+        estimatedOutUi: seedSampleEstimate(refOn ? 180 : 200),
         priceImpactPct: 0.05,
         feeBps: refOn ? 180 : 200,
         protocolBps: refOn ? 90 : 100,

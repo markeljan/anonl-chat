@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUtcDateTime } from "@/lib/utc-time";
 import React, { useState } from "react";
 import { MessageSquareQuote, Sparkles } from "lucide-react";
 import type { NewsTweetCardProps } from "@/contracts/cards";
@@ -40,7 +41,7 @@ export function NewsTweetCard({
       badge="ALPHA WIRE"
       badgeTone="violet"
       title={props.authorLabel}
-      subtitle={`${props.handle} · ${new Date(props.publishedAt).toLocaleString("en-US", { timeZone: "UTC" })} UTC`}
+      subtitle={`${props.handle} · ${formatUtcDateTime(props.publishedAt)}`}
       rightSlot={
         <div className="flex flex-wrap items-center gap-1.5">
           {delta !== null && delta !== undefined ? (

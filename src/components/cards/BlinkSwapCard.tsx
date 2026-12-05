@@ -9,6 +9,7 @@ import {
   swapCardIsActionable,
 } from "@/lib/ai/swap-assets";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
+import { useSeedLiveQuote } from "./useSeedLiveQuote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
 import {
@@ -38,8 +39,10 @@ const jupiterImpact = new Intl.NumberFormat("en-US", { style: "percent", maximum
 export function BlinkSwapCard({
   onExecuteSwap,
   onCopyBlink,
-  ...props
+  ...cardProps
 }: BlinkSwapCardInteractiveProps) {
+  // The seeded sample card switches to a live Jupiter quote when the server can get one.
+  const props = useSeedLiveQuote(cardProps);
   const amountInputId = useId();
   const [amountText, setAmountText] = useState(String(props.suggestedAmount));
   const amount = Number(amountText);

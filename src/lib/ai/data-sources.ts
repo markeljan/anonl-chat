@@ -14,7 +14,7 @@ import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
-import { SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
+import { SOL_SAMPLE_USD, SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
@@ -49,7 +49,7 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
   solana: {
     name: "Solana",
     symbol: "SOL",
-    price: 194.82,
+    price: SOL_SAMPLE_USD,
     change24h: 6.84,
     solanaMint: WRAPPED_SOL_MINT,
   },
@@ -366,6 +366,39 @@ function formatBaseUnitsToUi(baseUnits: bigint, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
+/**
+ * One live Jupiter v1 quote, checked against the request (mints, input amount, a positive integer
+ * output) and marked with its source for `readBlinkOutput`. Null when no host returns a usable quote.
+ */
+export async function liveJupiterEstimate(req: {
+  inputMint: string;
+  outputMint: string;
+  inBaseUnits: bigint;
+  feeBps: number;
+  outDecimals: number;
+  outUnit: string;
+  timeoutMs?: number;
+}): Promise<{ estimatedOutUi: string; priceImpactPct: number } | null> {
+  const search = new URLSearchParams({
+    inputMint: req.inputMint, outputMint: req.outputMint, amount: req.inBaseUnits.toString(), slippageBps: "50", platformFeeBps: String(req.feeBps),
+  });
+  for await (const { response: quote } of getJupiterV1Quotes(search, req.timeoutMs ?? 3_000)) {
+    if (quote.inputMint !== req.inputMint || quote.outputMint !== req.outputMint ||
+        quote.inAmount !== req.inBaseUnits.toString() || typeof quote.outAmount !== "string" ||
+        !/^[1-9]\d{0,19}$/.test(quote.outAmount)) continue;
+    const outUnits = BigInt(quote.outAmount);
+    const impact = quote.priceImpactPct;
+    const fraction = typeof impact === "string" && /^(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(impact.trim())
+      ? Number(impact) : impact;
+    const hasImpact = typeof fraction === "number" && fraction >= 0 && fraction <= 1;
+    return {
+      estimatedOutUi: markBlinkOutput(`${formatBaseUnitsToUi(outUnits, req.outDecimals)} ${req.outUnit}`, hasImpact ? "jupiter" : "jupiterWithoutImpact"),
+      priceImpactPct: hasImpact ? fraction : 0,
+    };
+  }
+  return null;
+}
+
 export async function fetchBlinkSwapProps(params: {
   inputSymbol?: string;
   outputSymbol?: string;
@@ -435,24 +468,9 @@ export async function fetchBlinkSwapProps(params: {
   const scaleIn = BigInt(10) ** BigInt(inLeg.decimals);
   const inBaseUnits = BigInt(Math.round(suggestedAmount * Number(scaleIn)));
 
-  let estimatedOutUi = "";
-  let priceImpactPct = 0;
-  const search = new URLSearchParams({
-    inputMint, outputMint, amount: inBaseUnits.toString(), slippageBps: "50", platformFeeBps: String(feeBps),
-  });
-  for await (const { response: quote } of getJupiterV1Quotes(search, 3_000)) {
-    if (quote.inputMint !== inputMint || quote.outputMint !== outputMint ||
-        quote.inAmount !== inBaseUnits.toString() || typeof quote.outAmount !== "string" ||
-        !/^[1-9]\d{0,19}$/.test(quote.outAmount)) continue;
-    const outUnits = BigInt(quote.outAmount);
-    const impact = quote.priceImpactPct;
-    const fraction = typeof impact === "string" && /^(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(impact.trim())
-      ? Number(impact) : impact;
-    const hasImpact = typeof fraction === "number" && fraction >= 0 && fraction <= 1;
-    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(outUnits, outLeg.decimals)} ${outUnit}`, hasImpact ? "jupiter" : "jupiterWithoutImpact");
-    priceImpactPct = hasImpact ? fraction : 0;
-    break;
-  }
+  const live = await liveJupiterEstimate({ inputMint, outputMint, inBaseUnits, feeBps, outDecimals: outLeg.decimals, outUnit });
+  let estimatedOutUi = live?.estimatedOutUi ?? "";
+  const priceImpactPct = live?.priceImpactPct ?? 0;
   if (!estimatedOutUi) {
     if (inLeg.fallbackUsd <= 0 || outLeg.fallbackUsd <= 0) {
       return blinkProps;

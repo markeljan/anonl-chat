@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUtcTime } from "@/lib/utc-time";
 import React, { useMemo } from "react";
 import { ArrowLeftRight, ExternalLink, ListChecks, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
@@ -123,7 +124,7 @@ function TradeRow({ trade, saved }: { trade: DossierTrade; saved: boolean }) {
       <span className="truncate font-mono text-slate-200">
         {formatScanUsd(trade.volumeUsd, saved)} @ {trade.priceUsd === null ? "n/a" : formatUsd(trade.priceUsd)}
       </span>
-      <span className="font-mono text-[11px] text-slate-500">{trade.timestamp ? `${trade.timestamp.slice(11, 16)} UTC` : "—"}</span>
+      <span className="font-mono text-[11px] text-slate-500">{formatUtcTime(trade.timestamp)}</span>
     </li>
   );
 }

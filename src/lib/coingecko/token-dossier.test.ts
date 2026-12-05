@@ -529,6 +529,9 @@ describe("card", () => {
     expect(html).toContain("Data by CoinGecko API");
     expect(html.match(/App-computed — not a CoinGecko field\./g)?.length).toBeGreaterThanOrEqual(2);
     expect(html).toContain("71.3%");
+    // Trade times are UTC and labelled, like every other card.
+    expect(html).toContain("11:58 UTC");
+    expect(html).toContain("11:57 UTC");
     expect(html).toContain("Revoked");
     expect(html).toContain("Not reported");
     expect(html).toContain("https://x.com/tdos");

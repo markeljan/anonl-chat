@@ -1,0 +1,136 @@
+import { describe, expect, it, mock } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import type { BlinkSwapCardProps } from "@/contracts/cards";
+
+mock.module("server-only", () => ({}));
+
+const { markBlinkOutput, readBlinkOutput } = await import("./blink-quote");
+const { SEED_SWAP_CARD_ID, acceptSeedQuote, seedSampleEstimate, wantsSeedLiveQuote } = await import("./seed-swap");
+const { SEED_QUOTE_TTL_MS, fetchSeedSwapQuote, resetSeedQuoteCache } = await import("./seed-swap-quote");
+const { SOL_SAMPLE_USD, SWAP_ASSETS } = await import("./swap-assets");
+const { BlinkSwapCard } = await import("@/components/cards/BlinkSwapCard");
+const { formatTradeTime } = await import("@/components/cards/RwaBreakdownCard");
+
+const seed: BlinkSwapCardProps = {
+  cardId: SEED_SWAP_CARD_ID,
+  title: "Swap SOL -> USDC via Jupiter Blink",
+  inputMint: WRAPPED_SOL_MINT,
+  outputMint: USDC_SOLANA_MINT,
+  inputSymbol: "SOL",
+  outputSymbol: "USDC",
+  suggestedAmount: 0.5,
+  estimatedOutUi: seedSampleEstimate(200),
+  priceImpactPct: 0.05,
+  feeBps: 200,
+  protocolBps: 100,
+  creatorBps: 50,
+  alphaBps: 50,
+  creatorHandle: "anon#7741",
+  contextSources: [],
+  blinkUrl: "/api/actions/swap",
+  referralApplied: false,
+};
+
+describe("seeded swap card sample", () => {
+  it("derives the saved sample from SOL's saved price, net of the fee, and labels it as a sample", () => {
+    expect(SWAP_ASSETS.SOL.fallbackUsd).toBe(SOL_SAMPLE_USD);
+    expect(seedSampleEstimate(200)).toBe("27.24 USDC · Saved-sample estimate · not a quote");
+    expect(seedSampleEstimate(180)).toBe("27.30 USDC · Saved-sample estimate · not a quote");
+    expect(readBlinkOutput(seed)).toMatchObject({ output: "27.24 USDC", origin: "sample", originLabel: "Saved sample · not a live quote" });
+  });
+
+  it("renders as the labelled sample before any live quote (server render, keyless)", () => {
+    const html = renderToStaticMarkup(createElement(BlinkSwapCard, seed));
+    expect(html).toContain("27.24 USDC");
+    expect(html).toContain("Saved-sample estimate · not a quote");
+    expect(html).toContain("Saved sample · not a live quote");
+    expect(html).not.toContain("Live Jupiter quote");
+  });
+});
+
+describe("which cards ask for a live quote", () => {
+  it("only the untouched seeded SOL→USDC sample card", () => {
+    expect(wantsSeedLiveQuote(seed)).toBe(true);
+    expect(wantsSeedLiveQuote({ ...seed, feeBps: 180, estimatedOutUi: seedSampleEstimate(180) })).toBe(true);
+    expect(wantsSeedLiveQuote({ ...seed, cardId: "blink-sol-usdc-123" })).toBe(false);
+    expect(wantsSeedLiveQuote({ ...seed, suggestedAmount: 1 })).toBe(false);
+    expect(wantsSeedLiveQuote({ ...seed, feeBps: 300 })).toBe(false);
+    expect(wantsSeedLiveQuote({ ...seed, outputMint: WRAPPED_SOL_MINT })).toBe(false);
+    expect(wantsSeedLiveQuote({ ...seed, estimatedOutUi: markBlinkOutput("27.10 USDC", "jupiter") })).toBe(false);
+    expect(wantsSeedLiveQuote({ ...seed, estimatedOutUi: "27.10 USDC" })).toBe(false);
+  });
+});
+
+describe("accepting a seed quote", () => {
+  it("accepts only a live Jupiter-marked amount, so the source line and pill switch together", () => {
+    const live = markBlinkOutput("27.25 USDC", "jupiter");
+    const accepted = acceptSeedQuote(seed, { live: true, estimatedOutUi: live, priceImpactPct: 0.0001 });
+    expect(accepted).toEqual({ estimatedOutUi: live, priceImpactPct: 0.0001 });
+    const shown = readBlinkOutput({ ...seed, ...accepted! });
+    expect(shown).toMatchObject({ output: "27.25 USDC", label: "Live Jupiter quote at card creation", origin: "jupiter_live", originLabel: "Live quote from Jupiter · not CoinGecko data" });
+    const html = renderToStaticMarkup(createElement(BlinkSwapCard, { ...seed, ...accepted! }));
+    expect(html).toContain("Live quote from Jupiter · not CoinGecko data");
+    expect(html).not.toContain("Saved-sample estimate");
+  });
+
+  it("rejects anything else, keeping the sample", () => {
+    expect(acceptSeedQuote(seed, null)).toBeNull();
+    expect(acceptSeedQuote(seed, { live: false })).toBeNull();
+    expect(acceptSeedQuote(seed, { live: true, estimatedOutUi: seedSampleEstimate(200) })).toBeNull();
+    expect(acceptSeedQuote(seed, { live: true, estimatedOutUi: "27.25 USDC" })).toBeNull();
+    expect(acceptSeedQuote(seed, { live: true, estimatedOutUi: markBlinkOutput("lots USDC", "jupiter") })).toBeNull();
+    expect(acceptSeedQuote(seed, { live: true, estimatedOutUi: "9".repeat(200) })).toBeNull();
+    expect(acceptSeedQuote(seed, { live: true, estimatedOutUi: markBlinkOutput("27.25 USDC", "jupiter"), priceImpactPct: 7 })).toEqual({
+      estimatedOutUi: markBlinkOutput("27.25 USDC", "jupiter"),
+      priceImpactPct: 0,
+    });
+  });
+});
+
+describe("seed quote fetch", () => {
+  it("calls Jupiter at most once per fee tier per TTL, and reports live: false on failure", async () => {
+    resetSeedQuoteCache();
+    const calls: Array<{ feeBps: number; inBaseUnits: bigint }> = [];
+    const quote = (async (req: { feeBps: number; inBaseUnits: bigint }) => {
+      calls.push(req);
+      return { estimatedOutUi: markBlinkOutput("27.25 USDC", "jupiter"), priceImpactPct: 0 };
+    }) as unknown as Parameters<typeof fetchSeedSwapQuote>[2];
+    const t = 1_000_000;
+    const all = await Promise.all([fetchSeedSwapQuote(200, t, quote), fetchSeedSwapQuote(200, t + 1, quote), fetchSeedSwapQuote(200, t + SEED_QUOTE_TTL_MS - 1, quote)]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ feeBps: 200, inBaseUnits: 500_000_000n });
+    expect(all.every((r) => r.live && r.estimatedOutUi === markBlinkOutput("27.25 USDC", "jupiter"))).toBe(true);
+    await fetchSeedSwapQuote(180, t, quote);
+    expect(calls).toHaveLength(2);
+    await fetchSeedSwapQuote(200, t + SEED_QUOTE_TTL_MS, quote);
+    expect(calls).toHaveLength(3);
+
+    resetSeedQuoteCache();
+    const none = (async () => null) as unknown as Parameters<typeof fetchSeedSwapQuote>[2];
+    expect(await fetchSeedSwapQuote(200, t, none)).toEqual({ live: false });
+    resetSeedQuoteCache();
+    const boom = (async () => {
+      throw new Error("timeout");
+    }) as unknown as Parameters<typeof fetchSeedSwapQuote>[2];
+    expect(await fetchSeedSwapQuote(200, t, boom)).toEqual({ live: false });
+    resetSeedQuoteCache();
+  });
+
+  it("the route refuses fee tiers the seeded card does not use", async () => {
+    const { GET } = await import("@/app/api/quote/seed/route");
+    const { NextRequest } = await import("next/server");
+    const res = await GET(new NextRequest("http://localhost/api/quote/seed?feeBps=999"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ live: false, error: "unsupported_fee" });
+  });
+});
+
+describe("RWA tape times", () => {
+  it("are UTC with a UTC label, not the viewer's local wall clock", () => {
+    expect(formatTradeTime("2026-12-05T17:04:04Z")).toBe("17:04:04 UTC");
+    expect(formatTradeTime("2026-12-05T12:04:04-05:00")).toBe("17:04:04 UTC");
+    expect(formatTradeTime("")).toBe("—");
+  });
+});

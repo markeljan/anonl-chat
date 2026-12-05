@@ -14,6 +14,9 @@ try {
     page.setDefaultTimeout(12_000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    // The seeded swap card (first screen) asks for a live Jupiter quote once mounted.
+    const seedQuote = page.waitForResponse(r => r.url().includes("/api/quote/seed"), { timeout: 15_000 })
+      .then(r => r.json()).catch(() => null);
     await page.goto(baseURL);
     const feed = page.getByRole("region", { name: "Chat messages" });
     const composer = page.getByRole("textbox", { name: /slash command/ });
@@ -105,6 +108,38 @@ try {
         assert.ok(copied.length > 0);
         const explorer = await card.getByRole("link", {name:/Explorer/}).getAttribute("href");
         assert.equal(new URL(explorer).pathname, "/tx/" + copied);
+      }
+    }
+    // First screen: the seeded swap card shows the live Jupiter quote when the server got one,
+    // and the labelled saved sample otherwise; its source line and pill always agree.
+    async function seededCard(p) {
+      return p.getByRole("region", { name: "Chat messages" }).locator("section")
+        .filter({ has: p.getByTestId("blink-quote-source") }).last();
+    }
+    async function expectSeed(card, body) {
+      if (body?.live) {
+        await card.getByTestId("blink-quote-source").getByText("Live Jupiter quote at card creation", { exact: false }).waitFor();
+        await card.getByText(body.estimatedOutUi.split(" · ")[0], { exact: true }).waitFor();
+        assert.equal(await card.getByTestId("blink-quote-origin").innerText(), "Live quote from Jupiter · not CoinGecko data");
+      } else {
+        assert.equal(await card.getByTestId("blink-quote-source").innerText(), "Saved-sample estimate · not a quote");
+        await card.getByText("27.24 USDC", { exact: true }).waitFor();
+        assert.equal(await card.getByTestId("blink-quote-origin").innerText(), "Saved sample · not a live quote");
+      }
+      await quoteOrigin(card);
+    }
+    await expectSeed(await seededCard(page), await seedQuote);
+    if (width === 1280) {
+      // Both branches, independent of whether this server can reach Jupiter.
+      const live = { live: true, estimatedOutUi: "27.31 USDC · Live Jupiter quote at card creation", priceImpactPct: 0.0001 };
+      for (const body of [{ live: false }, live]) {
+        const other = await ctx.newPage();
+        await other.route("**/api/quote/seed**", route => route.fulfill({ json: body }));
+        const answered = other.waitForResponse(r => r.url().includes("/api/quote/seed"));
+        await other.goto(baseURL);
+        await answered;
+        await expectSeed(await seededCard(other), body);
+        await other.close();
       }
     }
     await room("solana-trenches");

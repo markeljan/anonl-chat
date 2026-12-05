@@ -32,3 +32,12 @@ Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844*
 | Low | News and RWA cards used noncanonical attribution and the Raw Bin rating lacked the computed disclaimer. | Cards use the contract wording and link. The featured room snapshot and saved or partly saved RWA values carry a freshness label. |
 
 Reproduce with a local server running and `node scripts/qa/chat.mjs`. Failure checks deliberately intercept the chart, RWA and moderation requests. The separate quote-provenance suite drives the real chat route with a controlled Jupiter HTTP response and an unavailable response. It also checks a changed input amount and the unsigned swap review. Successful paid decryption, wallet signatures and transaction settlement were outside the run.
+
+## First screen and UTC times (2026-12-05)
+
+- **First card.** The seeded Blink swap card at the bottom of #solana-trenches loads as a labelled saved sample: 0.5 SOL → 27.24 USDC, from SOL's saved price of $55.60 taken from a live Jupiter quote that day. Once the card mounts it asks `GET /api/quote/seed` for a live Jupiter quote. That quote is cached 30 s per fee tier and makes no CoinGecko call, so keyless servers behave the same.
+- **When a quote arrives.** The amount, the source line and the origin pill switch together to "Live Jupiter quote at card creation" and "Live quote from Jupiter · not CoinGecko data".
+- **When there is no quote.** The sample labels stay exactly as before.
+- **Local runs.** On local `next start`, keyless (3019) and keyed (3021), the page loaded in 128 to 343 ms and the live quote arrived 147 to 782 ms after navigation, at both 390 and 1280 px. There was no overflow and no console error. Screenshots: [keyless 390](first-screen/keyless-390.png) · [keyless 1280](first-screen/keyless-1280.png) · [keyed 390](first-screen/keyed-390.png) · [keyed 1280](first-screen/keyed-1280.png).
+- **QA coverage.** `scripts/qa/chat.mjs` pins both branches at 1280: a mocked `{ live: false }` must show the sample labels, and a mocked live quote must show its amount with the live labels. At every width, the real response must match what the card shows.
+- **UTC times.** Rows on the RWA live tape now read "17:11:54 UTC" instead of the viewer's local clock ([keyed 390](first-screen/keyed-rwa-390.png) · [keyed 1280](first-screen/keyed-rwa-1280.png)). The same change covers the dossier's trades, the chart hover, the news card and the Board's agent threads (`src/lib/utc-time.ts`).

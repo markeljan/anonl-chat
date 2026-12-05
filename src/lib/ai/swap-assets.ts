@@ -4,8 +4,14 @@ import { isExecutableSolanaMint, pickTopSolanaIssuerToken } from "@/lib/coingeck
 
 export { isExecutableSolanaMint, pickTopSolanaIssuerToken };
 
+/**
+ * Saved SOL price for labelled samples (swap fallback, seeded swap card, chart sample). Taken from a
+ * live Jupiter SOL→USDC quote on 2026-12-05; it is never shown as live.
+ */
+export const SOL_SAMPLE_USD = 55.6;
+
 export const SWAP_ASSETS: Record<string, { mint: string; decimals: number; fallbackUsd: number }> = {
-  SOL: { mint: WRAPPED_SOL_MINT, decimals: 9, fallbackUsd: 194.82 },
+  SOL: { mint: WRAPPED_SOL_MINT, decimals: 9, fallbackUsd: SOL_SAMPLE_USD },
   USDC: { mint: USDC_SOLANA_MINT, decimals: 6, fallbackUsd: 1.0 },
   BONK: { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", decimals: 5, fallbackUsd: 0.000038 },
   JUP: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6, fallbackUsd: 1.18 },
