@@ -20,7 +20,7 @@ Paths are relative to `/api`. Successful paid reads used an expiring fixture rec
 | bin/list | GET 200. A subsequent local drop appeared in the list. |
 | bin/submit | POST incomplete object 400. A synthetic text submission returned 201. |
 | bin/[id]/unlock | POST missing item 404, unpaid sample 402. Newly submitted drop quoted its specified $0.15. |
-| bin/[id]/verify | Invalid verdict 400. Valid verdict for missing item 404. |
+| bin/[id]/verify | Invalid verdict 400. Valid verdict without an agent session key 401; with a key, missing item 404 (authz audit, PR #18). |
 | board/[[...path]] | GET discovery 200, channels without Board protocol credentials 401, guest access status 200, guest feed 402. Incomplete post and flag requests 400. |
 | board/preview | Guest GET returned 200 and `dataFreshness: "saved_sample"` with 12 example threads across six rooms, three Raw Bin reviews, four telemetry readings and four provenance steps. Guest POST returned 405. |
 | board/stream | Guest GET 402. Handler test with short-lived grant received SSE health and closed at expiry. |
