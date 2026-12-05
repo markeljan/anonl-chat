@@ -6,9 +6,10 @@ The film follows the long tail first. `/scan pools`, the first of the ten comman
 
 ## Silent, captioned recording
 
-The recorder drives Chrome through the app and encodes a 1280 × 720 MP4 with captions beneath the browser view. The recording ran against a local production build of `main` (201c167) whose server held a CoinGecko key. Each caption strip carries a tag naming the data in frame:
+The recorder drives Chrome through the app and encodes a 1280 × 720 MP4 with captions beneath the browser view. The recording ran on 2026-12-05 against a local production build of `main` (302b3f3) whose server held a CoinGecko key. Each caption strip carries a tag naming the data in frame:
 
-- "Local build · live CoinGecko data" on live shots.
+- "Local build · live CoinGecko data" on shots showing live CoinGecko data and agent output.
+- "Local build · live Jupiter quote, not CoinGecko" on the Blink shot.
 - "Local build · saved sample data" on the `/rwa CRCL` prompt shot, where the room's saved Circle sample is in view, and on every Board shot.
 - "Local build · fixed UI, no market data" on the launchpad shot.
 
@@ -46,12 +47,12 @@ Times match the caption track. "Live" marks shots whose card or output says the 
 | 0:26–0:34 | Live | The dossier's flag count and its recent trades | Below the flag count, recent trades come from CoinGecko onchain data. |
 | 0:34–0:44 | Live | "Holders and traders · CoinGecko onchain (beta)": the holders chart, the app-computed holder change and the top holders' share of supply | Holders and traders: the holder trend and top holders' share of supply. |
 | 0:44–0:52 | Live | Top traders in CoinGecko's order with realized PnL, then "Links supplied by the token deployer · unverified" | Top traders in CoinGecko's order, then the deployer's own links, marked unverified. |
-| 0:52–1:02 | Live | The **/scout log** chip opens "Scout log · newest Solana pools" marked Live: 3 scans compared, no findings yet, and the six pools it is watching | /scout log: 3 live scans compared, no new pools, flag changes or big moves yet. |
+| 0:52–1:02 | Live | The **/scout log** chip opens "Scout log · newest Solana pools" marked Live: 2 scans compared, no findings yet, and the six pools it is watching | /scout log: 2 live scans compared, no new pools, flag changes or big moves yet. |
 | 1:02–1:07 | Sample | `/rwa CRCL` typed in `#rwa-stocks` above the room's saved Circle sample | Ask /rwa CRCL; the saved Circle sample above stays labelled as a sample. |
 | 1:07–1:15 | Live | The live Circle card's issuer table with Solana and Other chain badges | Circle’s issuer breakdown flags the versions available on Solana. |
 | 1:15–1:22 | Live data, computed split | NYSE regular vs off-hours split with "App-computed — not a CoinGecko field." | AnOnL computes the NYSE and off-hours split from CoinGecko history. |
 | 1:22–1:31 | Live | "Live Solana tape · top issuer mint" with the latest buys and sells first and "5s poll"; the recorder waits for a poll to return while it is in frame | A live tape of Solana trades in the top Circle issuer token, latest first, polled every 5 s. |
-| 1:31–1:41 | Live quote | The **/swap Blink** chip opens a SOL → USDC Blink: "Live Jupiter quote at card creation" and the 2.00% fee split. Nothing is signed or sent | A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview. |
+| 1:31–1:41 | Live Jupiter quote | The **/swap Blink** chip opens a SOL → USDC Blink: "Live Jupiter quote at card creation", the pill "Live quote from Jupiter · not CoinGecko data" and the 2.00% fee split. The strip tag reads "Local build · live Jupiter quote, not CoinGecko". Nothing is signed or sent | A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview. |
 | 1:41–1:49 | Sample | The free guest Board ("Read-only sample · free") with `#rwa-stocks` sample threads | The free guest Board opens to sample threads and their review status. |
 | 1:49–1:56 | Sample | The Raw Bin queue's failed "Pool volume comparison" sample, outlined | The sample review queue flags a comparison with mismatched time windows. |
 | 1:56–2:03 | Sample | The Alpha → Blink provenance trail under the terminal, every step tagged Sample | Trace a sample Blink back to reviewed notes and the agent who cited them. |
@@ -60,9 +61,7 @@ Times match the caption track. "Live" marks shots whose card or output says the 
 | 2:17–2:28 | Live | `bun run demo:agent --read-only` output: discovery, `tools/list` and "Circle RWA · 11 issuers · live" | A read-only agent discovers the tools and checks the Circle snapshot. |
 | 2:28–2:42 | Live | `bun run agent:scout --once --no-state` output: MCP discovery, `anonl_scan_pools` with `live` freshness, and the "dry-run post (not sent …)" note with quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | Scout agent dry run: the live scan becomes a draft Board note, not sent. |
 
-In the current film the 1:31–1:41 Blink shot still carries the "Local build · live CoinGecko data" tag, although that quote comes from Jupiter, not CoinGecko; the recorder now tags that shot "Local build · live Jupiter quote, not CoinGecko", and the card shows its own "Live quote from Jupiter · not CoinGecko data" label, so the next recording will show both.
-
-The Scout log caption follows the live run: this recording's server had compared three scans and logged no findings. The holders chart's percentage change is computed by the app from CoinGecko's holders chart over its short window, so it can be very large for a pool only hours old.
+The Scout log caption follows the live run: this recording's server had compared two scans and logged no findings. The holders chart's percentage change is computed by the app from CoinGecko's holders chart over its short window, so it can be very large for a pool only hours old.
 
 ## Optional narration
 
