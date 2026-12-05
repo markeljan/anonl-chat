@@ -8,6 +8,16 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 mock.module("server-only", () => ({}));
 
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
+const { setSqlClientFactoryForTests } = await import("@/lib/db/neon");
+// bun test auto-loads .env.local, which may hold a real DATABASE_URL: never let these tests reach it.
+const ORIGINAL_DATABASE_URL = process.env.DATABASE_URL;
+beforeEach(() => {
+  delete process.env.DATABASE_URL;
+  setSqlClientFactoryForTests(null);
+});
+afterEach(() => {
+  if (ORIGINAL_DATABASE_URL !== undefined) process.env.DATABASE_URL = ORIGINAL_DATABASE_URL;
+});
 const {
   SCOUT_LOG_MAX_EVENTS,
   SCOUT_LOG_READ_ONLY_NOTE,
@@ -79,9 +89,12 @@ describe("scout feed", () => {
     expect(props.note).toBe("This scan added 3 finding(s) since the previous scan.");
     expect(JSON.stringify(props.events)).not.toMatch(ADVICE);
 
-    const again = advanceScoutFeed(feed, next, T0 + 120_000);
+    // A later scan with the same rows finds nothing new.
+    const again = advanceScoutFeed(feed, { ...next, asOf: new Date(T0 + 120_000).toISOString() }, T0 + 120_000);
     expect(again.status).toBe("no_changes");
     expect(again.feed.events).toHaveLength(3);
+    // The same scan replayed (same asOf) is not compared at all.
+    expect(advanceScoutFeed(feed, next, T0 + 120_000)).toEqual({ feed, status: "from_store", added: 0 });
   });
 
   it("never compares saved or partly saved data, and labels the saved sample", () => {

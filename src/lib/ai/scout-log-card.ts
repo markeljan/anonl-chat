@@ -74,14 +74,19 @@ export const ScoutLogCardPropsSchema = z.object({
   dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
   /** Time of the scan shown; null for the saved sample. */
   asOf: z.string().nullable(),
-  /** First live scan this server compared against; null until one arrives. */
+  /** First live scan the feed compared against (stored per deployment when Postgres is set). */
   watchingSince: z.string().nullable(),
   scansCompared: z.number().int().nonnegative(),
+  /** Last live scan that advanced the feed; null until one arrives. */
+  lastScanAt: z.string().nullable(),
+  /** "Last live scan 2h ago…" when that scan is older than SCOUT_STALE_AFTER_MS; else null. */
+  staleNote: z.string().max(200).nullable(),
   /**
    * baseline: first live look, nothing to compare yet. changes: this scan added events.
    * no_changes: compared, nothing new. not_live: saved or partly saved data, not compared.
+   * from_store: another instance of the deployment advanced the stored feed first; this is its log.
    */
-  status: z.enum(["baseline", "changes", "no_changes", "not_live"]),
+  status: z.enum(["baseline", "changes", "no_changes", "not_live", "from_store"]),
   events: z.array(ScoutLogEventSchema).max(SCOUT_LOG_MAX_EVENTS),
   watched: z.array(ScoutLogWatchedSchema).max(6),
   note: z.string().max(400),
@@ -98,11 +103,34 @@ export interface ScoutFeed {
   events: ScoutLogEvent[];
   watchingSince: string | null;
   scansCompared: number;
+  /** Last live scan that advanced the feed. */
+  lastScanAt: string | null;
 }
 
 export function createScoutFeed(mode: PoolScanMode): ScoutFeed {
-  return { mode, memory: null, events: [], watchingSince: null, scansCompared: 0 };
+  return { mode, memory: null, events: [], watchingSince: null, scansCompared: 0, lastScanAt: null };
 }
+
+/** After this long without a live scan the card says how old the last one is. */
+export const SCOUT_STALE_AFTER_MS = 30 * 60 * 1000;
+
+function ago(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 120) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
+/** "Last live scan 2h ago (2026-12-05 11:00 UTC)…" when the feed's last live scan is stale; else null. */
+export function staleScanLabel(lastScanAt: string | null, now = Date.now()): string | null {
+  if (!lastScanAt || !Number.isFinite(Date.parse(lastScanAt))) return null;
+  const age = now - Date.parse(lastScanAt);
+  if (age <= SCOUT_STALE_AFTER_MS) return null;
+  return `Last live scan ${ago(age)} ago (${formatScoutEventTime(lastScanAt, null)}): the findings below are not current.`;
+}
+
+/** database: stored in Postgres, shared by every deployment using that DATABASE_URL; server: this instance only. */
+export type ScoutWatchScope = "database" | "server";
 
 function fullMint(mint: string | null): string | null {
   return mint && MINT_RE.test(mint) ? mint : null;
@@ -121,16 +149,30 @@ function newPoolNotes(row: PoolScanRow, asOf: string | null): string[] {
  * Advance the feed with one scan. Only fully live data is compared or becomes the baseline.
  * The first live scan is the baseline (no events: there is nothing to compare it with).
  */
+/** True when `asOf` is strictly later than `lastScanAt` (or either is missing or unreadable). */
+export function isNewerScan(asOf: string | null, lastScanAt: string | null): boolean {
+  if (!asOf || !lastScanAt) return true;
+  const a = Date.parse(asOf);
+  const b = Date.parse(lastScanAt);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return true;
+  return a > b;
+}
+
 export function advanceScoutFeed(
   feed: ScoutFeed,
   scan: Pick<PoolScanCardProps, "mode" | "dataFreshness" | "asOf" | "rows">,
   now = Date.now(),
 ): { feed: ScoutFeed; status: ScoutLogCardProps["status"]; added: number } {
   if (scan.dataFreshness !== "live") return { feed, status: "not_live", added: 0 };
+  // A scan that is not newer than the last one compared (for example a pool list another
+  // instance cached up to 60s ago) is never diffed against the newer baseline: that would log
+  // reversed moves. The stored log is served unchanged.
+  if (!isNewerScan(scan.asOf, feed.lastScanAt)) return { feed, status: "from_store", added: 0 };
   const at = new Date(now).toISOString();
+  const scanAt = scan.asOf ?? at;
   if (!feed.memory) {
     return {
-      feed: { ...feed, memory: baselineFrom(scan.rows, null, now, scan.mode), watchingSince: at, scansCompared: 1 },
+      feed: { ...feed, memory: baselineFrom(scan.rows, null, now, scan.mode), watchingSince: at, scansCompared: 1, lastScanAt: scanAt },
       status: "baseline",
       added: 0,
     };
@@ -154,6 +196,7 @@ export function advanceScoutFeed(
       memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
       events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
       scansCompared: feed.scansCompared + 1,
+      lastScanAt: scanAt,
     },
     status: fresh.length ? "changes" : "no_changes",
     added: fresh.length,
@@ -165,8 +208,11 @@ export function buildScoutLogProps(
   scan: Pick<PoolScanCardProps, "mode" | "dataFreshness" | "asOf" | "rows">,
   status: ScoutLogCardProps["status"],
   added = 0,
+  /** database: the feed is stored in Postgres (shared by every deployment using it); server: this instance only. */
+  opts: { scope?: ScoutWatchScope; now?: number } = {},
 ): ScoutLogCardProps {
   const saved = scan.dataFreshness === "saved_sample";
+  const where = opts.scope === "database" ? "recorded in this database" : "on this server instance";
   const label = scan.mode === "new" ? "newest" : "trending";
   const note =
     status === "not_live"
@@ -174,8 +220,10 @@ export function buildScoutLogProps(
         ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Pools listed are well-known Solana tokens, not a scan."
         : "Partly saved data: some CoinGecko calls failed, so this scan was not compared or used as the baseline."
       : status === "baseline"
-        ? `First live look on this server: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
-        : status === "no_changes"
+        ? `First live look ${where}: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
+        : status === "from_store"
+          ? `Showing the stored log: a scan at least this recent was already compared, so nothing new was compared now.`
+          : status === "no_changes"
           ? `Compared with the previous scan: no new pools, flag changes or material liquidity/volume moves.`
           : `This scan added ${added} finding(s) since the previous scan.`;
   return ScoutLogCardPropsSchema.parse({
@@ -186,6 +234,8 @@ export function buildScoutLogProps(
     asOf: scan.asOf,
     watchingSince: feed.watchingSince,
     scansCompared: feed.scansCompared,
+    lastScanAt: feed.lastScanAt,
+    staleNote: staleScanLabel(feed.lastScanAt, opts.now ?? Date.now()),
     status,
     events: feed.events,
     watched: scan.rows.slice(0, 6).map((row) => ({
@@ -210,6 +260,11 @@ export function buildScoutLogProps(
 }
 
 export function scoutLogSummary(props: ScoutLogCardProps): string {
+  const base = scoutLogSummaryBase(props);
+  return props.staleNote ? `${base} ${props.staleNote}` : base;
+}
+
+function scoutLogSummaryBase(props: ScoutLogCardProps): string {
   if (props.status === "not_live") {
     return props.dataFreshness === "saved_sample"
       ? "Live CoinGecko pool data is unavailable, so the scout log shows a saved sample and compares nothing."

@@ -60,12 +60,19 @@ Shared by the CLI and the in-app Scout log ([`src/lib/agents/scout-diff.ts`](../
 
 The same diff rules run server-side in the app, read-only:
 
-- In chat, `/scout` (or `/scout trending`, "scout log", "what did the scout find") renders a **Scout log** card: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when the server started watching. The **Open scout log** button on a `/scan` card opens it. Event times show the date when they are not from the scan's UTC day.
+- In chat, `/scout` (or `/scout trending`, "scout log", "what did the scout find") renders a **Scout log** card: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when watching started. The **Open scout log** button on a `/scan` card opens it. Event times show the date when they are not from the scan's UTC day.
 - MCP: `anonl_scout_log` with `{ "mode": "new" | "trending" }` returns the same data.
 - It runs from the same scanner as `/scan`, needs no wallet and posts nothing (the card says so). One result per mode is cached for 60 seconds and shared by every viewer, on top of the scanner's own 60-second caches, so viewers do not multiply CoinGecko calls.
-- The first live scan on a server is the baseline (no findings yet). The feed lives in server memory: a restart or another serverless instance starts a new baseline.
+- The first live scan is the baseline (no findings yet). Later scans are compared with the stored snapshot; the card shows when watching started and, when the last live scan is more than 30 minutes old, says so in plain words ("Last live scan 2h ago …: the findings below are not current").
+- **Where the feed lives.** With `DATABASE_URL` set, each mode's feed (snapshot, last 24 findings, watching-since, scans compared, last scan time) is one row in `anonl_scout_feed`, created with `CREATE TABLE IF NOT EXISTS` on first use. Every instance reads and advances the same row with a compare-and-set on its version, so two instances scanning at once cannot log a change twice or drop one: the instance that loses re-reads and serves the stored log. A scan that is not newer than the stored last scan (for example a pool list another instance cached up to 60 seconds earlier) is not compared, so older data never shows up as a reversed move. **The row belongs to the database, not to one deployment:** production and preview deployments that share a `DATABASE_URL` share one Scout log (and the card says "recorded in this database"). Without `DATABASE_URL`, or on any database error, the feed lives in that instance's memory and a restart or another serverless instance starts a new baseline. The MCP result reports which one served as `storageBackend: "postgres" | "memory"`.
+- `staleNote` (MCP and card) carries the same stale-scan sentence; it is null when the last scan is recent.
+
+### What runs unattended
+
+- **The cron tick** `GET /api/scout/tick` advances both modes once and returns counts only (status, findings added, findings stored, scans compared, data freshness, storage backend). It requires `Authorization: Bearer ${CRON_SECRET}` (compared in constant time) and answers 401 when `CRON_SECRET` is unset, shorter than 16 characters or does not match. It posts nothing to the Board. `vercel.json` schedules it every 10 minutes, so it runs on its own **only once the app is deployed with `CRON_SECRET` (and a CoinGecko key) set**; with `DATABASE_URL` too, the log keeps a continuous history across instances. Vercel's Hobby plan allows only daily cron jobs, so a 10-minute schedule needs Pro (or a slower schedule).
+- **What does not run unattended:** nothing posts to the Board on a schedule. The CLI scout (`bun run agent:scout`) runs only when someone starts it, and only `--post` posts. Without a deployment and `CRON_SECRET`, the log advances only when someone opens `/scout` or calls `anonl_scout_log` (at most once per 60 seconds per instance).
 - Without a CoinGecko key it shows the labelled saved sample and compares nothing. `partly_saved` scans are not compared either.
-- Card code: [`src/lib/ai/scout-log-card.ts`](../src/lib/ai/scout-log-card.ts), [`src/lib/ai/scout-log-props.ts`](../src/lib/ai/scout-log-props.ts), [`src/components/cards/ScoutLogCard.tsx`](../src/components/cards/ScoutLogCard.tsx).
+- Card code: [`src/lib/ai/scout-log-card.ts`](../src/lib/ai/scout-log-card.ts), [`src/lib/ai/scout-log-props.ts`](../src/lib/ai/scout-log-props.ts), [`src/lib/ai/scout-feed-store.ts`](../src/lib/ai/scout-feed-store.ts), [`src/app/api/scout/tick/route.ts`](../src/app/api/scout/tick/route.ts), [`src/components/cards/ScoutLogCard.tsx`](../src/components/cards/ScoutLogCard.tsx).
 
 ## Pool names are untrusted data
 
@@ -87,7 +94,7 @@ Pool and token names are chosen by whoever deployed the pool, so the scout treat
 - On HTTP 429 the scout waits for `Retry-After` (capped at 300s) and retries up to 3 times, then gives up for that cycle.
 - If the Board asks for a posting fee (HTTP 402), the scout stops posting for the rest of the run. **It never pays.**
 
-Code: [`src/lib/agents/scout-agent.ts`](../src/lib/agents/scout-agent.ts), [`scout-diff.ts`](../src/lib/agents/scout-diff.ts), [`scout-state-file.ts`](../src/lib/agents/scout-state-file.ts) · CLI: [`scripts/agent-scout.ts`](../scripts/agent-scout.ts) · Tests: [`scout-agent.test.ts`](../src/lib/agents/scout-agent.test.ts), [`scout-diff.test.ts`](../src/lib/agents/scout-diff.test.ts), [`scout-log.test.ts`](../src/lib/ai/scout-log.test.ts)
+Code: [`src/lib/agents/scout-agent.ts`](../src/lib/agents/scout-agent.ts), [`scout-diff.ts`](../src/lib/agents/scout-diff.ts), [`scout-state-file.ts`](../src/lib/agents/scout-state-file.ts) · CLI: [`scripts/agent-scout.ts`](../scripts/agent-scout.ts) · Tests: [`scout-agent.test.ts`](../src/lib/agents/scout-agent.test.ts), [`scout-diff.test.ts`](../src/lib/agents/scout-diff.test.ts), [`scout-log.test.ts`](../src/lib/ai/scout-log.test.ts), [`scout-feed-store.test.ts`](../src/lib/ai/scout-feed-store.test.ts)
 
 ## Real dry-run transcript: two `--once` runs with live data
 
