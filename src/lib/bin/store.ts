@@ -187,15 +187,16 @@ function fresher(a: RawBinItem, b: RawBinItem): RawBinItem {
 }
 
 async function cacheStoredItem(stored: RawBinItem) {
-  const local = getRawBin(stored.id);
-  const item = local ? fresher(stored, local) : stored;
   // A cached drop can receive a verified receipt during a database outage. Reconcile it with
   // Postgres's first-writer-wins value before reporting the receipt as durable.
-  if (!stored.anchorSignature && item.anchorSignature) {
-    const saved = await recordVerifiedBinAnchor(stored.id, item.anchorSignature, "neon_postgres");
+  const cachedSignature = getRawBin(stored.id)?.anchorSignature;
+  if (!stored.anchorSignature && cachedSignature) {
+    const saved = await recordVerifiedBinAnchor(stored.id, cachedSignature, "neon_postgres");
     if (!saved) throw new Error("anchor storage unavailable");
-    item.anchorSignature = saved;
+    stored.anchorSignature = saved;
   }
+  const local = getRawBin(stored.id);
+  const item = local ? fresher(stored, local) : stored;
   rememberRawBin(item);
   return item;
 }
