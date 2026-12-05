@@ -29,7 +29,7 @@ https://github.com/markeljan/anonl-chat
 <TODO human: YouTube / Loom / X link, set to "anyone with the link">
 ```
 
-The script is in [DEMO_VIDEO.md](./DEMO_VIDEO.md).
+The finished silent walkthrough runs 2:41 and includes burned-in captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
 
 ## 3. Project name and one-line pitch *(text, required)*
 
@@ -122,7 +122,7 @@ From the listing description at the API URL above.
 | Public repo | ✅ `gh repo view markeljan/anonl-chat` → `PUBLIC` |
 | README: setup + `.env.example` with no real keys | ✅ `.env.example` is placeholders only. README has a Local setup section. |
 | README: "How Coingecko API is used" / "How Solana is used" | ✅ Both sections are present. |
-| README: 2–4 screenshots | ✅ Four, in `public/screenshots/`. |
+| README: 2–4 screenshots | ✅ Two embedded stills. The [screenshot gallery](../../README.md#screenshot-gallery) links all 13 desktop and mobile captures. |
 | CoinGecko attribution where data is shown | ✅ "Data by CoinGecko API" appears 4× in the homepage HTML, and the cards use `CardChrome`. |
 | No leaked keys | ✅ Keys are server-only and redacted from errors (`redactErrorMessage`). |
 | No fabricated results | ✅ Sample data is labelled. The `/recap` card shows an **Illustrative sample** badge with no signature or explorer link. Fallback charts say "Saved sample, not live". `$ANONL` shows "no liquidity pool yet" instead of a price or quote. See `src/lib/ai/sample-labels.ts` and `src/lib/solana/anonl-token.ts`. |

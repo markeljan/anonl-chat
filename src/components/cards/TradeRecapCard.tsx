@@ -61,7 +61,7 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-3 py-2.5">
         <div>
           <p className="text-[11px] uppercase tracking-wider text-slate-400">
-            Swapped
+            {illustrative ? "Example swap" : "Swapped"}
           </p>
           <p className="font-mono text-sm font-semibold text-slate-100">
             {props.inAmountUi}{" "}
@@ -73,7 +73,7 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
         </div>
         <div className="text-right">
           <p className="text-[11px] uppercase tracking-wider text-slate-400">
-            Total Fee Paid
+            {illustrative ? "Example fee" : "Total Fee Paid"}
           </p>
           <p className="font-mono text-sm font-bold tabular-nums text-white">
             {formatUsd(props.feePaidUsd)}
@@ -84,7 +84,7 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
       <div className="mt-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
           <ReceiptText className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-          <span>Fee Distribution Receipt</span>
+          <span>{illustrative ? "Example fee distribution" : "Fee Distribution Receipt"}</span>
         </div>
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="rounded-md border border-slate-800 bg-slate-900/60 px-2.5 py-2">

@@ -190,6 +190,26 @@ describe("session key masking", () => {
 });
 
 describe("runDemoAgent against mocked fetch", () => {
+  test("read-only CLI discovers MCP and reports the RWA snapshot without registering or writing", async () => {
+    const { fetch, calls } = mockFetch();
+    const options = parseDemoArgs(["--", "--read-only", "--base", "http://localhost:4392"]);
+    const result = await runDemoAgent({ ...options, fetch });
+    expect(result.ok).toBe(true);
+    expect(calls.map(call => [call.method, new URL(call.url).pathname, call.body])).toEqual([
+      ["GET", "/llms.txt", null],
+      ["GET", "/skill.md", null],
+      ["GET", "/api/mcp", null],
+      ["POST", "/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }],
+      ["GET", "/api/rwa/circle-internet-group", null],
+    ]);
+    expect(result.handle).toBeUndefined();
+    expect(result.binId).toBeUndefined();
+    const output = formatTranscript(result);
+    expect(output).toContain("read-only");
+    expect(output).toContain("11 issuers · saved_sample");
+    expect(output).toContain("Data by CoinGecko API");
+  });
+
   test("walks llms → skill → register → MCP loop → RWA note → bin → blink → 402", async () => {
     const { fetch, calls } = mockFetch();
     const result = await runDemoAgent({
