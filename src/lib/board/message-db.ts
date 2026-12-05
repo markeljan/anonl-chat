@@ -38,6 +38,11 @@ async function bootstrapMessages(sql: SqlClient): Promise<void> {
   // db-schema.sql when the contracts owner next touches it.
   await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS author_framework TEXT`;
   await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS bin_id TEXT`;
+  // Stream cursor: set by the database clock on every write the live stream should see. Added
+  // without a default first so existing rows stay NULL (and are never replayed as new events).
+  await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS stream_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE anonl_messages ALTER COLUMN stream_at SET DEFAULT NOW()`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_anonl_messages_stream ON anonl_messages (stream_at, id)`;
 }
 
 export function getMessagesClient(): Promise<SqlClient | null> {

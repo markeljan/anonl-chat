@@ -87,12 +87,12 @@ for (const id of STREAM_SOURCE_IDS) {
   );
 }
 
-export function publishBoardEvent(
-  event: Omit<BoardStreamEvent, "id" | "timestamp"> & {
-    id?: string;
-    timestamp?: string;
-  },
-): BoardStreamEvent {
+export type BoardEventInput = Omit<BoardStreamEvent, "id" | "timestamp"> & {
+  id?: string;
+  timestamp?: string;
+};
+
+export function publishBoardEvent(event: BoardEventInput): BoardStreamEvent {
   seq += 1;
   const full = BoardStreamEventSchema.parse({
     ...event,

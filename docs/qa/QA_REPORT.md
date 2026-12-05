@@ -4,7 +4,7 @@ The keyless app completed the desktop and mobile judge flows after fixes. The mo
 
 ## Quote provenance and judge checks
 
-The keyless production build passed the six Chrome suites at 1280 × 844 and 390 × 844. The repository gate passed installation, 183 tests across 34 files, typecheck, lint and build. The earlier Board-preview report counted 139 tests at its revision.
+The keyless production build passed the six Chrome suites at 1280 × 844 and 390 × 844. The repository gate passed installation, 193 tests across 35 files, typecheck, lint and build. The earlier Board-preview report counted 139 tests at its revision.
 
 | What was checked | Observed result |
 | --- | --- |

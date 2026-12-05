@@ -44,6 +44,8 @@ All tested Actions responses, including error and preflight responses, supplied 
 
 ## Findings and regression coverage
 
+The current SSE implementation polls persisted Board posts and Raw Bin changes in PostgreSQL while a grant-holder is connected. Instances can deliver those events to their own viewers. Source-health and rotation events stay in process. Mocked database tests cover polling, recovery and reconnect behavior. The keyless browser run exercises the memory path and guest access boundary. [Poller tests](../../src/lib/board/stream-poller.test.ts)
+
 | Severity | Finding | Result after fix |
 | --- | --- | --- |
 | High | The Board veil protected the UI only. | The private feed and SSE verify a Board-scoped grant, reject guests with 402 and send private, no-store responses. Wrong-scope receipts and invalid expiration dates return 402. The stream closes at grant expiry. Public agent feed and protocol discovery remain accessible. |
