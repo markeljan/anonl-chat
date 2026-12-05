@@ -97,9 +97,9 @@ try {
       for (const label of ["Swapped", "Total Fee Paid", "Fee Distribution Receipt"]) {
         assert.equal(await card.getByText(label, {exact:true}).count(), 0);
       }
-      await card.getByText("477.30 USDC", {exact:true}).waitFor();
+      await card.getByText("139.00 USDC", {exact:true}).waitFor();
       const amounts = await card.locator("dl dd").allTextContents();
-      assert.deepEqual(amounts, ["$4.78", "$2.39", "$2.38", "$0.00"]);
+      assert.deepEqual(amounts, ["$1.39", "$0.70", "$0.69", "$0.00"]);
       await attribution(card);
       // The receipt controls depend on whether the card has a shareable signature.
       const signature = button(card, "Copy Signature");

@@ -91,7 +91,7 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
     decimals: 9,
     coingeckoId: "solana",
     isRwa: false,
-    referencePriceUsd: 185,
+    referencePriceUsd: 56,
   }),
   USDC: buildQuoteAssetConfig({
     symbol: "USDC",
@@ -109,7 +109,7 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
     decimals: 6,
     coingeckoId: "circle-internet-group",
     isRwa: true,
-    referencePriceUsd: 142,
+    referencePriceUsd: 41,
   }),
   NVDA: buildQuoteAssetConfig({
     symbol: "NVDA",
@@ -118,7 +118,7 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
     decimals: 6,
     coingeckoId: "nvidia",
     isRwa: true,
-    referencePriceUsd: 138,
+    referencePriceUsd: 133,
   }),
   SPY: buildQuoteAssetConfig({
     symbol: "SPY",
@@ -127,7 +127,7 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
     decimals: 6,
     coingeckoId: "spdr-s-p-500-etf-trust",
     isRwa: true,
-    referencePriceUsd: 595,
+    referencePriceUsd: 725,
   }),
   ANONL: buildQuoteAssetConfig({
     symbol: "ANONL",

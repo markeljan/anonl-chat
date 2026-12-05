@@ -50,77 +50,77 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
     name: "Solana",
     symbol: "SOL",
     price: SOL_SAMPLE_USD,
-    change24h: 6.84,
+    change24h: -14.13,
     solanaMint: WRAPPED_SOL_MINT,
   },
   bitcoin: {
     name: "Bitcoin",
     symbol: "BTC",
-    price: 98420.5,
-    change24h: 2.15,
+    price: 43295,
+    change24h: -14.55,
   },
   ethereum: {
     name: "Ethereum",
     symbol: "ETH",
-    price: 3640.12,
-    change24h: 1.94,
+    price: 1312.36,
+    change24h: -15.56,
   },
   bonk: {
     name: "Bonk",
     symbol: "BONK",
-    price: 0.0000384,
-    change24h: 11.4,
+    price: 0.00000171,
+    change24h: -14.02,
     solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
   },
   "jupiter-exchange-solana": {
     name: "Jupiter",
     symbol: "JUP",
-    price: 1.18,
-    change24h: 5.32,
+    price: 0.182719,
+    change24h: -17.36,
     solanaMint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
   },
   dogwifcoin: {
     name: "dogwifhat",
     symbol: "WIF",
-    price: 2.86,
-    change24h: -3.12,
+    price: 0.11209,
+    change24h: -17.92,
     solanaMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
   },
   "circle-internet-group": {
     name: "Circle Internet Group",
     symbol: "CRCL",
-    price: 86.4,
-    change24h: 3.85,
+    price: 41.03,
+    change24h: -9.07,
   },
   nvidia: {
     name: "NVIDIA",
     symbol: "NVDA",
-    price: 138.9,
-    change24h: 2.41,
+    price: 132.75,
+    change24h: -4.07,
   },
   tesla: {
     name: "Tesla",
     symbol: "TSLA",
-    price: 356.2,
-    change24h: -1.18,
+    price: 406.17,
+    change24h: -1.44,
   },
   "spdr-s-p-500-etf-trust": {
     name: "SPDR S&P 500 ETF",
     symbol: "SPY",
-    price: 604.15,
-    change24h: 0.72,
+    price: 725.03,
+    change24h: -0.90,
   },
   "invesco-qqq-etf": {
     name: "Invesco QQQ Trust",
     symbol: "QQQ",
-    price: 518.4,
-    change24h: 1.15,
+    price: 649.74,
+    change24h: -1.32,
   },
   gold: {
     name: "Gold",
     symbol: "XAU",
-    price: 2648.3,
-    change24h: 0.44,
+    price: 3750.14,
+    change24h: 0.04,
   },
 };
 
@@ -766,23 +766,28 @@ export async function fetchTradeRecapProps(params: {
 }): Promise<TradeRecapCardProps> {
   const pair = params.pair || "SOL/USDC";
   const inAmountUi = params.inAmountUi || "2.50 SOL";
-  const feePaidUsd = 9.55;
+  const feePaidUsd = 2.78;
   const hasRef = Boolean(params.referralCode && params.referralCode.trim().length >= 3);
-  const referrerEarnedUsd = hasRef ? Number((feePaidUsd * 0.25).toFixed(2)) : 0;
-  const remaining = feePaidUsd - referrerEarnedUsd;
-  const protocolEarnedUsd = Number((remaining * 0.5).toFixed(2));
-  const creatorEarnedUsd = Number((remaining * 0.25).toFixed(2));
-  const alphaContributorsEarnedUsd = Number(
-    (feePaidUsd - referrerEarnedUsd - protocolEarnedUsd - creatorEarnedUsd).toFixed(2),
-  );
+  // Integer cents so 2.78 × 0.25 rounds to $0.70, matching the room seed and Blink 0.5% slice.
+  const feeCents = Math.round(feePaidUsd * 100);
+  const referrerCents = hasRef ? Math.round(feeCents * 0.25) : 0;
+  const remainingCents = feeCents - referrerCents;
+  const protocolCents = Math.round(remainingCents * 0.5);
+  const creatorCents = Math.round(remainingCents * 0.25);
+  const alphaCents = remainingCents - protocolCents - creatorCents;
+  const referrerEarnedUsd = referrerCents / 100;
+  const protocolEarnedUsd = protocolCents / 100;
+  const creatorEarnedUsd = creatorCents / 100;
+  const alphaContributorsEarnedUsd = alphaCents / 100;
   // Fixed illustrative example, not an executed trade. The sentinel signature makes
   // TradeRecapCard show an "Illustrative sample" badge and drop the explorer link.
+  // 2.50 SOL × SOL_SAMPLE_USD (55.6) = 139.00 USDC; 2% fee split matches the Blink sample.
   return {
     txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
     traderHandle: params.traderHandle || "anon#4C19",
     pair,
     inAmountUi,
-    outAmountUi: "477.30 USDC",
+    outAmountUi: "139.00 USDC",
     realizedPnlUsd: 64.25,
     feePaidUsd,
     protocolEarnedUsd,

@@ -50,12 +50,12 @@ test("saved-sample mint copy omits live unless attribution is live", () => {
 
 test("SAMPLE_RWA_CARDS matches the CoinGecko saved-sample issuer counts", () => {
   const expected = [
-    ["circle-internet-group", 3, 1],
-    ["nvidia", 2, 1],
-    ["tesla", 2, 1],
-    ["spdr-s-p-500-etf-trust", 2, 1],
-    ["invesco-qqq-etf", 2, 1],
-    ["gold", 2, 0],
+    ["circle-internet-group", 11, 4],
+    ["nvidia", 13, 4],
+    ["tesla", 12, 4],
+    ["spdr-s-p-500-etf-trust", 9, 3],
+    ["invesco-qqq-etf", 9, 3],
+    ["gold", 15, 6],
   ] as const;
   for (const [assetId, issuers, solana] of expected) {
     const card = SAMPLE_RWA_CARDS[assetId];
@@ -74,8 +74,8 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
     assetClass: "stock",
     issuerCount: 3,
     totalMarketCapUsd: 78_500_000,
-    priceUsd: 142.85,
-    change24hPct: 6.41,
+    priceUsd: 41.03,
+    change24hPct: -9.07,
     nyseSplit: null,
     solTokens: [
       {
@@ -85,7 +85,7 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
         chains: ["solana", "ethereum"],
         solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
         marketCapUsd: 42_855_000,
-        priceUsd: 142.85,
+        priceUsd: 41.03,
         dupSymbol: false,
       },
     ],
@@ -100,7 +100,7 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
         chains: ["solana", "ethereum"],
         solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
         marketCapUsd: 42_855_000,
-        priceUsd: 142.85,
+        priceUsd: 41.03,
         dupSymbol: false,
       },
       {
@@ -110,7 +110,7 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
         chains: ["ethereum"],
         solanaMint: null,
         marketCapUsd: 29_445_000,
-        priceUsd: 142.78,
+        priceUsd: 41.00,
         dupSymbol: false,
       },
       {
@@ -120,7 +120,7 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
         chains: ["arbitrum"],
         solanaMint: null,
         marketCapUsd: 6_200_000,
-        priceUsd: 142.9,
+        priceUsd: 41.14,
         dupSymbol: true,
       },
     ],
@@ -138,11 +138,11 @@ test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
   expect(card.topIssuers.map((row) => row.hasSolanaMint)).toEqual([true, false, false]);
 });
 
-test("saved-sample CRCL card copy matches /rwa CRCL (1 of 3) and omits live", () => {
+test("saved-sample CRCL card copy matches /rwa CRCL (4 of 11) and omits live", () => {
   const html = renderToStaticMarkup(
     createElement(RwaBreakdownCard, SAMPLE_RWA_CARDS["circle-internet-group"]),
   );
-  expect(html).toContain("3 issuers · 1 with a Solana mint");
+  expect(html).toContain("11 issuers · 4 with a Solana mint");
   expect(html).not.toContain("live on Solana");
   expect(html).toMatch(/saved sample/i);
   expect(html).toContain("last 30 days, cumulative");
@@ -163,15 +163,15 @@ test("live CRCL attribution still says live on Solana", () => {
       attribution: "Data by CoinGecko API",
     }),
   );
-  expect(html).toContain("3 issuers · 1 live on Solana");
+  expect(html).toContain("11 issuers · 4 live on Solana");
 });
 
 test("RWA desk summary names saved sample when attribution is not live", () => {
   const sample = rwaBreakdownSummary(SAMPLE_RWA_CARDS.tesla);
   expect(sample.startsWith("Saved sample, not live data.")).toBe(true);
   expect(sample).toContain("Tesla (TSLA)");
-  expect(sample).toContain("$356.20");
-  expect(sample).toContain("1 with a Solana mint");
+  expect(sample).toContain("$406.17");
+  expect(sample).toContain("4 with a Solana mint");
   expect(sample).not.toContain("live on Solana");
 
   const live = rwaBreakdownSummary({
@@ -179,6 +179,6 @@ test("RWA desk summary names saved sample when attribution is not live", () => {
     attribution: "Data by CoinGecko API",
   });
   expect(live.startsWith("Loaded tokenized RWA telemetry")).toBe(true);
-  expect(live).toContain("1 live on Solana");
+  expect(live).toContain("4 live on Solana");
   expect(live).not.toContain("Saved sample");
 });
