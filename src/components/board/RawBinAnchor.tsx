@@ -110,15 +110,19 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
   return (
     <div className="mt-2 space-y-1 text-xs" aria-live="polite">
       {signature ? (
-        <a className="text-emerald-300 underline" href={`https://explorer.solana.com/tx/${encodeURIComponent(signature)}`} target="_blank" rel="noopener noreferrer">
-          Anchored on Solana · View transaction ↗
-        </a>
+        <>
+          <a className="text-emerald-300 underline" href={`https://explorer.solana.com/tx/${encodeURIComponent(signature)}`} target="_blank" rel="noopener noreferrer">
+            Content commitment anchored on Solana · View transaction ↗
+          </a>
+          <p className="text-zinc-400">The receipt identifies the memo publisher. The drop may have a different author.</p>
+        </>
       ) : (
         <>
           {stored && <span className="text-zinc-400">Not anchored</span>}
           {reviewPlan && (
             <div className="space-y-1 rounded border border-zinc-700 p-2 text-zinc-300">
               <p>Public Solana mainnet memo</p>
+              <p>Your wallet publishes this hash or CID. The drop may have a different author.</p>
               <code className="block break-all">{reviewPlan.memo}</code>
               <p className="break-all">Network fee paid by {reviewPlan.payer}</p>
             </div>

@@ -3,12 +3,14 @@ import { isAddress, isSignature } from "@solana/kit";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { getRawBinDurable, recordVerifiedBinAnchor } from "@/lib/bin/store";
 import { binAnchorEligible, binAnchorProof } from "@/lib/bin/vault";
+import { rateLimited } from "@/lib/http/rate-limit";
 import { readJsonObject } from "@/lib/http/read-json-object";
 import { buildMemoAnchorTransaction, memoAnchorText, verifyMemoAnchor } from "@/lib/solana/memo-anchor";
 
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
+const anchorLimit = { name: "bin-anchor", limit: 30, windowMs: 60_000 };
 
 function failure(status: number, error: string, message: string) {
   return Response.json({ error, message }, { status });
@@ -31,26 +33,29 @@ export async function GET(_request: Request, ctx: Context) {
 }
 
 export async function POST(request: Request, ctx: Context) {
+  const limited = rateLimited(request, anchorLimit);
+  if (limited) return limited;
+  const body = await readJsonObject(request, 1024);
+  if (!body) return failure(400, "invalid_json", "Send a JSON object of at most 1 KiB.");
   const { id } = await ctx.params;
   const { item, storageBackend } = await getRawBinDurable(id);
   if (!item) return missingDrop();
   if (id === SAMPLE_BIN_CARD.submissionId) {
     return failure(422, "sample_drop", "Submit a drop of your own to anchor it.");
   }
-  const body = await readJsonObject(request);
-  if (!body) return failure(400, "invalid_json", "Send a JSON object.");
   const { publicKey, signature } = body;
   if (publicKey !== undefined && (typeof publicKey !== "string" || !isAddress(publicKey))) {
     return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
   }
   if (publicKey && item.authorWallet && publicKey !== item.authorWallet) {
-    return failure(403, "author_wallet_mismatch", "Use the wallet attached to this drop.");
+    return failure(403, "fee_payer_mismatch", "Use the fee-payer wallet designated for this drop.");
   }
   if (signature !== undefined && (typeof signature !== "string" || !isSignature(signature))) {
     return failure(400, "invalid_signature", "Provide a valid Solana transaction signature.");
   }
-  const proof = binAnchorProof(item);
-  if (!proof) return failure(422, "invalid_anchor_commitment", "This drop has no valid content hash or Arweave ID.");
+  const commitment = binAnchorProof(item);
+  if (!commitment) return failure(422, "invalid_anchor_commitment", "This drop has no valid content hash or Arweave ID.");
+  const proof = { ...commitment, dropId: item.id };
   const memo = memoAnchorText(proof);
   function anchored(stored: string) {
     if (signature !== undefined && stored !== signature) {

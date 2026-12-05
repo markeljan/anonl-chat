@@ -13,7 +13,6 @@ import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
 import RawBinAnchor from "./RawBinAnchor";
-import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import type { CardCallbacks } from "@/components/cards/CardRenderer";
 import type {
   BinContentType,
@@ -54,7 +53,6 @@ const RAILS: { id: PaymentRail; label: string }[] = [
 ];
 
 export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<CardCallbacks, "onUnlockBin"> & { preview?: boolean }) {
-  const wallet = useAnonWallet();
   const [items, setItems] = useState<PublicBinItem[]>([]);
   const [title, setTitle] = useState("");
   const [payload, setPayload] = useState("");
@@ -92,9 +90,6 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
       const body: Record<string, unknown> = {
         title: title || `${contentType} drop`,
         contentType,
-        authorAnonId: "anon-ui",
-        authorHandle: "anon#UI01",
-        authorWallet: wallet.address ?? undefined,
       };
       if (contentType === "arweave_cid") body.arweaveCid = payload.trim();
       else body.payload = payload;

@@ -8,12 +8,21 @@ const { POST: submit } = await import("@/app/api/bin/submit/route");
 const { POST: anchor } = await import("@/app/api/bin/[id]/anchor/route");
 const { GET: list } = await import("@/app/api/bin/list/route");
 
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+const { submitRawBinDurable } = await import("./store");
+
 const origin = "http://localhost:3000";
 const payer = getBase58Decoder().decode(Buffer.from("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "hex"));
 const signature = getBase58Decoder().decode(Buffer.alloc(64, 7));
 const memoProgram = "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH";
 const payload = "unpublished Raw Bin route test content";
-const hashMemo = JSON.stringify({ app: "anonl", sha256: createHash("sha256").update(payload).digest("hex") });
+function digest(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function hashMemo(id: string) {
+  return JSON.stringify({ app: "anonl", dropHash: digest(id), sha256: digest(payload) });
+}
 const realFetch = globalThis.fetch;
 const databaseUrl = process.env.DATABASE_URL;
 const calls: string[] = [];
@@ -22,6 +31,7 @@ let receipt: unknown;
 let offline = false;
 
 beforeEach(() => {
+  resetRateLimitsForTests();
   delete process.env.DATABASE_URL;
   receipt = null;
   lookup = undefined;
@@ -45,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetRateLimitsForTests();
   globalThis.fetch = realFetch;
   if (databaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = databaseUrl;
@@ -74,7 +85,7 @@ async function recorded(id: string) {
   return item.anchorSignature;
 }
 
-function transaction(memo = hashMemo, programId = memoProgram, feePayer = payer) {
+function transaction(memo: string, programId = memoProgram, feePayer = payer) {
   return {
     meta: { err: null },
     transaction: {
@@ -99,7 +110,7 @@ test("unsigned wire transaction contains just the submitter's hash memo", async 
   const response = await requestAnchor(id, { publicKey: payer, memo: "caller supplied text", cid: payload });
   expect(response.status).toBe(200);
   const plan = await response.json();
-  expect(plan).toMatchObject({ status: "unsigned_plan", memo: hashMemo });
+  expect(plan).toMatchObject({ status: "unsigned_plan", memo: hashMemo(id) });
   const tx = getTransactionDecoder().decode(Buffer.from(plan.transaction, "base64"));
   expect(tx.signatures).toEqual({ [payer]: null });
   const message = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
@@ -108,7 +119,7 @@ test("unsigned wire transaction contains just the submitter's hash memo", async 
   expect(message.instructions).toHaveLength(1);
   const [instruction] = message.instructions;
   expect(String(message.staticAccounts[instruction.programAddressIndex])).toBe(memoProgram);
-  expect(Buffer.from(instruction.data ?? []).toString("utf8")).toBe(hashMemo);
+  expect(Buffer.from(instruction.data ?? []).toString("utf8")).toBe(hashMemo(id));
   expect(await recorded(id)).toBeUndefined();
 });
 
@@ -116,7 +127,7 @@ test("canonical Arweave transaction ID is the only drop data in its memo", async
   const cid = Buffer.alloc(32, 123).toString("base64url");
   const id = await drop({ arweaveCid: cid });
   const response = await requestAnchor(id, { publicKey: payer });
-  expect((await response.json()).memo).toBe(JSON.stringify({ app: "anonl", cid }));
+  expect((await response.json()).memo).toBe(JSON.stringify({ app: "anonl", dropHash: digest(id), cid }));
 
   const malformed = await drop({ arweaveCid: "arbitrary-private-text" });
   expect((await requestAnchor(malformed, { publicKey: payer })).ok).toBe(false);
@@ -124,7 +135,7 @@ test("canonical Arweave transaction ID is the only drop data in its memo", async
 
 test("a successful finalized transaction with the expected payer and memo records the signature", async () => {
   const id = await drop();
-  receipt = transaction();
+  receipt = transaction(hashMemo(id));
   const response = await requestAnchor(id, { signature });
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ status: "anchored", signature });
@@ -136,14 +147,14 @@ test("a successful finalized transaction with the expected payer and memo record
 
 test("verifies exact memo bytes when the RPC cannot parse the program", async () => {
   const id = await drop();
-  const raw = transaction();
+  const raw = transaction(hashMemo(id));
   receipt = {
     ...raw,
     transaction: {
       ...raw.transaction,
       message: {
         ...raw.transaction.message,
-        instructions: [{ programId: memoProgram, data: getBase58Decoder().decode(Buffer.from(hashMemo)), accounts: [payer] }],
+        instructions: [{ programId: memoProgram, data: getBase58Decoder().decode(Buffer.from(hashMemo(id))), accounts: [payer] }],
       },
     },
   };
@@ -151,19 +162,61 @@ test("verifies exact memo bytes when the RPC cannot parse the program", async ()
   expect(await recorded(id)).toBe(signature);
 });
 
-test.each([
-  ["wrong transaction signature", { ...transaction(), transaction: { ...transaction().transaction, signatures: [getBase58Decoder().decode(Buffer.alloc(64, 8))] } }],
-  ["unfinalized or unknown transaction", null],
-  ["failed transaction", { ...transaction(), meta: { err: { InstructionError: [0, "InvalidArgument"] } } }],
-  ["missing execution metadata", { ...transaction(), meta: null }],
-  ["different content", transaction(hashMemo + "x")],
-  ["different program", transaction(hashMemo, payer)],
-  ["different payer", transaction(hashMemo, memoProgram, "11111111111111111111111111111111")],
-])("rejects %s and leaves the drop unanchored", async (_, value) => {
+test("receipts cannot be reused across identical-content drops", async () => {
+  const first = await drop();
+  const second = await drop();
+  receipt = transaction(hashMemo(first));
+  expect((await requestAnchor(first, { signature })).status).toBe(200);
+  expect((await requestAnchor(second, { signature })).status).toBe(422);
+  expect(await recorded(second)).toBeUndefined();
+});
+
+test("a stored designated payer must have signed even when the receipt omits publicKey", async () => {
+  const { item } = await submitRawBinDurable({
+    authorAnonId: "author", authorHandle: "anon#A", title: "Designated payer", authorWallet: payer, payload,
+  });
+  const otherPayer = "11111111111111111111111111111111";
+  expect((await requestAnchor(item.id, { publicKey: otherPayer })).status).toBe(403);
+  receipt = transaction(hashMemo(item.id), memoProgram, otherPayer);
+  expect((await requestAnchor(item.id, { signature })).status).toBe(422);
+  expect(await recorded(item.id)).toBeUndefined();
+});
+
+const invalidReceipts: Array<[string, (memo: string) => unknown]> = [
+  ["wrong transaction signature", memo => {
+    const valid = transaction(memo);
+    return { ...valid, transaction: { ...valid.transaction, signatures: [getBase58Decoder().decode(Buffer.alloc(64, 8))] } };
+  }],
+  ["failed transaction", memo => ({ ...transaction(memo), meta: { err: { InstructionError: [0, "InvalidArgument"] } } })],
+  ["missing execution metadata", memo => ({ ...transaction(memo), meta: null })],
+  ["different content", memo => transaction(memo + "x")],
+  ["different program", memo => transaction(memo, payer)],
+];
+
+test.each(invalidReceipts)("rejects %s and leaves the drop unanchored", async (_, makeReceipt) => {
   const id = await drop();
-  receipt = value;
-  expect((await requestAnchor(id, { signature })).status).toBe(value === null ? 409 : 422);
+  receipt = makeReceipt(hashMemo(id));
+  expect((await requestAnchor(id, { signature })).status).toBe(422);
   expect(await recorded(id)).toBeUndefined();
+});
+
+test("an unknown or unfinalized transaction leaves the drop unanchored", async () => {
+  const id = await drop();
+  receipt = null;
+  expect((await requestAnchor(id, { signature })).status).toBe(409);
+  expect(await recorded(id)).toBeUndefined();
+});
+
+test("anchor POST caps the streamed body and limits requests across drop IDs", async () => {
+  const id = await drop();
+  expect((await requestAnchor(id, { publicKey: payer, padding: "x".repeat(1024) })).status).toBe(400);
+  for (let i = 1; i < 30; i++) {
+    expect((await requestAnchor("missing-" + i, { publicKey: payer })).status).toBe(404);
+  }
+  const limited = await requestAnchor(id, { publicKey: payer });
+  expect(limited.status).toBe(429);
+  expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+  expect(calls).toHaveLength(0);
 });
 
 test("RPC outage leaves a retryable error and no recorded signature", async () => {

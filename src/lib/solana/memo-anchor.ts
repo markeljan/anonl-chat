@@ -1,9 +1,9 @@
-import { createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { address, createNoopSigner, getBase58Decoder, getBase58Encoder, type Signature } from "@solana/kit";
 import { getAddMemoInstruction, MEMO_PROGRAM_ADDRESS } from "@solana-program/memo";
 import { buildUnsignedTransaction, mainnetRpc } from "./tx-bridge";
 
-type AnchorProof = { cid?: string; contentHash?: string };
+type AnchorProof = { dropId: string; cid?: string; contentHash?: string };
 
 export function memoAnchorText(proof: AnchorProof) {
   if ((!proof.cid && !proof.contentHash) ||
@@ -11,7 +11,9 @@ export function memoAnchorText(proof: AnchorProof) {
       (proof.cid !== undefined && !/^[A-Za-z0-9_-]{1,120}$/.test(proof.cid))) {
     throw new RangeError("Invalid content hash or CID");
   }
-  return JSON.stringify({ app: "anonl", cid: proof.cid, sha256: proof.contentHash?.toLowerCase() });
+  // Equal content can belong to separate drops. Bind the receipt to this stored drop as well.
+  const dropHash = createHash("sha256").update(proof.dropId, "utf8").digest("hex");
+  return JSON.stringify({ app: "anonl", dropHash, cid: proof.cid, sha256: proof.contentHash?.toLowerCase() });
 }
 
 export function buildMemoAnchorTransaction(wallet: string, proof: AnchorProof) {

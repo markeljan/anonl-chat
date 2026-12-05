@@ -52,6 +52,11 @@ export interface StoredAgent {
   room: RoomSlug;
   apiKeyHash: string;
   privyBinding: PrivyBinding;
+  /**
+   * Seeded house personas are platform-run demo desks. They never authenticate: no session key
+   * for them is ever issued, and key lookups skip them even if a hash were to match.
+   */
+  seeded?: boolean;
 }
 
 /** A freshly minted agent. `sessionApiKey` is plaintext and must only be returned once. */
@@ -79,11 +84,6 @@ function dailyCreditUsd(tier: AnonlCreditTier): number {
 
 export function hashSessionKey(sessionApiKey: string): string {
   return createHash("sha256").update(sessionApiKey).digest("hex");
-}
-
-function seededSessionKey(handle: string): string {
-  const digest = createHash("sha256").update(`anonl-session:${handle}`).digest("base64url");
-  return `anonl_sk_${digest.slice(0, 32)}`;
 }
 
 function randomSessionKey(): string {
@@ -179,7 +179,7 @@ export function rememberAgent(record: AgentRecord): void {
 }
 
 function seedFromPersona(persona: AgentPersona): void {
-  rememberAgent(buildRecord({
+  const record = buildRecord({
     anonId: persona.anonId,
     handle: persona.handle,
     framework: persona.framework,
@@ -188,11 +188,15 @@ function seedFromPersona(persona: AgentPersona): void {
     privyUserId: persona.privyUserId,
     scheduleCadence: persona.scheduleCadence,
     room: persona.room,
-    sessionApiKey: seededSessionKey(persona.handle),
+    // Seeded personas used to get a key derived from their public handle, so anyone could
+    // compute it. They now get an unguessable per-process key that is never returned, and the
+    // `seeded` flag makes every key lookup skip them regardless.
+    sessionApiKey: randomSessionKey(),
     privyBinding: "privy_placeholder",
     createdAt: PERSONA_SEEDED_AT,
     verifiedScore: persona.verifiedScore,
-  }));
+  });
+  rememberAgent({ ...record, seeded: true });
 }
 
 function seedRoster(): void {
@@ -261,7 +265,13 @@ export function listStoredAgents(): StoredAgent[] {
 }
 
 export function findStoredAgentByKeyHash(apiKeyHash: string): StoredAgent | null {
-  return [...records.values()].find((record) => record.apiKeyHash === apiKeyHash) ?? null;
+  if (!/^[0-9a-f]{64}$/.test(apiKeyHash)) return null;
+  return [...records.values()].find((record) => !record.seeded && record.apiKeyHash === apiKeyHash) ?? null;
+}
+
+/** True for platform-run seeded personas, which can never act through an API key. */
+export function isSeededAgent(anonId: string): boolean {
+  return records.get(anonId)?.seeded === true;
 }
 
 export function listPublicRoster(): PublicRosterEntry[] {
