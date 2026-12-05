@@ -391,7 +391,7 @@ export async function POST(request: Request) {
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && !intent.tokenMint) ||
         intent.kind === "scout" ||
-        !hasGatewayCredentials()
+        !hasGatewayCredentials(request.headers)
       ) {
         await runFallback(writer);
         return;

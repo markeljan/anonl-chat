@@ -34,12 +34,7 @@ import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
-export function hasGatewayCredentials(): boolean {
-  return Boolean(
-    process.env.AI_GATEWAY_API_KEY?.trim() ||
-      process.env.VERCEL_OIDC_TOKEN?.trim(),
-  );
-}
+export { hasGatewayCredentials } from "./gateway-credentials";
 
 export function buildAnOnLInstructions(params: {
   room?: string;
