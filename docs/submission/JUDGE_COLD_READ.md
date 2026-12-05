@@ -21,7 +21,7 @@ A pass through the repository as a judge with ten minutes and no keys would make
 
 **Time to first working screen: 19 seconds** from the start of `git clone` to an HTTP 200 on `/` (Bun's package cache was warm; a cold `bun install` adds the download time). The first dev compile of `/` took 3.2 s. `bun run build` took 12 s wall-clock.
 
-**Results that matched the docs.**
+**Results that matched the docs (at `e4b93d9`).**
 - **Quickstart curls.** Action headers `2.2.1` / mainnet / CORS, Circle `3 issuers, 1 on Solana, saved_sample` with the NYSE split, eight MCP tools, and unpaid Board 402.
 - **Scan and dossier.** The scan MCP printed three `Not checked` rows. The dossier MCP printed `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`.
 - **JUDGING.md checks.** All 24 printed what the guide says:
@@ -39,6 +39,30 @@ A pass through the repository as a judge with ten minutes and no keys would make
   - Scout: default interval of 15 minutes (`DEFAULT_SCOUT_INTERVAL_MIN`).
   - Gallery: 13 captures.
 
+## Recheck on the merged tree (`8ed5825`)
+
+`main` moved to `572d033`, picking up #59 (refreshed saved samples) and #60 (keyless polish and the `/scan`, `/scout`, `/rwa` and `/board` deep links). The recheck merged it into this branch as `8ed5825` and repeated everything above that could change on a fresh clone of that commit, keyless, on port 3417:
+- the four README quickstart curls;
+- all 24 JUDGING.md local checks;
+- `agent:scout --once` and `demo:agent --read-only`;
+- the deep links;
+- `bun run build`, then `bun run smoke`;
+- `bun test`.
+
+| Check | At `e4b93d9` | At `8ed5825` |
+| --- | --- | --- |
+| Circle curl (README quickstart) | `Circle 3 issuers, 1 on Solana, saved_sample` | `Circle Internet Group 11 issuers, 4 on Solana, saved_sample`; the NYSE split is now -21.88% regular, -21.65% off-hours |
+| Circle curl (JUDGING local checks) | `3 issuers, 1 Solana tokens, 1 pools` | `11 issuers, 4 Solana tokens, 1 pools` |
+| `demo:agent --read-only` | `Circle RWA · 3 issuers · saved_sample` | `Circle RWA · 11 issuers · saved_sample` (AGENT_DEMO.md already says 11 after #59) |
+| Dossier note | WIF capture 11:09 UTC | WIF capture 17:22 UTC (README and JUDGING already updated by #59) |
+| Deep links | not present | `/scan`, `/scout` and `/rwa` answer 307 to `/?q=<command>` and put the command in the composer (it is not sent until **Send**). `/board` opens Board mode. Checked in headless Chrome on `127.0.0.1`. |
+| `bun test` | 621 run, 613 pass, 8 skip | 626 run, 618 pass, 8 skip |
+| Smoke | 19 ok | 19 ok |
+
+Everything else printed the same as before: the scan, dossier, Board, x402 and MCP outputs, and the scout lines.
+
+The README and JUDGING curls print the API's figures rather than hard-coding them, so no expected output there changed. Two dated notes that quoted the old keyless Circle sample now say the sample changed in #59 (JUDGING "Earlier hosted run", QA_REPORT "Judge instructions"). SOCIAL.md names the commit for its 618 count. The README "Where to look" lead and the JUDGING opening now name the `/scan` deep link.
+
 ## Findings
 
 | # | Step | What happened | Status |
@@ -49,7 +73,7 @@ A pass through the repository as a judge with ten minutes and no keys would make
 | 4 | README top image | The hero GIF shows Raw Bin and the Board, not the long-tail agent. The README never shows a live scan. | **Fixed.** Added a still of the live `/scan` card from the walkthrough (`public/screenshots/scan-live-film.png`, frame at 0:06, which carries the film's "Local build · live CoinGecko data" banner), captioned with its source and the keyless/production caveat. |
 | 5 | JUDGING.md "Start with the /scan pools chip" | Did not say the chip is absent on anonl.fun or that a keyless build shows three empty sample rows. | **Fixed (docs).** |
 | 6 | JUDGING.md scout expected output | Listed three lines joined by "then". The scout prints a `diff: 3 new · …` line in between. | **Fixed (docs).** |
-| 7 | SOCIAL.md test counts | Said 602 tests (on 302b3f3). `bun test` on `e4b93d9` gives 621 run, 613 pass, 8 skip. | **Fixed.** Updated to 613 on e4b93d9. The tweet length is unchanged. |
+| 7 | SOCIAL.md test counts | Said 602 tests (on 302b3f3). `bun test` on `e4b93d9` gives 621 run, 613 pass, 8 skip. | **Fixed.** Now 618 on `8ed5825` after the merge (see the recheck). The tweet length is unchanged. |
 | 8 | QA_REPORT.md test count | "193 tests across 35 files" had no revision, so it reads as current next to 613. | **Fixed.** Marked as the count at that sweep's revision, with the current count beside it. |
 | 9 | SUBMISSION.md evidence list | "two embedded screenshots" no longer described the README top. | **Fixed.** |
 | 10 | Production (anonl.fun) | Old build: no `/scan`, `/token`, `/scout`, `/api/chart` or guest Board, and five MCP tools. Every long-tail claim can be checked only locally or in the film. | **Open.** Needs a deploy (out of scope for this run). |

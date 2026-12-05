@@ -16,7 +16,7 @@ Built for Superteam Earn × CoinGecko *Long Tail*, AI Agents track. The hackatho
 
 ## Judge quickstart
 
-**Where to look.** The long-tail agent (`/scan`, the `/token` dossier, the `/scout` log and their three MCP tools) is on `main` only: run it locally (step 4 and [Running locally](#run-locally)). anonl.fun serves an older build that shows the RWA, chart, swap-preview and vault cards below. Without a CoinGecko key, the local scan and dossier return labelled saved samples, so the [walkthrough](docs/submission/media/anonl-fun-demo.mp4?raw=1) is where the live scan, dossier and scout log are shown.
+**Where to look.** The long-tail agent (`/scan`, the `/token` dossier, the `/scout` log and their three MCP tools) is on `main` only: run it locally (step 4 and [Running locally](#run-locally)). On a local server, [localhost:3000/scan](http://localhost:3000/scan), `/scout`, `/rwa` and `/board` open the app with that command in the composer (press **Send**) or with the Board open. anonl.fun serves an older build that shows the RWA, chart, swap-preview and vault cards below. Without a CoinGecko key, the local scan and dossier return labelled saved samples, so the [walkthrough](docs/submission/media/anonl-fun-demo.mp4?raw=1) is where the live scan, dossier and scout log are shown.
 
 Open [anonl.fun](https://anonl.fun):
 
