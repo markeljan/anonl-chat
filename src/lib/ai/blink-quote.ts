@@ -20,10 +20,11 @@ export function readBlinkOutput(
   const fromJupiter = marker === sourceLabels.jupiter || marker === sourceLabels.jupiterWithoutImpact;
   const changed = amount !== card.suggestedAmount;
   const match = /^([\d,.]+)\s+(\S+)$/.exec(original);
-  const units = match && match[2] === card.outputSymbol ? Number(match[1].replaceAll(",", "")) : NaN;
+  const unit = match?.[2];
+  const units = match ? Number(match[1].replaceAll(",", "")) : NaN;
   const scaled = (amount / card.suggestedAmount) * units;
   const valid = units >= 0 && Number.isFinite(scaled) && amount > 0 && card.suggestedAmount > 0;
-  const output = !valid ? "—" : changed ? scaled.toFixed(scaled >= 10 ? 2 : 4) + " " + card.outputSymbol : original;
+  const output = !valid ? "—" : changed ? scaled.toFixed(scaled >= 10 ? 2 : 4) + " " + (unit ?? card.outputSymbol) : original;
   const live = fromJupiter && !changed && valid;
   let label = "Indicative estimate · source unknown, not a quote";
   if (live) label = sourceLabels.jupiter;

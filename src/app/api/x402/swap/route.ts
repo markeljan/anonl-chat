@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { address } from "@solana/kit";
 import { z } from "zod";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { isCatalogSwapMint } from "@/lib/ai/swap-assets";
 import { blinkStore, confirmSwap, prepareSwap } from "@/lib/solana/blinks";
 import { getMintInfo, MAX_TOKEN_UNITS, uiToBaseUnits } from "@/lib/solana/jupiter";
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSwapWithoutLiquidity } from "@/lib/solana/anonl-token";
@@ -32,12 +33,17 @@ export async function POST(request: Request) {
     const card = input.cardId ? await blinkStore.get(input.cardId) : undefined;
     if (input.cardId && !card) return Response.json({ error: "Blink not found" }, { status: 404 });
     const account = address(input.account);
-    const inputMint = address(card?.inputMint ?? input.inputMint);
-    const outputMint = address(card?.outputMint ?? input.outputMint);
+    const rawInputMint = card?.inputMint ?? input.inputMint;
+    const rawOutputMint = card?.outputMint ?? input.outputMint;
     // Refuse before issuing a 402 so nobody is asked to pay for an $ANONL swap that cannot route.
-    if (isAnonlSwapWithoutLiquidity({ inputMint, outputMint })) {
+    if (isAnonlSwapWithoutLiquidity({ inputMint: rawInputMint, outputMint: rawOutputMint })) {
       return Response.json({ error: ANONL_NO_LIQUIDITY_MESSAGE, liquidity: "none" }, { status: 409 });
     }
+    if (!card && (!isCatalogSwapMint(rawInputMint) || !isCatalogSwapMint(rawOutputMint))) {
+      return Response.json({ error: "Swap mint must be resolved by the server" }, { status: 400 });
+    }
+    const inputMint = address(rawInputMint);
+    const outputMint = address(rawOutputMint);
     const mint = await getMintInfo(inputMint);
     const amountBaseUnits = input.amountBaseUnits ? BigInt(input.amountBaseUnits) : uiToBaseUnits(input.amount ?? "0", mint.decimals);
     if (inputMint === outputMint || amountBaseUnits < 1n || amountBaseUnits > MAX_TOKEN_UNITS) throw new RangeError("Invalid swap");

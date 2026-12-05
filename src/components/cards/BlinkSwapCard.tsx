@@ -2,7 +2,12 @@
 
 import React, { useId, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
-import { supportsSwapPair } from "@/lib/ai/swap-assets";
+import {
+  blinkDisplayedSymbol,
+  isExecutableSolanaMint,
+  isTrackedRwaTicker,
+  swapCardIsActionable,
+} from "@/lib/ai/swap-assets";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
@@ -42,11 +47,11 @@ export function BlinkSwapCard({
   const [rail, setRail] = useState<PaymentRail>("crypto");
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const shareable = Boolean(props.blinkUrl) && supportsSwapPair(
-    props.inputSymbol, props.inputMint, props.outputSymbol, props.outputMint,
-  );
+  const shareable = swapCardIsActionable(props);
 
   const estimate = readBlinkOutput(props, amount);
+  const paySymbol = blinkDisplayedSymbol(props.title, "input", props.inputSymbol);
+  const outSymbol = blinkDisplayedSymbol(props.title, "output", props.outputSymbol);
 
   const handleExecute = async () => {
     if (!onExecuteSwap || !shareable || !validAmount) return;
@@ -88,6 +93,31 @@ export function BlinkSwapCard({
   }
 
   if (!shareable) {
+    const rwaPair = isTrackedRwaTicker(props.inputSymbol) || isTrackedRwaTicker(props.outputSymbol);
+    const unregisteredMint =
+      rwaPair &&
+      isExecutableSolanaMint(props.inputMint) &&
+      isExecutableSolanaMint(props.outputMint);
+    if (rwaPair) {
+      return (
+        <CardShell badge="SWAP PREVIEW" badgeTone="amber" title="Swap details unavailable">
+          {unregisteredMint ? (
+            <p className="text-sm text-amber-100">Indicative estimate · source unknown, not a quote</p>
+          ) : (
+            <>
+              <p className="text-sm text-amber-100">
+                Preview only · No route available for {props.inputSymbol} to {props.outputSymbol}.
+              </p>
+              <p className="mt-2 text-xs text-slate-300">
+                CoinGecko has no live Solana-minted issuer token for this pair, or the upstream is
+                unavailable. No made-up mint is used.
+              </p>
+              <CoinGeckoAttributionFooter attribution="Data by CoinGecko API" />
+            </>
+          )}
+        </CardShell>
+      );
+    }
     return (
       <CardShell badge="SWAP PREVIEW" badgeTone="amber" title={props.title}>
         <p className="text-sm text-amber-100">
@@ -120,7 +150,7 @@ export function BlinkSwapCard({
         <div className="rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-400">
             <label htmlFor={amountInputId} className="font-medium text-slate-300">
-              Pay ({props.inputSymbol})
+              Pay ({paySymbol})
             </label>
             <div className="flex items-center gap-1">
               {AMOUNT_PRESETS.map((preset) => (
@@ -154,7 +184,7 @@ export function BlinkSwapCard({
 
         <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Out ({props.outputSymbol})</span>
+            <span>Estimated Out ({outSymbol})</span>
             {estimate.showImpact && <span className="tabular-nums text-slate-300">
               Jupiter price impact {jupiterImpact.format(props.priceImpactPct)}
             </span>}

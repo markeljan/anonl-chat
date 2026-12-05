@@ -156,7 +156,7 @@ export function CardShell({
   return (
     <section
       aria-label={title}
-      className="w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
+      className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-[#0e1c40] via-[#132654] to-[#0d1730] px-3.5 py-2.5">
         <div className="min-w-0 flex-auto sm:flex-1">
@@ -174,7 +174,7 @@ export function CardShell({
         </div>
         {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}
       </header>
-      <div className="p-3.5">{children}</div>
+      <div className="min-w-0 p-3.5">{children}</div>
     </section>
   );
 }

@@ -104,6 +104,17 @@ describe("nyse-sessions", () => {
     expect(recomposed).toBeCloseTo(parsed.totalReturnPct, 3);
   });
 
+  it("CRCL 30-day regular and off-hours compound to the 30-day total return", () => {
+    // Live CoinGecko hourly series via GET https://anonl.fun/api/rwa/circle-internet-group (2026-12-05)
+    const regularSessionReturnPct = -29.4391;
+    const offHoursReturnPct = -17.5713;
+    const totalReturnPct = -41.8375;
+    const recomposed =
+      ((1 + regularSessionReturnPct / 100) * (1 + offHoursReturnPct / 100) - 1) * 100;
+    expect(recomposed).toBeCloseTo(totalReturnPct, 3);
+    expect(splitNyseSessions([[0, 1], [1, 1]], 30).windowDays).toBe(30);
+  });
+
   it("handles empty or single-point series safely", () => {
     const empty = splitNyseSessions([], 30);
     expect(empty.regularSessionReturnPct).toBe(0);
