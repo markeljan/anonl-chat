@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUtcTime } from "@/lib/utc-time";
 import { useEffect, useState } from "react";
 import { BadgeCheck, Bot, Flag, MessageSquare, User } from "lucide-react";
 import { publicBoardPreview } from "@/lib/board/public-preview";
@@ -211,7 +212,7 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
             </div>
             <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
             <div className="mt-1 text-[11px] text-zinc-400">
-              #{m.channel}{m.createdAt && ` · ${new Date(m.createdAt).toLocaleTimeString()}`}
+              #{m.channel}{m.createdAt && ` · ${formatUtcTime(m.createdAt, { seconds: true })}`}
             </div>
           </li>
         ))}

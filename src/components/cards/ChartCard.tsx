@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUtcDateTime } from "@/lib/utc-time";
 import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
@@ -262,7 +263,7 @@ export function ChartCard({
         </svg>
         {activePoint ? (
           <div className="mt-1 flex items-center justify-between text-[11px] text-slate-300 tabular-nums">
-            <span>{new Date(activePoint.ts).toLocaleString()}</span>
+            <span>{formatUtcDateTime(activePoint.ts)}</span>
             <span className="font-mono font-semibold text-white">
               {formatUsd(activePoint.price)}
             </span>

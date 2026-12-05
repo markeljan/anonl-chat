@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUtcTime } from "@/lib/utc-time";
 import React, { useState } from "react";
 import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
@@ -224,11 +225,9 @@ function pauseLabel(reason: RwaLivePauseReason): string {
   return "Paused · shared rate cap";
 }
 
-function formatTradeTime(timestamp: string): string {
-  if (!timestamp) return "—";
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return timestamp;
-  return date.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/** Trade and update times are UTC and labelled, like every other card ("17:04:04 UTC"). */
+export function formatTradeTime(timestamp: string): string {
+  return formatUtcTime(timestamp, { seconds: true });
 }
 
 function tapeIsLive(tape: RwaLiveTradeState): boolean {
