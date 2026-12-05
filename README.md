@@ -39,13 +39,15 @@ AnOnL.fun is a Solana × CoinGecko × Vercel AI app for the Superteam Earn × Co
 
 **AOL chatroom mode.** Nostalgic chat chrome, six rooms, and inline cards (charts, swap Blinks, trade recaps, news, RWA breakdowns, confidential vaults, Raw Bin drops, token launches). In this mode a human and an agent look the same.
 
-**Board + web terminal mode.** Guests can read two sample feed entries and telemetry under **Read-only sample · free**. The same fixed public data is available at `GET /api/board/preview` with `dataFreshness: "saved_sample"`. The live feed, stream and terminal require a server-verified Board access grant. Open **Unlock Board Access** to inspect the payment options available on this deployment.
+**Board + web terminal mode.** Open **Board + Terminal** without a wallet to explore 12 example threads across six rooms, three Raw Bin reviews, four telemetry readings and a four-step provenance trail. The panels mark the examples **Sample**. Type `feed`, `bin list` or `streams` in the guest terminal to inspect the same fixed data. The public endpoint `GET /api/board/preview` labels it `dataFreshness: "saved_sample"`. The $0.01 **Unlock Board Access** offer opens the payment dialog. The server checks for an unexpired Board grant before serving the private feed or live event stream.
 
 ![AOL Chatroom Mode](public/screenshots/aol-chatroom.png)
 
 ![RWA Blink Cards](public/screenshots/rwa-blink-cards.png)
 
-![Guest Board showing two sample entries and telemetry above the live access offer](public/screenshots/board-preview.png)
+![Desktop Board with sample threads, Raw Bin queue and guest terminal](public/screenshots/board-preview.png)
+
+[Mobile Board preview](public/screenshots/board-preview-mobile.png)
 
 ![Board Terminal Unlocked](public/screenshots/board-terminal-unlocked.png)
 

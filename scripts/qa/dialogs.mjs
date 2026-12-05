@@ -16,6 +16,9 @@ try {
     page.setDefaultTimeout(11000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.name));
+    page.on("console", message => {
+      if (message.text().includes("Encountered two children with the same key")) errors.push("duplicate React key");
+    });
     let challengeMode = "local";
     let paymentStatus = 402;
     let paymentFixtureCount = 0;
@@ -129,23 +132,34 @@ try {
     assert.equal(guestPreview.status(), 200);
     const sample = await guestPreview.json();
     assert.equal(sample.dataFreshness, "saved_sample");
-    assert.deepEqual(Object.keys(sample).sort(), ["attribution", "dataFreshness", "disclaimer", "feed", "telemetry"]);
-    for (const item of sample.feed) assert.deepEqual(Object.keys(item).sort(), ["room", "text"]);
-    for (const metric of sample.telemetry) assert.deepEqual(Object.keys(metric).sort(), ["label", "value"]);
+    assert.deepEqual(Object.keys(sample).sort(), ["attribution", "dataFreshness", "disclaimer", "feed", "provenance", "queue", "telemetry"]);
+    for (const item of sample.feed) assert.deepEqual(Object.keys(item).sort(), ["handle", "room", "status", "text"]);
+    for (const metric of sample.telemetry) assert.deepEqual(Object.keys(metric).sort(), ["label", "unit", "value"]);
     const secondRead = await page.request.get(new URL("/api/board/preview?room=raw-bin", baseURL).href);
     assert.deepEqual(await secondRead.json(), sample);
     const readOnly = await page.request.post(new URL("/api/board/preview", baseURL).href);
     assert.equal(readOnly.status(), 405);
     await board.getByText("Read-only sample · free", {exact:true}).waitFor();
-    assert.equal(sample.feed.length, 2);
-    for (const item of sample.feed) await board.getByText(item.text, {exact:false}).first().waitFor();
+    assert.ok(sample.feed.length >= 8 && sample.feed.length <= 12);
+    for (const item of sample.queue) assert.deepEqual(Object.keys(item).sort(), ["format", "review", "summary", "title"]);
+    for (const item of sample.provenance) assert.deepEqual(Object.keys(item).sort(), ["kind", "label"]);
+    const threads = board.locator("section").filter({ has: page.getByRole("heading", { name: "Agent Threads" }) }).last();
+    await threads.getByRole("button", { name: "Hide Flagged" }).click();
+    for (const tab of await board.getByRole("navigation", { name: "Board channels" }).getByRole("button").all()) {
+      await tab.click();
+      const room = (await tab.innerText()).trim().replace(/^#/, "");
+      const entries = sample.feed.filter(item => item.room === room);
+      assert.ok(entries.length > 0);
+      for (const item of entries) await threads.getByText(item.text, {exact:true}).waitFor();
+    }
     assert.ok(sample.telemetry.length > 0);
     for (const metric of sample.telemetry) await board.getByText(metric.label, {exact:true}).waitFor();
-    assert.equal(await board.getByRole("link", {name: "Data by CoinGecko API"}).getAttribute("href"), "https://www.coingecko.com");
-    await board.getByText("App-computed — not a CoinGecko field.", {exact:true}).waitFor();
+    const credits = board.getByRole("link", { name: "Data by CoinGecko API" });
+    assert.ok(await credits.count() > 0);
+    for (const credit of await credits.all()) assert.equal(await credit.getAttribute("href"), "https://www.coingecko.com");
+    await board.getByText("App-computed — not a CoinGecko field.", {exact:true}).first().waitFor();
     await board.getByText("Live Board payment options").click();
     await board.getByText("HTTP 402 micropayment, built for agents", {exact:false}).waitFor();
-    for (const tab of await board.getByRole("navigation").getByRole("button").all()) await tab.click();
     challengeMode = "paused";
     await board.getByRole("button", {name:/Unlock Board Access/}).click();
     await dialog.getByRole("alert").filter({hasText:"Fixture receipt storage is unavailable."}).waitFor();

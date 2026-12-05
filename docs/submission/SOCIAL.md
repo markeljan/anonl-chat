@@ -67,7 +67,7 @@ Optional 7th post, only if you want to mention the token. Keep it utility-only:
 $ANONL is the app's Token-2022 utility mint on Solana (transfer-fee + confidential-transfer extensions). It powers daily x402 usage credits and shielded reward claims inside AnOnL. Not investment advice; it's a usage credit, nothing more.
 ```
 
-Post 1 media: `public/screenshots/aol-chatroom.png`. Post 3: `rwa-blink-cards.png`. Post 5: `board-preview.png`.
+Post 1 media: `public/screenshots/aol-chatroom.png`. Post 3: `rwa-blink-cards.png`. For post 5, use the [desktop Board preview](../../public/screenshots/board-preview.png) or [mobile Board preview](../../public/screenshots/board-preview-mobile.png).
 
 ## Telegram / Discord announcement
 

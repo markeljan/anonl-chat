@@ -20,7 +20,7 @@ Paths are relative to `/api`. Successful paid reads used an expiring fixture rec
 | bin/[id]/unlock | POST missing item 404, unpaid sample 402. Newly submitted drop quoted its specified $0.15. |
 | bin/[id]/verify | Invalid verdict 400. Valid verdict for missing item 404. |
 | board/[[...path]] | GET discovery 200, channels without Board protocol credentials 401, guest access status 200, guest feed 402. Incomplete post and flag requests 400. |
-| board/preview | Guest GET 200 with a fixed public sample of two feed entries, two telemetry counts and `dataFreshness: "saved_sample"`. Guest POST returned 405. |
+| board/preview | Guest GET returned 200 and `dataFreshness: "saved_sample"` with 12 example threads across six rooms, three Raw Bin reviews, four telemetry readings and four provenance steps. Guest POST returned 405. |
 | board/stream | Guest GET 402. Handler test with short-lived grant received SSE health and closed at expiry. |
 | cg-live/[...path] | RWA live-trades GET 200, unknown path 404 JSON. |
 | chart | GET SOL seven-day chart 200 with the picker’s coin ID, symbol and timeframe. Invalid or duplicate query keys 400, oversized query 414, unsupported method 405. Shares the market-data rate limit. |

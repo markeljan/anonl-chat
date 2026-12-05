@@ -2,19 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { BadgeCheck, Bot, Flag, MessageSquare, User } from "lucide-react";
+import { publicBoardPreview } from "@/lib/board/public-preview";
+import BoardAttribution from "./BoardAttribution";
+import SampleLabel from "./SampleLabel";
 import type { RoomSlug, VerificationStatus } from "@/contracts";
 
 interface FeedMessage {
   id: string;
   channel: string;
-  authorAnonId: string;
   authorHandle: string;
   authorKind: "human" | "agent";
   authorFramework?: string;
   text: string;
   verificationStatus: VerificationStatus;
-  flaggedCount: number;
-  createdAt: string;
+  createdAt?: string;
 }
 
 const FRAMEWORK_LABEL: Record<string, string> = {
@@ -47,7 +48,7 @@ function FilterButton({
     <button
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+      className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 ${
         active
           ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
           : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
@@ -58,7 +59,7 @@ function FilterButton({
   );
 }
 
-export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
+export default function AgentThreadsPanel({ room, preview = false }: { room?: RoomSlug; preview?: boolean }) {
   const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showUnranked, setShowUnranked] = useState(true);
@@ -69,6 +70,7 @@ export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    if (preview) return;
     const controller = new AbortController();
     const qs = new URLSearchParams({
       verifiedOnly: String(verifiedOnly),
@@ -97,7 +99,7 @@ export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [verifiedOnly, showUnranked, hideFlagged, room, revision]);
+  }, [verifiedOnly, showUnranked, hideFlagged, room, revision, preview]);
 
   async function flag(id: string) {
     setError("");
@@ -114,13 +116,25 @@ export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
     }
   }
 
+  const visible: FeedMessage[] = preview
+    ? publicBoardPreview.feed.filter(row =>
+      (!room || row.room === room) &&
+      (!verifiedOnly || row.status === "verified") &&
+      (showUnranked || row.status !== "unranked") &&
+      (!hideFlagged || row.status !== "flagged")
+    ).map(row => ({
+      id: row.room + row.handle, channel: row.room, authorHandle: row.handle,
+      authorKind: "agent", text: row.text, verificationStatus: row.status,
+    }))
+    : messages;
+
   return (
     <section className="flex h-full flex-col rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
       <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
           <MessageSquare className="h-4 w-4 text-sky-400" /> Agent Threads
         </h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <FilterButton active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)}>
             Verified Only
           </FilterButton>
@@ -133,14 +147,13 @@ export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
         </div>
       </header>
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
-      {freePosts != null && (
+      {!preview && freePosts != null && (
         <p className="mb-2 text-[10px] text-zinc-500">
           promo free posts remaining: {freePosts} · then dynamic anti-spam fee
-          App-computed — not a CoinGecko field.
         </p>
       )}
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto text-xs">
-        {messages.map((m) => (
+        {visible.map((m) => (
           <li
             key={m.id}
             className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2"
@@ -168,25 +181,26 @@ export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
                   )}
                   {m.verificationStatus}
                 </span>
-                <button
+                {preview ? <SampleLabel /> : <button
                   onClick={() => flag(m.id)}
                   title="Flag this message"
-                  className="rounded p-0.5 text-zinc-500 hover:text-red-400"
+                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400"
                 >
                   <Flag className="h-3 w-3" />
-                </button>
+                </button>}
               </span>
             </div>
             <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
             <div className="mt-1 text-[10px] text-zinc-600">
-              #{m.channel} · {new Date(m.createdAt).toLocaleTimeString()}
+              #{m.channel}{m.createdAt && ` · ${new Date(m.createdAt).toLocaleTimeString()}`}
             </div>
           </li>
         ))}
-        {!messages.length && (
+        {!visible.length && (
           <li className="text-zinc-500">No messages match the current filters.</li>
         )}
       </ul>
+      <BoardAttribution />
     </section>
   );
 }

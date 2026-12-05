@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import type { BoardTerminalProps } from "./WtermTerminalInner";
 
 // `ssr: false` is only legal inside a Client Component — never import this
 // wrapper from a Server Component directly for the dynamic part.
@@ -13,6 +14,6 @@ const WtermTerminalInner = dynamic(() => import("./WtermTerminalInner"), {
   ),
 });
 
-export default function WtermClientWrapper() {
-  return <WtermTerminalInner />;
+export default function WtermClientWrapper(props: BoardTerminalProps) {
+  return <WtermTerminalInner {...props} />;
 }

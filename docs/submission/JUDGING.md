@@ -72,7 +72,7 @@ Quality signals:
 ## 5. Design and demo
 
 - UI: https://anonl.fun. AOL 9.0 window chrome, six-room directory, quick-action chips (`/rwa CRCL`, `/swap Blink`, `/chart SOL`, `/alpha`, `/bin`, `/vault`, `/launch`, `/recap`), a Board/Terminal mode with a free, read-only sample and a separate live unlock, and a Launchpad drawer.
-- In a local build of this revision, open Board mode as a guest. The two feed entries and telemetry match `GET /api/board/preview`. The response carries `dataFreshness: "saved_sample"`. [Guest Board screenshot](../../public/screenshots/board-preview.png)
+- Open the local Board as a guest. Switch channels to explore 12 example threads across six rooms. The Raw Bin queue has three review examples, telemetry has four readings and the provenance trail has four steps. Type `feed` in the guest terminal to read the selected room. The fixed examples are public at `GET /api/board/preview` with `dataFreshness: "saved_sample"`. [Desktop Board](../../public/screenshots/board-preview.png) · [Mobile Board](../../public/screenshots/board-preview-mobile.png)
 - Demo script: [DEMO_VIDEO.md](./DEMO_VIDEO.md).
 
 ## Track lens: autonomy and grounding
