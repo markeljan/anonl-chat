@@ -154,6 +154,52 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     unsubC();
   });
 
+  test("a saved-sample 200 with no mint idles empty instead of retrying", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ok: true,
+        assetId: "tesla",
+        solanaMint: null,
+        trades: [],
+        note: "No live CoinGecko Solana token list for this RWA",
+        dataFreshness: "saved_sample",
+        tokenListFreshness: "saved_sample",
+      });
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("tesla", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.status).toBe("empty");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
+    expect(states.at(-1)?.note).toContain("No live CoinGecko Solana token list");
+    const afterEmpty = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] + LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(afterEmpty);
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "tesla",
+        name: "Tesla",
+        symbol: "TSLA",
+        priceUsd: 356.2,
+        change24hPct: 4.82,
+        totalMarketCapUsd: 1,
+        issuerCount: 2,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "TSLAX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API · saved sample",
+      }),
+    );
+    expect(html).toContain("No live CoinGecko Solana token list");
+    expect(html).toContain("Saved sample, not live");
+    expect(html).not.toContain("Retrying · last updated");
+    expect(html).not.toContain("Waiting for CoinGecko trades");
+    expect(html).not.toContain("Live Solana tape");
+    unsub();
+  });
+
   test("an asset with no Solana mint stops polling and keeps a friendly empty state", async () => {
     fetchImpl = async () =>
       jsonResponse({

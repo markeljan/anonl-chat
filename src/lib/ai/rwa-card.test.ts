@@ -5,6 +5,7 @@ import type { RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { RwaBreakdownCard } from "@/components/cards/RwaBreakdownCard";
 import {
   isLiveRwaAttribution,
+  rwaBreakdownSummary,
   rwaSnapshotCard,
   rwaSolanaMintAvailabilityCopy,
   SAMPLE_RWA_CARDS,
@@ -163,4 +164,21 @@ test("live CRCL attribution still says live on Solana", () => {
     }),
   );
   expect(html).toContain("3 issuers · 1 live on Solana");
+});
+
+test("RWA desk summary names saved sample when attribution is not live", () => {
+  const sample = rwaBreakdownSummary(SAMPLE_RWA_CARDS.tesla);
+  expect(sample.startsWith("Saved sample, not live data.")).toBe(true);
+  expect(sample).toContain("Tesla (TSLA)");
+  expect(sample).toContain("$356.20");
+  expect(sample).toContain("1 with a Solana mint");
+  expect(sample).not.toContain("live on Solana");
+
+  const live = rwaBreakdownSummary({
+    ...SAMPLE_RWA_CARDS.tesla,
+    attribution: "Data by CoinGecko API",
+  });
+  expect(live.startsWith("Loaded tokenized RWA telemetry")).toBe(true);
+  expect(live).toContain("1 live on Solana");
+  expect(live).not.toContain("Saved sample");
 });
