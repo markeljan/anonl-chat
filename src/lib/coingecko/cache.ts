@@ -145,10 +145,11 @@ export function getX4o2Cache(): ShortTtlCache {
 }
 
 /**
- * Up to 4 entries per mint (info, pools, trades, OHLCV) for a full minute of the dossier's global
- * new-mint budget (60), plus headroom, so an entry expires (60s TTL) before FIFO eviction reaches it.
+ * Up to 7 entries per mint (info, pools, trades, OHLCV, top holders, top traders, holders chart) for
+ * a full minute of the dossier's global new-mint budget (60), plus headroom, so an entry expires
+ * (60s TTL) before FIFO eviction reaches it.
  */
-export const DOSSIER_CACHE_ENTRIES = 320;
+export const DOSSIER_CACHE_ENTRIES = 520;
 
 /**
  * Token dossier lookups take any mint, so they get their own small bounded cache: spraying mints

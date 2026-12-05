@@ -12,6 +12,9 @@ import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } fr
 import { SWAP_ASSETS } from "./swap-assets";
 import {
   DOSSIER_UNTRUSTED_TEXT,
+  DossierHoldersTradersSchema,
+  HOLDERS_TRADERS_COMPUTED_NOTE,
+  type DossierHoldersTraders,
   TokenDossierCardPropsSchema,
   type TokenDossierCardProps,
   type TokenDossierLookup,
@@ -30,17 +33,44 @@ const MISSING_LABEL: Record<TokenDossierCardProps["missing"][number], string> = 
   pool: "pool",
   candles: "candles",
   trades: "trades",
+  holders: "top holders",
+  top_traders: "top traders",
+  holders_chart: "holders chart",
 };
+
+/**
+ * Live holders/traders checked against the card schema on their own: a value the schema rejects
+ * costs only that section (shown unavailable, listed missing), never the whole card.
+ */
+function checkedHoldersTraders(result: SolanaTokenDossier): { holdersTraders: DossierHoldersTraders | null; missing: TokenDossierCardProps["missing"] } {
+  if (result.dataFreshness !== "live" || !result.holdersTraders) return { holdersTraders: null, missing: result.missing };
+  const parsed = DossierHoldersTradersSchema.safeParse(result.holdersTraders);
+  if (parsed.success) return { holdersTraders: parsed.data, missing: result.missing };
+  const missing = [...result.missing];
+  for (const section of ["holders", "top_traders", "holders_chart"] as const) if (!missing.includes(section)) missing.push(section);
+  return {
+    holdersTraders: {
+      holders: [],
+      holdersUpdatedAt: null,
+      traders: [],
+      holdersTrend: [],
+      status: { holders: "unavailable", topTraders: "unavailable", holdersChart: "unavailable" },
+      computed: { holderChangePct: null, holderChangeWindowMinutes: null, note: HOLDERS_TRADERS_COMPUTED_NOTE },
+    },
+    missing,
+  };
+}
 
 export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDossierCardProps {
   const saved = result.dataFreshness === "saved_sample";
+  const { holdersTraders, missing } = checkedHoldersTraders(result);
   const capture = `a saved ${result.symbol} capture from ${result.asOf?.slice(0, 16).replace("T", " ")} UTC`;
   const note = saved
     ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows ${capture}${
         result.requestedMint === result.mint ? "" : ", not data for the mint you asked about"
       }. No swap is offered. Not investment advice.`
-    : result.missing.length > 0
-      ? `Live CoinGecko onchain data. Unavailable this time: ${result.missing.map((m) => MISSING_LABEL[m]).join(", ")}. Not investment advice.`
+    : missing.length > 0
+      ? `Live CoinGecko onchain data. Unavailable this time: ${missing.map((m) => MISSING_LABEL[m]).join(", ")}. Not investment advice.`
       : "Live CoinGecko onchain data for the token's top pool. Not investment advice.";
   return TokenDossierCardPropsSchema.parse({
     title: saved ? `Token dossier · saved sample (${result.symbol})` : `Token dossier · ${result.symbol}`,
@@ -63,8 +93,9 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     riskTag: result.riskTag,
     flags: result.flags,
     flagChecks: POOL_FLAG_CHECKS,
-    missing: result.missing,
-    partial: result.dataFreshness === "live" && result.missing.length > 0,
+    missing,
+    partial: result.dataFreshness === "live" && missing.length > 0,
+    holdersTraders,
     untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
     // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
     swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,

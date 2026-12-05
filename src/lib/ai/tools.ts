@@ -70,7 +70,7 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
 
     getTokenDossier: tool({
       description:
-        "Drill into one Solana token mint with CoinGecko onchain data: token info (mint/freeze authority, holders, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), price candles and recent trades, plus the six app-computed red-flag checks. A saved sample is not live data and describes a different token. partial true means live data with the sections in missing unavailable. found false (reason not_found or busy) means no dossier: say so, never invent one.",
+        "Drill into one Solana token mint with CoinGecko onchain data: token info (mint/freeze authority, holders, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), price candles and recent trades, top holders and top traders (CoinGecko fields as given; holdersTraders.status not_covered or not_on_plan is not an outage; holdersTraders.computed is app-computed), plus the six app-computed red-flag checks. A saved sample is not live data and describes a different token. partial true means live data with the sections in missing unavailable. found false (reason not_found or busy) means no dossier: say so, never invent one.",
       inputSchema: z.object({
         mint: z.string().regex(SOLANA_MINT_PATTERN).describe("Solana token mint address, copied exactly from the user or a scan row"),
       }),
