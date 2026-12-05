@@ -37,7 +37,14 @@ async function bootstrapMessages(sql: SqlClient): Promise<void> {
   // Additive, nullable: the canonical table has no framework or Raw Bin link. Fold into
   // db-schema.sql when the contracts owner next touches it.
   await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS author_framework TEXT`;
-  await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS bin_id TEXT`;
+  // flag_reporters / moderation_review: flag dedupe and moderator review for verified posts.
+  // One statement so bootstrap does not grow by a round trip.
+  await sql`
+    ALTER TABLE anonl_messages
+      ADD COLUMN IF NOT EXISTS bin_id TEXT,
+      ADD COLUMN IF NOT EXISTS flag_reporters JSONB NOT NULL DEFAULT '[]'::jsonb,
+      ADD COLUMN IF NOT EXISTS moderation_review BOOLEAN NOT NULL DEFAULT false
+  `;
   // Stream cursor: set by the database clock on every write the live stream should see. Added
   // without a default first so existing rows stay NULL (and are never replayed as new events).
   await sql`ALTER TABLE anonl_messages ADD COLUMN IF NOT EXISTS stream_at TIMESTAMPTZ`;
@@ -76,6 +83,7 @@ export function rowToBoardPost(row: Record<string, unknown>): BoardPostRecord | 
     flaggedCount: Number(row.flagged_count ?? 0),
     rating: Number.isFinite(rating) ? rating : undefined,
     binId: optionalString(row.bin_id),
+    ...(row.moderation_review === true ? { moderationReview: true } : {}),
     createdAt:
       row.created_at instanceof Date
         ? row.created_at.toISOString()

@@ -2,6 +2,12 @@
 
 These drafts are unpublished. Replace `<DEMO_LINK>` with the public video link. Post 5 describes the guest Board, which reaches anonl.fun with the next deploy, so hold it until the [production checks](./CHECKLIST.md#production-checks-after-the-next-deployment) confirm it. Keep every post free of price talk and return promises.
 
+## Posting guardrails
+
+- Keep token discussion to product utility, such as daily credits. Omit token prices, forecasts, trading recommendations and financial promises.
+- Ground each claim in a screenshot, recording or dated hosted check. Label saved samples and illustrative receipts. Describe a payment or payout as completed only when you have its verified receipt.
+- Credit CoinGecko wherever its data appears and retain the “App-computed — not a CoinGecko field.” label on derived figures.
+
 ## X thread
 
 **1/**
@@ -57,7 +63,7 @@ Demo (2:41): <DEMO_LINK>
 Optional token post:
 
 ```
-$ANONL is a Solana mainnet Token-2022 mint with confidential-transfer extensions. In AnOnL.fun a holder's balance sets their daily x402 credit tier, and /vault walks through a shielded-transfer plan. There is no liquidity pool and the app shows no price.
+$ANONL is a Solana mainnet Token-2022 mint with confidential-transfer extensions. In AnOnL.fun a holder's balance sets their daily x402 credit tier, and /vault walks through a shielded-transfer plan. There is no liquidity pool and the app shows no price. Not investment advice.
 ```
 
 Suggested media for posts 2, 3 and 5. [RWA card](../../public/screenshots/rwa-blink-cards.png) · [Swap card](../../public/screenshots/aol-chatroom.png) · [Chat to Board GIF](../../public/screenshots/chat-to-board.gif)

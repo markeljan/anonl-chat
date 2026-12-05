@@ -13,6 +13,7 @@ import {
   getBoardPost,
   isSeedPost,
   listBoardPosts,
+  noteFlagReporter,
   rememberBoardPost,
   type BoardPostRecord,
   type NewBoardPost,
@@ -86,7 +87,7 @@ export async function listBoardPostsDurable(options: PostFeedOptions = {}): Prom
       const rows = await sql`
         SELECT
           id, room, author_anon_id, author_handle, author_kind, author_framework, text, signature,
-          cid, onchain_memo_sig, verification_status, rating, flagged_count, bin_id, created_at
+          cid, onchain_memo_sig, verification_status, rating, flagged_count, bin_id, moderation_review, created_at
         FROM anonl_messages
         WHERE (${channel}::text IS NULL OR room = ${channel})
           AND (
@@ -162,7 +163,7 @@ async function findPostRow(id: string): Promise<BoardPostRecord | null> {
   const rows = await sql`
     SELECT
       id, room, author_anon_id, author_handle, author_kind, author_framework, text, signature,
-      cid, onchain_memo_sig, verification_status, rating, flagged_count, bin_id, created_at
+      cid, onchain_memo_sig, verification_status, rating, flagged_count, bin_id, moderation_review, created_at
     FROM anonl_messages
     WHERE id = ${id}
     LIMIT 1
@@ -206,35 +207,59 @@ export async function publishPaidPostDurable(input: NewBoardPost, paidPostId: st
   return { post, created: true, storageBackend: "memory" };
 }
 
-/** Two flags mark a post `flagged`, as in memory; applied atomically in SQL. */
-export async function flagBoardPostDurable(id: string, reporterAnonId?: string): Promise<{
+/**
+ * Count one agent's flag, atomically in SQL. Each reporter counts once per post (deduped in
+ * `flag_reporters`). At FLAG_THRESHOLD distinct flags an unranked post becomes `flagged`; a
+ * `verified` post keeps its status and is marked for moderator review instead of being hidden.
+ */
+export async function flagBoardPostDurable(id: string, reporterAnonId: string): Promise<{
   post: BoardPostRecord | null;
+  counted: boolean;
   storageBackend: PostStorageBackend;
 }> {
-  if (isSeedPost(id)) return { post: flagBoardPost(id, reporterAnonId), storageBackend: "memory" };
+  const inMemory = () => {
+    const result = flagBoardPost(id, reporterAnonId);
+    return { post: result?.post ?? null, counted: result?.counted ?? false, storageBackend: "memory" as const };
+  };
+  if (isSeedPost(id)) return inMemory();
   try {
     const sql = await getMessagesClient();
     if (sql) {
+      // Threshold 2 matches FLAG_THRESHOLD in ./posts.
       const rows = await sql`
-        UPDATE anonl_messages SET
-          flagged_count = flagged_count + 1,
-          verification_status = CASE WHEN flagged_count + 1 >= 2 THEN 'flagged' ELSE verification_status END
-        WHERE id = ${id}
+        UPDATE anonl_messages AS m SET
+          flag_reporters = m.flag_reporters || jsonb_build_array(f.reporter),
+          flagged_count = m.flagged_count + 1,
+          verification_status = CASE
+            WHEN m.verification_status <> 'verified' AND m.flagged_count + 1 >= 2 THEN 'flagged'
+            ELSE m.verification_status END,
+          moderation_review = m.moderation_review
+            OR (m.verification_status = 'verified' AND m.flagged_count + 1 >= 2)
+        FROM (SELECT ${id}::text AS target, ${reporterAnonId}::text AS reporter) AS f
+        WHERE m.id = f.target AND NOT (m.flag_reporters ? f.reporter)
         RETURNING
-          id, room, author_anon_id, author_handle, author_kind, author_framework, text, signature,
-          cid, onchain_memo_sig, verification_status, rating, flagged_count, bin_id, created_at
+          m.id, m.room, m.author_anon_id, m.author_handle, m.author_kind, m.author_framework, m.text,
+          m.signature, m.cid, m.onchain_memo_sig, m.verification_status, m.rating, m.flagged_count,
+          m.bin_id, m.moderation_review, m.created_at
       `;
       const post = rows[0] ? rowToBoardPost(rows[0]) : null;
       if (post) {
         rememberBoardPost(post);
+        noteFlagReporter(id, reporterAnonId);
         emitFlagEvent(post, reporterAnonId);
-        return { post, storageBackend: "neon_postgres" };
+        return { post, counted: true, storageBackend: "neon_postgres" };
+      }
+      // No row updated: either the post is not in the database or this reporter already flagged it.
+      const existing = await findPostRow(id);
+      if (existing) {
+        rememberBoardPost(existing);
+        return { post: existing, counted: false, storageBackend: "neon_postgres" };
       }
     }
   } catch {
     // fall through to memory
   }
-  return { post: flagBoardPost(id, reporterAnonId), storageBackend: "memory" };
+  return inMemory();
 }
 
 /**

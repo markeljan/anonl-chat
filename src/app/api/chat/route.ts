@@ -26,7 +26,13 @@ import {
 import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
+import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
+import { readJsonBody } from "@/lib/http/read-json-object";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+
+/** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
+const MAX_CHAT_BODY_BYTES = 512 * 1024;
 
 export const maxDuration = 60;
 
@@ -35,6 +41,7 @@ export type AnOnLUIMessage = UIMessage<
   {
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
+    "gateway-market": true;
   }
 >;
 
@@ -159,7 +166,7 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
 async function prepareVerifiedGatewayStream(
   gatewayStream: ReadableStream<AnOnLChunk>,
   options: {
-    slashCommand: string | null;
+    requireCard: boolean;
     loadFallbackCards: () => Promise<AnOnLChunk[]>;
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
@@ -251,7 +258,7 @@ async function prepareVerifiedGatewayStream(
                 });
               }
               sawSpecChunk = true;
-            } else if (options.slashCommand) {
+            } else if (options.requireCard) {
               const fallbackParts = await options.loadFallbackCards();
               for (const part of fallbackParts) controller.enqueue(part);
               sawSpecChunk = true;
@@ -276,7 +283,10 @@ async function prepareVerifiedGatewayStream(
 }
 
 export async function POST(request: Request) {
-  const parsed = chatRequestSchema.safeParse(await request.json().catch(() => null));
+  // Each turn can call the AI Gateway and CoinGecko: bound per-client rate and body size.
+  const limited = rateLimited(request, RATE_LIMITS.chat);
+  if (limited) return limited;
+  const parsed = chatRequestSchema.safeParse(await readJsonBody(request, MAX_CHAT_BODY_BYTES));
   if (!parsed.success) return Response.json({ error: "Expected a chat message list" }, { status: 400 });
   const body = parsed.data;
   const uiMessages = normalizeIncomingMessages(body.messages);
@@ -339,11 +349,11 @@ export async function POST(request: Request) {
         });
 
         const gatewayStream = pipeJsonRender(
-          result.toUIMessageStream<AnOnLUIMessage>(),
+          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }),
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          slashCommand: intent.slashCommand,
+          requireCard: Boolean(intent.slashCommand) || isMarketIntent(intent.kind),
           loadFallbackCards: async () => {
             const fallback = await generateDeterministicFallback({
               promptText,
@@ -362,7 +372,7 @@ export async function POST(request: Request) {
           return;
         }
 
-        writer.merge(verified.stream);
+        writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
       } catch {
         await runFallback(writer);
       }

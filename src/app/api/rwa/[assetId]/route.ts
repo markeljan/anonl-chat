@@ -9,6 +9,7 @@ import {
   getRwaTrackedAssetsOverview,
 } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
+import { allowFreshFetch } from "@/lib/http/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export async function GET(
   try {
     const { assetId: rawAssetId } = await context.params;
     const assetId = (rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
-    const bypassCache = request.nextUrl.searchParams.get("fresh") === "1";
+    // `fresh=1` skips every cache and fans out to CoinGecko Pro; cap how often a client may.
+    const bypassCache = request.nextUrl.searchParams.get("fresh") === "1" && allowFreshFetch(request);
 
     if (assetId === "overview" || assetId === "list") {
       const [overview, issuersRes] = await Promise.all([
