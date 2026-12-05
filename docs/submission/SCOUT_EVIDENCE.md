@@ -169,3 +169,132 @@ The run called `GET /api/scout/tick` for six rounds, 65 seconds apart so each ro
 - The two-instance run lasted about 6 minutes. It did not cover hours or Vercel's cron scheduler.
 - The bridge implements single queries only. The store does not use batched transactions.
 
+
+## Second run: 92 minutes, 14 scans
+
+This is a longer unattended dry run, recorded to look for more kinds of finding. It used the same setup as the first run: two loops, one per mode, at the default 15-minute interval, against a local build with live CoinGecko data. It was a dry run with no `--post`, so nothing was posted, registered, signed or paid.
+
+**Result: 14 scans, all live (HTTP 200), and 10 findings: 9 new pools and 1 24h-volume move.**
+- 9 findings match CoinGecko on every field.
+- The tenth, STEADY / SOL, matches on its token facts. A direct call 2 seconds after the scout's did not list the pool, so its presence in CoinGecko's filtered list is **not verified** (see [the open item](#open-item-steady--sol-not-reproduced)).
+- No crash, no duplicated finding, and no missed or invented move or flag change. No code changed.
+
+Raw transcript: [media/scout-dry-run-2.log](media/scout-dry-run-2.log). It and the first transcript were checked for the CoinGecko key, `anonl_sk_` keys, bearer tokens, connection strings and `.env` values, and contain none.
+
+Data by CoinGecko API (https://www.coingecko.com). Flag counts and move thresholds: App-computed — not a CoinGecko field. Not investment advice. Pool names and mints are live CoinGecko data, quoted as data, not recommendations.
+
+### Commands and times
+
+```bash
+COINGECKO_API_KEY="$(grep '^COINGECKO_API_KEY=' ../ponyfish/.env.local | cut -d= -f2-)" PORT=3491 bun --no-env-file dev   # key never printed
+bun run agent:scout -- --base http://localhost:3491 --mode new        # stopped with SIGINT after 92 min
+bun run agent:scout -- --base http://localhost:3491 --mode trending   # stopped with SIGINT after 92 min
+```
+
+- Branch: `scout-evidence-2`, from `main` at `302b3f3`.
+- **Start:** 2026-12-05 17:03:46 UTC. **End:** 2026-12-05 18:35:49 UTC. The dev server ran the whole time with no restart.
+- **Capture method.** A watcher captured CoinGecko data within 1 to 5 seconds of each cycle finishing:
+  - the same scan read back through MCP `anonl_scan_pools`, served from the server's 60-second scan cache, so the figures equal those the scout printed
+  - a direct `GET /onchain/pools/megafilter?networks=solana&checks=good_gt_score&include=base_token,quote_token,dex&sort=<pool_created_at_desc|h24_trending>&page=1&reserve_in_usd_min=5000` (the scanner's exact parameters)
+  - a direct `GET /onchain/networks/solana/tokens/{mint}/info` for every row
+- That is 14 captures and 84 rows compared. Together with the scans' own calls, this is about 200 CoinGecko calls over 92 minutes.
+
+### Scans
+
+| Cycle | Time (UTC) | `new` mode | `trending` mode |
+| --- | --- | --- | --- |
+| 1 | 17:03 | baseline, 6 rows (printed) | baseline, 6 rows (printed) |
+| 2 | 17:18 | **1 new** | 6 unchanged |
+| 3 | 17:33 | 6 unchanged, 1 back in the top six (VIDA / SOL, not new) | 6 unchanged |
+| 4 | 17:48 | **1 new** | 6 unchanged |
+| 5 | 18:03 | **3 new** | **1 new** |
+| 6 | 18:18 | **1 new** | 6 unchanged, 1 back in the top six (ACT / SOL, not new) |
+| 7 | 18:33 | **2 new, 1 volume move** | 6 unchanged |
+
+Every scan returned `200 · 6 rows · live`. The run saw no HTTP 429 or other upstream error, no token-info failure (all 84 rows had holders, top-10 share and both authorities, so nothing was carried forward as "not checked"), and no dropped rows. The two re-entries were identified from the captures; the transcript only counts them.
+
+**Findings by kind:**
+- New pool: 9 (8 in `new` mode, 1 in `trending` mode).
+- 24h volume move: 1.
+- Liquidity move: 0.
+- Flag gained or lost: 0.
+
+### Findings, verbatim
+
+```text
+17:18:46 new · Long-tail scan · newest Solana pools · live · as of 2026-12-05 17:18 UTC · 1 new
+• pool name "NVIDIA AI / SOL" · mint JgfU…nyQd · age 1h · liq $100.5K · 1 of 6 flags: Top 10 holders own 97.6%
+
+17:48:48 new · Long-tail scan · newest Solana pools · live · as of 2026-12-05 17:48 UTC · 1 new
+• pool name "NVIDIA AI / SOL" · mint 8HaZ…98qj · age 2h · liq $153.8K · 1 of 6 flags: Top 10 holders own 91.3%
+
+18:03:49 new · Long-tail scan · newest Solana pools · live · as of 2026-12-05 18:03 UTC · 3 new
+• pool name "QRL / SOL" · mint 52K8…izKo · age 50m · liq $74.9K · 1 of 6 flags: Top 10 holders own 97.0%
+• pool name "QRL / SOL" · mint 7zob…RgsG · age 53m · liq $108.9K · 1 of 6 flags: Top 10 holders own 96.0%
+• pool name "OTF / SOL" · mint 2Wvy…CW3o · age 1h · liq $139.9K · 1 of 6 flags: Top 10 holders own 96.8%
+
+18:03:49 trending · Long-tail scan · trending Solana pools · live · as of 2026-12-05 18:03 UTC · 1 new
+• pool name "ZEREBRO / SOL" · mint 8x5V…o2Wn · age 2y · liq $2.03M · 1 of 6 flags: Top 10 holders own 74.7%
+
+18:18:49 new · Long-tail scan · newest Solana pools · live · as of 2026-12-05 18:18 UTC · 1 new
+• pool name "Blep / SOL" · mint A5x5…7t8Y · age 53m · liq $94.4K · 1 of 6 flags: Top 10 holders own 97.6%
+
+18:33:50 new · Long-tail scan · newest Solana pools · live · as of 2026-12-05 18:33 UTC · 2 new, 1 liquidity/volume move
+• pool name "STEADY / SOL" · mint 526v…SR7h · age 41m · liq $89.3K · 1 of 6 flags: Top 10 holders own 92.4%
+• pool name "ACR / SOL" · mint 381E…pump · age 54m · liq $570.0K · 0 of 6 flags
+• pool name "QRL / SOL" · mint 7zob…RgsG · age 1h · liq $120.7K · 1 of 6 flags: Top 10 holders own 96.0% · 24h vol $5.04M → $7.88M
+```
+
+Every post ended with: Data by CoinGecko API (https://www.coingecko.com). Flag counts: App-computed — not a CoinGecko field. Not investment advice.
+
+### Verification of every finding
+
+The table shows the app's value from the scan the scout used, then the direct CoinGecko value from 1 to 5 seconds later. Top-10 share, holders and authorities come from token info (CoinGecko caches it for 60 seconds). Liquidity and volume come from the megafilter, where live values can move between two calls a few seconds apart.
+
+| Cycle | Pool | Mint | Liquidity app / direct | 24h volume app / direct | Top-10 % | Holders | Mint, freeze | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 new | NVIDIA AI / SOL | `JgfUCgQkggfciCCcdN6ypNo5Y8WdiTNzZtFhR53nyQd` | 100509.34 / 100509.34 | 5189649.26 / 5207004.85 | 97.5791 = 97.5791 | 2010 = 2010 | revoked = `no`,`no` | match (volume +0.3% in the seconds between calls) |
+| 4 new | NVIDIA AI / SOL | `8HaZG2jJrDjzJFwsWyptVu4H2K69vghfBmSCRNsh98qj` | 153769.66 / 153769.66 | 15804351.21 / 15804351.21 | 91.2878 = 91.2878 | 2001 = 2001 | revoked = `no`,`no` | exact match |
+| 5 new | QRL / SOL | `52K8zghs7rEiYWC6Tf6G97J114KQyEGJEcQSEkaizKo` | 74921.02 / 74921.02 | 2175520.60 / 2175520.60 | 97.0239 = 97.0239 | 1864 = 1864 | revoked = `no`,`no` | exact match |
+| 5 new | QRL / SOL | `7zobnBiBZmBZ3wou6s55aiVwz6HpBfRaYfTYaajZRgsG` | 108898.50 / 108898.50 | 5039245.00 / 5039245.00 | 95.9598 = 95.9598 | 260 = 260 | revoked = `no`,`no` | exact match |
+| 5 new | OTF / SOL | `2WvyHFDp5nfFoHXBym2Dxb7f6QGjoRzVqMEc75XoCW3o` | 139903.79 / 139903.79 | 8478911.92 / 8478911.92 | 96.8267 = 96.8267 | 1977 = 1977 | revoked = `no`,`no` | exact match |
+| 5 trending | ZEREBRO / SOL | `8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn` | 2029235.18 / 2029235.18 | 2768393.69 / 2768393.69 | 74.7493 = 74.7493 | 52353 = 52353 | revoked = `no`,`no` | exact match |
+| 6 new | Blep / SOL | `A5x5BashxXDfkNFEpxE96RnFbGHHzfMGZeEZjmw7t8Y` | 94438.81 / 94438.81 | 4354274.51 / 4354274.51 | 97.5992 = 97.5992 | 1121 = 1121 | revoked = `no`,`no` | exact match |
+| 7 new | STEADY / SOL | `526vhLSspSiGHUTCEWXtVHzhPjRj6VY9NNSkyyQYSR7h` | 89261.27 / not in list | 2596239.86 / not in list | 92.4495 = 92.4495 | 2881 = 2881 | revoked = `no`,`no` | token facts match; list membership **not reproduced** |
+| 7 new | ACR / SOL | `381E7MMqoA7CTjMty79hceWsZJ8W9oLL93krkd5fpump` | 569995.23 / 569995.23 | 283126.89 / 283126.89 | 9.965 = 9.965 | 128 = 128 | revoked = `no`,`no` | exact match |
+| 7 new | QRL / SOL (move) | `7zobnBiBZmBZ3wou6s55aiVwz6HpBfRaYfTYaajZRgsG` | 120654.58 / 121423.64 | 7879782.72 / 8090575.76 | 95.9598 = 95.9598 | 260 = 260 | revoked = `no`,`no` | match (the direct call 2 s later is higher, same direction) |
+
+**"New" was true for all 9.** Each pool was absent from the previous scan's rows and from every earlier scan in the run, so none was a re-entry.
+
+The two NVIDIA AI / SOL findings are different pools for different tokens (`JgfU…`, created 16:08, and `8HaZ…`, created 14:59). The older one was first listed by CoinGecko's filtered list at 17:48, which is why it showed up as new then. Run 1 saw the same thing with USAR / SOL.
+
+**The volume move was computed correctly.** The rule is a 50% and $10K move against the reference value, which stays put until a move is reported:
+- 18:03, cycle 5: the pool was reported as new with 24h volume $5,039,245.00, which became the reference. The direct value matched exactly.
+- 18:18, cycle 6: $6,337,360.22, up 25.8% and under 50%, so it was not reported and the reference stayed. The direct value matched exactly.
+- 18:33, cycle 7: $7,879,782.72, up 56.4% from the reference and over $10K, so it was reported as "24h vol $5.04M → $7.88M". The direct call 2 seconds later read $8,090,575.76, up 60.5%, so it also clears the threshold.
+
+**Other rows.** Beyond the findings, all 84 captured rows were compared:
+- Token facts (top-10 share, holders, mint and freeze authority) matched exactly in all 84.
+- 70 rows matched liquidity and volume to the cent.
+- 13 differed by under 3%, because the direct call came seconds after the scout's.
+- 1 row is STEADY, below.
+
+**Missed findings.** I replayed the diff rules over all 14 captured scans and got the same result as the scout: exactly one move (the QRL volume) and no flag change. ACT / SOL's flag text changed from "Top 10 holders own 80.6%" to "80.7%" in trending cycle 7. That is the same flag by rule, and the scout correctly did not report it.
+
+### Open item: STEADY / SOL not reproduced
+
+The scout's 18:33:50 scan listed STEADY / SOL (pool `FxpwNmYefw1StEjZwBYVZ9mRnvYmypimdac2QbYVjUaL`, created 17:52:12) as the newest pool. I could not confirm that CoinGecko's filtered list contained it:
+- The direct megafilter call at 18:33:53, and two more at 18:36:33 and 18:37:05, did not list it.
+- It was not in any of the six earlier direct captures either.
+- The pool itself is real. `GET /onchain/networks/solana/pools/FxpwNm…` at 18:36:33 returned it, created 2026-12-05T17:52:12Z with $91.3K liquidity.
+- Its token info matched the scout exactly: top-10 share 92.4495%, 2,881 holders, both authorities revoked.
+- Its GT Score at 18:37:05 was 58.17. CoinGecko documents `good_gt_score` as a GT Score of at least 75.
+
+The scanner builds its rows only from that one megafilter response (`src/lib/coingecko/pool-scan.ts`), so the most likely cause is that CoinGecko's filtered list briefly included the pool. That is not proven. I found no app defect that would produce this row, so there is no failing test to write and no code change. A possible hardening, not done here, would be for the scanner to recheck `gt_score` from token info itself.
+
+### Not observed in this run
+
+- No flag gained or lost, and no liquidity move (no pool crossed both the 25% and $5K liquidity thresholds).
+- No upstream 429, 5xx or timeout, so the retry and "not checked" carry-forward paths did not run live.
+- No posting, because it was a dry run, and nothing against production.
+- No run longer than 92 minutes, and no server restart during the run.
