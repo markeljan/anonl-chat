@@ -8,7 +8,9 @@ import {
   TokenLaunchSpecSchema,
   type TokenLaunchSpec,
 } from "@/contracts";
+import { ANONL_NO_LIQUIDITY_MESSAGE, resolveAnonlMint } from "@/lib/solana/anonl-token";
 import {
+  isLaunchQuoteAvailable,
   QUOTE_ASSET_CONFIGS,
   QUOTE_ASSET_LIST,
   VERIFIED_ALPHA_PRESETS,
@@ -134,12 +136,12 @@ export const SEEDED_LAUNCHES: TokenLaunchSpec[] = [
     name: "Swarm Keeper",
     symbol: "KEEPER",
     description:
-      "Agent-operated Token-2022 launch paired to $ANONL fueling x402 verification bounties.",
-    quoteAsset: "ANONL",
+      "Agent-operated Token-2022 launch paired to USDC, funding x402 verification bounties.",
+    quoteAsset: "USDC",
     creatorAnonId: "anon-seed-3390",
     creatorHandle: "anon#3390",
     sourceAlphaMessageId: "msg-bin-verified-005",
-    quoteRaisedUi: 610_000,
+    quoteRaisedUi: 25_620,
     transferFeeBps: 200,
     confidentialEnabled: true,
     createdAt: "2026-12-04T20:00:00.000Z",
@@ -190,7 +192,9 @@ export const CreateLaunchInputSchema = z.object({
         .regex(/^[A-Z0-9_]+$/, "Symbol must be uppercase letters, numbers, or _"),
     ),
   description: z.string().trim().min(4, "Provide a brief alpha thesis").max(280),
-  quoteAsset: z.enum(["SOL", "USDC", "CRCL", "NVDA", "SPY", "ANONL"]),
+  quoteAsset: z
+    .enum(["SOL", "USDC", "CRCL", "NVDA", "SPY", "ANONL"])
+    .refine(isLaunchQuoteAvailable, { message: ANONL_NO_LIQUIDITY_MESSAGE }),
   sourceAlphaMessageId: z.string().trim().min(1).optional(),
   transferFeeBps: z
     .number()
@@ -362,19 +366,17 @@ function mapDbRowToLaunch(row: Record<string, unknown>): TokenLaunchSpec | null 
   return parsed.success ? parsed.data : null;
 }
 
+/** ANONL_TOKEN_MINT / NEXT_PUBLIC_CT_REWARD_MINT, defaulting to the live mainnet mint. */
 export function resolveAnonlMintAddress(): string {
-  const envMint = process.env.ANONL_TOKEN_MINT?.trim();
-  if (envMint && envMint.length >= 32) {
-    return envMint;
-  }
-  return QUOTE_ASSET_CONFIGS.ANONL.mint;
+  return resolveAnonlMint();
 }
 
 function filterLaunches(
   launches: TokenLaunchSpec[],
   filter?: { quoteAsset?: LaunchQuoteAsset | "ALL"; query?: string },
 ): TokenLaunchSpec[] {
-  let result = launches;
+  // Hide launches paired to a quote asset with no pool (legacy $ANONL-paired rows already in a DB).
+  let result = launches.filter((l) => isLaunchQuoteAvailable(l.quoteAsset));
   if (filter?.quoteAsset && filter.quoteAsset !== "ALL") {
     result = result.filter((l) => l.quoteAsset === filter.quoteAsset);
   }
@@ -552,14 +554,18 @@ export function getPairedMarketsSummary(
             ).toFixed(2),
           )
         : 0;
+    const quoteAvailable = isLaunchQuoteAvailable(cfg.symbol);
     return {
       quoteAsset: cfg.symbol,
       name: cfg.name,
       mint: cfg.symbol === "ANONL" ? anonlMint : cfg.mint,
       coingeckoId: cfg.coingeckoId,
       isRwa: cfg.isRwa,
-      referencePriceUsd: cfg.referencePriceUsd,
-      graduationTargetQuoteUi: cfg.graduationTargetQuoteUi,
+      // Never publish a price for a quote asset without a pool.
+      referencePriceUsd: quoteAvailable ? cfg.referencePriceUsd : null,
+      graduationTargetQuoteUi: quoteAvailable ? cfg.graduationTargetQuoteUi : null,
+      quoteAvailable,
+      ...(quoteAvailable ? {} : { unavailableReason: ANONL_NO_LIQUIDITY_MESSAGE }),
       launchCount: matching.length,
       totalVirtualMarketCapUsd: Number(totalVirtualMarketCapUsd.toFixed(2)),
       avgProgressPct,

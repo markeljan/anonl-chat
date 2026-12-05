@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { ArrowRightLeft, ExternalLink, Sparkles, Zap } from "lucide-react";
+import { ArrowRightLeft, Ban, ExternalLink, Sparkles, Zap } from "lucide-react";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
+import {
+  ANONL_NO_LIQUIDITY_MESSAGE,
+  isAnonlSwapWithoutLiquidity,
+} from "@/lib/solana/anonl-token";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
@@ -103,6 +107,32 @@ export function BlinkSwapCard({
       setSubmitting(false);
     }
   };
+
+  if (isAnonlSwapWithoutLiquidity(props)) {
+    // Honest state: $ANONL has no pool, so there is no quote, no Blink, and no swap button.
+    return (
+      <CardShell
+        badge="NO LIQUIDITY YET"
+        badgeTone="amber"
+        title={`${props.inputSymbol} -> ${props.outputSymbol}: no liquidity pool yet`}
+        subtitle={`$ANONL mint ${truncateMiddle(props.inputSymbol === "ANONL" ? props.inputMint : props.outputMint)}`}
+      >
+        <div
+          data-testid="anonl-no-liquidity"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-100"
+        >
+          <Ban className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{ANONL_NO_LIQUIDITY_MESSAGE}</span>
+        </div>
+        <div className="mt-3 flex justify-end">
+          <CopyPillButton
+            value={props.inputSymbol === "ANONL" ? props.inputMint : props.outputMint}
+            label="Copy $ANONL Mint"
+          />
+        </div>
+      </CardShell>
+    );
+  }
 
   return (
     <CardShell

@@ -5,6 +5,7 @@ import type { Spec } from "@json-render/core";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
 import {
   fetchAlphaNewsProps,
+  buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
@@ -18,6 +19,8 @@ import {
   normalizeRoomSlug,
   type CitedMessageInput,
 } from "./intent";
+import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
+import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
@@ -98,6 +101,28 @@ export async function generateDeterministicFallback(params: {
   );
   const room = normalizeRoomSlug(params.room);
   const lower = params.promptText.toLowerCase();
+
+  // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
+  const touchesAnonl =
+    (intent.kind === "chart" || intent.kind === "swap") &&
+    (intent.coinId === "anonl" ||
+      isAnonlSymbol(intent.symbol) ||
+      isAnonlSymbol(intent.inputSymbol) ||
+      isAnonlSymbol(intent.outputSymbol));
+  if (touchesAnonl) {
+    const props = buildAnonlNoLiquiditySwapProps({
+      inputSymbol: intent.kind === "swap" && isAnonlSymbol(intent.inputSymbol) ? "ANONL" : intent.inputSymbol || "SOL",
+      outputSymbol:
+        intent.kind === "swap" && isAnonlSymbol(intent.inputSymbol) ? intent.outputSymbol || "USDC" : "ANONL",
+      suggestedAmount: intent.suggestedAmount,
+      origin: params.origin,
+    });
+    return {
+      summaryText: ANONL_NO_LIQUIDITY_MESSAGE,
+      spec: specFromCard("BlinkSwapCard", props),
+      cards: [{ type: "BlinkSwapCard", props }],
+    };
+  }
 
   // Support explicit multi-card prompts (e.g., "chart and swap SOL", "rwa and blink crcl")
   const wantsMultiChartAndSwap =
@@ -225,7 +250,9 @@ export async function generateDeterministicFallback(params: {
         referralCode: params.referralCode,
       });
       return {
-        summaryText: `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
+        summaryText: isIllustrativeTradeRecap(props)
+          ? `Illustrative sample, not an executed trade: how a ${props.pair} swap (${props.inAmountUi} -> ${props.outAmountUi}) would split fees across protocol, creator, alpha contributors, and referrer.`
+          : `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
         spec: specFromCard("TradeRecapCard", props),
         cards: [{ type: "TradeRecapCard", props }],
       };
@@ -240,7 +267,9 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Here is the ${props.timeframe} CoinGecko chart for ${props.title}: $${props.currentPriceUsd} (${props.changePct >= 0 ? "+" : ""}${props.changePct}% over ${props.timeframe}).`,
+        summaryText: isSampleChart(props)
+          ? `CoinGecko is unavailable right now, so this ${props.timeframe} chart for ${props.title} is a saved sample, not live data.`
+          : `Here is the ${props.timeframe} CoinGecko chart for ${props.title}: $${props.currentPriceUsd} (${props.changePct >= 0 ? "+" : ""}${props.changePct}% over ${props.timeframe}).`,
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
       };

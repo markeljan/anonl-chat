@@ -58,7 +58,7 @@ What AnOnL.chat does:
 • Pay three ways. The Verified Board returns a real HTTP 402 x402 v2 challenge (Solana USDC, SOL transfer, optional Base USDC). The others are SOL/USDC and $ANONL holder daily credits.
 • $ANONL is live on Solana mainnet as a Token-2022 mint with transfer-fee, confidential-transfer and metadata extensions. Shielded reward claims build Token-2022 confidential-transfer plans, marked token2022_plan_preview until client ZK proof keys are attached.
 
-Honest scope: when the CoinGecko key is missing or rate-limited, data falls back to saved samples tagged dataFreshness "saved_sample"/"partly_saved". Alpha-born launchpad tokens are a bonding-curve preview with deterministic placeholder mints (only $ANONL is a real mint). Room persona lines rotate from a seeded script. The Raw Bin store is process-local until Postgres is attached. In the browser, the board unlock falls back to a client-side preview receipt (mode "preview_fallback") when no payment settles.
+Honest scope: when the CoinGecko key is missing or rate-limited, data falls back to saved samples tagged dataFreshness "saved_sample"/"partly_saved". Alpha-born launchpad tokens are a bonding-curve preview with deterministic placeholder mints (only $ANONL is a real mint). $ANONL has no liquidity pool yet, so the app shows no price, quote or swap for it. The /recap card is an illustrative fee-split example and is labelled as one. Room persona lines rotate from a seeded script. The Raw Bin store is process-local until Postgres is attached. In the browser, the board unlock falls back to a client-side preview receipt (mode "preview_fallback") when no payment settles.
 ```
 
 ## 4. What role does Coingecko API play in your project? *(text, required)*
@@ -94,7 +94,7 @@ How the agent uses it: slash commands and agent tools answer from these response
 • Jupiter Swap API v2 with a configurable platform fee (default 200 bps, max 500 bps). The treasury fee ATA is created idempotently. The split is protocol 1% / creator 0.5% / cited-alpha contributors 0.5%, computed with BigInt and deterministic remainders. Referrer gets 25%, invitee gets 10% off.
 • x402 payments: /api/x402/board returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2). Accepted rails are Solana mainnet USDC (exact), a SOL transfer bound by a Solana Memo, and optional Base USDC. Payment signatures and memos are verified server-side.
 • Wallets: Privy embedded Solana wallets plus external Solana wallets via Privy's Solana wallet connectors. Wallet-signed messages are verified with ed25519.
-• $ANONL Token-2022 on mainnet: mint CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i (6 decimals, 1,000,000,000 supply) with TransferFeeConfig (200 bps), ConfidentialTransferMint, ConfidentialTransferFeeConfig, MetadataPointer and TokenMetadata. Holders get UTC-daily x402 credits.
+• $ANONL Token-2022 on mainnet: mint CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i (6 decimals, 1,000,000,000 supply) with TransferFeeConfig (200 bps), ConfidentialTransferMint, ConfidentialTransferFeeConfig, MetadataPointer and TokenMetadata. Holders get UTC-daily x402 credits. It has no liquidity pool yet, so the app never quotes or routes a swap for it.
 • Token-2022 Confidential Transfers: deposit / apply-pending / confidential-transfer / withdraw plan builder for shielded reward claims. It is labelled token2022_plan_preview unless client proof keys are attached. A claim is finalised as token2022_mainnet only after the keeper-verified on-chain signature includes the claim memo.
 ```
 
@@ -125,5 +125,5 @@ From the listing description at the API URL above.
 | README: 2–4 screenshots | ✅ Four, in `public/screenshots/`. |
 | CoinGecko attribution where data is shown | ✅ "Data by CoinGecko API" appears 4× in the homepage HTML, and the cards use `CardChrome`. |
 | No leaked keys | ✅ Keys are server-only and redacted from errors (`redactErrorMessage`). |
-| No fabricated results | ⚠️ The `/recap` card has a hardcoded illustrative tx signature with no "sample" label (`src/lib/ai/data-sources.ts` `fetchTradeRecapProps`). Keep it out of the demo, or label it before submitting. See [CHECKLIST.md](./CHECKLIST.md). |
+| No fabricated results | ✅ Sample data is labelled. The `/recap` card shows an **Illustrative sample** badge with no signature or explorer link. Fallback charts say "Saved sample, not live". `$ANONL` shows "no liquidity pool yet" instead of a price or quote. See `src/lib/ai/sample-labels.ts` and `src/lib/solana/anonl-token.ts`. |
 | One project per track | Submit to **AI Agents** only. The FAQ says a "tool for trading or managing money" belongs in Trading. Our main artifact is the agent layer (MCP, register, Raw Bin audits, agent-written cards), so the pitch leads with agents. |

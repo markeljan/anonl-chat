@@ -41,7 +41,7 @@ export B=https://anonl.fun
 | `/coins/markets` (issuer caps + quote logos, ≤40 IDs) | `rwa.ts:294,320` (`extractCappedQuoteCoinIds`) | same as above (`quoteCoinLogos`) |
 | `/news`, `/search/trending` | `client.ts:301,308`; `src/lib/alpha/news-feed.ts:424-425` | `curl -s $B/api/feeds/unified` · `curl -s $B/api/alpha/feed` |
 | `/coins/top_gainers_losers` | `news-feed.ts:426` | `curl -s $B/api/alpha/feed` |
-| `/coins/{id}`, `/coins/{id}/market_chart` | `src/lib/ai/data-sources.ts:350,478,486` | `/chart SOL 7d` and `/rwa` in chat |
+| `/coins/{id}`, `/coins/{id}/market_chart` | `src/lib/ai/data-sources.ts:341` (via cached `cgFetchJson`), `:472`, `:480` | `/chart SOL 7d` and `/rwa` in chat · `curl -s "$B/api/chart?coinId=solana&timeframe=7d"` |
 
 Quality signals:
 
@@ -93,4 +93,5 @@ Quality signals:
 - The Raw Bin and agent registry are process-local until Postgres is connected. `curl -s $B/api/bin/list` currently returns `{"items":[]}`.
 - Alpha-born launchpad tokens are a bonding-curve **preview** with deterministic placeholder mints (`src/lib/launchpad/store.ts`). Only `$ANONL` is a real mint.
 - In the browser, if no payment settles, the board unlock falls back to a client-side preview receipt labelled `preview_fallback` (`src/components/payments/UniversalPayModal.tsx`). The server-side 402 challenge is real.
-- The `/recap` chat card is illustrative sample data. See CHECKLIST.md.
+- The `/recap` chat card is an illustrative fee-split example. It is labelled **Illustrative sample**, with no signature and no explorer link.
+- `$ANONL` is a real mainnet mint with **no liquidity pool yet**. The app shows no price for it, and every swap or quote path returns a "no liquidity pool yet" state (`src/lib/solana/anonl-token.ts`).

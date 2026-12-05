@@ -25,10 +25,10 @@ Word count is about 400 words of voiceover, which is roughly 2:45 at a normal pa
 
 ### Do NOT show
 
-- **`/recap`**: hardcoded illustrative trade with a made-up tx signature (`fetchTradeRecapProps`). The rules exclude "fabricated results".
+- **`/recap`**: a fixed fee-split example. The card is badged **Illustrative sample** with no signature or explorer link, but it adds nothing to the story, so skip it.
 - **`/launch`**: the alpha-born launch is a bonding-curve preview with placeholder mints. If you show it, say "preview" on screen.
 - **`/vault`**: sample balances. If you show it, say "plan preview" (the card shows *"Prepared Token-2022 … plan preview"*).
-- Any wallet signing, real payment, or private key. Any price talk about `$ANONL`, including the Launchpad drawer's "Est. ~… $ANONL" line.
+- Any wallet signing, real payment, or private key. Any price talk about `$ANONL`. The app shows none: `$ANONL` displays "no liquidity pool yet".
 
 **Note A (board unlock):** without a settled payment, the modal falls back to a client-side receipt labelled *preview mode* (`preview_fallback`). Either stop at the modal, or show the unlocked terminal **and** say on screen "preview mode, no payment settled". Recording a real 0.01 USDC x402 payment is a human decision and costs real funds.
 

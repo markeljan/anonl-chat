@@ -245,10 +245,11 @@ const SAMPLE_PUMP_TRENDING: RawPumpTrendingResponse = {
         tx5: 978,
       },
       {
-        m: "AnonLToken2022Mint11111111111111111111111",
+        // Fictional saved-sample token. Never $ANONL, which has no pool or price.
+        m: "SampLeLaunchToken1111111111111111111111111",
         c: "solana:mainnet",
-        n: "AnOnL Alpha Network",
-        t: "ANONL",
+        n: "Sample Launch Token",
+        t: "SAMPLE",
         mc: 4280000,
         vUsd24h: 1840200,
         vUsd1h: 485200,

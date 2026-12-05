@@ -224,7 +224,8 @@ export const SAMPLE_SOLANA_NEW_POOLS: NewPoolGetNetworkResponse = {
       type: "pool",
       attributes: {
         address: "NewPoolAlpha111111111111111111111111111111",
-        name: "ANONL / SOL",
+        // Fictional saved-sample token. Never $ANONL, which has no pool or price.
+        name: "SAMPLE / SOL",
         pool_created_at: "2026-12-04T19:42:00Z",
         base_token_price_usd: "0.0428",
         base_token_price_native_currency: "0.000196",
@@ -253,7 +254,7 @@ export const SAMPLE_SOLANA_NEW_POOLS: NewPoolGetNetworkResponse = {
         },
       },
       relationships: {
-        base_token: { data: { id: "solana_AnonLToken2022Mint11111111111111111111111", type: "token" } },
+        base_token: { data: { id: "solana_SampLeLaunchToken1111111111111111111111", type: "token" } },
         quote_token: { data: { id: `solana_${WRAPPED_SOL_MINT}`, type: "token" } },
         dex: { data: { id: "raydium-launchlab", type: "dex" } },
       },

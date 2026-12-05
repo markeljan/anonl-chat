@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   fetchAlphaNewsProps,
+  buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
@@ -13,6 +14,7 @@ import {
   fetchTradeRecapProps,
 } from "./data-sources";
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
+import { isAnonlSymbol } from "@/lib/solana/anonl-token";
 
 export interface AnOnLToolContext {
   origin?: string;
@@ -34,6 +36,11 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
       }),
       execute: async ({ symbolOrCoinId, timeframe }) => {
         const resolved = resolveCoinGeckoId(symbolOrCoinId);
+        if (resolved.coinId === "anonl" || isAnonlSymbol(resolved.symbol)) {
+          // No pool and no CoinGecko price for $ANONL: return the honest no-liquidity card.
+          const props = buildAnonlNoLiquiditySwapProps({ inputSymbol: "SOL", outputSymbol: "ANONL", origin: context.origin });
+          return { cardType: "BlinkSwapCard" as const, props };
+        }
         const props = await fetchChartCardProps({
           coinId: resolved.coinId,
           symbol: resolved.symbol,
@@ -67,7 +74,7 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
 
     getTradeRecap: tool({
       description:
-        "Return an executed Solana swap TradeRecapCard with Explorer link, PnL delta, and fee distribution receipt.",
+        "Return an ILLUSTRATIVE SAMPLE TradeRecapCard (fixed example, not an executed trade, no explorer link) showing how fees split across protocol, creator, alpha contributors, and referrer. Always say it is a sample.",
       inputSchema: z.object({
         pair: z.string().default("SOL/USDC"),
         inAmountUi: z.string().default("2.50 SOL"),
