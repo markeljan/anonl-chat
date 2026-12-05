@@ -132,6 +132,7 @@ export function CardShell({
   badgeTone = "cyan",
   title,
   subtitle,
+  subtitleWrap = false,
   rightSlot,
   children,
 }: {
@@ -139,6 +140,8 @@ export function CardShell({
   badgeTone?: "cyan" | "emerald" | "amber" | "violet" | "rose";
   title: string;
   subtitle?: string;
+  /** Wrap a long subtitle instead of truncating it (narrow screens). */
+  subtitleWrap?: boolean;
   rightSlot?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -166,7 +169,7 @@ export function CardShell({
             <h3 className="break-words text-sm font-semibold text-white">{title}</h3>
           </div>
           {subtitle ? (
-            <p className="mt-0.5 truncate text-xs text-slate-300">{subtitle}</p>
+            <p className={`mt-0.5 text-xs text-slate-300 ${subtitleWrap ? "break-words" : "truncate"}`}>{subtitle}</p>
           ) : null}
         </div>
         {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}

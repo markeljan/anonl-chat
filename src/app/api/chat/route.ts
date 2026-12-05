@@ -29,6 +29,8 @@ import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
+import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
@@ -42,6 +44,7 @@ export type AnOnLUIMessage = UIMessage<
   {
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
+    "pool-scan": PoolScanCardProps;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -161,6 +164,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
   const chunks: AnOnLChunk[] = [];
   for (const card of cards) {
     if (card.type === "BlinkSwapCard") chunks.push({ type: "data-blink-quote", data: card.props });
+    // Server-attested scan: the client renders a PoolScanCard only from this or the scan tool output.
+    if (card.type === "PoolScanCard") chunks.push({ type: "data-pool-scan", data: card.props });
   }
   return [...chunks, ...specDataPartsFromSpec(spec)];
 }
@@ -170,6 +175,8 @@ async function prepareVerifiedGatewayStream(
   options: {
     requireCard: boolean;
     loadFallbackCards: () => Promise<AnOnLChunk[]>;
+    /** Scan intent only: server-attested data-pool-scan part for when the model skipped the tool. */
+    loadScanEvidence?: () => Promise<AnOnLChunk[]>;
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
@@ -180,6 +187,8 @@ async function prepareVerifiedGatewayStream(
     cardType: CardType;
     props: CardPropsMap[CardType];
   } | null = null;
+  // A model-written PoolScanCard renders only with scan evidence (see groundPoolScanSpec).
+  let scanAttested = false;
 
   try {
     while (true) {
@@ -199,6 +208,7 @@ async function prepareVerifiedGatewayStream(
         const extracted = extractCardFromToolOutput(value.output);
         if (extracted) {
           lastToolCard = extracted;
+          if (extracted.cardType === "PoolScanCard") scanAttested = true;
         }
       }
 
@@ -237,6 +247,7 @@ async function prepareVerifiedGatewayStream(
             const extracted = extractCardFromToolOutput(value.output);
             if (extracted) {
               lastToolCard = extracted;
+              if (extracted.cardType === "PoolScanCard") scanAttested = true;
             }
           }
 
@@ -263,8 +274,15 @@ async function prepareVerifiedGatewayStream(
             } else if (options.requireCard) {
               const fallbackParts = await options.loadFallbackCards();
               for (const part of fallbackParts) controller.enqueue(part);
+              if (fallbackParts.some((part) => part.type === "data-pool-scan")) scanAttested = true;
               sawSpecChunk = true;
             }
+          }
+
+          if (value.type === "finish" && !scanAttested && options.loadScanEvidence) {
+            // The model wrote its own spec without calling the scan tool: attest real scan data.
+            for (const part of await options.loadScanEvidence()) controller.enqueue(part);
+            scanAttested = true;
           }
 
           controller.enqueue(value);
@@ -378,6 +396,10 @@ export async function POST(request: Request) {
             });
             return fallbackCardChunks(fallback);
           },
+          loadScanEvidence:
+            intent.kind === "scan"
+              ? async () => [{ type: "data-pool-scan", data: await fetchPoolScanProps({ mode: intent.scanMode }) }]
+              : undefined,
         });
 
         if (!verified.ok) {

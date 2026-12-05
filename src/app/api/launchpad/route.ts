@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { logInternalError } from "@/lib/http/safe-error";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
   computeLaunchQuote,
@@ -93,14 +94,10 @@ export async function GET(request: NextRequest) {
       attribution: ATTRIBUTION,
     });
   } catch (error) {
+    // Launch storage, CoinGecko and Jupiter errors can carry hostnames, SQL or upstream bodies.
+    const errorId = logInternalError("launchpad.get", error);
     return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to load launchpad state",
-      },
+      { ok: false, error: "Failed to load launchpad state", errorId },
       { status: 500 },
     );
   }
@@ -146,12 +143,9 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    const errorId = logInternalError("launchpad.post", error);
     return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error ? error.message : "Failed to create launch",
-      },
+      { ok: false, error: "Failed to create launch", errorId },
       { status: 500 },
     );
   }

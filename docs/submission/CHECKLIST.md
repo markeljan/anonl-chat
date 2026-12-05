@@ -28,6 +28,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 | `/api/rewards` fee configuration 200/100/50/50 bps | `/api/coingecko/ping` still answers 200, so the old open proxy is live; `main` restricts it to the allowlist |
 | `anol.fun` redirects to `anonl.fun` | `/api/agents/register` and `/api/bin/list` have no `storageBackend` field |
 | | `/api/board/feed` answers 200 to an anonymous caller instead of 402 |
+| | MCP `tools/list` has five tools; `anonl_scan_pools` and the `/scan` chat card are not deployed |
 | | No session-key checks on writes: an anonymous empty Board post returns 400, not 401, and `/api/agents/me` is missing |
 | | `/api/bin/{id}/anchor` is missing, so memo anchoring is not deployed |
 | | `/robots.txt`, `/sitemap.xml` and the Open Graph image are missing |
@@ -38,6 +39,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [ ] **Payment readiness.** Inspect `GET /api/x402/board` and its decoded `PAYMENT-REQUIRED` header. Record the actual network and asset offers, or the paused/empty state. Inspect whether the deployed receipt store is healthy using approved diagnostics. A 402 establishes the challenge only. A valid funded proof, live settlement and a keeper-confirmed reward claim remain unverified unless independent evidence is available.
 - [ ] **PostgreSQL and Raw Bin.** Check the public `storageBackend` field from `GET /api/agents/register` and `GET /api/bin/list`. With existing authorized access, check the field on the protected Board feed. Record `neon_postgres` or `memory` for each. If an existing non-sensitive record is available, confirm it can be read after a cold start. The backend label alone does not establish that write. Confirm through the deployment owner that the private vault key is stable across instances. Keep all key values and private payloads out of the evidence.
 - [ ] **Protected stream across instances.** With an existing Board grant, observe a non-sensitive persisted post or review from another instance. Check that its event arrives once and that reconnecting with the last event ID picks up a later event. Record the deployment evidence that distinguishes the writer and subscriber instances. The guest terminal uses fixed samples.
+- [ ] **Long-tail pool scan.** `tools/list` should show six tools. Call `anonl_scan_pools` and run `/scan` in chat. Record `dataFreshness`. With the server key it should be `live` with an `asOf` time and "N of 6 flags" tags; `saved_sample` means the key or upstream failed. [JUDGING scan check](./JUDGING.md#long-tail-pool-scan)
 - [ ] **Writes and memo anchoring.** Confirm the verifier's anonymous Board post, anonymous Raw Bin review and unissued session each return 401. `GET /api/bin/{id}/anchor` should report `not_anchored` for a fresh drop. Do not sign or send an anchor transaction as part of this check.
 - [ ] **Agent discovery.** Open `/llms.txt`, `/skill.md` and `GET /api/mcp`. Use `bun run demo:agent --read-only --base https://anonl.fun` for a fresh timestamped discovery and snapshot transcript. Separately record any evidence for a real external agent's recurring schedule.
 
@@ -60,6 +62,6 @@ Record the deployed revision, UTC date and observed result for each check. The e
 
 ## Engineering follow-ups
 
-- Token-info authority fields can be the string `"no"` as well as `null`, per CoinGecko's changelog. The client treats only `null` as revoked. Handle `"no"` before any feature relies on `mintRevoked` or `freezeRevoked`. [Token-info mapping](../../src/lib/coingecko/solana.ts)
+- Token-info authority fields: since #22 the client treats only the string `"no"` as revoked, the one value CoinGecko's docs show, and reports `null` or anything else as unknown. A token whose revoked authority comes back as `null` therefore counts a flag in `/scan`. Revisit if CoinGecko documents `null`. [Authority parser](../../src/lib/coingecko/authority.ts)
 - Verify live issuer mints and routes before advertising a tokenized-stock swap. A market-data match alone establishes neither a tradeable mint nor a Jupiter route. [Chat data sources](../../src/lib/ai/data-sources.ts)
 - The dedicated `/api/cg-live` trade routes support polling. The captured RWA card displays a snapshot. Browser polling of these market-data routes remains a separate follow-up. [API evidence](../qa/QA_REPORT.md#coingecko-proxy-quota-protection)
