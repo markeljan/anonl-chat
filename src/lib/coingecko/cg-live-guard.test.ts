@@ -130,7 +130,7 @@ describe("/api/cg-live cache and upstream budget", () => {
       assetId: "gold",
       solanaMint: null,
       trades: [],
-      note: "No live CoinGecko Solana token list for this RWA",
+      note: "Live trade tape needs a server CoinGecko key. This sample has no saved trades.",
       dataFreshness: "saved_sample",
     });
     expect(upstreamCalls).toHaveLength(0);

@@ -208,6 +208,16 @@ try {
     await rwa.getByRole("tab",{name:"CRCL",selected:true}).waitFor();
     await page.unroute("**/api/rwa/nvidia");
     await attribution(rwa);
+    const tape = rwa.getByTestId("rwa-live-tape");
+    await tape.getByTestId("rwa-live-tape-empty").waitFor();
+    const tapeText = await tape.innerText();
+    assert.match(tapeText, /Live trade tape needs a server CoinGecko key/);
+    assert.match(tapeText, /This sample has no saved trades/);
+    assert.match(tapeText, /Saved sample, not live/);
+    assert.match(tapeText, /Data by CoinGecko API/);
+    assert.doesNotMatch(tapeText, /Data by CoinGecko APIno /);
+    assert.doesNotMatch(tapeText, /no Solana mint to poll/);
+    assert.doesNotMatch(tapeText, /No live CoinGecko Solana token list/);
     const blink = await command("/swap Blink");
     await swap(blink);
     const chart = await command("/chart SOL");

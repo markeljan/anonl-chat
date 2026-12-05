@@ -144,6 +144,8 @@ test("saved-sample CRCL card copy matches /rwa CRCL (4 of 11) and omits live", (
   );
   expect(html).toContain("11 issuers · 4 with a Solana mint");
   expect(html).not.toContain("live on Solana");
+  expect(html).not.toContain("no Solana mint to poll");
+  expect(html).not.toContain("No live CoinGecko Solana token list");
   expect(html).toMatch(/saved sample/i);
   expect(html).toContain("last 30 days, cumulative");
   expect(html).toContain("App-computed — not a CoinGecko field.");

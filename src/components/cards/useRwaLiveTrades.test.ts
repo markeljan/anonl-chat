@@ -302,7 +302,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
         assetId: "tesla",
         solanaMint: null,
         trades: [],
-        note: "No live CoinGecko Solana token list for this RWA",
+        note: "Live trade tape needs a server CoinGecko key. This sample has no saved trades.",
         dataFreshness: "saved_sample",
         tokenListFreshness: "saved_sample",
       });
@@ -312,7 +312,8 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     expect(states.at(-1)?.status).toBe("empty");
     expect(states.at(-1)?.lastPollLive).toBe(false);
     expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
-    expect(states.at(-1)?.note).toContain("No live CoinGecko Solana token list");
+    expect(states.at(-1)?.note).toContain("Live trade tape needs a server CoinGecko key");
+    expect(states.at(-1)?.note).toContain("This sample has no saved trades");
     const afterEmpty = fetchCount;
     jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] + LIVE_TRADE_POLL_MS);
     await flush();
@@ -333,8 +334,12 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
         attribution: "Data by CoinGecko API · saved sample",
       }),
     );
-    expect(html).toContain("No live CoinGecko Solana token list");
+    expect(html).toContain("Live trade tape needs a server CoinGecko key. This sample has no saved trades.");
     expect(html).toContain("Saved sample, not live");
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html).not.toContain("no Solana mint to poll");
+    expect(html).not.toContain("No live CoinGecko Solana token list");
+    expect(html).not.toMatch(/Data by CoinGecko APIno /);
     expect(html).not.toContain("Retrying · last updated");
     expect(html).not.toContain("Waiting for CoinGecko trades");
     expect(html).not.toContain("Live Solana tape");
@@ -453,6 +458,8 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     expect(html).toContain("rwa-live-tape");
     expect(html).toContain("No Solana-minted issuer token");
     expect(html).toContain("Data by CoinGecko API");
+    expect(html).toContain(" · no Solana mint to poll");
+    expect(html).not.toMatch(/Data by CoinGecko APIno /);
     expect(html).not.toContain("Live Solana tape");
     expect(html).not.toContain("Live Solana trade tape");
     expect(fetchCount).toBe(0);
@@ -565,7 +572,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
         assetId: "circle-internet-group",
         solanaMint: null,
         trades: [],
-        note: "No live CoinGecko Solana token list for this RWA",
+        note: "Live trade tape needs a server CoinGecko key. This sample has no saved trades.",
         dataFreshness: "saved_sample",
         tokenListFreshness: "saved_sample",
       });
