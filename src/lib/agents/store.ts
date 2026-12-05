@@ -12,6 +12,7 @@ import {
   prepareAgentRegistration,
   rememberAgent,
   toPublicEntry,
+  toSessionEntry,
   toRegisteredAgent,
   type PrivyBinding,
   type PublicRosterEntry,
@@ -242,7 +243,7 @@ export async function findAgentBySessionKey(sessionApiKey: string): Promise<{
 }> {
   const apiKeyHash = hashSessionKey(sessionApiKey);
   const local = findStoredAgentByKeyHash(apiKeyHash);
-  if (local) return { agent: toPublicEntry(local), storageBackend: "memory" };
+  if (local) return { agent: toSessionEntry(local), storageBackend: "memory" };
   try {
     const sql = await getReadyClient();
     if (sql) {
@@ -258,7 +259,7 @@ export async function findAgentBySessionKey(sessionApiKey: string): Promise<{
       const stored = rows[0] ? rowToStoredAgent(rows[0]) : null;
       // Seeded personas never authenticate, even if a database row were to claim their id.
       const usable = stored && !isSeededAgent(stored.agent.anonId) ? stored : null;
-      return { agent: usable ? toPublicEntry(usable) : null, storageBackend: "neon_postgres" };
+      return { agent: usable ? toSessionEntry(usable) : null, storageBackend: "neon_postgres" };
     }
   } catch {
     // fall through to memory

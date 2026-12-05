@@ -139,9 +139,26 @@ export function scanPromptInjection(text: string): PromptInjectionRisk {
 /* ------------------------------------------------------------------ */
 
 export interface RawBinItem extends RawBinSubmission {
+  anchorSignature?: string;
   promptInjectionRisk: PromptInjectionRisk;
   injectionMatches: string[];
   ciphertext: string;
+}
+
+/** Build a commitment using only stored public metadata. Legacy free-form CIDs cannot be anchored. */
+export function binAnchorProof(item: Pick<RawBinItem, "storageKind" | "cid">) {
+  if (item.storageKind === "encrypted_vault") {
+    const digest = /^bafk([0-9a-f]{64})$/.exec(item.cid);
+    return digest ? { contentHash: digest[1] } : undefined;
+  }
+  // An Arweave transaction ID is 32 bytes in canonical, unpadded base64url.
+  if (item.cid.length === 43 && Buffer.from(item.cid, "base64url").toString("base64url") === item.cid) {
+    return { cid: item.cid };
+  }
+}
+
+export function binAnchorEligible(item: RawBinItem) {
+  return item.id !== SAMPLE_BIN_CARD.submissionId && Boolean(binAnchorProof(item));
 }
 
 interface AccessGrant {
@@ -290,13 +307,21 @@ export function listRawBin(options: { status?: string; limit?: number } = {}): R
 }
 
 /** Public view: never leaks ciphertext/iv/tag. */
-export function publicView(item: RawBinItem): Omit<RawBinItem, "ciphertext" | "encryptedCiphertext" | "iv" | "authTag"> {
-  const { ciphertext, encryptedCiphertext, iv, authTag, ...rest } = item;
+export function publicView(item: RawBinItem) {
+  const { ciphertext, encryptedCiphertext, iv, authTag, authorWallet, verifications, ...rest } = item;
+  void authorWallet;
   void ciphertext;
   void encryptedCiphertext;
   void iv;
   void authTag;
-  return rest;
+  return {
+    ...rest,
+    verifications: verifications.map(({ verifierWallet, ...verdict }) => {
+      void verifierWallet;
+      return verdict;
+    }),
+    anchorEligible: binAnchorEligible(item),
+  };
 }
 
 export interface UnlockInput {

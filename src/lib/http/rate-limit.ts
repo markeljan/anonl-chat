@@ -32,6 +32,8 @@ export interface RateLimitRule {
   name: string;
   limit: number;
   windowMs: number;
+  /** Set false for routes that need the same hard ceiling in a shared direct bucket. */
+  scaleDirectBucket?: boolean;
 }
 
 /**
@@ -42,7 +44,7 @@ export interface RateLimitRule {
 export const DIRECT_BUCKET_FACTOR = 10;
 
 export function effectiveLimit(rule: RateLimitRule, key: string): number {
-  return key === "direct" ? rule.limit * DIRECT_BUCKET_FACTOR : rule.limit;
+  return key === "direct" && rule.scaleDirectBucket !== false ? rule.limit * DIRECT_BUCKET_FACTOR : rule.limit;
 }
 
 /** Count one hit for `key` under `rule`. Returns seconds until retry when over the limit. */

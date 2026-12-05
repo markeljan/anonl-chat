@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash } from "node:crypto";
 import { ACTIONS_CORS_HEADERS, type ActionPostResponse } from "@solana/actions";
 import {
@@ -30,19 +31,46 @@ export function actionTransaction(transaction: string, message: string, receiptU
 }
 
 const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+const MAINNET_CHAIN_REFERENCE = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length);
+const genesisChecks = new Map<string, Promise<void>>();
 
-export function mainnetRpc() {
+function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void> {
+  const cached = genesisChecks.get(url);
+  if (cached) return cached;
+  // Use the exact transport that will perform the read, including on failover. Concurrent
+  // requests share the in-flight check. Keep successes and allow failed checks to retry.
+  const check = createSolanaRpcFromTransport(transport).getGenesisHash()
+    .send({ abortSignal: AbortSignal.timeout(2_000) })
+    .then(hash => {
+      if (!hash.startsWith(MAINNET_CHAIN_REFERENCE)) throw new Error("Solana RPC is not on mainnet");
+    })
+    .catch(error => {
+      genesisChecks.delete(url);
+      throw error;
+    });
+  genesisChecks.set(url, check);
+  return check;
+}
+
+export function mainnetRpc({ verifyGenesis = false } = {}) {
   const urls = Array.from(new Set(
     [process.env.SOLANA_RPC_URL, process.env.SOLANA_RPC_FALLBACK_URL, process.env.NEXT_PUBLIC_SOLANA_RPC_URL, PUBLIC_MAINNET_RPC]
       .map((url) => url?.trim())
       .filter((url): url is string => Boolean(url)),
   ));
-  const transports = urls.map((url) => createDefaultRpcTransport({ url }));
-  const failover: RpcTransport = async (...args) => {
+  const endpoints = urls.map(url => ({ url, transport: createDefaultRpcTransport({ url }) }));
+  const failover: RpcTransport = async request => {
     let lastError: unknown;
-    for (const transport of transports) {
+    for (const { url, transport } of endpoints) {
+      request.signal?.throwIfAborted();
       try {
-        return await transport(...args);
+        if (verifyGenesis) {
+          await checkMainnetGenesis(url, transport);
+          const timeout = AbortSignal.timeout(3_000);
+          const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+          return await transport({ ...request, signal });
+        }
+        return await transport(request);
       } catch (error) {
         lastError = error;
       }
@@ -52,8 +80,8 @@ export function mainnetRpc() {
   return createSolanaRpcFromTransport(failover);
 }
 
-export async function buildUnsignedTransaction(payer: string, instructions: Instruction[]) {
-  const { value: lifetime } = await mainnetRpc().getLatestBlockhash({ commitment: "confirmed" }).send({
+export async function buildUnsignedTransaction(payer: string, instructions: Instruction[], rpc = mainnetRpc()) {
+  const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send({
     abortSignal: AbortSignal.timeout(7_000),
   });
   const transaction = pipe(

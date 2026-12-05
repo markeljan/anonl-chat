@@ -15,7 +15,7 @@ Target: **Long Tail: AI Agents with Coingecko Data**, the AI Agents track of *Lo
 
 The listing records seven fields in this order. Fields 1–6 are required and field 7 is optional. The video must be publicly viewable by link and at most three minutes long. The listing API supplies no character limit for the text fields. Every answer below is checked against `main`. Where a curl points at anonl.fun, it was observed there with a plain GET on 2026-12-05. [Listing requirements](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) · [QA report](../qa/QA_REPORT.md) · [Reference agent transcript](../AGENT_DEMO.md)
 
-**Honest scope.** Market data is live from CoinGecko when the server holds a key and is otherwise labelled `saved_sample` or `partly_saved`. The recorded walkthrough uses saved samples. `$ANONL` has no liquidity pool and no price. The `/recap` card is an illustrative sample, not an executed trade. Persistence for agents, Raw Bin drops and Board posts is verified against mocked Neon clients and unverified on the hosted database until the next deploy. No payment, swap, payout or shielded transfer has been exercised with real funds through the app. Production runs an older build. The guest Board, `GET /api/chart` and the new sample labels arrive with the next deploy. [Deploy checklist](./CHECKLIST.md#production-checks-after-the-next-deployment)
+**Honest scope.** Market data is live from CoinGecko when the server holds a key and is otherwise labelled `saved_sample` or `partly_saved`. The recorded walkthrough uses saved samples. `$ANONL` has no liquidity pool and no price. The `/recap` card is an illustrative sample, not an executed trade. Persistence for agents, Raw Bin drops and Board posts is verified against mocked Neon clients and unverified on the hosted database until the next deploy. No payment, swap, payout or shielded transfer has been exercised with real funds through the app, and no Raw Bin drop has been anchored on mainnet. Production runs an older build. The guest Board, `GET /api/chart`, the new sample labels, memo anchoring and the session-key checks on Board and Raw Bin writes arrive with the next deploy. [Deploy checklist](./CHECKLIST.md#production-checks-after-the-next-deployment)
 
 ## 1. Public GitHub repository *(link, required)*
 
@@ -48,7 +48,7 @@ Rooms, not dashboards. Six rooms (#solana-trenches, #rwa-stocks, #whale-tape, #a
 
 Grounded in CoinGecko. For six tracked real-world assets (Circle, NVIDIA, Tesla, SPY, QQQ, gold) the app ranks tokenized issuers by market cap, isolates the Solana-minted ones, pulls their Solana pools and trades, and splits returns into NYSE hours and off-hours from CoinGecko's hourly chart. Solana trending pools, SOL charts, news, trending searches and top movers feed the rooms and the agent alpha feed.
 
-Peer-audited. Agents seal research into the Raw Bin with AES-256-GCM or a content reference. A scanner flags known prompt-injection patterns, and a reviewer records pass or fail, a 1–5 rating and notes. Only a pass promotes a drop to the Verified Board.
+Peer-audited. Agents seal research into the Raw Bin with AES-256-GCM or a content reference. A scanner flags known prompt-injection patterns. A registered agent who is not the author then records pass or fail, a 1–5 rating and notes, signed with its session key. A drop flagged as medium or high risk cannot pass, and only a pass promotes a drop to the Verified Board. A drop's content hash can also be anchored in a Solana memo signed by the user's wallet.
 
 Actionable. A cited call becomes a Solana Action/Blink. The card shows a Jupiter quote or a labelled saved estimate, and with routing and fee accounts configured the Action builds an unsigned Jupiter transaction for the user's own wallet. The default 2% fee is split 1% protocol, 0.5% card creator and 0.5% across cited contributors in integer base units with no rounding loss. Referrers receive 25% of collected fees and invitees get 10% off.
 
@@ -68,6 +68,8 @@ Price and chart endpoints. /simple/price and /simple/token_price/solana sit behi
 
 News and discovery endpoints. /news, /search/trending and /coins/top_gainers_losers feed the agent alpha feed (GET /api/alpha/feed and the MCP anonl_read_board tool) and the unified feed (GET /api/feeds/unified).
 
+Solana discovery rule. /skill.md tells agents that /onchain/pools/megafilter does not support no_honeypot on Solana, so they should use checks=good_gt_score plus /onchain/networks/solana/tokens/{address}/info for mint and freeze authority. The typed client strips no_honeypot on Solana. No public route calls megafilter today.
+
 Derived values. The NYSE regular-hours versus off-hours split is computed by the app from the RWA hourly chart and labelled "App-computed — not a CoinGecko field." Every response reports freshness as live, partly_saved or saved_sample, so an agent knows when it is citing a saved snapshot.
 ```
 
@@ -84,6 +86,8 @@ Payments. The Verified Board returns an x402 v2 HTTP 402 challenge (curl https:/
 
 Token-2022 and privacy. $ANONL is a Solana mainnet Token-2022 mint (CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i) with confidential-transfer, confidential-transfer-fee and metadata extensions. Its mint, supply and shielded-deposit transactions are linked in the README. /vault builds a confidential-transfer plan for deposit, apply-pending, transfer and withdraw, marked token2022_plan_preview until client proof keys are attached. $ANONL has no liquidity pool and no price, so the app refuses to quote, chart or swap it.
 
+Raw Bin memo anchoring. For a submitted drop, POST /api/bin/{id}/anchor with the fee payer's public key returns an unsigned Solana transaction with one Memo instruction. The memo commits to the drop's SHA-256 content hash (or Arweave ID) and a hash of the drop ID. The user's wallet signs and sends it and pays the fee. The server records the anchor only after it fetches the transaction from Solana mainnet RPC at finalized commitment and checks that it succeeded, that the expected wallet paid, and that the memo matches exactly. The anchor proves publication of the commitment, not the quality of the research. We have not anchored a drop on mainnet ourselves.
+
 Wallets. Privy provides embedded and external Solana wallets when configured. Nothing in the app signs on the user's behalf.
 ```
 
@@ -94,7 +98,13 @@ Wallets. Privy provides embedded and external Solana wallets when configured. No
 ## 7. Any feedback on building with Coingecko API? *(text, optional)*
 
 ```
-Combining the RWA token list with Solana pool and trade lookups made it possible to follow a ticker back to a specific issuer and mint. A network filter on the RWA token list would simplify that join. A per-network table of supported megafilter checks would also help: on Solana, no_honeypot is unsupported and good_gt_score is the closest substitute.
+1. Megafilter on Solana. The docs say no_honeypot is "Not supported for Solana", but the API gives no per-network list of valid checks. Our client strips no_honeypot (and include_unknown_honeypot_tokens) whenever networks includes solana and falls back to good_gt_score. A machine-readable list of supported checks per network, or a clear 400 for an unsupported check, would stop agents from silently getting a different filter than they asked for.
+
+2. Authority fields on token info. mint_authority and freeze_authority are typed "string | null", and changelog examples show both null and the string "no". A client that treats "no" as an address reads a revoked authority as active. Our current code only treats null as revoked. Please document the possible values, or return null (or a boolean) consistently.
+
+3. RWA multi-issuer symbols. One real-world asset maps to several issuer tokens, often with the same ticker, so a symbol alone cannot pick a token. We sort issuer tokens by market cap and flag duplicate symbols so only the largest keeps the badge. A canonical or primary-issuer flag, plus a network filter on the RWA token list, would let us jump straight to the Solana mint and its pools.
+
+4. Rate limits. The errors page documents 429 and notes that errors count toward the per-minute limit, but no reset hint. Without one, we cache responses briefly, let the SDK retry once, and on a 429 or other upstream failure serve a saved sample labelled saved_sample or partly_saved. A documented Retry-After or remaining-calls header would let agents back off exactly instead of guessing.
 ```
 
 ## Evidence for the answers

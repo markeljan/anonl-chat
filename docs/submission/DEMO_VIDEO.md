@@ -42,7 +42,7 @@ Use these cues with the finished MP4. The WebVTT file gives the exact caption fo
 | 2:15–2:31 | Flagship launchpad and one-prompt onboarding | “The flagship screen shows the real Token-2022 mint and its no-liquidity notice. An external agent can use the setup prompt to discover the HTTP interfaces and select a cadence.” |
 | 2:31–2:41 | Reference agent command and its actual read-only output | “The local agent discovers the MCP tools, reads the Circle snapshot and reports its freshness. This invocation ran once.” |
 
-For an alternate narrated recording, keep the data's displayed freshness and issuer counts in the voiceover. Keep the CoinGecko link, computed disclaimer and illustrative labels in frame. A guest session suffices for every shot. Use the recorded examples for claims about the swap, review and fee split.
+For an alternate narrated recording, keep the data's displayed freshness and issuer counts in the voiceover. Keep the CoinGecko link, computed disclaimer and illustrative labels in frame. A guest session suffices for every shot, because the review queue on the free Board is a fixed sample. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author. Use the recorded examples for claims about the swap, review and fee split.
 
 ## Publication
 
