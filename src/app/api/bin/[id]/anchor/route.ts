@@ -3,7 +3,7 @@ import { isAddress, isSignature } from "@solana/kit";
 import { authenticateAgent } from "@/lib/agents/auth";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { getRawBinDurable, recordVerifiedBinAnchor } from "@/lib/bin/store";
-import { binAnchorEligible, binAnchorProof } from "@/lib/bin/vault";
+import { binAnchorEligible, binAnchorProof, binAnchorScheme } from "@/lib/bin/vault";
 import { rateLimited } from "@/lib/http/rate-limit";
 import { authorizeWallet } from "@/lib/solana/wallet-proof";
 import { readJsonObject } from "@/lib/http/read-json-object";
@@ -33,6 +33,7 @@ export async function GET(request: Request, ctx: Context) {
     status: item.anchorSignature ? "anchored" : "not_anchored",
     signature: item.anchorSignature,
     eligible: binAnchorEligible(item),
+    commitmentScheme: binAnchorScheme(item),
   });
 }
 
@@ -55,17 +56,18 @@ export async function POST(request: Request, ctx: Context) {
     return failure(400, "invalid_signature", "Provide a valid Solana transaction signature.");
   }
   const commitment = binAnchorProof(item);
-  if (!commitment) return failure(422, "invalid_anchor_commitment", "This drop has no valid content hash or Arweave ID.");
+  if (!commitment) return failure(422, "invalid_anchor_commitment", "This drop has no supported vault commitment or Arweave ID.");
   const proof = { ...commitment, dropId: item.id };
   const memo = memoAnchorText(proof);
+  const commitmentScheme = binAnchorScheme(item);
   function anchored(stored: string) {
+    const info = { status: "anchored", signature: stored, memo, storageBackend, commitmentScheme };
     if (signature !== undefined && stored !== signature) {
       return Response.json({
-        status: "anchored", error: "already_anchored", message: "This drop already has a verified anchor.",
-        signature: stored, memo, storageBackend,
+        ...info, error: "already_anchored", message: "This drop already has a verified anchor.",
       }, { status: 409 });
     }
-    return Response.json({ status: "anchored", signature: stored, memo, storageBackend });
+    return Response.json(info);
   }
   if (!signature) {
     if (!publicKey) return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");

@@ -239,7 +239,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
           storageKind: cid ? "arweave_cid" : "encrypted_vault",
           cid: cid ?? `local:${vault.keyFingerprint}`,
           body: plaintext || undefined,
-          previewSummary: (plaintext || `Arweave CID ${cid}`).slice(0, 240),
+          previewSummary: cid ? (plaintext || `Arweave CID ${cid}`).slice(0, 240) : undefined,
           assetTags: tags,
           encryptedCiphertext: vault.ciphertext,
           iv: vault.iv,

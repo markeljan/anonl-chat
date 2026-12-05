@@ -103,6 +103,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
       ),
       RawBinDropCard: ({ props }) => (
         <RawBinDropCard
+          key={props.submissionId}
           {...props}
           onUnlockBin={callbacks.onUnlockBin}
           onVerifyBin={callbacks.onVerifyBin}
@@ -289,7 +290,7 @@ function DirectSpecFallbackRenderer({
           case "RawBinDropCard":
             return (
               <RawBinDropCard
-                key={key}
+                key={`${key}:${props.submissionId}`}
                 {...(props as unknown as RawBinDropCardProps)}
                 onUnlockBin={callbacks?.onUnlockBin}
                 onVerifyBin={callbacks?.onVerifyBin}

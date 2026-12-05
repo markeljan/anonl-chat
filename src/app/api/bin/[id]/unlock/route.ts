@@ -34,8 +34,8 @@ export async function POST(
   }
   const spec = unlockPaymentSpec(id, item.unlockPriceUsd);
   const content = (viewerAnonId: string, rail: PaymentRail, receipt?: string) => {
-    const { payload } = unlockRawBin(id, { viewerAnonId, rail, receipt });
-    return { item: publicView(item), payload };
+    const { payload, verification } = unlockRawBin(id, { viewerAnonId, rail, receipt });
+    return { item: publicView(item), payload, verification };
   };
   try {
     const owner = item.authorWallet && authorizeWallet(request, spec.scope);

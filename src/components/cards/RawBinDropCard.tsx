@@ -4,6 +4,7 @@ import React, { useId, useState } from "react";
 import { LockKeyhole, ShieldAlert, ShieldCheck, Star, Unlock } from "lucide-react";
 import type { RawBinDropCardProps } from "@/contracts/cards";
 import RawBinAnchor from "@/components/board/RawBinAnchor";
+import UnlockedBinContent, { type UnlockedBin } from "@/components/board/UnlockedBinContent";
 import type { PaymentRail } from "@/contracts/rewards";
 import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
 import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
@@ -32,7 +33,7 @@ export function RawBinDropCard({
   const [rating, setRating] = useState<number>(5);
   const [comment, setComment] = useState<string>("");
   const [rail, setRail] = useState<PaymentRail>("x402");
-  const [unlockedPayload, setUnlockedPayload] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState<UnlockedBin>();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -55,7 +56,7 @@ export function RawBinDropCard({
       }
       const data = await res.json();
       if (!res.ok || typeof data.payload !== "string") throw new Error(data.error || "Could not unlock drop.");
-      setUnlockedPayload(data.payload);
+      setUnlocked({ payload: data.payload, verification: data.verification });
       setFeedback("Drop unlocked.");
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Could not unlock drop.");
@@ -123,10 +124,8 @@ export function RawBinDropCard({
 
       <RawBinAnchor key={initialProps.submissionId} id={initialProps.submissionId} />
 
-      {unlockedPayload ? (
-        <pre className="mt-2.5 max-h-40 overflow-auto rounded-lg border border-emerald-500/40 bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-200">
-          {unlockedPayload}
-        </pre>
+      {unlocked ? (
+        <UnlockedBinContent {...unlocked} />
       ) : (
         <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-900/70 px-3 py-2.5">
           <div className="flex items-center gap-2 text-xs text-slate-300">

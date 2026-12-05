@@ -10,6 +10,7 @@ import {
   verifyRawBin,
 } from "./vault";
 import { listBoardPosts } from "@/lib/board/posts";
+import { SAMPLE_BIN_CARD } from "./sample-card";
 
 beforeEach(() => {
   __resetVaultForTests();
@@ -22,10 +23,9 @@ describe("vault encryption", () => {
     expect(enc.ciphertext).not.toContain(plaintext);
     expect(enc.iv).toBeTruthy();
     expect(enc.authTag).toBeTruthy();
-    expect(enc.cid.startsWith("bafk")).toBe(true);
+    expect(enc.cid).toMatch(/^vault-v2-[a-f0-9]{64}$/);
     expect(decryptPayload(enc)).toBe(plaintext);
-    // deterministic content-addressed CID
-    expect(encryptPayload(plaintext).cid).toBe(enc.cid);
+    expect(encryptPayload(plaintext).cid).not.toBe(enc.cid);
   });
 
   it("rejects a tampered auth tag", () => {
@@ -33,6 +33,13 @@ describe("vault encryption", () => {
     expect(() =>
       decryptPayload({ ...enc, authTag: Buffer.alloc(16).toString("base64") }),
     ).toThrow();
+  });
+
+  it("rejects a swapped commitment or an attempt to read v2 as a legacy vault", () => {
+    const original = encryptPayload("one");
+    const other = encryptPayload("two");
+    expect(() => decryptPayload({ ...original, cid: other.cid })).toThrow();
+    expect(() => decryptPayload({ ...original, cid: "bafk" + "0".repeat(64) })).toThrow();
   });
 });
 
@@ -52,6 +59,13 @@ describe("prompt-injection scanner", () => {
 });
 
 describe("raw bin state machine", () => {
+  it("opens the saved sample under its published CID", () => {
+    const opened = unlockRawBin(SAMPLE_BIN_CARD.submissionId, { viewerAnonId: "reader", rail: "x402" });
+    expect(opened.item.cid).toBe(SAMPLE_BIN_CARD.cid);
+    expect(opened.verification).toBeUndefined();
+    expect(JSON.parse(opened.payload).sample).toBe(true);
+  });
+
   it("submit -> unlock -> pass promotes to the verified board", () => {
     const item = submitRawBin({
       authorAnonId: "a1",

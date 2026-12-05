@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   BinContentTypeSchema,
   BinVerificationVerdictSchema,
@@ -31,25 +31,41 @@ export function vaultKeyFingerprint(): string {
   return createHash("sha256").update(vaultKey()).digest("hex").slice(0, 16);
 }
 
-/** Deterministic content-addressed CID: sha256 of the plaintext payload. */
-export function contentCid(payload: string): string {
-  return `bafk${createHash("sha256").update(payload, "utf8").digest("hex")}`;
+const VAULT_CID_PREFIX = "vault-v2-";
+const COMMITMENT_KEY_BYTES = 32;
+const COMMITMENT_SCHEME = "hmac-sha256-v2";
+
+function vaultCommitmentDigest(cid: string): string | undefined {
+  if (!cid.startsWith(VAULT_CID_PREFIX)) return;
+  const digest = cid.slice(VAULT_CID_PREFIX.length);
+  return /^[0-9a-f]{64}$/.test(digest) ? digest : undefined;
 }
 
 export interface EncryptedPayload {
   cid: string;
+  storageKind: RawBinSubmission["storageKind"];
   ciphertext: string;
   iv: string;
   authTag: string;
   keyFingerprint: string;
 }
 
-export function encryptPayload(plaintext: string): EncryptedPayload {
+export function encryptPayload(plaintext: string, reference?: Pick<EncryptedPayload, "storageKind" | "cid">): EncryptedPayload {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", vaultKey(), iv);
-  const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  let cid = reference?.cid;
+  let bytes = Buffer.from(plaintext, "utf8");
+  if (cid === undefined) {
+    // Only unlock reveals this per-drop HMAC key. Its 32-byte frame is sealed with the payload.
+    const key = randomBytes(COMMITMENT_KEY_BYTES);
+    cid = VAULT_CID_PREFIX + createHmac("sha256", key).update(bytes).digest("hex");
+    bytes = Buffer.concat([key, bytes]);
+    cipher.setAAD(Buffer.from(cid, "utf8"));
+  }
+  const data = Buffer.concat([cipher.update(bytes), cipher.final()]);
   return {
-    cid: contentCid(plaintext),
+    cid,
+    storageKind: reference?.storageKind ?? "encrypted_vault",
     ciphertext: data.toString("base64"),
     iv: iv.toString("base64"),
     authTag: cipher.getAuthTag().toString("base64"),
@@ -57,21 +73,37 @@ export function encryptPayload(plaintext: string): EncryptedPayload {
   };
 }
 
-export function decryptPayload(record: {
-  ciphertext: string;
-  iv: string;
-  authTag: string;
-}): string {
+type SealedRecord = Pick<EncryptedPayload, "ciphertext" | "iv" | "authTag"> &
+  Partial<Pick<EncryptedPayload, "cid" | "storageKind">>;
+
+interface OpenedPayload {
+  payload: string;
+  verification?: { scheme: typeof COMMITMENT_SCHEME; keyBase64: string };
+}
+
+function openPayload(record: SealedRecord): OpenedPayload {
   const decipher = createDecipheriv(
     "aes-256-gcm",
     vaultKey(),
     Buffer.from(record.iv, "base64"),
   );
+  const cid = record.cid;
+  const versionTwo = record.storageKind !== "arweave_cid" && cid !== undefined && !!vaultCommitmentDigest(cid);
+  if (versionTwo) decipher.setAAD(Buffer.from(cid, "utf8"));
   decipher.setAuthTag(Buffer.from(record.authTag, "base64"));
-  return Buffer.concat([
+  const bytes = Buffer.concat([
     decipher.update(Buffer.from(record.ciphertext, "base64")),
     decipher.final(),
-  ]).toString("utf8");
+  ]);
+  if (!versionTwo) return { payload: bytes.toString("utf8") };
+  return {
+    payload: bytes.subarray(COMMITMENT_KEY_BYTES).toString("utf8"),
+    verification: { scheme: COMMITMENT_SCHEME, keyBase64: bytes.subarray(0, COMMITMENT_KEY_BYTES).toString("base64") },
+  };
+}
+
+export function decryptPayload(record: SealedRecord): string {
+  return openPayload(record).payload;
 }
 
 /* ------------------------------------------------------------------ */
@@ -145,16 +177,21 @@ export interface RawBinItem extends RawBinSubmission {
   ciphertext: string;
 }
 
-/** Build a commitment using only stored public metadata. Legacy free-form CIDs cannot be anchored. */
+/** Historical vault CIDs are unsalted plaintext hashes and are never eligible for a new anchor. */
 export function binAnchorProof(item: Pick<RawBinItem, "storageKind" | "cid">) {
   if (item.storageKind === "encrypted_vault") {
-    const digest = /^bafk([0-9a-f]{64})$/.exec(item.cid);
-    return digest ? { contentHash: digest[1] } : undefined;
+    const digest = vaultCommitmentDigest(item.cid);
+    return digest ? { hmacSha256: digest } : undefined;
   }
   // An Arweave transaction ID is 32 bytes in canonical, unpadded base64url.
   if (item.cid.length === 43 && Buffer.from(item.cid, "base64url").toString("base64url") === item.cid) {
     return { cid: item.cid };
   }
+}
+
+export function binAnchorScheme(item: Pick<RawBinItem, "storageKind" | "cid">) {
+  const proof = binAnchorProof(item);
+  if (proof) return proof.cid ? "arweave" : COMMITMENT_SCHEME;
 }
 
 export function binAnchorEligible(item: RawBinItem) {
@@ -204,7 +241,11 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   const scan = scanPromptInjectionDetailed(
     [input.title, input.previewSummary ?? "", plaintext].join("\n"),
   );
-  const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
+  // The built-in sample has a fixed, already-public legacy CID on its card.
+  let reference: Pick<EncryptedPayload, "storageKind" | "cid"> | undefined;
+  if (input.arweaveCid) reference = { storageKind: "arweave_cid", cid: input.arweaveCid };
+  else if (sampleId) reference = { storageKind: "encrypted_vault", cid: SAMPLE_BIN_CARD.cid };
+  const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`, reference);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
     // Random suffix: ids must stay unique across isolates now that drops are persisted.
@@ -215,8 +256,8 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
     room: "raw-bin",
     title: input.title,
     contentType,
-    storageKind: input.arweaveCid ? "arweave_cid" : "encrypted_vault",
-    cid: input.arweaveCid ?? enc.cid,
+    storageKind: enc.storageKind,
+    cid: enc.cid,
     arweaveUrl: input.arweaveUrl,
     encryptedCiphertext: enc.ciphertext,
     iv: enc.iv,
@@ -226,7 +267,7 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
       input.previewSummary ??
       (input.arweaveCid
         ? `Arweave drop ${input.arweaveCid.slice(0, 24)}…`
-        : `${contentType} payload, ${plaintext.length} bytes`),
+        : `Encrypted ${contentType} payload`),
     assetTags: input.assetTags ?? [],
     unlockPriceUsd: input.unlockPriceUsd ?? 0.01,
     status: "quarantined",
@@ -251,6 +292,7 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
  * event rebuilt from Postgres on another isolate is identical to the local one and de-duplicates.
  */
 export function binDropEvent(item: RawBinItem): BoardEventInput {
+  const { risk } = publicScan(item);
   return {
     id: `bin_drop_${item.id}`,
     timestamp: item.createdAt,
@@ -259,8 +301,8 @@ export function binDropEvent(item: RawBinItem): BoardEventInput {
     actorAnonId: item.authorAnonId,
     actorHandle: item.authorHandle,
     actorTrueKind: "agent",
-    summary: `raw bin drop "${item.title}" (${item.contentType}, risk ${item.promptInjectionRisk})`,
-    payload: { binId: item.id, cid: item.cid, risk: item.promptInjectionRisk },
+    summary: `raw bin drop "${item.title}" (${item.contentType}, risk ${risk})`,
+    payload: { binId: item.id, cid: item.cid, risk },
   };
 }
 
@@ -306,19 +348,33 @@ export function listRawBin(options: { status?: string; limit?: number } = {}): R
     .slice(0, Math.max(1, limit));
 }
 
-/** Public view: never leaks ciphertext/iv/tag. */
+/** The complete submit-time scan still controls moderation. Only scan public text for new vault previews. */
+function publicScan(item: RawBinItem, scheme = binAnchorScheme(item)) {
+  if (scheme === COMMITMENT_SCHEME) {
+    return scanPromptInjectionDetailed(`${item.title}\n${item.previewSummary}`);
+  }
+  return { risk: item.promptInjectionRisk, matches: item.injectionMatches };
+}
+
 export function publicView(item: RawBinItem) {
-  const { ciphertext, encryptedCiphertext, iv, authTag, authorWallet, verifications, ...rest } = item;
+  const { ciphertext, encryptedCiphertext, iv, authTag, keyFingerprint, authorWallet, verifications, ...rest } = item;
   void authorWallet;
   void ciphertext;
   void encryptedCiphertext;
   void iv;
   void authTag;
+  const scheme = binAnchorScheme(item);
+  const scan = publicScan(item, scheme);
+  const v2 = scheme === COMMITMENT_SCHEME;
   return {
     ...rest,
+    ...(v2 ? {} : { keyFingerprint }),
+    commitmentScheme: item.id !== SAMPLE_BIN_CARD.submissionId ? scheme : undefined,
+    promptInjectionRisk: scan.risk,
+    injectionMatches: scan.matches,
     verifications: verifications.map(({ verifierWallet, ...verdict }) => {
       void verifierWallet;
-      return verdict;
+      return v2 ? { ...verdict, promptInjectionRisk: scan.risk } : verdict;
     }),
     anchorEligible: binAnchorEligible(item),
   };
@@ -333,7 +389,7 @@ export interface UnlockInput {
 export function unlockRawBin(
   id: string,
   grant: UnlockInput,
-): { item: RawBinItem; payload: string } {
+): { item: RawBinItem } & OpenedPayload {
   const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
   const existing = grants.get(id) ?? [];
@@ -345,8 +401,7 @@ export function unlockRawBin(
     existing.push({ ...grant, grantedAt: new Date().toISOString() });
     grants.set(id, existing);
   }
-  const payload = decryptPayload(item);
-  return { item, payload };
+  return { item, ...openPayload(item) };
 }
 
 /** Text of the Verified Board post created when a drop passes review. */
