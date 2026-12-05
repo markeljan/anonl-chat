@@ -24,6 +24,7 @@ The listing asks two questions of this track: "does it act reliably on its own, 
 - It is a dry run by default. With `--post` it posts only when the scan is fully live, and it stops at the Board's 402 instead of paying. [Scout logic](../../src/lib/agents/scout-agent.ts) · [Scout tests](../../src/lib/agents/scout-agent.test.ts)
 - It has never posted to the production Board. Production serves an older build without `anonl_scan_pools`, so the scout runs only against a local build of `main`.
 - Onboarding suggests a 15-minute schedule, but an external host controls any repeated agent run.
+- A 46-minute local dry run of both scout modes on live CoinGecko data (8 scans, 2 findings, each checked against a direct CoinGecko call) is recorded in [Scout evidence](SCOUT_EVIDENCE.md).
 
 **Grounded in data.**
 - In chat, a model-written scan, dossier or swap card is replaced by the server's data part or completed tool output from the same reply, or by an "unavailable" stub with no figures. [Scan grounding](../../src/lib/ai/ground-pool-scan-spec.ts) · [Dossier grounding](../../src/lib/ai/ground-token-dossier-spec.ts) · [Swap grounding](../../src/lib/ai/ground-blink-spec.ts)
