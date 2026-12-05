@@ -35,7 +35,7 @@ The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing descripti
 ## Needs a human
 
 - [ ] **Record the demo video** (≤ 3:00) from [DEMO_VIDEO.md](./DEMO_VIDEO.md). Upload it as Unlisted/public, check it in a logged-out window, and paste the link into SUBMISSION.md §2.
-- [ ] **Record the free Board preview.** Keep the “Read-only sample · free” label on screen. Open the $0.01 payment challenge and close the modal without making a payment.
+- [ ] **Record the free Board preview.** Keep the “Read-only sample · free” label on screen, switch rooms and type `feed` in the guest terminal. Open the $0.01 payment challenge and close the modal without making a payment.
 - [ ] **Fill in the team X handles** (form field 6).
 - [ ] **Sign in to Superteam Earn** at https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data and submit to **AI Agents only** (one project per track). The listing is `HUMAN_ONLY`.
 - [ ] **Confirm production has a working `COINGECKO_API_KEY`** shortly before judging. Check that `curl -s https://anonl.fun/api/rwa/circle-internet-group | grep -o '"dataFreshness":"[a-z_]*"'` → `live`.

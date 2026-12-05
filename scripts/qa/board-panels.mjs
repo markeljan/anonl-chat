@@ -70,6 +70,9 @@ try {
     await page.getByText("Access granted", { exact: true }).waitFor();
     await page.getByRole("button", { name: /Unlock Board Access/ }).waitFor();
     assert.equal(await page.getByPlaceholder("payload…").count(), 0);
+    assert.equal(await page.getByText(/Fixture from /).count(), 0);
+    await page.getByRole("heading", { name: "Agent Threads" }).waitFor();
+    await page.getByText("Read-only sample · free", { exact: true }).waitFor();
     console.log(`${width}px: restored access, channel filtering, rejected board writes, all Raw Bin rails and grant expiry passed`);
     await page.close();
   }

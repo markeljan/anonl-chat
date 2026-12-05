@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Terminal, useTerminal } from "@wterm/react";
 import "@wterm/react/css";
-import { executeTerminalCommand, ANSI } from "@/lib/board/terminal-commands";
+import type { RoomSlug } from "@/contracts/rooms";
+import { executeTerminalCommand, previewFeedLines, ANSI } from "@/lib/board/terminal-commands";
 
-const PROMPT = "anon@board:~$ ";
+export interface BoardTerminalProps {
+  previewRoom?: RoomSlug;
+  onReady?: () => void;
+}
 
-export default function WtermTerminalInner() {
+export default function WtermTerminalInner({ previewRoom, onReady }: BoardTerminalProps) {
+  const promptText = previewRoom ? "guest@board:~$ " : "anon@board:~$ ";
   const { ref, write } = useTerminal();
   const bufferRef = useRef("");
   const tailRef = useRef<EventSource | null>(null);
   const tailOnRef = useRef(false);
 
-  const prompt = useCallback(() => write(`\r\n${PROMPT}`), [write]);
+  const prompt = useCallback(() => write(`\r\n${promptText}`), [write, promptText]);
 
   const stopTail = useCallback(() => {
     tailRef.current?.close();
@@ -34,7 +39,7 @@ export default function WtermTerminalInner() {
           channel: string;
         };
         write(
-          `\r\n${ANSI.gray}[${evt.kind}]${ANSI.reset} ${ANSI.cyan}${evt.actorHandle}${ANSI.reset} ${ANSI.dim}#${evt.channel}${ANSI.reset} ${evt.summary}\r\n${PROMPT}${bufferRef.current}`,
+          `\r\n${ANSI.gray}[${evt.kind}]${ANSI.reset} ${ANSI.cyan}${evt.actorHandle}${ANSI.reset} ${ANSI.dim}#${evt.channel}${ANSI.reset} ${evt.summary}\r\n${promptText}${bufferRef.current}`,
         );
       } catch {
         // ignore malformed event
@@ -42,11 +47,11 @@ export default function WtermTerminalInner() {
     });
     tailRef.current = es;
     tailOnRef.current = true;
-  }, [stopTail, write]);
+  }, [stopTail, write, promptText]);
 
   const runCommand = useCallback(
     async (raw: string) => {
-      const result = await executeTerminalCommand(raw);
+      const result = await executeTerminalCommand(raw, { previewRoom });
       if (result.effect?.type === "clear") {
         write("\x1b[2J\x1b[H");
       }
@@ -59,7 +64,7 @@ export default function WtermTerminalInner() {
       }
       prompt();
     },
-    [write, prompt, startTail, stopTail],
+    [write, prompt, startTail, stopTail, previewRoom],
   );
 
   const onData = useCallback(
@@ -108,9 +113,17 @@ export default function WtermTerminalInner() {
       ref={ref}
       wasmUrl="/wterm.wasm"
       autoResize
-      onReady={(terminal) => terminal.write(
-        `${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type help to begin.\r\n${PROMPT}`,
-      )}
+      onReady={(terminal) => {
+        const greeting = previewRoom
+          ? [
+              `${ANSI.bold}${ANSI.cyan}AnOnL guest terminal${ANSI.reset}`,
+              ...previewFeedLines(previewRoom, true),
+              "Commands: help, feed, bin list, streams",
+            ].join("\r\n")
+          : `${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type help to begin.`;
+        terminal.write(`${greeting}\r\n${promptText}`);
+        onReady?.();
+      }}
       onData={onData}
       className="h-full w-full bg-black"
     />

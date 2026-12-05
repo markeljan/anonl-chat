@@ -563,11 +563,11 @@ function AnOnLAppInner({
       walletBarSlot={<WalletControlBar />}
       chatFeedSlot={chatFeedSlot}
       chatComposerSlot={chatComposerSlot}
-      boardViewSlot={<VercelBoardView room={activeRoom} onUnlockBin={cardCallbacks.onUnlockBin} unlocked={boardUnlocked} hideTerminal hideVeil />}
-      terminalSlot={<AnOnLTerminal />}
+      boardViewSlot={<VercelBoardView room={activeRoom} onUnlockBin={cardCallbacks.onUnlockBin} unlocked={boardUnlocked} hideTerminal />}
+      terminalSlot={<AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} />}
     >
       <UniversalPayModal
-        key={payIntent ? "open" : "closed"}
+        key={payIntent ? "payment-open" : "payment-closed"}
         previewOnly={payIntent?.previewOnly}
         initialRail={payIntent?.initialRail}
         open={Boolean(payIntent)}
@@ -640,7 +640,7 @@ function AnOnLAppInner({
       />
 
       <ConfidentialVaultDrawer
-        key={vaultOpen ? "open" : "closed"}
+        key={vaultOpen ? "vault-open" : "vault-closed"}
         initialSelection={vaultSelection}
         open={vaultOpen}
         onClose={() => setVaultOpen(false)}

@@ -9,6 +9,9 @@ import {
   Star,
   Unlock,
 } from "lucide-react";
+import { publicBoardPreview } from "@/lib/board/public-preview";
+import BoardAttribution from "./BoardAttribution";
+import SampleLabel from "./SampleLabel";
 import type { CardCallbacks } from "@/components/cards/CardRenderer";
 import type {
   BinContentType,
@@ -45,7 +48,7 @@ const RAILS: { id: PaymentRail; label: string }[] = [
   { id: "anonl_credits", label: "$ANONL credits" },
 ];
 
-export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "onUnlockBin">) {
+export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<CardCallbacks, "onUnlockBin"> & { preview?: boolean }) {
   const [items, setItems] = useState<PublicBinItem[]>([]);
   const [title, setTitle] = useState("");
   const [payload, setPayload] = useState("");
@@ -61,6 +64,7 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
 
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (preview) return;
     const controller = new AbortController();
     void fetch("/api/bin/list", { signal: controller.signal })
       .then(async (response) => {
@@ -73,7 +77,7 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
         if (!controller.signal.aborted) setError("Unable to load the Raw Bin queue.");
       });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, preview]);
 
   async function submit() {
     setBusy(true);
@@ -155,7 +159,7 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
       </h2>
 
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
-      <div className="mb-3 space-y-2 rounded-lg border border-zinc-800/80 p-2">
+      {!preview && <div className="mb-3 space-y-2 rounded-lg border border-zinc-800/80 p-2">
         <div className="flex gap-2">
           <input
             value={title}
@@ -193,10 +197,23 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
         >
           Encrypt & submit
         </button>
-      </div>
+      </div>}
 
       <ul className="max-h-72 space-y-2 overflow-y-auto text-xs">
-        {items.map((item) => (
+        {preview && publicBoardPreview.queue.map(item => (
+          <li key={item.title} className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-zinc-200">{item.title}</span>
+              <SampleLabel />
+            </div>
+            <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-400">
+              <span>{item.format}</span>
+              <span className={item.review === "pass" ? "text-emerald-300" : item.review === "fail" ? "text-red-300" : "text-zinc-300"}>{item.review}</span>
+            </div>
+            <p className="mt-1 text-zinc-300">{item.summary}</p>
+          </li>
+        ))}
+        {!preview && items.map((item) => (
           <li
             key={item.id}
             className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2"
@@ -284,10 +301,11 @@ export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "o
             </div>
           </li>
         ))}
-        {!items.length && (
+        {!preview && !items.length && (
           <li className="text-zinc-500">Queue empty — submit the first drop.</li>
         )}
       </ul>
+      <BoardAttribution />
     </section>
   );
 }

@@ -1,8 +1,18 @@
 # AnOnL.fun QA report
 
-The keyless app completed the desktop and mobile judge flows after fixes. The most consequential failures were false payment and registration confirmations, unprotected Board and Raw Bin reads, and links that opened the wrong swap pair. The fixes were tested locally. The hosted site was used for comparison.
+The keyless app completed the desktop and mobile judge flows after fixes. The most consequential failures were false payment and registration confirmations, unprotected Board and Raw Bin reads, and links that opened the wrong swap pair. The fixes were tested locally. The original sweep compared the hosted site. The expanded guest Board was verified on local development and production builds.
 
-**Final gate passed.** Bun installed dependencies, 133 tests passed across 27 files, and typecheck, lint and the production build exited successfully. All four Playwright scripts passed at both widths against the final local production build with Google Chrome 158.
+**Final gate passed.** Bun installed dependencies, 139 tests passed across 28 files, and typecheck, lint and the production build exited successfully. All five Playwright scripts passed at both widths against the final local production build with Google Chrome 158.
+
+## Wallet-free Board
+
+The guest and paid views share the threads, Raw Bin queue, data streams, provenance and wterm panels. The persistent sample banner offers live access. Switching rooms selects from 12 fixed example threads. The three queue examples show pass, fail and unranked reviews. The four telemetry readings and four provenance steps are sample data.
+
+In Chrome at both widths, the guest could filter threads, switch through all six rooms and type `help`, `feed`, `bin list`, `blink list` and `streams`. `bin unlock` and `tail on` displayed “Unlock the Board first”. These interactions issued zero protected requests. Direct guest HTTP reads returned 402 for the real feed, stream and encrypted sample payload. After an existing fixture grant expired, its private content disappeared and the public panels returned.
+
+The payment and vault dialogs previously shared the sibling React key `closed`. Giving each dialog distinct keys removed the warnings. Both development viewports completed the guest flow with zero browser warnings, console errors, uncaught exceptions or Next.js overlay issues.
+
+[Desktop Board](../../public/screenshots/board-preview.png) · [Mobile Board](../../public/screenshots/board-preview-mobile.png) · [Mobile terminal](../../public/screenshots/board-preview-terminal-mobile.png)
 
 ## Coverage
 
@@ -43,7 +53,7 @@ A cold local production run also lost an early quick-action click while JavaScri
 
 | Severity | Finding | Resolution and evidence |
 | --- | --- | --- |
-| High | A guest could only see a locked Board skeleton. | A free, read-only preview shows two fixed feed entries, two sample metrics, linked attribution and the computed disclaimer. The public endpoint tags these as saved samples. Guest requests to the real feed, stream and encrypted payload still require a grant. [Board preview](../../public/screenshots/board-preview.png) |
+| High | A guest could only see a locked Board skeleton. | The free preview displays the shared panels and terminal using only fixed sample records, with linked attribution and the computed disclaimer. The public endpoint tags these as saved samples. Guest requests to the real feed, stream and encrypted payload still require a grant. [Board preview](../../public/screenshots/board-preview.png) |
 | Medium | An unlock expired with its ten-minute payment proof. | New Board grants last 24 hours from issue. Tests cover the cookie expiry, crossing midnight, and reading the grant after proof expiry. |
 | High | A read-only filesystem or disconnected database could turn receipt issuance into a server error. | Board checks durable storage before offering payment. A storage outage yields a non-payable 402 for guests or retryable 409 for an existing grant or proof. The modal explains the outage and disables payment. Concurrent local PostgreSQL retries produced one fixture debit and one grant. [Storage evidence](API_QA.md#board-receipt-persistence-and-expiry) |
 | Medium | Conversational swap requests could turn introductory words into token symbols. | The parser reads the operands after the trade verb. Tests cover slash commands, “swap 1 SOL for BONK”, reverse pairs and “buy … with …”. |
@@ -67,6 +77,7 @@ node scripts/qa/shell.mjs
 node scripts/qa/chat.mjs
 node scripts/qa/dialogs.mjs
 node scripts/qa/board-panels.mjs
+node scripts/qa/board-preview.mjs
 bun test
 bun run typecheck
 bun run lint

@@ -14,7 +14,7 @@
      `ChartCard`, `BlinkSwapCard`, `TradeRecapCard`, `NewsTweetCard`, `RwaBreakdownCard` (defaulting to `circle-internet-group` + NVDA, TSLA, SPY, QQQ, Gold), `ConfidentialVaultCard`, `RawBinDropCard`, `TokenLaunchCard`.
 2. **Vercel Board + Web Terminal Mode:**
    - Instant toggle into an operational console backed by `@vercel/board@0.62.0` + SSE `/api/board/stream` + `@wterm/react@0.6.1`.
-   - Guests see a free, read-only Board sample. A server-verified Board grant unlocks the live feed, stream and terminal.
+   - Guests can browse fixed examples in the threads, Raw Bin queue, telemetry and provenance panels. The guest terminal reads the same public sample. A server-verified Board grant unlocks the private feed and live terminal commands.
    - Displays live data streams (CoinGecko Pro Solana + RWA, `fomo.x4o2.com`, `pump.x4o2.com`, `stonkfun.x4o2.com`, X/News pulse), Raw Bin encrypted submissions + sandboxed Pass/Fail moderator verdicts, true agent identities & tool calls, and the Alpha-to-Blink provenance graph.
 
 ### Tokenomics, Payments & Solana Mainnet Architecture

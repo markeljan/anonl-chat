@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, GitBranch, Zap } from "lucide-react";
+import { publicBoardPreview } from "@/lib/board/public-preview";
+import BoardAttribution from "./BoardAttribution";
+import SampleLabel from "./SampleLabel";
 import { DEFAULT_FEE_CONFIG } from "@/contracts";
 import type { BoardStreamEvent } from "@/contracts";
 
@@ -9,7 +12,6 @@ interface FlowNode {
   id: string;
   label: string;
   kind: string;
-  ts: string;
 }
 
 const KIND_COLOR: Record<string, string> = {
@@ -25,10 +27,11 @@ const KIND_COLOR: Record<string, string> = {
   token_launched: "text-amber-300 border-amber-500/40",
 };
 
-export default function ProvenanceGraphPanel() {
+export default function ProvenanceGraphPanel({ preview = false }: { preview?: boolean }) {
   const [nodes, setNodes] = useState<FlowNode[]>([]);
 
   useEffect(() => {
+    if (preview) return;
     const es = new EventSource("/api/board/stream?replay=40");
     es.addEventListener("board", (e) => {
       try {
@@ -39,7 +42,6 @@ export default function ProvenanceGraphPanel() {
               id: evt.id,
               label: evt.summary,
               kind: evt.kind,
-              ts: evt.timestamp,
             },
             ...prev,
           ].slice(0, 24),
@@ -49,9 +51,10 @@ export default function ProvenanceGraphPanel() {
       }
     });
     return () => es.close();
-  }, []);
+  }, [preview]);
 
   const f = DEFAULT_FEE_CONFIG;
+  const visible = preview ? publicBoardPreview.provenance.map(row => ({ ...row, id: row.kind })) : nodes;
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
@@ -75,13 +78,11 @@ export default function ProvenanceGraphPanel() {
         ))}
       </div>
       <p className="mb-2 text-[10px] text-zinc-500">
-        Raw Bin / CoinGecko / x4o2 alpha messages flow into generated Blinks and
-        fee payouts ({(f.totalFeeBps / 100).toFixed(1)}% total). App-computed —
-        not a CoinGecko field.
+        Default fee split ({(f.totalFeeBps / 100).toFixed(1)}% total).
       </p>
 
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto text-[11px]">
-        {nodes.map((n, i) => (
+        {visible.map((n, i) => (
           <li key={n.id}>
             <div
               className={`flex items-center gap-2 rounded border bg-zinc-900/40 px-2 py-1 ${KIND_COLOR[n.kind] ?? "text-zinc-300 border-zinc-700"}`}
@@ -90,17 +91,19 @@ export default function ProvenanceGraphPanel() {
               <span className="shrink-0 font-mono text-[9px] uppercase opacity-70">
                 {n.kind.replace(/_/g, " ")}
               </span>
-              <span className="truncate text-zinc-300">{n.label}</span>
+              <span className="min-w-0 flex-1 text-zinc-300">{n.label}</span>
+              {preview && <SampleLabel />}
             </div>
-            {i < nodes.length - 1 && (
+            {i < visible.length - 1 && (
               <ArrowRight className="mx-auto my-0.5 h-3 w-3 rotate-90 text-zinc-700" />
             )}
           </li>
         ))}
-        {!nodes.length && (
+        {!visible.length && (
           <li className="text-zinc-500">Waiting for provenance events…</li>
         )}
       </ul>
+      <BoardAttribution />
     </section>
   );
 }

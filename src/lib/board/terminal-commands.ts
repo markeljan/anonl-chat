@@ -2,7 +2,9 @@ import {
   ANONL_CREDIT_SCHEDULE,
   DEFAULT_FEE_CONFIG,
   RWA_TRACKED_ASSETS,
+  type RoomSlug,
 } from "@/contracts";
+import { publicBoardPreview } from "./public-preview";
 import { getStreamHealth } from "./event-bus";
 
 /* ANSI helpers */
@@ -27,6 +29,7 @@ export interface TerminalCommandResult {
 }
 
 export interface TerminalDeps {
+  previewRoom?: RoomSlug;
   /** Fetch against the app's own API. Defaults to global fetch (client uses relative paths). */
   api?: (path: string, init?: RequestInit) => Promise<Response>;
 }
@@ -59,6 +62,65 @@ const HELP_LINES = [
   `  ${c("cyan", "clear")} / ${c("cyan", "help")}`,
 ];
 
+export function previewFeedLines(room: RoomSlug, firstHeadline = false) {
+  const messages = publicBoardPreview.feed.filter(entry => entry.room === room);
+  return [
+    c("bold", `#${room} · saved sample feed`),
+    ...(firstHeadline ? messages.slice(0, 1) : messages).map(entry => {
+      const text = firstHeadline ? entry.text.split(/(?<=\.)\s/)[0] : entry.text;
+      return `  ${entry.handle} [sample · ${entry.status}] ${text}`;
+    }),
+  ];
+}
+
+function previewCommand(command: string, room: RoomSlug): TerminalCommandResult {
+  switch (command) {
+    case "":
+      return { lines: [] };
+    case "clear":
+      return { lines: [], effect: { type: "clear" } };
+    case "help":
+      return { lines: [
+        c("bold", "Guest terminal · read-only saved sample"),
+        "  feed / list    sample messages in this room",
+        "  bin list       sample moderation queue",
+        "  blink list     sample Blinks",
+        "  streams        sample telemetry",
+        "  clear          clear the terminal",
+        "  Unlock the Board first for live commands.",
+      ] };
+    case "feed":
+    case "feed list":
+    case "list":
+      return { lines: previewFeedLines(room) };
+    case "bin list":
+      return { lines: [
+        c("bold", "Raw Bin · saved sample queue"),
+        ...publicBoardPreview.queue.map(item => `  [sample · ${item.review}] ${item.title} (${item.format}) — ${item.summary}`),
+      ] };
+    case "blink list":
+      return { lines: [
+        c("bold", "Blinks · saved sample"),
+        ...publicBoardPreview.provenance
+          .filter(item => item.kind === "blink_created")
+          .map(item => `  [sample] ${item.label}`),
+      ] };
+    case "streams":
+    case "telemetry":
+      return { lines: [
+        c("bold", "Board telemetry · saved sample"),
+        ...publicBoardPreview.telemetry.map(item => `  [sample] ${item.label}: ${item.value} ${item.unit}`),
+      ] };
+    default:
+      if (["fomo", "pump", "stonk", "rewards", "credits", "ref", "tail", "tail on", "tail off"].includes(command)
+          || /^(cg|rwa)( \S+)?$/.test(command)
+          || /^bin unlock \S+$/.test(command)) {
+        return { lines: ["Unlock the Board first to run live commands. Type help for sample commands."] };
+      }
+      return { lines: [c("yellow", "Unknown command. Type help for sample commands.")] };
+  }
+}
+
 function fmtUsd(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return "n/a";
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
@@ -85,8 +147,9 @@ export async function executeTerminalCommand(
   raw: string,
   deps: TerminalDeps = {},
 ): Promise<TerminalCommandResult> {
-  const api = deps.api ?? defaultApi;
   const input = raw.trim();
+  if (deps.previewRoom) return previewCommand(input.toLowerCase().replace(/\s+/g, " "), deps.previewRoom);
+  const api = deps.api ?? defaultApi;
   const [cmd = "", ...args] = input.split(/\s+/);
   const lines: string[] = [];
 

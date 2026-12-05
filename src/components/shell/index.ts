@@ -11,7 +11,6 @@ export { BoardConsoleChrome, type BoardConsoleChromeProps, type BoardMobilePane 
 export { BrandMark, type BrandMarkProps } from "./BrandMark";
 export { CoinGeckoAttributionFooter, type CoinGeckoAttributionFooterProps } from "./CoinGeckoAttributionFooter";
 export { DualModeShell, type DualModeShellProps } from "./DualModeShell";
-export { EncryptedBoardVeil, type EncryptedBoardVeilProps } from "./EncryptedBoardVeil";
 export { TopModeToggle, type TopModeToggleProps } from "./TopModeToggle";
 export { playAlphaChime, useAlphaPing, type AlphaPing } from "./useAlphaPing";
 export {
