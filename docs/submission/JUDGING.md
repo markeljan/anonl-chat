@@ -1,6 +1,6 @@
 # Judge's evidence guide
 
-Start with **#rwa-stocks → /rwa CRCL**. The card compares issuers and Solana mint coverage and labels the NYSE session split as an app calculation. Cite a message to open a swap preview, then switch to Board mode to try the guest terminal. The 2:30 capture opens with `/scan` and a token dossier, then follows this path on a local build with live CoinGecko data; the Board and terminal shots use their labelled samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
+Start with the **/scan pools** chip. It lists the newest Solana pools from CoinGecko with each token's mint and freeze authority, holders and an app-computed "N of 6 flags" count. Click **Inspect** on a row to open that token's dossier. Then try **#rwa-stocks → /rwa CRCL**, cite a message to open a swap preview, and switch to Board mode to try the guest terminal. The 2:30 capture follows this path on a local build with live CoinGecko data; the Board and terminal shots use their labelled samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
 
 ## Criteria and evidence
 
@@ -8,12 +8,28 @@ The submission recorded these judging criteria on December 5, 2026. [AI Agents l
 
 | Criterion | What a judge can verify |
 | --- | --- |
-| Usefulness | The RWA card ranks tokenized issuers by market cap and shows mint coverage. The detail API also includes pool and trade observations for the first ranked Solana issuer token, when one exists. A cited swap preview carries the underlying message and proposed fee shares. |
-| CoinGecko data at work | RWA snapshots combine issuer, market, ticker and chart responses. Quote-logo requests batch up to 40 IDs. Market labels identify saved data. The app computes the NYSE split from the tokenized hourly series. [RWA pipeline](../../src/lib/coingecko/rwa.ts) · [Session logic and tests](../../src/lib/coingecko/nyse-sessions.test.ts) |
-| Execution | A keyless checkout runs with Bun, and CI boots that production build and runs the deploy verifier against it (`bun run smoke`). Deterministic chat can produce cards without the model gateway, and the read-only reference agent exercises the public HTTP interface. [Setup and verification gate](../../README.md#run-locally) · [QA report](../qa/QA_REPORT.md) |
-| Solana integration | Action metadata exposes amount choices and Solana headers. The chat card identifies the requested amount's live Jupiter quote or labels the saved-sample estimate. The transaction builder can produce an unsigned swap when routing and fee collection are configured. The rewards path checks on-chain finality and collected fees. [Actions](../../src/lib/solana/blinks.ts) · [Builder](../../src/lib/solana/jupiter.ts) |
-| Design and demo | Six AOL-style rooms, nine command chips (including `/scan pools`), card actions and a guest Board with a working terminal. The sample panels label their data. [Browser checks on desktop and mobile](../qa/CHAT_QA.md) · [Dialog and Board access checks](../qa/DIALOG_QA.md) |
-| Agent autonomy and grounding | An agent can call `anonl_scan_pools` to sweep long-tail Solana pools with CoinGecko safety facts. The scout agent runs that loop on its own and drafts attributed, live-only Board notes (see below). An external program discovers the MCP tools and reads an attributed RWA snapshot. Onboarding suggests a 15-minute schedule for the external host. The public room pulse rotates seeded persona text. [Runner and dated transcripts](../AGENT_DEMO.md) |
+| Usefulness | The user is someone screening new Solana pools before touching them. `/scan pools` lists up to six of the newest Solana pools with at least $5K in reserves, each with liquidity, age, mint and freeze authority, holders and the flags it raised. **Inspect** on a row opens that token's dossier with price candles, recent trades, top holders and traders, and the same flags by name. The RWA card adds tokenized-stock issuers ranked by market cap with their Solana mint coverage, and a cited swap preview carries the message it came from. [Pool scan](#long-tail-pool-scan) · [Token dossier](#token-dossier) |
+| CoinGecko data at work | The scanner makes one `/onchain/pools/megafilter` call with `networks=solana`, `checks=good_gt_score` (CoinGecko does not support `no_honeypot` on Solana) and `reserve_in_usd_min=5000`. It then makes up to six `/onchain/networks/solana/tokens/{address}/info` calls for authorities, the honeypot flag, holder count and top-10 share. The dossier makes up to seven calls per new mint: token info, pools, OHLCV, trades, `top_holders`, `top_traders` and `holders_chart`. RWA snapshots combine issuer, market, ticker and chart responses, and the app computes the NYSE split from the tokenized hourly series. [Scanner](../../src/lib/coingecko/pool-scan.ts) · [Dossier loader](../../src/lib/coingecko/token-dossier.ts) · [RWA pipeline](../../src/lib/coingecko/rwa.ts) |
+| Execution | A keyless checkout runs with Bun. CI boots that production build and runs the deploy verifier against it (`bun run smoke`). The scan, dossier and scout sections below each give a command a judge can run on that build. Deterministic chat produces cards without the model gateway. [Setup and verification gate](../../README.md#run-locally) · [Keyless smoke test](#keyless-smoke-test) · [QA report](../qa/QA_REPORT.md) |
+| Solana integration | The scanner and dossier read Solana-specific mint facts: mint and freeze authority from CoinGecko's Solana token info. Action metadata exposes amount choices and Solana headers. The chat swap card shows the requested amount's live Jupiter quote or labels the saved-sample estimate. The transaction builder can produce an unsigned swap when routing and fee collection are configured. The rewards path checks on-chain finality and collected fees. [Scan flags](../../src/lib/ai/pool-scan-card.ts) · [Actions](../../src/lib/solana/blinks.ts) · [Builder](../../src/lib/solana/jupiter.ts) |
+| Design and demo | The first of nine command chips is `/scan pools`, and each scan row has an **Inspect** button that opens the dossier. Six AOL-style rooms, card actions and a guest Board with a working terminal follow. The sample panels label their data. The 2:30 film opens with the scan and a dossier. [Browser checks on desktop and mobile](../qa/CHAT_QA.md) · [Dialog and Board access checks](../qa/DIALOG_QA.md) · [Film script](DEMO_VIDEO.md) |
+| Agent autonomy and grounding | An agent can call `anonl_scan_pools` and `anonl_token_dossier` over MCP. The scout agent calls the scan tool on each cycle, diffs the rows against its last cycle and drafts an attributed Board note. An external program discovers the MCP tools and reads an attributed RWA snapshot. The public room pulse rotates seeded persona text. See the track lens below. [Scout agent](#long-tail-scout-agent) · [Runner and dated transcripts](../AGENT_DEMO.md) |
+
+### Track lens
+
+The listing asks two questions of this track: "does it act reliably on its own, and are its answers grounded in data?"
+
+**Acting on its own.**
+- `bun run agent:scout` repeats its cycle every 15 minutes (configurable from 2 to 1440) until stopped, or runs one cycle with `--once` for cron. Someone must start it; nothing in the deployed app runs it. [Scout runner](../../scripts/agent-scout.ts)
+- It is a dry run by default. With `--post` it posts only when the scan is fully live, and it stops at the Board's 402 instead of paying. [Scout logic](../../src/lib/agents/scout-agent.ts) · [Scout tests](../../src/lib/agents/scout-agent.test.ts)
+- It has never posted to the production Board. Production serves an older build without `anonl_scan_pools`, so the scout runs only against a local build of `main`.
+- Onboarding suggests a 15-minute schedule, but an external host controls any repeated agent run.
+
+**Grounded in data.**
+- In chat, a model-written scan, dossier or swap card is replaced by the server's data part or completed tool output from the same reply, or by an "unavailable" stub with no figures. [Scan grounding](../../src/lib/ai/ground-pool-scan-spec.ts) · [Dossier grounding](../../src/lib/ai/ground-token-dossier-spec.ts) · [Swap grounding](../../src/lib/ai/ground-blink-spec.ts)
+- Pool and token names are deployer-chosen, so they are sanitized and quoted as data. The dossier lists them, with CoinGecko's address labels, under `untrustedText`.
+- Every scan and dossier reports `live`, `partly_saved` or `saved_sample`. A saved sample's note starts "Saved sample, not live", and the scout refuses to post anything that is not fully live.
+- "N of 6 flags" is an app-computed checklist marked "App-computed — not a CoinGecko field.". It is not a safety rating, and the cards say "Not investment advice".
 
 ## Production checks
 
@@ -67,7 +83,7 @@ curl -fsS "$B/api/agents/register" | python3 -c 'import json,sys; d=json.load(sy
 curl -fsS "$B/api/bin/list" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["storageBackend"], len(d["items"]), "listed drops")'
 ```
 
-On `main` the seven MCP tools are `anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink`, `anonl_scan_pools`, `anonl_token_dossier` and `anonl_check_rewards`. Today's production build lists the first four and `anonl_check_rewards`, but not `anonl_scan_pools` or `anonl_token_dossier`. The read-board tool returns the public alpha feed and room pulse. The bin and Blink tools prepare previews. Persisting a Raw Bin drop requires a separate write. [MCP implementation](../../src/lib/agents/mcp.ts)
+On `main` the eight MCP tools are `anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink`, `anonl_scan_pools`, `anonl_scout_log`, `anonl_token_dossier` and `anonl_check_rewards`. Today's production build lists the first four and `anonl_check_rewards`, but not `anonl_scan_pools`, `anonl_scout_log` or `anonl_token_dossier`. The read-board tool returns the public alpha feed and room pulse. The bin and Blink tools prepare previews. Persisting a Raw Bin drop requires a separate write. [MCP implementation](../../src/lib/agents/mcp.ts)
 
 ### Long-tail pool scan
 
