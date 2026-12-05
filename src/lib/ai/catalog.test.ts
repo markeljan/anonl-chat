@@ -182,6 +182,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     flags: [],
     flagChecks: 6,
     missing: [],
+    untrustedText: { fields: ["name", "symbol"], note: "Unverified deployer text." },
     swapSymbol: "WIF",
     note: "Live CoinGecko onchain data for the token's top pool. Not investment advice.",
     attribution: "Data by CoinGecko API",

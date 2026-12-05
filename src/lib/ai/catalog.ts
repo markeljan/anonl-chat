@@ -15,7 +15,7 @@ import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
-import { TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
+import { DOSSIER_UNTRUSTED_TEXT, TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -300,6 +300,7 @@ export const anonlCatalog = defineCatalog(schema, {
         flags: [],
         flagChecks: 6,
         missing: [],
+        untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
         swapSymbol: null,
         note: "Saved sample, not live.",
         attribution: "Data by CoinGecko API · saved sample",

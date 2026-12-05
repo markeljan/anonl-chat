@@ -7,6 +7,7 @@
  * through the authenticated Board route. Saved-sample data is never posted.
  */
 
+import { sanitizeUpstreamText } from "@/lib/http/text";
 import {
   DEFAULT_DEMO_BASE,
   maskSecrets,
@@ -159,21 +160,8 @@ export function baselineFrom(rows: readonly PoolScanRow[]): ScoutBaseline {
 export const MAX_PAIR_CHARS = 24;
 export const MAX_FLAG_CHARS = 60;
 
-/**
- * Pool names are chosen by whoever deployed the pool. Strip control/format characters and
- * newlines (no forged rows or footers), drop quote marks (no breaking out of the quotes),
- * collapse whitespace and cap the length.
- */
-export function sanitizeUpstreamText(raw: unknown, maxChars: number): string {
-  if (typeof raw !== "string") return "";
-  const clean = raw
-    .slice(0, 4 * maxChars + 64)
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
-    .replace(/["“”«»`]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return clean.length > maxChars ? `${clean.slice(0, maxChars - 1).trimEnd()}…` : clean;
-}
+// Shared with the token dossier (src/lib/coingecko/token-dossier.ts).
+export { sanitizeUpstreamText };
 
 /**
  * Names that read like advice, hype or instructions are withheld rather than quoted, so a

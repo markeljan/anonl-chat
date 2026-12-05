@@ -61,9 +61,13 @@ export function isPoolScanRequest(text: string): boolean {
   return POOL_SCAN_PATTERN.test(text);
 }
 
-/** Plain-language asks about one token, e.g. "tell me about <mint>" or "inspect <mint>". */
+/**
+ * Plain-language asks about one token, e.g. "tell me about <mint>" or "inspect <mint>". Generic
+ * verbs like "check" or "details" are left out so "check pending balance for <wallet>" stays
+ * with the vault; this route also runs after the vault, bin, launch and recap checks.
+ */
 const TOKEN_DOSSIER_PATTERN =
-  /\b(?:tell\s+me\s+(?:more\s+)?about|what(?:'s|\s+is)|info(?:rmation)?\s+(?:on|about|for)|inspect|dossier|look\s*up|lookup|check(?:\s+out)?|details?\s+(?:on|for|about)|deep[- ]?dive)\b/i;
+  /\b(?:tell\s+me\s+(?:more\s+)?about|what(?:'s|\s+is)|info(?:rmation)?\s+(?:on|about|for)|inspect|dossier|look\s*up|lookup|deep[- ]?dive|token)\b/i;
 
 /** A mint-shaped string plus an "about this token" phrase, and no trade verb. */
 export function tokenDossierMint(text: string): string | null {
@@ -314,11 +318,6 @@ export function detectChatIntent(
     }
   }
 
-  if (!kind && tokenDossierMint(text)) {
-    // Checked first: a mint plus "tell me about" is a token question, whatever else it mentions.
-    kind = "token";
-  }
-
   if (!kind) {
     if (
       /\b(confidential|shield|shielded|vault|token-2022 ct|pending balance|anon tip)\b/i.test(
@@ -338,6 +337,10 @@ export function detectChatIntent(
       kind = "launch";
     } else if (/\b(recap|realized pnl|tx receipt|explorer|filled)\b/i.test(lower)) {
       kind = "recap";
+    } else if (tokenDossierMint(text)) {
+      // A mint plus "tell me about"/"what is"/"inspect": after the specific routes above, before
+      // the broader swap, RWA, alpha and chart keywords.
+      kind = "token";
     } else if (/\b(swap|trade|convert|exchange|buy|sell)\b/i.test(lower)) {
       kind = "swap";
     } else if (

@@ -25,7 +25,7 @@ import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaSolanaMintAvailabilityCopy } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
-import { fetchTokenDossierProps, tokenDossierSummary } from "./token-dossier-props";
+import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -93,15 +93,14 @@ export function createAnOnLAgent(
 }
 
 /** No mint to look up: a card-free stub so the reply never shows invented token data. */
-export function tokenDossierUnavailableSpec(): Spec {
+export function tokenDossierUnavailableSpec(
+  subtitle = "No valid Solana mint address in this message",
+  title = "Token dossier unavailable",
+): Spec {
   return {
     root: "card-token-dossier-unavailable",
     elements: {
-      "card-token-dossier-unavailable": {
-        type: "CardStack",
-        props: { title: "Token dossier unavailable", subtitle: "No valid Solana mint address in this message" },
-        children: [],
-      },
+      "card-token-dossier-unavailable": { type: "CardStack", props: { title, subtitle }, children: [] },
     },
   };
 }
@@ -215,7 +214,15 @@ export async function generateDeterministicFallback(params: {
           cards: [],
         };
       }
-      const props = await fetchTokenDossierProps(intent.tokenMint);
+      const lookup = await fetchTokenDossier(intent.tokenMint);
+      if (!lookup.found) {
+        return {
+          summaryText: `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
+          spec: tokenDossierUnavailableSpec(lookup.requestedMint, "No CoinGecko token data for this mint"),
+          cards: [],
+        };
+      }
+      const props = lookup.props;
       return {
         summaryText: tokenDossierSummary(props),
         spec: specFromCard("TokenDossierCard", props),

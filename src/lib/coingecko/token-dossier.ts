@@ -17,7 +17,8 @@ import {
   type DossierSocials,
   type DossierTrade,
 } from "@/lib/ai/token-dossier-card";
-import { getCoinGeckoCache } from "./cache";
+import { sanitizeUpstreamText } from "@/lib/http/text";
+import { getCoinGeckoCache, getTokenDossierCache } from "./cache";
 import { type DataFreshness, getCoinGeckoClient } from "./client";
 import {
   UNKNOWN_SAFETY_FACTS,
@@ -41,8 +42,17 @@ export class InvalidSolanaMintError extends Error {
 /** Fixed, caller-safe reasons. Upstream error text is never surfaced. */
 export const DOSSIER_UNAVAILABLE = "Live market data is unavailable";
 export const DOSSIER_RATE_LIMITED = "CoinGecko rate limit reached";
+export const DOSSIER_BUSY = "Too many new token lookups right now";
+export const DOSSIER_NOT_FOUND = "CoinGecko has no token data for this mint";
+
+/** CoinGecko returned 404 for both token info and pools: a typo, a wallet, or an unindexed mint. */
+export interface SolanaTokenDossierNotFound {
+  notFound: true;
+  requestedMint: string;
+}
 
 export interface SolanaTokenDossier {
+  notFound?: false;
   requestedMint: string;
   mint: string;
   symbol: string;
@@ -82,13 +92,16 @@ const TRADES_TTL_MS = 15_000;
 export const DOSSIER_FAILURE_TTL_MS = 30_000;
 
 interface CachedFailure {
-  rateLimited: boolean;
+  status: number | undefined;
 }
 
 class DossierUpstreamError extends Error {
-  constructor(readonly rateLimited: boolean) {
-    super(rateLimited ? DOSSIER_RATE_LIMITED : DOSSIER_UNAVAILABLE);
+  constructor(readonly status: number | undefined) {
+    super(status === 429 ? DOSSIER_RATE_LIMITED : DOSSIER_UNAVAILABLE);
     this.name = "DossierUpstreamError";
+  }
+  get rateLimited(): boolean {
+    return this.status === 429;
   }
 }
 
@@ -97,25 +110,71 @@ function statusOf(err: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
+/** After any upstream 429, uncached dossier lookups for every mint pause this long. */
+export const DOSSIER_BREAKER_MS = 30_000;
+/** Distinct uncached mints one instance looks up per minute. */
+export const DOSSIER_NEW_MINTS_PER_MINUTE = 30;
+
+type DossierGuards = { breakerUntil: number; windowUntil: number; mints: Set<string> };
+const guardStore = globalThis as typeof globalThis & { __anonlDossierGuards?: DossierGuards };
+function guards(): DossierGuards {
+  guardStore.__anonlDossierGuards ??= { breakerUntil: 0, windowUntil: 0, mints: new Set() };
+  return guardStore.__anonlDossierGuards;
+}
+
+export function resetTokenDossierGuardsForTests(): void {
+  guardStore.__anonlDossierGuards = { breakerUntil: 0, windowUntil: 0, mints: new Set() };
+}
+
+/** false when this mint would be a new upstream lookup beyond the per-minute budget. */
+function admitMint(mint: string, now: number): boolean {
+  const g = guards();
+  if (now >= g.windowUntil) {
+    g.windowUntil = now + 60_000;
+    g.mints = new Set();
+  }
+  if (g.mints.has(mint)) return true;
+  if (g.mints.size >= DOSSIER_NEW_MINTS_PER_MINUTE) return false;
+  g.mints.add(mint);
+  return true;
+}
+
 /**
- * Cached load with a short failure cache: a failure is remembered for DOSSIER_FAILURE_TTL_MS so
- * repeated asks for a broken or rate-limited mint do not hammer CoinGecko. Only a fixed
- * DossierUpstreamError leaves this function.
+ * Cached load with a short failure cache and a global breaker. A failure is remembered for
+ * DOSSIER_FAILURE_TTL_MS per endpoint and mint; any 429 opens the breaker so uncached calls for
+ * every mint stop for DOSSIER_BREAKER_MS. Only a fixed DossierUpstreamError leaves this function.
+ * Dossier entries live in their own bounded cache; `peekShared` lets token info reuse a fresh
+ * scanner entry without writing to the shared cache.
  */
-async function loadWithFailureCache<T>(key: string, ttlMs: number, loader: () => Promise<T>, bypassCache?: boolean): Promise<T> {
-  const cache = getCoinGeckoCache();
+async function loadWithFailureCache<T>(
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+  bypassCache?: boolean,
+  peekShared?: string,
+): Promise<T> {
+  const cache = getTokenDossierCache();
   const failKey = `${key}:failed`;
   if (!bypassCache) {
     const failed = cache.get<CachedFailure>(failKey);
-    if (failed) throw new DossierUpstreamError(failed.rateLimited);
+    if (failed) throw new DossierUpstreamError(failed.status);
+    if (peekShared) {
+      const shared = getCoinGeckoCache().get<T>(peekShared);
+      if (shared !== undefined) return shared;
+    }
   }
+  const guarded = async () => {
+    if (Date.now() < guards().breakerUntil) throw Object.assign(new Error("breaker open"), { status: 429 });
+    return loader();
+  };
   try {
-    const { value } = await cache.getOrLoad(key, ttlMs, loader, { bypassCache });
+    const { value } = await cache.getOrLoad(key, ttlMs, guarded, { bypassCache });
     return value;
   } catch (err) {
-    const rateLimited = statusOf(err) === 429;
-    cache.set<CachedFailure>(failKey, { rateLimited }, DOSSIER_FAILURE_TTL_MS);
-    throw new DossierUpstreamError(rateLimited);
+    const status = statusOf(err);
+    if (status === 429) guards().breakerUntil = Math.max(guards().breakerUntil, Date.now() + DOSSIER_BREAKER_MS);
+    cache.set<CachedFailure>(failKey, { status }, DOSSIER_FAILURE_TTL_MS);
+    throw new DossierUpstreamError(status);
   }
 }
 
@@ -126,38 +185,50 @@ function finiteOrNull(raw: unknown): number | null {
   return Number.isFinite(num) ? num : null;
 }
 
+/** Deployer-chosen text (names, symbols, tx hashes): control/format chars stripped, capped. */
 function cleanText(raw: unknown, max: number): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  return trimmed ? trimmed.slice(0, max) : null;
+  const clean = sanitizeUpstreamText(raw, max);
+  return clean ? clean : null;
 }
 
-/** Only http(s) links from token info are kept; everything else is dropped. */
+/** Only https links from token info are kept (no credentials in the URL); everything else is dropped. */
 function cleanUrl(raw: unknown): string | null {
-  const text = cleanText(raw, 200);
-  if (!text) return null;
+  if (typeof raw !== "string" || raw.length > 400 || /[\p{Cc}\p{Cf}\s]/u.test(raw.trim())) return null;
   try {
-    const url = new URL(text);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href.slice(0, 200) : null;
+    const url = new URL(raw.trim());
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    return url.href.length <= 200 ? url.href : null;
   } catch {
     return null;
   }
 }
 
+const TWITTER_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+const TELEGRAM_HANDLE = /^[A-Za-z0-9_]{5,32}$/;
+
+function cleanHandle(raw: unknown, pattern: RegExp): string | null {
+  if (typeof raw !== "string") return null;
+  const handle = raw.trim().replace(/^@/, "");
+  return pattern.test(handle) ? handle : null;
+}
+
 export function extractSocials(info: InfoGetResponse | null): DossierSocials {
   const a = (info?.data?.attributes ?? {}) as Record<string, unknown>;
-  const websites = Array.isArray(a.websites) ? a.websites.map(cleanUrl).filter((u): u is string => u !== null).slice(0, 3) : [];
+  const websites = Array.isArray(a.websites)
+    ? [...new Set(a.websites.map(cleanUrl).filter((u): u is string => u !== null))].slice(0, 3)
+    : [];
   return {
     websites,
-    twitterHandle: cleanText(a.twitter_handle, 60),
-    telegramHandle: cleanText(a.telegram_handle, 60),
+    twitterHandle: cleanHandle(a.twitter_handle, TWITTER_HANDLE),
+    telegramHandle: cleanHandle(a.telegram_handle, TELEGRAM_HANDLE),
     discordUrl: cleanUrl(a.discord_url),
   };
 }
 
 /** OHLCV rows `[ts, o, h, l, c, v]` (newest first upstream) to oldest-first candles; bad rows are dropped. */
 export function mapOhlcv(response: OhlcvGetTimeframeResponse | null): DossierCandle[] {
-  const list = response?.data?.attributes?.ohlcv_list ?? [];
+  const raw: unknown = response?.data?.attributes?.ohlcv_list;
+  const list = Array.isArray(raw) ? raw : [];
   const candles: DossierCandle[] = [];
   for (const row of list) {
     if (!Array.isArray(row) || row.length < 6) continue;
@@ -172,9 +243,10 @@ export function mapOhlcv(response: OhlcvGetTimeframeResponse | null): DossierCan
 /** Trade side and price from this token's point of view (it is the "to" side of a buy). */
 export function mapTrades(response: TradeGetResponse | null, mint: string): DossierTrade[] {
   const trades: DossierTrade[] = [];
-  for (const item of response?.data ?? []) {
-    const a = item.attributes;
-    if (!a) continue;
+  const items: unknown = response?.data;
+  for (const item of Array.isArray(items) ? (items as TradeGetResponse["data"]) : []) {
+    const a = item && typeof item === "object" ? item.attributes : undefined;
+    if (!a || typeof a !== "object") continue;
     const side: DossierTrade["side"] =
       a.to_token_address === mint ? "buy" : a.from_token_address === mint ? "sell" : a.kind === "sell" ? "sell" : "buy";
     const price = side === "buy" ? a.price_to_in_usd : a.price_from_in_usd;
@@ -182,7 +254,7 @@ export function mapTrades(response: TradeGetResponse | null, mint: string): Doss
       side,
       volumeUsd: parseUsdOrNull(a.volume_in_usd),
       priceUsd: parseUsdOrNull(price),
-      timestamp: (a.block_timestamp ?? "").slice(0, 40),
+      timestamp: typeof a.block_timestamp === "string" ? a.block_timestamp.slice(0, 40) : "",
       txHash: cleanText(a.tx_hash, 100),
     });
     if (trades.length >= TOKEN_DOSSIER_MAX_TRADES) break;
@@ -249,19 +321,24 @@ export function sampleDossier(requestedMint: string, error: string): SolanaToken
  * Token info and the pool list are required: if both fail (or no key is set) the result is the
  * labelled saved sample. A failed optional call leaves its section empty and listed in `missing`.
  */
-export async function loadSolanaTokenDossier(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<SolanaTokenDossier> {
+export async function loadSolanaTokenDossier(
+  mint: string,
+  opts: SolanaTokenDossierOptions = {},
+): Promise<SolanaTokenDossier | SolanaTokenDossierNotFound> {
   if (!isValidSolanaMint(mint)) throw new InvalidSolanaMintError();
   const client = opts.client !== undefined ? opts.client : getCoinGeckoClient({ apiKey: opts.apiKey });
   if (!client) return sampleDossier(mint, DOSSIER_UNAVAILABLE);
   const nowMs = opts.now?.() ?? Date.now();
+  if (!admitMint(mint, Date.now())) return sampleDossier(mint, DOSSIER_BUSY);
 
   const [infoRes, poolsRes, tradesRes] = await Promise.allSettled([
     loadWithFailureCache<InfoGetResponse>(
-      // Same key as the scanner, so an Inspect right after /scan reuses its token info call.
-      `cg:sol:scan-token-info:${mint}`,
+      `cg:sol:dossier-token-info:${mint}`,
       TOKEN_INFO_TTL_MS,
       () => client.onchain.networks.tokens.info.get(mint, { network: "solana" }),
       opts.bypassCache,
+      // An Inspect right after /scan reuses the scanner's fresh token info call.
+      `cg:sol:scan-token-info:${mint}`,
     ),
     loadWithFailureCache<PoolGetResponse>(
       `cg:sol:dossier-pools:${mint}`,
@@ -278,6 +355,8 @@ export async function loadSolanaTokenDossier(mint: string, opts: SolanaTokenDoss
   ]);
 
   if (infoRes.status === "rejected" && poolsRes.status === "rejected") {
+    const notFound = [infoRes.reason, poolsRes.reason].every((r) => r instanceof DossierUpstreamError && r.status === 404);
+    if (notFound) return { notFound: true, requestedMint: mint };
     const rateLimited = [infoRes.reason, poolsRes.reason].some((r) => r instanceof DossierUpstreamError && r.rateLimited);
     return sampleDossier(mint, rateLimited ? DOSSIER_RATE_LIMITED : DOSSIER_UNAVAILABLE);
   }
@@ -287,7 +366,17 @@ export async function loadSolanaTokenDossier(mint: string, opts: SolanaTokenDoss
   if (!info?.data?.attributes) missing.push("token_info");
   const facts: TokenSafetyFacts = info ? extractSafetyFacts(info) : UNKNOWN_SAFETY_FACTS;
 
-  const poolsResponse = poolsRes.status === "fulfilled" ? poolsRes.value : null;
+  // A malformed payload (data not an array, or entries without attributes) is treated as no pool.
+  const rawPools = poolsRes.status === "fulfilled" ? poolsRes.value : null;
+  const poolsResponse: PoolGetResponse | null =
+    rawPools && Array.isArray(rawPools.data)
+      ? {
+          ...rawPools,
+          data: rawPools.data.filter(
+            (p) => p && typeof p === "object" && typeof p.id === "string" && p.attributes && typeof p.attributes === "object",
+          ),
+        }
+      : null;
   const topPool = poolsResponse ? normalizeSolanaPools(poolsResponse)[0] ?? null : null;
   if (!topPool) missing.push("pool");
   const amounts = poolsResponse && topPool ? rawPoolAmounts(poolsResponse).get(topPool.id) : undefined;
@@ -295,21 +384,26 @@ export async function loadSolanaTokenDossier(mint: string, opts: SolanaTokenDoss
   let pool: DossierPool | null = null;
   let fallbackSymbol: string | null = null;
   if (topPool) {
-    const raw = (poolsResponse?.data?.find((p) => p.id === topPool.id)?.attributes ?? {}) as Record<string, unknown>;
+    const raw = (poolsResponse?.data?.find((p) => p?.id === topPool.id)?.attributes ?? {}) as Record<string, unknown>;
+    const isBase = topPool.baseTokenAddress === mint;
     fallbackSymbol =
       topPool.baseTokenAddress === mint ? topPool.baseSymbol : topPool.quoteTokenAddress === mint ? topPool.quoteSymbol : pickScannedToken(topPool).symbol;
     const priceRaw =
       topPool.baseTokenAddress === mint ? raw.base_token_price_usd : topPool.quoteTokenAddress === mint ? raw.quote_token_price_usd : raw.token_price_usd;
     pool = {
       address: topPool.address && isValidSolanaMint(topPool.address) ? topPool.address : null,
-      name: (topPool.name || `${topPool.baseSymbol} / ${topPool.quoteSymbol}`).slice(0, 64),
-      dexName: topPool.dexName.slice(0, 48),
+      name: cleanText(topPool.name || `${topPool.baseSymbol} / ${topPool.quoteSymbol}`, 64) ?? "Pool",
+      dexName: cleanText(topPool.dexName, 48) ?? "",
       createdAt: topPool.poolCreatedAt || null,
       priceUsd: parseUsdOrNull(priceRaw),
       liquidityUsd: amounts?.liquidityUsd ?? null,
       volume24hUsd: amounts?.volume24hUsd ?? null,
+      // Pools-by-token fdv_usd is the queried token's FDV (checked live 2026-12-05: USDC's top
+      // pool ACR / USDC returned USDC's FDV, matching /tokens/{USDC}, not ACR's).
       fdvUsd: parseUsdOrNull(raw.fdv_usd),
-      priceChange24hPct: finiteOrNull((raw.price_change_percentage as { h24?: unknown } | undefined)?.h24),
+      // price_change_percentage is the pool's (base token) move: the same value comes back
+      // whichever side is queried, so it is shown only when this mint is the base token.
+      priceChange24hPct: isBase ? finiteOrNull((raw.price_change_percentage as { h24?: unknown } | undefined)?.h24) : null,
     };
   }
 
@@ -354,7 +448,7 @@ export async function loadSolanaTokenDossier(mint: string, opts: SolanaTokenDoss
   return {
     requestedMint: mint,
     mint,
-    symbol: (cleanText(attrs?.symbol, 24) ?? fallbackSymbol ?? "TOKEN").slice(0, 24),
+    symbol: cleanText(attrs?.symbol, 24) ?? cleanText(fallbackSymbol, 24) ?? "TOKEN",
     name: cleanText(attrs?.name, 80) ?? "",
     dataFreshness: "live",
     asOf: new Date(nowMs).toISOString(),

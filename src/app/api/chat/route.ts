@@ -32,7 +32,7 @@ import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
-import { fetchTokenDossierProps } from "@/lib/ai/token-dossier-props";
+import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
@@ -48,6 +48,7 @@ export type AnOnLUIMessage = UIMessage<
     "blink-quote": BlinkSwapCardProps;
     "pool-scan": PoolScanCardProps;
     "token-dossier": TokenDossierCardProps;
+    "token-dossier-mint": string;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -184,7 +185,13 @@ async function prepareVerifiedGatewayStream(
      * Scan or token intent only: the card type that needs server evidence and a loader for the
      * server-attested data part, used when the model skipped the tool.
      */
-    evidence?: { cardType: CardType; dataPartType: string; load: () => Promise<AnOnLChunk[]> };
+    evidence?: {
+      cardType: CardType;
+      dataPartType: string;
+      load: () => Promise<AnOnLChunk[]>;
+      /** Tool output of `cardType` counts as evidence only if this accepts its props (e.g. same mint). */
+      matches?: (props: unknown) => boolean;
+    };
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
@@ -197,6 +204,12 @@ async function prepareVerifiedGatewayStream(
   } | null = null;
   // A model-written PoolScanCard or TokenDossierCard renders only with evidence (see the ground*Spec helpers).
   let attested = false;
+  // A tool card of the evidence type that fails `matches` (e.g. a dossier for a mint the model
+  // garbled) is neither evidence nor the fallback card: the server loads the right one instead.
+  const acceptToolCard = (card: ReturnType<typeof extractCardFromToolOutput>) => {
+    if (!card || !options.evidence || card.cardType !== options.evidence.cardType) return card;
+    return !options.evidence.matches || options.evidence.matches(card.props) ? card : null;
+  };
 
   try {
     while (true) {
@@ -213,7 +226,7 @@ async function prepareVerifiedGatewayStream(
       }
 
       if (value.type === "tool-output-available") {
-        const extracted = extractCardFromToolOutput(value.output);
+        const extracted = acceptToolCard(extractCardFromToolOutput(value.output));
         if (extracted) {
           lastToolCard = extracted;
           if (extracted.cardType === options.evidence?.cardType) attested = true;
@@ -252,7 +265,7 @@ async function prepareVerifiedGatewayStream(
           if (done) break;
 
           if (value.type === "tool-output-available") {
-            const extracted = extractCardFromToolOutput(value.output);
+            const extracted = acceptToolCard(extractCardFromToolOutput(value.output));
             if (extracted) {
               lastToolCard = extracted;
               if (extracted.cardType === options.evidence?.cardType) attested = true;
@@ -416,9 +429,13 @@ export async function POST(request: Request) {
                 ? {
                     cardType: "TokenDossierCard",
                     dataPartType: "data-token-dossier",
-                    load: async () => [
-                      { type: "data-token-dossier", data: await fetchTokenDossierProps(intent.tokenMint as string) },
-                    ],
+                    // Bind the dossier to the mint the user typed, not the one the model passed.
+                    matches: (props) =>
+                      Boolean(props && typeof props === "object" && (props as { requestedMint?: unknown }).requestedMint === intent.tokenMint),
+                    load: async () => {
+                      const lookup = await fetchTokenDossier(intent.tokenMint as string);
+                      return lookup.found ? [{ type: "data-token-dossier", data: lookup.props }] : [];
+                    },
                   }
                 : undefined,
         });
@@ -429,6 +446,8 @@ export async function POST(request: Request) {
         }
 
         writer.write({ type: "data-chat-source", data: "gateway" });
+        // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
+        if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
         writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
       } catch {
         await runFallback(writer);

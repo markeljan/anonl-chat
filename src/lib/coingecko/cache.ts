@@ -127,6 +127,7 @@ export class ShortTtlCache {
 const globalCaches = globalThis as unknown as {
   __anonlCgCache?: ShortTtlCache;
   __anonlX4o2Cache?: ShortTtlCache;
+  __anonlDossierCache?: ShortTtlCache;
 };
 
 export function getCoinGeckoCache(): ShortTtlCache {
@@ -141,4 +142,15 @@ export function getX4o2Cache(): ShortTtlCache {
     globalCaches.__anonlX4o2Cache = new ShortTtlCache(300);
   }
   return globalCaches.__anonlX4o2Cache;
+}
+
+/**
+ * Token dossier lookups take any mint, so they get their own small bounded cache: spraying mints
+ * evicts only other dossier entries, never RWA, chart or scan data in the shared cache.
+ */
+export function getTokenDossierCache(): ShortTtlCache {
+  if (!globalCaches.__anonlDossierCache) {
+    globalCaches.__anonlDossierCache = new ShortTtlCache(160);
+  }
+  return globalCaches.__anonlDossierCache;
 }

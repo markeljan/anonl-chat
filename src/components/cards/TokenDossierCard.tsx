@@ -10,7 +10,7 @@ import {
   type AuthorityStatus,
   type PoolRiskTag,
 } from "@/lib/ai/pool-scan-card";
-import type { DossierCandle, DossierTrade, TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import { HONEYPOT_FLAG, type DossierCandle, type DossierTrade, type TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { CardShell, CoinGeckoAttributionFooter, CopyPillButton, formatSignedPct, formatUsd, truncateMiddle } from "./CardChrome";
 import { formatPoolAge, formatScanUsd } from "./PoolScanCard";
 
@@ -118,29 +118,25 @@ function TradeRow({ trade, saved }: { trade: DossierTrade; saved: boolean }) {
   );
 }
 
-const HANDLE = /^[A-Za-z0-9_]{1,40}$/;
 
-function socialLinks(socials: TokenDossierCardProps["socials"]): Array<{ href: string; label: string }> {
-  const links: Array<{ href: string; label: string }> = [];
-  for (const site of socials.websites) {
+/** https only, deduplicated; handles must match the platform's pattern. */
+export function socialLinks(socials: TokenDossierCardProps["socials"]): Array<{ href: string; label: string }> {
+  const links = new Map<string, string>();
+  const addHttps = (raw: string, label?: string) => {
     try {
-      const url = new URL(site);
-      if (url.protocol === "https:" || url.protocol === "http:") links.push({ href: url.href, label: url.hostname.replace(/^www\./, "") });
+      const url = new URL(raw);
+      if (url.protocol === "https:" && !url.username && !url.password && !links.has(url.href)) {
+        links.set(url.href, label ?? url.hostname.replace(/^www\./, ""));
+      }
     } catch {
       // Dropped: not a URL.
     }
-  }
-  if (socials.twitterHandle && HANDLE.test(socials.twitterHandle)) links.push({ href: `https://x.com/${socials.twitterHandle}`, label: `@${socials.twitterHandle}` });
-  if (socials.telegramHandle && HANDLE.test(socials.telegramHandle)) links.push({ href: `https://t.me/${socials.telegramHandle}`, label: `t.me/${socials.telegramHandle}` });
-  if (socials.discordUrl) {
-    try {
-      const url = new URL(socials.discordUrl);
-      if (url.protocol === "https:") links.push({ href: url.href, label: "Discord" });
-    } catch {
-      // Dropped: not a URL.
-    }
-  }
-  return links;
+  };
+  for (const site of socials.websites) addHttps(site);
+  if (socials.twitterHandle && /^[A-Za-z0-9_]{1,15}$/.test(socials.twitterHandle)) addHttps(`https://x.com/${socials.twitterHandle}`, `@${socials.twitterHandle}`);
+  if (socials.telegramHandle && /^[A-Za-z0-9_]{5,32}$/.test(socials.telegramHandle)) addHttps(`https://t.me/${socials.telegramHandle}`, `t.me/${socials.telegramHandle}`);
+  if (socials.discordUrl) addHttps(socials.discordUrl, "Discord");
+  return [...links].map(([href, label]) => ({ href, label }));
 }
 
 const MISSING_TEXT: Record<TokenDossierCardProps["missing"][number], string> = {
@@ -156,9 +152,13 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
   const checked = props.riskTag !== "unchecked";
   const pool = props.pool;
   // Re-check on the client: live data and a mint the verified Blink path already supports.
-  const canSwap = Boolean(onBuildBlink && live && props.swapSymbol && SWAP_ASSETS[props.swapSymbol]?.mint === props.mint);
+  const canSwap = Boolean(
+    onBuildBlink && live && props.swapSymbol && SWAP_ASSETS[props.swapSymbol]?.mint === props.mint && !props.flags.includes(HONEYPOT_FLAG),
+  );
   const links = socialLinks(props.socials);
-  const freshness = saved ? "Saved sample · not live" : props.dataFreshness === "partly_saved" ? "Partly saved" : "Live";
+  // Live data with sections CoinGecko did not return reads "Partly live", not a plain green "Live".
+  const partial = !saved && (props.dataFreshness === "partly_saved" || props.missing.length > 0);
+  const freshness = saved ? "Saved sample · not live" : partial ? "Partly live" : "Live";
 
   return (
     <CardShell
@@ -174,7 +174,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
       rightSlot={
         <span
           className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-            saved ? "border-amber-400/50 bg-amber-500/15 text-amber-200" : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+            saved || partial ? "border-amber-400/50 bg-amber-500/15 text-amber-200" : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
           }`}
         >
           {freshness}
@@ -273,14 +273,16 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
       </section>
 
       {links.length > 0 ? (
-        <ul aria-label="Links from CoinGecko token info" className="mt-3 flex flex-wrap gap-1.5">
+        <section aria-label="Deployer links" className="mt-3">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-200/90">Links supplied by the token deployer · unverified</p>
+        <ul className="mt-1 flex flex-wrap gap-1.5">
           {links.map((link) => (
             <li key={link.href}>
               <a
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer nofollow"
-                className="inline-flex min-h-10 items-center gap-1 rounded-md border border-slate-700 px-2.5 text-xs text-slate-200 hover:border-cyan-400/60"
+                className="inline-flex min-h-10 items-center gap-1 rounded-md border border-dashed border-slate-600 px-2.5 text-xs text-slate-300 hover:border-amber-300/60"
               >
                 {link.label}
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -288,6 +290,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
             </li>
           ))}
         </ul>
+        </section>
       ) : null}
 
       {props.missing.length > 0 ? (

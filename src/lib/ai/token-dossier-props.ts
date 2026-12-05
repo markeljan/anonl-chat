@@ -2,13 +2,19 @@ import "server-only";
 
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import {
+  DOSSIER_NOT_FOUND,
   loadSolanaTokenDossier,
   type SolanaTokenDossier,
   type SolanaTokenDossierOptions,
 } from "@/lib/coingecko/token-dossier";
 import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
-import { TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
+import {
+  DOSSIER_UNTRUSTED_TEXT,
+  TokenDossierCardPropsSchema,
+  type TokenDossierCardProps,
+  type TokenDossierLookup,
+} from "./token-dossier-card";
 
 /** The symbol the existing verified Blink path lists for this exact mint (never SOL/USDC). */
 export function verifiedSwapSymbolForMint(mint: string): string | null {
@@ -57,16 +63,22 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     flags: result.flags,
     flagChecks: POOL_FLAG_CHECKS,
     missing: result.missing,
-    // Sample data never produces a swap action.
-    swapSymbol: result.dataFreshness === "live" ? verifiedSwapSymbolForMint(result.mint) : null,
+    untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
+    // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
+    swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,
     note,
     attribution: saved ? `${COINGECKO_ATTRIBUTION.sourceLabel} · saved sample` : COINGECKO_ATTRIBUTION.sourceLabel,
     computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
   });
 }
 
-export async function fetchTokenDossierProps(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<TokenDossierCardProps> {
-  return buildTokenDossierCardProps(await loadSolanaTokenDossier(mint, opts));
+/** Card props, or a short not-found result when CoinGecko has no token data for the mint. */
+export async function fetchTokenDossier(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<TokenDossierLookup> {
+  const result = await loadSolanaTokenDossier(mint, opts);
+  if (result.notFound) {
+    return { found: false, requestedMint: result.requestedMint, message: DOSSIER_NOT_FOUND, attribution: COINGECKO_ATTRIBUTION.sourceLabel };
+  }
+  return { found: true, props: buildTokenDossierCardProps(result) };
 }
 
 export function tokenDossierSummary(props: TokenDossierCardProps): string {

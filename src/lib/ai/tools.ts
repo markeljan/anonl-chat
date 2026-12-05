@@ -16,7 +16,7 @@ import {
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
 import { isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { fetchPoolScanProps } from "./pool-scan-props";
-import { fetchTokenDossierProps } from "./token-dossier-props";
+import { fetchTokenDossier } from "./token-dossier-props";
 import { SOLANA_MINT_PATTERN } from "./token-dossier-card";
 
 export interface AnOnLToolContext {
@@ -73,8 +73,10 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
         mint: z.string().regex(SOLANA_MINT_PATTERN).describe("Solana token mint address, copied exactly from the user or a scan row"),
       }),
       execute: async ({ mint }) => {
-        const props = await fetchTokenDossierProps(mint);
-        return { cardType: "TokenDossierCard" as const, props };
+        const lookup = await fetchTokenDossier(mint);
+        // Not found: no card, no flags. Say so in prose.
+        if (!lookup.found) return lookup;
+        return { cardType: "TokenDossierCard" as const, props: lookup.props };
       },
     }),
 

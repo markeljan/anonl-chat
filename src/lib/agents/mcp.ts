@@ -10,7 +10,7 @@ import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
-import { fetchTokenDossierProps } from "../ai/token-dossier-props";
+import { fetchTokenDossier } from "../ai/token-dossier-props";
 import { isValidSolanaMint } from "../ai/token-dossier-card";
 import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
@@ -381,8 +381,18 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
       if (!isValidSolanaMint(mint)) {
         throw new ToolInputError([{ path: "mint", message: "Expected a Solana mint address (32 to 44 base58 characters)" }]);
       }
-      const card = await fetchTokenDossierProps(mint);
+      const lookup = await fetchTokenDossier(mint);
+      if (!lookup.found) {
+        return toolText({
+          found: false,
+          requestedMint: lookup.requestedMint,
+          message: lookup.message,
+          attribution: { label: lookup.attribution, url: COINGECKO_ATTRIBUTION.url },
+        });
+      }
+      const card = lookup.props;
       return toolText({
+        found: true,
         ...card,
         freshness: card.dataFreshness,
         attribution: { label: card.attribution, url: COINGECKO_ATTRIBUTION.url },

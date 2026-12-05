@@ -14,3 +14,19 @@ export function cleanText(value: unknown, max: number): string {
 export function cleanLine(value: unknown, max: number): string {
   return cleanText(value, max * 2).replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
 }
+
+/**
+ * Upstream text chosen by whoever deployed a token or pool (names, symbols, handles). Strip
+ * control/format characters and line/paragraph separators (no forged rows, footers or bidi
+ * tricks), drop quote marks (no breaking out of quotes), collapse whitespace and cap the length.
+ */
+export function sanitizeUpstreamText(raw: unknown, maxChars: number): string {
+  if (typeof raw !== "string") return "";
+  const clean = raw
+    .slice(0, 4 * maxChars + 64)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
+    .replace(/["“”«»`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.length > maxChars ? `${clean.slice(0, maxChars - 1).trimEnd()}…` : clean;
+}
