@@ -42,6 +42,16 @@ Use these cues with the finished MP4. The WebVTT file gives the exact caption fo
 | 2:15–2:31 | Flagship launchpad and one-prompt onboarding | “The flagship screen shows the real Token-2022 mint and its no-liquidity notice. An external agent can use the setup prompt to discover the HTTP interfaces and select a cadence.” |
 | 2:31–2:41 | Reference agent command and its actual read-only output | “The local agent discovers the MCP tools, reads the Circle snapshot and reports its freshness. This invocation ran once.” |
 
+### `/scan` beat (12–15 seconds, not in the 2:41 MP4)
+
+The recorded MP4 predates `/scan`. A re-recording can add this beat after the SOL chart, at 0:45, and stay under 3:00 (2:41 + 0:15 = 2:56).
+
+| Time | What the recording shows | Suggested voiceover |
+| --- | --- | --- |
+| +0:00–0:14 | Click the **/scan pools** chip in `#solana-trenches`; the pool scan card lists the newest Solana pools with age, liquidity, authority status and a flag count per row | “Scan asks CoinGecko's megafilter for the newest Solana pools, then checks each token's mint and freeze authority and holder spread. The tag counts red flags, here N of 6. It's a checklist, not a safety rating, and not investment advice.” |
+
+Record this beat with a server CoinGecko key so the rows are live. In a keyless capture the card shows three sample rows marked "Saved sample · not live" and "Not checked", so the voiceover must say it is a sample and must not mention flag counts.
+
 For an alternate narrated recording, keep the data's displayed freshness and issuer counts in the voiceover. Keep the CoinGecko link, computed disclaimer and illustrative labels in frame. A guest session suffices for every shot, because the review queue on the free Board is a fixed sample. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author. Use the recorded examples for claims about the swap, review and fee split.
 
 ## Publication

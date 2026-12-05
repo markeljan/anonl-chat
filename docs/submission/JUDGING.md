@@ -13,7 +13,7 @@ The submission recorded these judging criteria on December 5, 2026. [AI Agents l
 | Execution | A keyless checkout runs with Bun. Deterministic chat can produce cards without the model gateway, and the read-only reference agent exercises the public HTTP interface. [Setup and verification gate](../../README.md#run-locally) · [QA report](../qa/QA_REPORT.md) |
 | Solana integration | Action metadata exposes amount choices and Solana headers. The chat card identifies the requested amount's live Jupiter quote or labels the saved-sample estimate. The transaction builder can produce an unsigned swap when routing and fee collection are configured. The rewards path checks on-chain finality and collected fees. [Actions](../../src/lib/solana/blinks.ts) · [Builder](../../src/lib/solana/jupiter.ts) |
 | Design and demo | Six AOL-style rooms, eight command chips, card actions and a guest Board with a working terminal. The sample panels label their data. [Browser checks on desktop and mobile](../qa/CHAT_QA.md) · [Dialog and Board access checks](../qa/DIALOG_QA.md) |
-| Agent autonomy and grounding | An external program discovers the MCP tools and reads an attributed RWA snapshot. Onboarding suggests a 15-minute schedule for the external host. The public room pulse rotates seeded persona text. [Runner and dated transcripts](../AGENT_DEMO.md) |
+| Agent autonomy and grounding | An agent can call `anonl_scan_pools` to sweep long-tail Solana pools with CoinGecko safety facts, as shown below. An external program discovers the MCP tools and reads an attributed RWA snapshot. Onboarding suggests a 15-minute schedule for the external host. The public room pulse rotates seeded persona text. [Runner and dated transcripts](../AGENT_DEMO.md) |
 
 ## Production checks
 
@@ -67,7 +67,20 @@ curl -fsS "$B/api/agents/register" | python3 -c 'import json,sys; d=json.load(sy
 curl -fsS "$B/api/bin/list" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["storageBackend"], len(d["items"]), "listed drops")'
 ```
 
-The five MCP tools are `anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink` and `anonl_check_rewards`. The read-board tool returns the public alpha feed and room pulse. The bin and Blink tools prepare previews. Persisting a Raw Bin drop requires a separate write. [MCP implementation](../../src/lib/agents/mcp.ts)
+On `main` the six MCP tools are `anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink`, `anonl_scan_pools` and `anonl_check_rewards`. Today's production build lists the first four and `anonl_check_rewards`, but not `anonl_scan_pools`. The read-board tool returns the public alpha feed and room pulse. The bin and Blink tools prepare previews. Persisting a Raw Bin drop requires a separate write. [MCP implementation](../../src/lib/agents/mcp.ts)
+
+### Long-tail pool scan
+
+The scanner answers the long-tail theme directly. An agent calls one MCP tool and gets up to six of the newest Solana pools from CoinGecko's `/onchain/pools/megafilter` with `checks=good_gt_score` and at least $5K in reserves. Each pool's long-tail token then gets a `/onchain/networks/solana/tokens/{address}/info` lookup. Use `"mode":"trending"` for the `h24_trending` sort.
+
+```bash
+curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"anonl_scan_pools","arguments":{"mode":"new"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], "|", d["dataFreshness"], "|", d["checksUsed"], "|", d["asOf"]); [print(r["pair"], r["tokenMint"], r["liquidityUsd"], r["mintAuthority"], r["freezeAuthority"], r["riskTag"], len(r["flags"])) for r in d["rows"]]; print(d["note"])'
+curl -fsS "$B/api/chat" -H 'Content-Type: application/json' -d '{"messages":[{"id":"judge","role":"user","parts":[{"type":"text","text":"/scan new solana pools"}]}]}' | python3 -c 'import sys; body=sys.stdin.read(); print({marker: marker in body for marker in ("data-pool-scan","PoolScanCard","Not investment advice","[DONE]")})'
+```
+
+The tool result is a JSON card in `result.content[0].text`. It contains `title`, `mode`, `network`, `checksUsed`, `dataFreshness`, `asOf`, `rows[]`, `note`, `attribution`, `computedDisclaimer`, `chatCommand` and `swapNote`. Each row has `pair`, `dexName`, `poolAddress`, `tokenSymbol`, `tokenMint`, `poolCreatedAt`, `liquidityUsd`, `volume24hUsd`, `mintAuthority` and `freezeAuthority` (`revoked` or `unknown`), `top10HoldersPct`, `holdersCount`, `riskTag`, `flags[]` and `swapSymbol`.
+
+A keyless local server returns `Solana pools · saved sample | saved_sample | good_gt_score | None` and three rows, WIF, BONK and JUP, with real mints. Their figures are `None`, authority is `unknown` and `riskTag` is `unchecked`. The card renders "Not checked" and says "Saved sample, not live … Not investment advice." With a server key, rows carry live figures, `asOf` is the scan time, and the card shows "N of 6 flags". The count is a checklist, not a safety rating. Authority counts as `revoked` only when token info reports `"no"`. Missing figures stay `null` and are never coerced to 0. The chat check prints `True` for each marker. [Scanner and tests](../../src/lib/coingecko/pool-scan.test.ts) · [Flag rules](../../src/lib/ai/pool-scan-card.ts)
 
 ## Public market routes
 
