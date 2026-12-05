@@ -34,14 +34,14 @@ export function formatPoolRiskTag(row: { riskTag: PoolRiskTag; flags: readonly s
 
 export const PoolScanRowSchema = z.object({
   pair: z.string().min(1).max(64),
-  /** Empty in saved-sample rows, which carry no venue data. */
+  /** DEX name from CoinGecko; empty when the row has no venue. */
   dexName: z.string().max(48),
-  /** Real CoinGecko pool address, or null when unknown (saved sample rows never invent one). */
+  /** Real CoinGecko pool address, or null when unknown. */
   poolAddress: z.string().min(32).max(64).nullable(),
   tokenSymbol: z.string().min(1).max(24),
   tokenMint: z.string().min(32).max(64).nullable(),
   poolCreatedAt: z.string().nullable(),
-  /** null = CoinGecko gave no value (live) or the row is a saved sample. Never coerced to 0. */
+  /** null = CoinGecko gave no value. Never coerced to 0. */
   liquidityUsd: z.number().nonnegative().nullable(),
   volume24hUsd: z.number().nonnegative().nullable(),
   mintAuthority: AuthorityStatusSchema,
@@ -61,7 +61,7 @@ export const PoolScanCardPropsSchema = z.object({
   network: z.literal("solana"),
   checksUsed: z.string().max(64),
   dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
-  /** Scan time for live data; null for the saved sample, which has no capture time to claim. */
+  /** Scan time for live data, or the capture time of the saved sample. */
   asOf: z.string().nullable(),
   rows: z.array(PoolScanRowSchema).max(POOL_SCAN_MAX_ROWS),
   note: z.string().max(400).optional(),

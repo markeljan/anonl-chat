@@ -61,17 +61,31 @@ test("missing live amounts read n/a, never $0", () => {
   expect(html).not.toContain("$0");
 });
 
-test("labels a saved sample as not live and shows 'sample' instead of figures", () => {
-  const sampleRow: PoolScanRow = {
-    ...baseRow, dexName: "", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null,
-    mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, holdersCount: null, riskTag: "unchecked", flags: [],
-  };
-  const html = renderToStaticMarkup(createElement(PoolScanCard, { ...card([sampleRow], "saved_sample"), asOf: null }));
+test("labels a recorded saved sample as not live and shows its capture time and figures", () => {
+  const html = renderToStaticMarkup(
+    createElement(PoolScanCard, {
+      ...card([baseRow], "saved_sample"),
+      asOf: "2026-12-05T18:30:30Z",
+      title: "Solana pools · saved sample",
+    }),
+  );
   expect(html).toContain("Saved sample · not live");
+  expect(html).toContain("Saved scan capture from 2026-12-05 18:30 UTC");
+  expect(html).toContain("$84.2K");
+  expect(html).toContain("1 of 6 flags");
+  expect(html).not.toContain("Newest Solana pools");
+});
+
+test("missing amounts on a saved sample still read sample, never $0", () => {
+  const html = renderToStaticMarkup(
+    createElement(PoolScanCard, {
+      ...card([{ ...baseRow, liquidityUsd: null, volume24hUsd: null, poolCreatedAt: null }], "saved_sample"),
+      asOf: "2026-12-05T18:30:30Z",
+    }),
+  );
   expect(html).toContain(">sample<");
-  expect(html).not.toContain("as of");
-  expect(html).not.toMatch(/<dd[^>]*>\$/);
-  expect(html).not.toContain("Not reported");
+  expect(html).toContain("age: sample");
+  expect(html).not.toContain("$0");
 });
 
 test("formats pool age relative to the scan time", () => {

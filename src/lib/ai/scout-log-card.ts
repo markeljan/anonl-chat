@@ -72,7 +72,7 @@ export const ScoutLogCardPropsSchema = z.object({
   mode: z.enum(["new", "trending"]),
   network: z.literal("solana"),
   dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
-  /** Time of the scan shown; null for the saved sample. */
+  /** Time of the scan shown, or the capture time of the saved sample. */
   asOf: z.string().nullable(),
   /** First live scan the feed compared against (stored per deployment when Postgres is set). */
   watchingSince: z.string().nullable(),
@@ -217,7 +217,7 @@ export function buildScoutLogProps(
   const note =
     status === "not_live"
       ? saved
-        ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Pools listed are well-known Solana tokens, not a scan."
+        ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Rows are a recorded scan, not a live look."
         : "Partly saved data: some CoinGecko calls failed, so this scan was not compared or used as the baseline."
       : status === "baseline"
         ? `First live look ${where}: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`

@@ -17,7 +17,10 @@ import {
 import { parseAuthorityStatus } from "./authority";
 import { getCoinGeckoCache } from "./cache";
 import { type DataFreshness, getCoinGeckoClient, redactErrorMessage, sanitizeMegafilterChecksForNetworks } from "./client";
+import { SAMPLE_POOL_SCAN_ROWS, POOL_SCAN_SAMPLE_CAPTURED_AT } from "./pool-scan-sample";
 import { normalizeSolanaPools, type SolanaPoolSummary } from "./solana";
+
+export { SAMPLE_POOL_SCAN_ROWS, POOL_SCAN_SAMPLE_CAPTURED_AT, poolScanSampleCaptureLabel } from "./pool-scan-sample";
 
 /** A scan row before the AI layer decides whether the verified Blink path can swap it. */
 export type ScannedPoolRow = Omit<PoolScanRow, "swapSymbol">;
@@ -27,7 +30,7 @@ export interface SolanaPoolScanResult {
   checksUsed: string;
   rows: ScannedPoolRow[];
   dataFreshness: DataFreshness;
-  /** null for the saved sample. */
+  /** Scan time for live data, or the capture time of the saved sample. */
   asOf: string | null;
   /** Number of rows whose token info call failed (safety facts shown as unknown). */
   missingSafetyFacts: number;
@@ -215,33 +218,13 @@ async function loadTokenSafetyFacts(
   }
 }
 
-const SAMPLE_SAFETY = {
-  mintAuthority: "unknown",
-  freezeAuthority: "unknown",
-  top10HoldersPct: null,
-  holdersCount: null,
-  riskTag: "unchecked",
-  flags: [],
-} as const;
-
-/**
- * Saved sample for no key / rate limits. It carries only facts the app already lists: the
- * real mints in SWAP_ASSETS and their symbols. No venue, pool address, creation date,
- * liquidity, volume, capture time or safety fact is claimed; the card shows "sample" there.
- */
-export const SAMPLE_POOL_SCAN_ROWS: readonly ScannedPoolRow[] = [
-  { pair: "WIF / SOL", dexName: "", poolAddress: null, tokenSymbol: "WIF", tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
-  { pair: "BONK / SOL", dexName: "", poolAddress: null, tokenSymbol: "BONK", tokenMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
-  { pair: "JUP / SOL", dexName: "", poolAddress: null, tokenSymbol: "JUP", tokenMint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
-];
-
 function sampleResult(mode: PoolScanMode, checksUsed: string, limit: number, error?: string): SolanaPoolScanResult {
   return {
     mode,
     checksUsed,
     rows: SAMPLE_POOL_SCAN_ROWS.slice(0, limit).map((row) => ({ ...row, flags: [...row.flags] })),
     dataFreshness: "saved_sample",
-    asOf: null,
+    asOf: POOL_SCAN_SAMPLE_CAPTURED_AT,
     missingSafetyFacts: 0,
     ...(error ? { error } : {}),
   };

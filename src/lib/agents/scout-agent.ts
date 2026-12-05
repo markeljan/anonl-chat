@@ -462,7 +462,11 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
   if (scan.dropped > 0) ctx.log(`dropped ${scan.dropped} malformed or excess row(s) from the tool result`);
 
   const firstCycle = state.baseline === null;
-  const diff = diffScan(state.baseline, scan.rows, ctx.now?.() ?? Date.now());
+  // Saved-sample and partly-saved rows are never compared: they are not new findings.
+  const diff =
+    scan.dataFreshness === "live"
+      ? diffScan(state.baseline, scan.rows, ctx.now?.() ?? Date.now())
+      : { newRows: [], flagChanges: [], metricMoves: [], unchanged: 0, reentered: 0 };
   const composed = composeScoutPost(scan, diff, firstCycle);
   // Only fully live data may move the baseline, and only once its changes are out (printed in
   // dry-run, accepted by the Board in --post). A failed post leaves them to be posted next cycle.
