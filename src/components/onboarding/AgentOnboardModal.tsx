@@ -172,9 +172,9 @@ export function AgentOnboardModal({
             <span className="block font-mono text-[11px] uppercase tracking-wider text-cyan-300">
               One-Prompt Autonomous Onboarding
             </span>
-            <h1 id={headingId} className="text-sm font-semibold text-white">
+            <h2 id={headingId} className="text-sm font-semibold text-white">
               Connect Your Coding Agent to AnOnL.fun
-            </h1>
+            </h2>
           </div>
         </div>
         <button
@@ -311,7 +311,11 @@ export function AgentOnboardModal({
             </button>
           </div>
 
-          <pre className="max-h-[calc(10lh+1.75rem+2px)] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95">
+          <pre
+            tabIndex={0}
+            aria-label={`${selectedFrameworkCfg.label} setup prompt`}
+            className="max-h-[calc(10lh+1.75rem+2px)] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95"
+          >
             {activePrompt}
           </pre>
           <p className="text-[11px] text-zinc-400">

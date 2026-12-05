@@ -66,7 +66,7 @@ function RiskIcon({ tag }: { tag: PoolRiskTag }) {
 function Fact({ label, value, tone = "text-slate-100" }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dt className="text-[10px] uppercase tracking-wide text-slate-400">{label}</dt>
       <dd className={`truncate font-mono text-xs ${tone}`}>{value}</dd>
     </div>
   );
