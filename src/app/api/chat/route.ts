@@ -15,6 +15,7 @@ import {
   createAnOnLAgent,
   generateDeterministicFallback,
   hasGatewayCredentials,
+  isAnonlNoLiquidityIntent,
 } from "@/lib/ai/agent";
 import {
   isCardType,
@@ -42,6 +43,7 @@ export type AnOnLUIMessage = UIMessage<
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
     "gateway-market": true;
+    "chat-source": "gateway" | "deterministic";
   }
 >;
 
@@ -282,6 +284,15 @@ async function prepareVerifiedGatewayStream(
   return { ok: true, stream };
 }
 
+export function OPTIONS() {
+  // Earlier deployments register a Blink even for unavailable pairs.
+  return new Response(null, { status: 204, headers: {
+    Allow: "OPTIONS, POST",
+    "X-Anonl-Read-Only-Swap": "anonl-no-liquidity-v1",
+    "Cache-Control": "no-store",
+  } });
+}
+
 export async function POST(request: Request) {
   // Each turn can call the AI Gateway and CoinGecko: bound per-client rate and body size.
   const limited = rateLimited(request, RATE_LIMITS.chat);
@@ -308,6 +319,7 @@ export async function POST(request: Request) {
     });
 
     writer.write({ type: "start" });
+    writer.write({ type: "data-chat-source", data: "deterministic" });
     writer.write({ type: "start-step" });
 
     const textId = `anonl-txt-${Date.now().toString(36)}`;
@@ -325,7 +337,8 @@ export async function POST(request: Request) {
 
   const stream = createUIMessageStream<AnOnLUIMessage>({
     execute: async ({ writer }) => {
-      if (!hasGatewayCredentials()) {
+      // The unavailable mint has no route to discover or Blink to register.
+      if (isAnonlNoLiquidityIntent(intent) || !hasGatewayCredentials()) {
         await runFallback(writer);
         return;
       }
@@ -372,6 +385,7 @@ export async function POST(request: Request) {
           return;
         }
 
+        writer.write({ type: "data-chat-source", data: "gateway" });
         writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
       } catch {
         await runFallback(writer);
