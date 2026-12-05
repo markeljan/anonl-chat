@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
+import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import { isSampleChart } from "@/lib/ai/sample-labels";
 import {
   CardShell,
@@ -105,6 +106,7 @@ export function ChartCard({
             points: data.points as ChartCardProps["points"],
             attribution: data.attribution ?? prev.attribution,
           }));
+          setHoverIdx(null);
           return;
         }
       }
@@ -163,6 +165,7 @@ export function ChartCard({
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                disabled={loadingTf !== null}
                 onClick={() => handleSelectTimeframe(tf)}
                 className={`relative min-h-7 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 ${
                   selected
@@ -179,7 +182,7 @@ export function ChartCard({
         <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
           <span>L: {formatUsd(minPrice)}</span>
           <span>H: {formatUsd(maxPrice)}</span>
-          {onBuildBlink ? (
+          {onBuildBlink && chartState.solanaMint && SWAP_ASSETS[chartState.symbol]?.mint === chartState.solanaMint ? (
             <button
               type="button"
               onClick={() =>

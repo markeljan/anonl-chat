@@ -41,6 +41,9 @@ test("x402 Board returns a protocol challenge and accepts signed credits exactly
   expect(fake.status).toBe(402);
   const { grant } = await first.json();
   expect(grant).toMatchObject({ rail: "anonl_credits", remainingCreditUsd: 0.04 });
+  expect(Date.parse(grant.expiresAt)).toBeGreaterThanOrEqual(Number(timestamp) + 86_400_000);
+  expect(Date.parse(grant.expiresAt)).toBeLessThanOrEqual(Date.now() + 86_400_000);
+  expect(first.headers.get("set-cookie")).toContain("Expires=" + new Date(grant.expiresAt).toUTCString());
   expect((await retry.json()).grant).toEqual(grant);
   expect(await readPaymentGrant(grant.grantId, "board")).toMatchObject({ viewerId: signer.address, unlocked: true });
   expect(await readPaymentGrant(grant.grantId, "unlock:raw-1")).toBeUndefined();

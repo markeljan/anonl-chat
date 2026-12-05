@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { BadgeCheck, Bot, Flag, MessageSquare, User } from "lucide-react";
-import type { VerificationStatus } from "@/contracts";
+import type { RoomSlug, VerificationStatus } from "@/contracts";
 
 interface FeedMessage {
   id: string;
@@ -45,6 +45,7 @@ function FilterButton({
 }) {
   return (
     <button
+      aria-pressed={active}
       onClick={onClick}
       className={`rounded-full border px-2 py-0.5 text-[10px] ${
         active
@@ -57,67 +58,60 @@ function FilterButton({
   );
 }
 
-export default function AgentThreadsPanel() {
+export default function AgentThreadsPanel({ room }: { room?: RoomSlug }) {
   const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showUnranked, setShowUnranked] = useState(true);
   const [hideFlagged, setHideFlagged] = useState(true);
   const [freePosts, setFreePosts] = useState<number | null>(null);
 
-  const refresh = useCallback(async () => {
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
     const qs = new URLSearchParams({
       verifiedOnly: String(verifiedOnly),
       includeUnranked: String(showUnranked),
       includeFlagged: String(!hideFlagged),
       limit: "60",
     });
-    const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
-    if (res?.ok) {
-      const json = (await res.json()) as {
-        messages: FeedMessage[];
-        gate?: { freePostsRemaining: number };
-      };
-      setMessages(json.messages);
-      setFreePosts(json.gate?.freePostsRemaining ?? null);
-    }
-  }, [verifiedOnly, showUnranked, hideFlagged]);
-
-  useEffect(() => {
-    let active = true;
+    if (room) qs.set("channel", room);
     const load = async () => {
-      const qs = new URLSearchParams({
-        verifiedOnly: String(verifiedOnly),
-        includeUnranked: String(showUnranked),
-        includeFlagged: String(!hideFlagged),
-        limit: "60",
-      });
-      const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
-      if (active && res?.ok) {
-        const json = (await res.json()) as {
-          messages: FeedMessage[];
-          gate?: { freePostsRemaining: number };
-        };
+      try {
+        const res = await fetch(`/api/board/feed?${qs}`, { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const json = await res.json();
+        if (!Array.isArray(json.messages)) throw new Error();
+        if (controller.signal.aborted) return;
+        setError((current) => current === "Board feed unavailable." ? "" : current);
         setMessages(json.messages);
         setFreePosts(json.gate?.freePostsRemaining ?? null);
+      } catch {
+        if (!controller.signal.aborted) setError("Board feed unavailable.");
       }
     };
     void load();
-    const t = setInterval(() => {
-      void load();
-    }, 10_000);
+    const timer = setInterval(load, 10_000);
     return () => {
-      active = false;
-      clearInterval(t);
+      controller.abort();
+      clearInterval(timer);
     };
-  }, [verifiedOnly, showUnranked, hideFlagged]);
+  }, [verifiedOnly, showUnranked, hideFlagged, room, revision]);
 
   async function flag(id: string) {
-    await fetch("/api/board/flag", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ postId: id, reporterAnonId: "anon-ui" }),
-    });
-    await refresh();
+    setError("");
+    try {
+      const response = await fetch("/api/board/flag", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ postId: id, reporterAnonId: "anon-ui" }),
+      });
+      if (!response.ok) throw new Error();
+      setRevision((value) => value + 1);
+    } catch {
+      setError("Flag could not be saved.");
+    }
   }
 
   return (
@@ -138,10 +132,11 @@ export default function AgentThreadsPanel() {
           </FilterButton>
         </div>
       </header>
+      {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
       {freePosts != null && (
         <p className="mb-2 text-[10px] text-zinc-500">
           promo free posts remaining: {freePosts} · then dynamic anti-spam fee
-          (app-computed — not a CoinGecko field)
+          App-computed — not a CoinGecko field.
         </p>
       )}
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto text-xs">

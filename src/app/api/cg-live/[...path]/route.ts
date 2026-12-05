@@ -1,15 +1,19 @@
+import "server-only";
 import { NextRequest, NextResponse } from "next/server";
-
+import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { cgFetchJson } from "@/lib/coingecko/client";
 import {
-  cgFetchJson,
-  redactErrorMessage,
-  sanitizeCoinGeckoPath,
-} from "@/lib/coingecko/client";
+  checkMarketRequest, invalidMarketQuery, marketMethodNotAllowed, onlyQueryKeys, unknownMarketRoute,
+} from "@/lib/coingecko/public-route";
 import { getRwaAnalyticsSnapshot } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import { getSolanaTokenTrades } from "@/lib/coingecko/solana";
 
 export const dynamic = "force-dynamic";
+export {
+  marketMethodNotAllowed as POST, marketMethodNotAllowed as PUT, marketMethodNotAllowed as PATCH,
+  marketMethodNotAllowed as DELETE, marketMethodNotAllowed as OPTIONS, marketMethodNotAllowed as HEAD,
+};
 
 /**
  * Dedicated live polling proxy for 5s trades (Solana DEX & RWA Solana tokens).
@@ -19,17 +23,18 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
+  const guard = checkMarketRequest(request, request.nextUrl.search);
+  if (guard) return guard;
   try {
-    const { path: segments } = await context.params;
-    const rawPath = (segments ?? []).join("/");
-    const cleanPath = sanitizeCoinGeckoPath(rawPath);
-    const sp = request.nextUrl.searchParams;
-    const bypassCache = sp.get("fresh") === "1";
+    const { path } = await context.params;
+    const cleanPath = path.join("/");
+    const tracked = RWA_TRACKED_ASSETS.find(asset => cleanPath === `rwa/${asset.id}/trades`);
+    const tokenTrades = /^onchain\/networks\/solana\/tokens\/[1-9A-HJ-NP-Za-km-z]{32,44}\/trades$/.test(cleanPath);
+    if (!tracked && !tokenTrades) return unknownMarketRoute();
+    if (!onlyQueryKeys(request.nextUrl.searchParams, [])) return invalidMarketQuery();
 
-    // Optional RWA live-trade shortcut: /api/cg-live/rwa/[assetId]/trades
-    const rwaTradesMatch = cleanPath.match(/^rwa\/([^/]+)\/trades$/);
-    if (rwaTradesMatch) {
-      const assetId = rwaTradesMatch[1];
+    if (tracked) {
+      const assetId = tracked.id;
       const snapshot = await getRwaAnalyticsSnapshot(assetId);
       const topSolMint = snapshot.solTokens[0]?.solanaMint;
       if (!topSolMint) {
@@ -55,7 +60,6 @@ export async function GET(
 
       const tradesRes = await getSolanaTokenTrades(topSolMint, {
         perPage: 25,
-        bypassCache,
       });
       return NextResponse.json(
         {
@@ -74,16 +78,7 @@ export async function GET(
       );
     }
 
-    // Standard live CoinGecko pass-through with 3s burst-protection TTL
-    const query: Record<string, string> = {};
-    sp.forEach((value, key) => {
-      query[key] = value;
-    });
-
-    const result = await cgFetchJson<unknown>(cleanPath, query, {
-      ttlMs: 3_000,
-      bypassCache,
-    });
+    const result = await cgFetchJson(cleanPath, {}, { ttlMs: 3_000 });
 
     if (result.data === null) {
       return NextResponse.json(
@@ -99,16 +94,6 @@ export async function GET(
           headers: { "Cache-Control": "no-store, max-age=0" },
         },
       );
-    }
-
-    if (sp.get("raw") === "1") {
-      return NextResponse.json(result.data, {
-        status: 200,
-        headers: {
-          "Cache-Control": "no-store, max-age=0",
-          "X-Data-Freshness": result.dataFreshness,
-        },
-      });
     }
 
     return NextResponse.json(
@@ -130,16 +115,16 @@ export async function GET(
         },
       },
     );
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         ok: false,
-        error: redactErrorMessage(err),
+        error: "Live trade data temporarily unavailable",
         dataFreshness: "saved_sample",
         attribution: COINGECKO_ATTRIBUTION,
       },
       {
-        status: 400,
+        status: 503,
         headers: { "Cache-Control": "no-store, max-age=0" },
       },
     );

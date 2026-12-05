@@ -22,7 +22,10 @@ type Plan = {
   claimable?: { mint: string; amountBaseUnits: string; decimals: number }[];
 };
 
+export type VaultSelection = { operation: Operation; amount: string; recipient: string };
+
 export interface ConfidentialVaultDrawerProps {
+  initialSelection?: VaultSelection;
   open?: boolean;
   onClose?: () => void;
   hideTrigger?: boolean;
@@ -32,13 +35,14 @@ export function ConfidentialVaultDrawer({
   open,
   onClose,
   hideTrigger = false,
+  initialSelection,
 }: ConfidentialVaultDrawerProps = {}) {
   const { address, connected, connect, available, authorize, signAndSendBase64Tx } = useAnonWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const [balance, setBalance] = useState<(ConfidentialBalanceState & { decimals?: number })>();
-  const [operation, setOperation] = useState<Operation>("deposit");
-  const [amount, setAmount] = useState("");
-  const [recipient, setRecipient] = useState("");
+  const [operation, setOperation] = useState<Operation>(initialSelection?.operation ?? "deposit");
+  const [amount, setAmount] = useState(initialSelection?.amount ?? "");
+  const [recipient, setRecipient] = useState(initialSelection?.recipient ?? "");
   const [proof, setProof] = useState("");
   const [plan, setPlan] = useState<Plan>();
   const [status, setStatus] = useState("");

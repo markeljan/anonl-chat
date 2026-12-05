@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { baseURL, launch } from "./browser.mjs";
+
+// Moderation below writes only to the built-in local sample.
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseURL).hostname));
+const browser = await launch();
+try {
+  for (const width of [1280, 390]) {
+    const ctx = await browser.newContext({
+      viewport: { width, height: 844 },
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(12_000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(baseURL);
+    const feed = page.getByRole("region", { name: "Chat messages" });
+    const composer = page.getByRole("textbox", { name: /slash command/ });
+    const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+    async function room(slug) {
+      if (width === 390) await page.getByRole("tab", { name: /Rooms/ }).click();
+      await page.getByRole("button", { name: new RegExp("#" + slug) }).click();
+      await feed.getByText("*** You are in #" + slug + ".", { exact: false }).waitFor();
+    }
+    async function command(text, action) {
+      const n = await feed.locator("article").count();
+      if (action) await action();
+      else await button(page, text).click();
+      const result = feed.locator("article").nth(n + 1).locator("section").first();
+      await result.waitFor();
+      await button(page, "Send").waitFor();
+      return result;
+    }
+    async function copy(card, name) {
+      await button(card, name).click();
+      await card.getByRole("button", { name: /Copied/ }).waitFor();
+      return page.evaluate(() => navigator.clipboard.readText());
+    }
+    async function escape() {
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    }
+    async function attribution(card) {
+      assert.equal(await card.getByRole("link", { name: "Data by CoinGecko API" }).getAttribute("href"), "https://www.coingecko.com");
+      await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
+    }
+    async function swap(card) {
+      await card.getByRole("spinbutton").fill("");
+      assert.equal(await button(card, "Swap via Privy / 3-Way Pay").isEnabled(), false);
+      for (const amount of ["0.1","0.5","1","2.5"]) {
+        await button(card, amount).click();
+        assert.equal(await card.getByRole("spinbutton").inputValue(), amount);
+      }
+      const href = await copy(card, "Copy Blink URL");
+      const shared = await page.request.get(href);
+      assert.equal(shared.status(), 200);
+      assert.match((await shared.json()).title, /Swap SOL for USDC/);
+      for (const [label, rail] of [["Crypto (SOL/USDC)","crypto"],["x402 SVM","x402"],["$ANONL Credits","anonl_credits"]]) {
+        await button(card, label).click();
+        assert.equal(await button(card, label).getAttribute("aria-pressed"), "true");
+        await button(card, "Swap via Privy / 3-Way Pay").click();
+        await page.locator(`dialog[open] #pay-tab-${rail}[aria-selected="true"]`).waitFor();
+        await escape();
+        assert.doesNotMatch(await card.innerText(), /Dispatched/);
+      }
+      await attribution(card);
+    }
+    async function verifyRecap(card) {
+      await card.getByText("Fee Distribution Receipt", {exact:true}).waitFor();
+      await card.getByText("477.30 USDC", {exact:true}).waitFor();
+      const amounts = await card.locator("dl dd").allTextContents();
+      assert.deepEqual(amounts, ["$4.78", "$2.39", "$2.38", "$0.00"]);
+      await attribution(card);
+      // The receipt controls depend on whether the card has a shareable signature.
+      const signature = button(card, "Copy Signature");
+      if (await signature.count()) {
+        const copied = await copy(card, "Copy Signature");
+        assert.ok(copied.length > 0);
+        const explorer = await card.getByRole("link", {name:/Explorer/}).getAttribute("href");
+        assert.equal(new URL(explorer).pathname, "/tx/" + copied);
+      }
+    }
+    await room("solana-trenches");
+    await swap(feed.locator("section").first());
+    const pulse = button(feed, "Cite alpha").first();
+    await pulse.click();
+    assert.match(await composer.inputValue(), /citing anon#/);
+    await button(page,"Clear").click();
+    await room("rwa-stocks");
+    await room("whale-tape");
+    await room("alpha-desks");
+    const recap = feed.locator("section").first();
+    await verifyRecap(recap);
+    await room("launchpad");
+    await room("raw-bin");
+    const bin = feed.locator("section").first();
+    assert.match(await copy(bin, "Copy CID"), /^bafk/);
+    const moderation = bin.getByLabel("Moderator review comment");
+    await moderation.fill("Local QA sample");
+    for (let star = 1; star <= 5; star++) {
+      await button(bin, String(star)).click();
+      assert.equal(await button(bin, String(star)).getAttribute("aria-pressed"), "true");
+    }
+    for (const [label, status] of [["Fail","FAILED"],["Pass","PASSED"]]) {
+      await button(bin,label).click();
+      await bin.getByText("RAW BIN · " + status, { exact: true }).waitFor();
+    }
+    await page.route("**/api/bin/*/verify", route => route.fulfill({status:503,json:{error:"Moderation unavailable"}}));
+    await button(bin, "Fail").click();
+    await bin.getByText("Moderation unavailable", {exact:true}).waitFor();
+    await bin.getByText("RAW BIN · PASSED", {exact:true}).waitFor();
+    await page.unroute("**/api/bin/*/verify");
+    for (const [label,rail] of [["x402","x402"],["$ANONL Credits","anonl_credits"],["SOL/USDC","crypto"]]) {
+      await button(bin,label).click();
+      await button(bin,"Unlock (3-Way Pay)").click();
+      await page.locator(`dialog[open] #pay-tab-${rail}[aria-selected="true"]`).waitFor();
+      await escape();
+      assert.equal(await bin.locator("pre").count(),0);
+    }
+    await room("solana-trenches");
+    const rwa = await command("/rwa CRCL");
+    for (const ticker of ["NVDA","TSLA","SPY","QQQ","XAU","CRCL"]) {
+      const tab = rwa.getByRole("tab",{name:ticker,exact:true});
+      await tab.click();
+      await rwa.locator('[role="tab"][aria-selected="true"]').filter({hasText:ticker}).waitFor();
+      await rwa.getByRole("heading",{name:new RegExp(ticker)}).waitFor();
+    }
+    await page.route("**/api/rwa/nvidia", route => route.fulfill({status:503,json:{error:"temporarily unavailable"}}));
+    await rwa.getByRole("tab",{name:"NVDA"}).click();
+    await rwa.getByText("Could not load this asset. Try again.").waitFor();
+    await rwa.getByRole("tab",{name:"CRCL",selected:true}).waitFor();
+    await page.unroute("**/api/rwa/nvidia");
+    await attribution(rwa);
+    const blink = await command("/swap Blink");
+    await swap(blink);
+    const chart = await command("/chart SOL");
+    for (const timeframe of ["24h","30d","90d","7d"]) {
+      await chart.getByRole("tab",{name:timeframe,exact:true}).click();
+      await chart.locator('[role="tab"][aria-selected="true"]').filter({hasText:timeframe}).waitFor();
+    }
+    await page.route("**/api/chart?**", route => route.fulfill({status:503,json:{error:"temporarily unavailable"}}));
+    await chart.getByRole("tab",{name:"24h"}).click();
+    await chart.getByText("Could not load 24h data. Still showing 7d.").waitFor();
+    await chart.getByRole("tab",{name:"7d",selected:true}).waitFor();
+    await page.unroute("**/api/chart?**");
+    await attribution(chart);
+    const fromChart = await command("", () => button(chart, "Swap Blink").click());
+    await fromChart.getByLabel("Pay (USDC)").waitFor();
+    const news = await command("/alpha");
+    await attribution(news);
+    await button(news,"Cite as Alpha & Build Blink").click();
+    assert.match(await composer.inputValue(), /^\/swap 0\.5 SOL to USDC citing /);
+    const citedBlink = await command("", () => composer.press("Enter"));
+    await citedBlink.getByText("Cited Alpha Contributors (1)", {exact:true}).waitFor();
+    assert.equal(await button(citedBlink, "Swap via Privy / 3-Way Pay").isEnabled(),true);
+    assert.equal((await page.request.get(await copy(citedBlink, "Copy Blink URL"))).status(),200);
+    await button(page,"Clear").click();
+    await command("/bin");
+    const vault = await command("/vault");
+    await vault.getByLabel("Amount (base units)").fill("1250000");
+    const sampleRecipient = "11111111111111111111111111111111";
+    await vault.getByLabel("Recipient wallet").fill(sampleRecipient);
+    for (const [label, operation] of [["Deposit","deposit"],["Apply Pending","apply_pending_balance"],["Claim Shielded","claim"],["Anon Tip","confidential_transfer"]]) {
+      await button(vault,label).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      assert.equal(await dialog.getByLabel("Operation").inputValue(), operation);
+      if (label === "Deposit") assert.equal(await dialog.getByLabel("Amount in base units").inputValue(),"1250000");
+      if (label === "Anon Tip") assert.ok(await dialog.locator(`input[value="${sampleRecipient}"]`).count());
+      await escape();
+      assert.doesNotMatch(await vault.innerText(), /Claimed |Shielded 1250000|Queued confidential/);
+    }
+    const launch = await command("/launch");
+    await launch.getByRole("heading",{name:/CRCLGAP/}).waitFor();
+    const shared = await copy(launch, "Copy Blink");
+    assert.equal(new URL(shared).searchParams.get("launchId"), "launch-crcl-gap");
+    for (const amount of ["0.1","0.5","1"]) {
+      await button(launch, amount + " CRCL").click();
+      assert.equal(await button(launch,amount + " CRCL").getAttribute("aria-pressed"),"true");
+      await button(launch,"Blink Buy " + amount + " CRCL").click();
+      await page.getByRole("dialog").getByRole("heading", {name:/CRCLGAP/}).waitFor();
+      await escape();
+    }
+    await attribution(launch);
+    await composer.fill("/swap 1 SOL to UNLISTED");
+    const preview = await command("", () => composer.press("Enter"));
+    await preview.getByRole("heading",{name:/SOL -> UNLISTED/}).waitFor();
+    assert.equal(await button(preview,"Copy Blink URL").count(),0);
+    await preview.getByText("Preview only · No route available for SOL to UNLISTED.").waitFor();
+    assert.equal(await button(preview,"Swap via Privy / 3-Way Pay").count(),0);
+    const sample = await command("/recap");
+    await verifyRecap(sample);
+    // The entered amount survives rendering later messages in the same room.
+    assert.equal(await blink.getByRole("spinbutton").inputValue(), "2.5");
+    await composer.fill("Chart and swap SOL");
+    await command("", () => composer.press("Enter"));
+    const bundle = feed.locator("article").last();
+    await bundle.getByRole("heading", {name:"SOL Signal + Blink"}).waitFor();
+    assert.equal(await bundle.locator("section").count(), 2);
+    const message = "Show me the SOL price chart for 30d";
+    await composer.fill(message);
+    const free = await command("", () => composer.press("Enter"));
+    await free.getByRole("tab",{name:"30d",selected:true}).waitFor();
+    await room("whale-tape");
+    assert.equal(await feed.locator("article").count(),0);
+    await room("solana-trenches");
+    await feed.getByText(message,{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+    await ctx.clearPermissions();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {configurable: true, value: {
+        writeText: () => Promise.reject(new Error("Permission denied")),
+      }});
+    });
+    const featured = feed.locator("section").first();
+    await button(featured, "Copy Blink URL").click();
+    const manual = await featured.getByLabel("Copy manually").inputValue();
+    assert.equal(new URL(manual).origin, new URL(baseURL).origin);
+    assert.deepEqual(errors,[]);
+    await ctx.close();
+    console.log(`PASS chat, six rooms and card controls at ${width}px`);
+  }
+} finally {
+  await browser.close();
+}

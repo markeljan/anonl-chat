@@ -1,14 +1,11 @@
+import { readJsonObject } from "@/lib/http/read-json-object";
 import { publicView, submitRawBin } from "@/lib/bin/vault";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return Response.json({ error: "invalid_json" }, { status: 400 });
-  }
+  const body = await readJsonObject(request);
+  if (!body) return Response.json({ error: "invalid_json" }, { status: 400 });
   const title = String(body.title ?? "").trim();
   const authorAnonId = String(body.authorAnonId ?? "").trim();
   const authorHandle = String(body.authorHandle ?? "anon#0000");

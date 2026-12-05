@@ -12,15 +12,15 @@ import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { z } from "zod";
 import type { BoardAccessGrant } from "@/contracts/board";
 import { SOLANA_MAINNET_CHAIN_ID, USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { paymentExpiry, PAYMENT_PROOF_TTL_MS } from "@/lib/rewards/payment-expiry";
 import { debitCredits, usdToMicroUnits } from "@/lib/rewards/credits";
-import { updateRewards, type PaymentReceipt } from "@/lib/rewards/store";
+import { readPaymentReceipt, updateRewards, type PaymentReceipt } from "@/lib/rewards/store";
 import { readAnonlHolding } from "@/lib/solana/holdings";
 import { mainnetRpc, transactionMessageHash } from "@/lib/solana/tx-bridge";
 import { authorizeWallet } from "@/lib/solana/wallet-proof";
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const BASE_SEPOLIA_USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
-const PAYMENT_TTL_MS = 600_000;
 const SOL = "11111111111111111111111111111111";
 
 export interface PaymentRequest {
@@ -128,9 +128,9 @@ async function cryptoOptions(spec: PaymentRequest) {
     const memo = "anonl:sol:" + digest(JSON.stringify([spec.scope, native, Math.floor(now / 60_000)])).slice(0, 36);
     await updateRewards((state) => {
       for (const [key, quote] of Object.entries(state.nativeQuotes)) {
-        if (quote.expiresAt + PAYMENT_TTL_MS < now) delete state.nativeQuotes[key];
+        if (quote.expiresAt + PAYMENT_PROOF_TTL_MS < now) delete state.nativeQuotes[key];
       }
-      state.nativeQuotes[memo] = { amount: native, scope: spec.scope, expiresAt: now + PAYMENT_TTL_MS };
+      state.nativeQuotes[memo] = { amount: native, scope: spec.scope, expiresAt: now + PAYMENT_PROOF_TTL_MS };
     });
     options.push({ asset: SOL, amount: String(native), decimals: 9, payTo, network: SOLANA_MAINNET_CHAIN_ID, memo });
   }
@@ -147,7 +147,7 @@ async function paymentRequired(request: Request, spec: PaymentRequest, error = "
   const accepts: PaymentRequirements[] = [...exact];
   if (native) accepts.push({
     scheme: "solana-transfer", network: SOLANA_MAINNET_CHAIN_ID, asset: native.asset, amount: native.amount,
-    payTo: native.payTo, maxTimeoutSeconds: PAYMENT_TTL_MS / 1000,
+    payTo: native.payTo, maxTimeoutSeconds: PAYMENT_PROOF_TTL_MS / 1000,
     extra: { memo: native.memo, walletProofScope: walletPaymentScope(spec) },
   });
   const challenge = {
@@ -165,15 +165,15 @@ async function paymentRequired(request: Request, spec: PaymentRequest, error = "
 function responseFor(id: string, receipt: PaymentReceipt, remainingCreditUsd = 0, tier = "starter") {
   const grant: BoardAccessGrant = {
     grantId: id, viewerId: receipt.payer, rail: receipt.rail, unlocked: true, remainingCreditUsd, tier,
-    expiresAt: receipt.expiresAt,
+    expiresAt: receipt.grantExpiresAt ?? receipt.expiresAt,
   };
   return { grant, paymentResponse: receipt.responseHeader };
 }
 
 export async function readPaymentGrant(grantId: string, scope: string) {
   if (!/^[a-f0-9-]{36}$/.test(grantId)) return;
-  const receipt = await updateRewards((state) => state.payments["grant:" + grantId]);
-  if (receipt?.scope === scope && receipt.expiresAt > new Date().toISOString()) return responseFor(grantId, receipt).grant;
+  const receipt = await readPaymentReceipt("grant:" + grantId);
+  if (receipt?.scope === scope && Date.parse(receipt.grantExpiresAt ?? receipt.expiresAt) > Date.now()) return responseFor(grantId, receipt).grant;
 }
 
 async function saveReceipt(key: string, spec: PaymentRequest, receipt: Omit<PaymentReceipt, "scope" | "expiresAt">, proofKey?: string) {
@@ -183,7 +183,7 @@ async function saveReceipt(key: string, spec: PaymentRequest, receipt: Omit<Paym
     if (previous) return previous;
     const grantId = randomUUID();
     const stored = {
-      ...receipt, scope: spec.scope, expiresAt: new Date(Date.now() + PAYMENT_TTL_MS).toISOString(), grantId,
+      ...receipt, scope: spec.scope, ...paymentExpiry(spec.scope, Date.now()), grantId,
     };
     state.payments[key] = stored;
     if (proofKey) state.payments[proofKey] = stored;
@@ -212,7 +212,7 @@ async function verifyDirectCrypto(txSignature: string, spec: PaymentRequest) {
   }).send({ abortSignal: AbortSignal.timeout(6_000) });
   if (!result?.meta || result.meta.err || result.blockTime === null) return;
   const age = Date.now() - Number(result.blockTime) * 1000;
-  if (age > PAYMENT_TTL_MS || age < -10_000) return;
+  if (age > PAYMENT_PROOF_TTL_MS || age < -10_000) return;
   const { accountKeys, instructions } = result.transaction.message;
   const signers = new Set<string>(accountKeys.filter((key) => key.signer).map((key) => key.pubkey));
   const memos = instructions.flatMap((instruction) => {
@@ -313,6 +313,22 @@ export function hasPaymentProof(request: Request) {
     ["crypto", "anonl_credits"].includes(request.headers.get("x-payment-rail") ?? "");
 }
 
+export function unavailablePaymentStorage(request: Request, spec: PaymentRequest, hasGrant = false) {
+  const headers = { "Cache-Control": "private, no-store", "Retry-After": "30" };
+  if (hasPaymentProof(request) || hasGrant) {
+    return Response.json({
+      error: "Receipt verification is unavailable. Retry with your existing receipt or payment proof.",
+    }, { status: 409, headers });
+  }
+  const challenge = {
+    x402Version: 2, error: "Payments are paused while receipt storage is unavailable.",
+    resource: { url: request.url, description: spec.description, mimeType: "application/json" }, accepts: [],
+  };
+  return Response.json({ ...challenge, paymentAvailable: false, crypto: [] }, {
+    status: 402, headers: { ...headers, "PAYMENT-REQUIRED": encodePaymentRequiredHeader(challenge) },
+  });
+}
+
 async function processDirectCrypto(request: Request, tx: string | null, spec: PaymentRequest) {
   if (!tx || !/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(tx)) return;
   const auth = authorizeWallet(request, walletPaymentScope(spec));
@@ -373,6 +389,6 @@ export function boardPaymentSpec(): PaymentRequest {
   return { scope: "board", description: "Verified Board access", usd: 0.01 };
 }
 
-export function unlockPaymentSpec(id: string): PaymentRequest {
-  return { scope: "unlock:" + id, description: "Unlock encrypted board entry", usd: 0.01 };
+export function unlockPaymentSpec(id: string, usd: number): PaymentRequest {
+  return { scope: "unlock:" + id, description: "Unlock encrypted board entry", usd };
 }

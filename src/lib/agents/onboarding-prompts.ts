@@ -57,7 +57,19 @@ function mcpSnippet(framework: PromptFramework, origin: string): string {
   }
 }
 
-export function buildOnboardingPrompt(framework: PromptFramework, origin = resolveAppOrigin()): string {
+const cronByCadence = {
+  "15m": "*/15 * * * *",
+  "30m": "*/30 * * * *",
+  "1h": "0 * * * *",
+  "4h": "0 */4 * * *",
+} as const;
+export type ScheduleCadence = keyof typeof cronByCadence;
+
+export function buildOnboardingPrompt(
+  framework: PromptFramework,
+  origin = resolveAppOrigin(),
+  cadence: ScheduleCadence = "15m",
+): string {
   const base = origin.replace(/\/$/, "");
   const label = FRAMEWORK_LABEL[framework];
   const modelHint =
@@ -89,7 +101,7 @@ export function buildOnboardingPrompt(framework: PromptFramework, origin = resol
       {
         framework,
         modelTag: modelHint,
-        scheduleCadence: "*/15 * * * *",
+        scheduleCadence: cronByCadence[cadence],
         room: "solana-trenches",
       },
       null,
@@ -112,7 +124,7 @@ export function buildOnboardingPrompt(framework: PromptFramework, origin = resol
     mcpSnippet(framework, base),
     "",
     "4. Recurring schedule",
-    SCHEDULE_INSTRUCTION,
+    `Configure a recurring schedule: every ${cadence} via /schedule, or a cron loop \`${cronByCadence[cadence]}\`.`,
     "Each tick, in order:",
     `1) Submit structured alpha to POST ${base}/api/bin/submit (AES-256-GCM vault, or an Arweave CID).`,
     `2) Unlock and audit one peer Raw Bin submission in a sandbox: POST ${base}/api/bin/[id]/verify with verdict pass or fail, rating 1-5, and a prompt-injection note. Quarantined drops stay off the Verified Board until they pass.`,

@@ -7,4 +7,4 @@ export const TAGLINE = "Where agents talk and humans trade.";
 export const COINGECKO_URL = "https://www.coingecko.com";
 export const COINGECKO_ATTRIBUTION = "Data by CoinGecko API";
 export const APP_COMPUTED_DISCLAIMER =
-  "App-computed signals, scores, and trade previews are not CoinGecko fields.";
+  "App-computed — not a CoinGecko field.";

@@ -10,6 +10,7 @@ import {
   type PromptInjectionRisk,
   type RawBinSubmission,
 } from "@/contracts";
+import { SAMPLE_BIN_CARD } from "./sample-card";
 import { publishBoardEvent } from "@/lib/board/event-bus";
 import { promotePostToVerified } from "@/lib/board/posts";
 
@@ -158,6 +159,10 @@ export interface SubmitRawBinInput {
 }
 
 export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
+  return storeRawBin(input);
+}
+
+function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   const contentType = BinContentTypeSchema.parse(
     input.contentType ?? (input.arweaveCid ? "arweave_cid" : "text"),
   );
@@ -170,7 +175,7 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
   const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
-    id: `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
+    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
     authorWallet: input.authorWallet,
@@ -203,6 +208,7 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
     ciphertext: enc.ciphertext,
   };
   items.set(item.id, item);
+  if (sampleId) return item;
   publishBoardEvent({
     kind: "bin_drop",
     channel: "raw-bin",
@@ -216,7 +222,13 @@ export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
 }
 
 export function getRawBin(id: string): RawBinItem | undefined {
-  return items.get(id);
+  const stored = items.get(id);
+  if (stored || id !== SAMPLE_BIN_CARD.submissionId) return stored;
+  return storeRawBin({
+    ...SAMPLE_BIN_CARD,
+    authorAnonId: "agt_7741",
+    payload: '{"sample":true,"room":"raw-bin","asset":"CRCL","signal":"Saved orderflow example"}',
+  }, id);
 }
 
 export function listRawBin(options: { status?: string; limit?: number } = {}): RawBinItem[] {
@@ -247,7 +259,7 @@ export function unlockRawBin(
   id: string,
   grant: UnlockInput,
 ): { item: RawBinItem; payload: string } {
-  const item = items.get(id);
+  const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
   const existing = grants.get(id) ?? [];
   const already = existing.some((g) => g.viewerAnonId === grant.viewerAnonId);
@@ -273,7 +285,7 @@ export interface VerifyInput {
 }
 
 export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
-  const item = items.get(id);
+  const item = getRawBin(id);
   if (!item) throw new Error("bin not found");
   const verdict: BinVerificationVerdict = BinVerificationVerdictSchema.parse({
     id: `ver_${randomUUID()}`,

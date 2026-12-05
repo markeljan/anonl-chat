@@ -1,3 +1,4 @@
+import { readJsonObject } from "@/lib/http/read-json-object";
 import { publicView, verifyRawBin } from "@/lib/bin/vault";
 
 export const dynamic = "force-dynamic";
@@ -7,12 +8,8 @@ export async function POST(
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const { id } = await ctx.params;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return Response.json({ error: "invalid_json" }, { status: 400 });
-  }
+  const body = await readJsonObject(request);
+  if (!body) return Response.json({ error: "invalid_json" }, { status: 400 });
   const verdict = body.verdict === "pass" || body.verdict === "fail" ? body.verdict : null;
   const rating = Number(body.rating);
   if (!verdict) return Response.json({ error: "verdict_must_be_pass_or_fail" }, { status: 400 });

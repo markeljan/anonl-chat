@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { Building2, Clock3 } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
-import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { rwaSnapshotCard } from "@/lib/ai/rwa-card";
+import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
@@ -15,80 +16,12 @@ export interface RwaBreakdownCardInteractiveProps extends RwaBreakdownCardProps 
   onSwitchAsset?: (assetId: string) => void;
 }
 
-const LOCAL_FALLBACK_SWITCH: Record<string, Partial<RwaBreakdownCardProps>> = {
-  "circle-internet-group": {
-    name: "Circle Internet Group",
-    symbol: "CRCL",
-    priceUsd: 86.4,
-    change24hPct: 3.85,
-    totalMarketCapUsd: 184_500_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    nyseRegularPct: 1.42,
-    nyseOffHoursPct: 2.43,
-  },
-  nvidia: {
-    name: "NVIDIA",
-    symbol: "NVDA",
-    priceUsd: 138.9,
-    change24hPct: 2.41,
-    totalMarketCapUsd: 412_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    nyseRegularPct: 1.15,
-    nyseOffHoursPct: 1.26,
-  },
-  tesla: {
-    name: "Tesla",
-    symbol: "TSLA",
-    priceUsd: 356.2,
-    change24hPct: -1.18,
-    totalMarketCapUsd: 228_400_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    nyseRegularPct: -1.64,
-    nyseOffHoursPct: 0.46,
-  },
-  "spdr-s-p-500-etf-trust": {
-    name: "SPDR S&P 500 ETF Trust",
-    symbol: "SPY",
-    priceUsd: 604.15,
-    change24hPct: 0.72,
-    totalMarketCapUsd: 315_600_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    nyseRegularPct: 0.51,
-    nyseOffHoursPct: 0.21,
-  },
-  "invesco-qqq-etf": {
-    name: "Invesco QQQ Trust",
-    symbol: "QQQ",
-    priceUsd: 518.4,
-    change24hPct: 1.15,
-    totalMarketCapUsd: 149_200_000,
-    issuerCount: 3,
-    solanaIssuerCount: 2,
-    nyseRegularPct: 0.68,
-    nyseOffHoursPct: 0.47,
-  },
-  gold: {
-    name: "Gold",
-    symbol: "XAU",
-    priceUsd: 2648.3,
-    change24hPct: 0.44,
-    totalMarketCapUsd: 1_420_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    nyseRegularPct: 0.19,
-    nyseOffHoursPct: 0.25,
-  },
-};
-
 export function RwaBreakdownCard({
   onSwitchAsset,
   ...initialProps
 }: RwaBreakdownCardInteractiveProps) {
   const [state, setState] = useState<RwaBreakdownCardProps>(initialProps);
+  const [failure, setFailure] = useState("");
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
   const handleSelectAsset = async (assetId: string) => {
@@ -96,96 +29,17 @@ export function RwaBreakdownCard({
     onSwitchAsset?.(assetId);
     setLoadingId(assetId);
 
+    setFailure("");
     try {
-      const res = await fetch(`/api/rwa?assetId=${encodeURIComponent(assetId)}`);
-      if (res.ok) {
-        const data = (await res.json()) as Partial<RwaBreakdownCardProps> & {
-          tokens?: Array<{
-            issuer: string;
-            symbol: string;
-            marketCapUsd: number;
-            solanaMint?: string | null;
-          }>;
-          solTokens?: Array<unknown>;
-          nyseSplit?: {
-            regularSessionReturnPct?: number;
-            offHoursReturnPct?: number;
-          } | null;
-        };
-
-        const mappedIssuers =
-          Array.isArray(data.topIssuers) && data.topIssuers.length > 0
-            ? data.topIssuers
-            : Array.isArray(data.tokens)
-              ? [...data.tokens]
-                  .sort((a, b) => b.marketCapUsd - a.marketCapUsd)
-                  .slice(0, 5)
-                  .map((t) => ({
-                    issuer: t.issuer,
-                    symbol: t.symbol,
-                    marketCapUsd: t.marketCapUsd,
-                    hasSolanaMint: Boolean(t.solanaMint),
-                  }))
-              : state.topIssuers;
-
-        setState((prev) => ({
-          ...prev,
-          assetId,
-          name: data.name ?? prev.name,
-          symbol: data.symbol ?? prev.symbol,
-          priceUsd: data.priceUsd ?? prev.priceUsd,
-          change24hPct: data.change24hPct ?? prev.change24hPct,
-          totalMarketCapUsd: data.totalMarketCapUsd ?? prev.totalMarketCapUsd,
-          issuerCount: data.issuerCount ?? prev.issuerCount,
-          solanaIssuerCount:
-            data.solanaIssuerCount ?? data.solTokens?.length ?? prev.solanaIssuerCount,
-          topIssuers: mappedIssuers,
-          nyseRegularPct:
-            data.nyseRegularPct ??
-            data.nyseSplit?.regularSessionReturnPct ??
-            prev.nyseRegularPct,
-          nyseOffHoursPct:
-            data.nyseOffHoursPct ??
-            data.nyseSplit?.offHoursReturnPct ??
-            prev.nyseOffHoursPct,
-        }));
-        setLoadingId(null);
-        return;
-      }
+      const res = await fetch(`/api/rwa/${encodeURIComponent(assetId)}`);
+      if (!res.ok) throw new Error();
+      const data: RwaAnalyticsSnapshot = await res.json();
+      setState(rwaSnapshotCard(data));
     } catch {
-      // Use local asset fallback when /api/rwa is unreachable
+      setFailure("Could not load this asset. Try again.");
+    } finally {
+      setLoadingId(null);
     }
-
-    const fallback = LOCAL_FALLBACK_SWITCH[assetId];
-    if (fallback) {
-      const sym = fallback.symbol ?? "CRCL";
-      setState((prev) => ({
-        ...prev,
-        ...fallback,
-        assetId,
-        topIssuers: [
-          {
-            issuer: "Backed Finance",
-            symbol: `b${sym}`,
-            marketCapUsd: Math.round((fallback.totalMarketCapUsd ?? 100_000_000) * 0.52),
-            hasSolanaMint: true,
-          },
-          {
-            issuer: "Dinari",
-            symbol: `${sym}.d`,
-            marketCapUsd: Math.round((fallback.totalMarketCapUsd ?? 100_000_000) * 0.28),
-            hasSolanaMint: true,
-          },
-          {
-            issuer: "Ondo Global Markets",
-            symbol: `${sym}on`,
-            marketCapUsd: Math.round((fallback.totalMarketCapUsd ?? 100_000_000) * 0.2),
-            hasSolanaMint: false,
-          },
-        ],
-      }));
-    }
-    setLoadingId(null);
   };
 
   const changePositive = (state.change24hPct ?? 0) >= 0;
@@ -226,6 +80,7 @@ export function RwaBreakdownCard({
               type="button"
               role="tab"
               aria-selected={selected}
+              disabled={loadingId !== null}
               onClick={() => handleSelectAsset(asset.id)}
               className={`min-h-7 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
                 selected
@@ -346,6 +201,8 @@ export function RwaBreakdownCard({
         </table>
       </div>
 
+      {failure && <p role="status">{failure}</p>}
+      {state.solanaIssuerCount === 0 && <p>No Solana issuers for this asset.</p>}
       <CoinGeckoAttributionFooter attribution={state.attribution} />
     </CardShell>
   );

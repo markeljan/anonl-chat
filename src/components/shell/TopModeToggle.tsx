@@ -2,7 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { Bot, CircleDollarSign, Gift, MessagesSquare, Rocket, ShieldCheck, SquareTerminal } from "lucide-react";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { cx } from "@/design/cx";
 import { UI_MODES, UI_MODE_META, type UiMode } from "@/design/modes";
@@ -29,6 +29,10 @@ const MODE_ICONS: Record<UiMode, LucideIcon> = {
   board: SquareTerminal,
 };
 
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
 interface QuickAction {
   id: string;
   label: string;
@@ -53,6 +57,7 @@ export function TopModeToggle({
   walletBarSlot,
   className,
 }: TopModeToggleProps) {
+  const interactive = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
   const actions: QuickAction[] = [
     { id: "onboard", label: "Onboard Agent", icon: Bot, onSelect: onOpenOnboard },
     { id: "referral", label: "Referrals", tag: "25%", icon: Gift, onSelect: onOpenReferral },
@@ -68,7 +73,7 @@ export function TopModeToggle({
           <BrandMark size={26} title={PRODUCT_NAME} />
           <span className="brand__word" aria-hidden="true">
             <b>A</b>n<b>O</b>n<b>L</b>
-            <span className="brand__tld">.chat</span>
+            <span className="brand__tld">.fun</span>
           </span>
         </div>
 
@@ -102,7 +107,7 @@ export function TopModeToggle({
             key={action.id}
             type="button"
             className="quick-action"
-            disabled={!action.onSelect}
+            disabled={!interactive || !action.onSelect}
             onClick={action.onSelect}
           >
             <action.icon size={15} aria-hidden="true" />

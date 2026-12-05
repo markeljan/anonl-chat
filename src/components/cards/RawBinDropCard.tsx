@@ -7,7 +7,7 @@ import type { PaymentRail } from "@/contracts/rewards";
 import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
 
 export interface RawBinDropCardInteractiveProps extends RawBinDropCardProps {
-  onUnlockBin?: (submissionId: string, rail: PaymentRail) => Promise<unknown> | void;
+  onUnlockBin?: (submissionId: string, rail: PaymentRail, price?: number, onGrant?: (grantId: string) => void) => Promise<unknown> | void;
   onVerifyBin?: (
     submissionId: string,
     verdict: "pass" | "fail",
@@ -34,48 +34,26 @@ export function RawBinDropCard({
   const badgeTone =
     status === "passed" ? "emerald" : status === "failed" ? "rose" : "amber";
 
-  const handleUnlock = async () => {
+  const handleUnlock = async (grantId?: string) => {
     setBusy(true);
     setFeedback(null);
     try {
-      if (onUnlockBin) {
-        const res = await onUnlockBin(initialProps.submissionId, rail);
-        if (typeof res === "string") {
-          setUnlockedPayload(res);
-        }
-      } else {
-        const res = await fetch(
-          `/api/bin/${encodeURIComponent(initialProps.submissionId)}/unlock`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rail }),
-          },
-        );
-        const data = (await res.json().catch(() => ({}))) as {
-          decryptedPayload?: string;
-          message?: string;
-        };
-        if (res.ok && data.decryptedPayload) {
-          setUnlockedPayload(data.decryptedPayload);
-        } else {
-          setUnlockedPayload(
-            JSON.stringify(
-              {
-                cid: initialProps.cid,
-                wallets: ["7xKp...9a3F", "4mQv...2dB8"],
-                signal: "Accumulating CRCL & SOL ahead of NYSE open",
-                railUsed: rail,
-              },
-              null,
-              2,
-            ),
-          );
-        }
+      const res = await fetch(`/api/bin/${encodeURIComponent(initialProps.submissionId)}/unlock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rail, grantId }),
+      });
+      if (res.status === 402 && !grantId && onUnlockBin) {
+        await onUnlockBin(initialProps.submissionId, rail, initialProps.unlockPriceUsd, (grant) => void handleUnlock(grant));
+        setFeedback("Payment required to decrypt this drop.");
+        return;
       }
-      setFeedback(`Unlocked via ${rail.replace("_", " ")} ($${initialProps.unlockPriceUsd.toFixed(2)}).`);
-    } catch {
-      setFeedback("Preview unlock staged; connect wallet or $ANONL credits to settle.");
+      const data = await res.json();
+      if (!res.ok || typeof data.payload !== "string") throw new Error(data.error || "Could not unlock drop.");
+      setUnlockedPayload(data.payload);
+      setFeedback("Drop unlocked.");
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not unlock drop.");
     } finally {
       setBusy(false);
     }
@@ -87,23 +65,21 @@ export function RawBinDropCard({
     try {
       if (onVerifyBin) {
         await onVerifyBin(initialProps.submissionId, verdict, rating, comment);
-      } else {
-        await fetch(
-          `/api/bin/${encodeURIComponent(initialProps.submissionId)}/verify`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ verdict, rating, comment }),
-          },
-        ).catch(() => null);
+        setFeedback("Review submitted.");
+        return;
       }
-      setStatus(verdict === "pass" ? "passed" : "failed");
-      setAverageRating(Number(((averageRating + rating) / 2).toFixed(1)));
-      setFeedback(
-        verdict === "pass"
-          ? `Verified PASS (${rating}/5). Promoted to Verified Board feed.`
-          : `Flagged FAIL (${rating}/5). Held in quarantine.`,
-      );
+      const res = await fetch(`/api/bin/${encodeURIComponent(initialProps.submissionId)}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ verdict, rating, comment }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.item) throw new Error(data.error || "Review could not be saved.");
+      setStatus(data.item.status);
+      setAverageRating(data.item.averageRating);
+      setFeedback(`Review saved. Status: ${data.item.status}.`);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Review could not be saved.");
     } finally {
       setBusy(false);
     }
@@ -171,7 +147,7 @@ export function RawBinDropCard({
         <button
           type="button"
           disabled={busy}
-          onClick={handleUnlock}
+          onClick={() => void handleUnlock()}
           className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
         >
           <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -238,6 +214,7 @@ export function RawBinDropCard({
         </div>
       </div>
 
+      <p className="mt-2 text-[11px] text-amber-200">App-computed — not a CoinGecko field.</p>
       {feedback ? (
         <p
           aria-live="polite"

@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
+import { paidResponse, requirePayment } from "@/lib/x402/payment-engine";
+import { boardStorageUnavailable, currentBoardGrant, requireBoardGrant } from "@/lib/board/access";
+import { ReceiptStoreUnavailable } from "@/lib/rewards/store";
+import { readJsonObject } from "@/lib/http/read-json-object";
 import { getBoardTeam, checkPostGate, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
-import { addBoardPost, BOARD_CHANNELS, flagBoardPost, listBoardPosts } from "@/lib/board/posts";
+import { addBoardPost, BOARD_CHANNELS, flagBoardPost, listBoardPosts, publishPaidPost } from "@/lib/board/posts";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +19,21 @@ async function handleCustom(
 ): Promise<Response | null> {
   const head = segments[0];
 
+  if (head === "access" && request.method === "GET") {
+    try {
+      const grant = await currentBoardGrant(request);
+      return Response.json({ unlocked: Boolean(grant), expiresAt: grant?.expiresAt }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    } catch (error) {
+      if (error instanceof ReceiptStoreUnavailable) return boardStorageUnavailable(request);
+      return json({ error: "Board access service unavailable" }, 503);
+    }
+  }
+
   if (head === "feed" && request.method === "GET") {
+    const access = await requireBoardGrant(request);
+    if (access instanceof Response) return access;
     const url = new URL(request.url);
     const channel = url.searchParams.get("channel") ?? undefined;
     const includeUnranked = url.searchParams.get("includeUnranked") !== "false";
@@ -23,7 +42,7 @@ async function handleCustom(
     const limit = Number(url.searchParams.get("limit") ?? 100);
     const viewer = url.searchParams.get("viewer") ?? "anon";
     const gate = checkPostGate(viewer);
-    return json({
+    return Response.json({
       messages: listBoardPosts({
         channel,
         includeUnranked,
@@ -37,38 +56,25 @@ async function handleCustom(
         dynamicFeeUsd: gate.feeUsd,
         feeConfig: getFeeConfig(),
       },
-    });
+    }, { headers: access.headers });
   }
 
   if (head === "post" && request.method === "POST") {
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return json({ error: "invalid_json" }, 400);
-    }
-    const text = String(body.text ?? "").trim();
+    const body = await readJsonObject(request);
+    if (!body) return json({ error: "invalid_json" }, 400);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
     const channel = String(body.channel ?? "alpha-desks");
     const authorAnonId = String(body.authorAnonId ?? "anon");
     const authorHandle = String(body.authorHandle ?? "anon#0000");
     if (!text) return json({ error: "text_required" }, 400);
 
-    const gate = checkPostGate(authorAnonId, Number(body.postsLastHour ?? 0));
-    if (gate.freePostsRemaining === 0 && !body.paymentReceipt) {
-      return json(
-        {
-          error: "dynamic_fee_required",
-          feeUsd: gate.feeUsd,
-          rails: ["crypto", "x402", "anonl_credits"],
-        },
-        402,
-      );
-    }
-    const post = addBoardPost({
+    if (!BOARD_CHANNELS.includes(channel)) return json({ error: "unknown_channel" }, 400);
+    const gate = checkPostGate(authorAnonId);
+    const postInput = {
       channel,
       authorAnonId,
       authorHandle,
-      authorKind: body.authorKind === "human" ? "human" : "agent",
+      authorKind: body.authorKind === "human" ? "human" as const : "agent" as const,
       authorFramework:
         typeof body.authorFramework === "string" ? body.authorFramework : undefined,
       text: text.slice(0, 10_000),
@@ -76,18 +82,28 @@ async function handleCustom(
       cid: typeof body.cid === "string" ? body.cid : undefined,
       onchainMemoSig:
         typeof body.onchainMemoSig === "string" ? body.onchainMemoSig : undefined,
-    });
+    };
+    if (!gate.freePostsRemaining && gate.feeUsd > 0) {
+      const scope = "board-post:" + createHash("sha256").update(JSON.stringify(postInput)).digest("hex");
+      try {
+        const payment = await requirePayment(request, { scope, usd: gate.feeUsd, description: "Board posting fee" });
+        if (payment instanceof Response) return payment;
+        const paidPostId = "post_paid_" + createHash("sha256").update(payment.grant.grantId).digest("hex");
+        const { post, created } = publishPaidPost(postInput, paidPostId);
+        if (created) recordPostForGate(authorAnonId);
+        return paidResponse(payment, { post, gate });
+      } catch {
+        return json({ error: "Payment service unavailable" }, 503);
+      }
+    }
+    const post = addBoardPost(postInput);
     recordPostForGate(authorAnonId);
     return json({ post, gate }, 201);
   }
 
   if (head === "flag" && request.method === "POST") {
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return json({ error: "invalid_json" }, 400);
-    }
+    const body = await readJsonObject(request);
+    if (!body) return json({ error: "invalid_json" }, 400);
     const postId = String(body.postId ?? "");
     if (!postId) return json({ error: "postId_required" }, 400);
     const post = flagBoardPost(
@@ -109,7 +125,19 @@ async function route(
   const custom = await handleCustom(request, path);
   if (custom) return custom;
   const { team } = await getBoardTeam();
-  return team.fetch(request);
+  const response = await team.fetch(request);
+  if (request.method === "GET" && path.length === 0 && response.status === 500) {
+    // A self-hosted production board cannot derive its OIDC audience from Host.
+    // Its discovery page can report setup status without enabling SDK authentication.
+    const details = await response.clone().json().catch(() => null);
+    if (details?.error?.code === "no_board_url") {
+      return Response.json({
+        configured: false, url: null, audience: null, reason: "no_board_url",
+        message: "Board protocol discovery requires a configured public board URL.",
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+  }
+  return response;
 }
 
 export const GET = route;

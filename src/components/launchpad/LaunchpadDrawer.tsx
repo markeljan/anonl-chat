@@ -49,6 +49,7 @@ import {
 } from "@/components/payments/UniversalPayModal";
 
 export interface UniversalPayIntent {
+  previewOnly?: boolean;
   title: string;
   subtitle?: string;
   purpose: UniversalPayPurpose;
@@ -69,7 +70,6 @@ export interface LaunchpadDrawerProps {
   walletAddress?: string | null;
   userAnonId?: string;
   userHandle?: string;
-  anonlBalance?: number;
   referralCode?: string | null;
   onOpenUniversalPay?: (intent: UniversalPayIntent) => void;
   onLaunchCreated?: (launch: TokenLaunchSpec) => void;
@@ -80,7 +80,7 @@ type DrawerTab = "overview" | "create" | "feed";
 const DRAWER_TABS: readonly { id: DrawerTab; label: string }[] = [
   { id: "overview", label: "$ANONL Tokenomics" },
   { id: "create", label: "Launch from Alpha" },
-  { id: "feed", label: "Live Launch Feed" },
+  { id: "feed", label: "Launch Feed" },
 ];
 
 export function LaunchpadDrawer({
@@ -92,14 +92,13 @@ export function LaunchpadDrawer({
   walletAddress,
   userAnonId = "anon-guest-7742",
   userHandle = "anon#7742",
-  anonlBalance = 250,
   referralCode,
   onOpenUniversalPay,
   onLaunchCreated,
 }: LaunchpadDrawerProps) {
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText } = useCopyToClipboard();
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
 
   const [activeTabOverride, setActiveTabOverride] = useState<DrawerTab | null>(null);
   const activeTab = activeTabOverride ?? initialTab;
@@ -113,6 +112,7 @@ export function LaunchpadDrawer({
   const [anonlMintAddress, setAnonlMintAddress] = useState<string>(
     FLAGSHIP_ANONL_TOKENOMICS.defaultMintAddress,
   );
+  const [feedError, setFeedError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pairFilter, setPairFilter] = useState<LaunchQuoteAsset | "ALL">("ALL");
 
@@ -156,65 +156,27 @@ export function LaunchpadDrawer({
     [onOpenUniversalPay],
   );
 
-  const fetchLaunchpad = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/launchpad");
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        ok?: boolean;
-        launches?: TokenLaunchSpec[];
-        pairedMarkets?: PairedMarketSummary[];
-        verifiedAlphaPresets?: VerifiedAlphaOption[];
-        storageBackend?: string;
-        tokenomics?: { mintAddress?: string };
-      };
-      if (Array.isArray(data.launches)) setLaunches(data.launches);
-      if (Array.isArray(data.pairedMarkets))
-        setPairedMarkets(data.pairedMarkets);
-      if (Array.isArray(data.verifiedAlphaPresets))
-        setAlphaPresets(data.verifiedAlphaPresets);
-      if (data.storageBackend) setStorageBackend(data.storageBackend);
-      if (data.tokenomics?.mintAddress)
-        setAnonlMintAddress(data.tokenomics.mintAddress);
-    } catch {
-      // Keep current state if offline
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [feedRevision, setFeedRevision] = useState(0);
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    void (async () => {
-      try {
-        const res = await fetch("/api/launchpad");
-        if (!active || !res.ok) return;
-        const data = (await res.json()) as {
-          ok?: boolean;
-          launches?: TokenLaunchSpec[];
-          pairedMarkets?: PairedMarketSummary[];
-          verifiedAlphaPresets?: VerifiedAlphaOption[];
-          storageBackend?: string;
-          tokenomics?: { mintAddress?: string };
-        };
-        if (Array.isArray(data.launches)) setLaunches(data.launches);
-        if (Array.isArray(data.pairedMarkets))
-          setPairedMarkets(data.pairedMarkets);
-        if (Array.isArray(data.verifiedAlphaPresets))
-          setAlphaPresets(data.verifiedAlphaPresets);
+    const abort = new AbortController();
+    void fetch("/api/launchpad", { signal: abort.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (abort.signal.aborted) return;
+        if (!Array.isArray(data.launches)) throw new Error();
+        setLaunches(data.launches);
+        if (Array.isArray(data.pairedMarkets)) setPairedMarkets(data.pairedMarkets);
+        if (Array.isArray(data.verifiedAlphaPresets)) setAlphaPresets(data.verifiedAlphaPresets);
         if (data.storageBackend) setStorageBackend(data.storageBackend);
-        if (data.tokenomics?.mintAddress)
-          setAnonlMintAddress(data.tokenomics.mintAddress);
-      } catch {
-        // Keep current state if offline
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [open]);
+        if (data.tokenomics?.mintAddress) setAnonlMintAddress(data.tokenomics.mintAddress);
+        setFeedError(false);
+      })
+      .catch(() => { if (!abort.signal.aborted) setFeedError(true); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
+  }, [open, feedRevision]);
 
   const handleSelectAlphaPreset = (messageId: string) => {
     setSelectedPresetId(messageId);
@@ -434,7 +396,7 @@ export function LaunchpadDrawer({
                         Total Supply
                       </span>
                       <span className="text-lg font-bold text-white">
-                        {FLAGSHIP_ANONL_TOKENOMICS.totalSupplyUi.toLocaleString()}
+                        {FLAGSHIP_ANONL_TOKENOMICS.totalSupplyUi.toLocaleString("en-US")}
                       </span>
                       <span className="block text-[11px] text-amber-300">
                         No liquidity pool yet
@@ -516,7 +478,7 @@ export function LaunchpadDrawer({
                             {tier.label}
                           </div>
                           <div className="font-mono text-[10px] text-zinc-400">
-                            Min {tier.minAnonlBalance.toLocaleString()} ANONL
+                            Min {tier.minAnonlBalance.toLocaleString("en-US")} ANONL
                           </div>
                         </div>
                       ))}
@@ -582,7 +544,7 @@ export function LaunchpadDrawer({
                             / {mkt.quoteAsset}
                           </span>
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                            {mkt.launchCount} live
+                            {mkt.launchCount} plans
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-zinc-400 truncate">
@@ -880,7 +842,7 @@ export function LaunchpadDrawer({
                     <button
                       type="button"
                       onClick={() =>
-                        copyText(liveCurvePreview.blinkUrl, "preview-blink")
+                        copyText(new URL(liveCurvePreview.blinkUrl, window.location.origin).href, "preview-blink")
                       }
                       className="shrink-0 text-cyan-300 hover:underline"
                     >
@@ -906,7 +868,7 @@ export function LaunchpadDrawer({
                   >
                     <div className="flex items-center justify-between font-semibold text-emerald-300">
                       <span>
-                        Launched ${createdLaunch.symbol} ({createdLaunch.name})
+                        Saved launch plan for ${createdLaunch.symbol} ({createdLaunch.name})
                       </span>
                       <button
                         type="button"
@@ -917,7 +879,7 @@ export function LaunchpadDrawer({
                       </button>
                     </div>
                     <div className="font-mono text-[11px] text-zinc-300 break-all">
-                      Mint: {createdLaunch.mintAddress}
+                      Preview mint: {createdLaunch.mintAddress}
                     </div>
                     <div className="font-mono text-[11px] text-cyan-300 break-all">
                       Blink: {createdLaunch.blinkUrl}
@@ -932,8 +894,8 @@ export function LaunchpadDrawer({
                 >
                   <Rocket className="h-4 w-4" aria-hidden="true" />
                   {submitting
-                    ? "Deploying Token-2022 Launch..."
-                    : `Launch $${liveCurvePreview.cleanSymbol} / ${quoteAsset} + Generate Blink`}
+                    ? "Saving launch plan..."
+                    : `Save $${liveCurvePreview.cleanSymbol} / ${quoteAsset} launch plan`}
                 </button>
               </form>
             ) : null}
@@ -969,14 +931,16 @@ export function LaunchpadDrawer({
                   </div>
                   <button
                     type="button"
-                    onClick={fetchLaunchpad}
+                    disabled={loading}
+                    onClick={() => { setLoading(true); setFeedRevision(revision => revision + 1); }}
                     className="font-mono text-[11px] text-cyan-300 hover:underline"
                   >
                     {loading ? "Refreshing..." : "Refresh Feed"}
                   </button>
                 </div>
 
-                {filteredLaunches.length === 0 ? (
+                {feedError && <p role="alert" className="text-xs text-amber-200">Could not refresh the launch feed. Try Refresh Feed again.</p>}
+                {filteredLaunches.length === 0 && !feedError ? (
                   <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-400">
                     No Token-2022 launches match {pairFilter} yet.
                   </div>
@@ -1049,7 +1013,7 @@ export function LaunchpadDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              copyText(item.blinkUrl, `blink-${item.launchId}`)
+                              copyText(new URL(item.blinkUrl, window.location.origin).href, `blink-${item.launchId}`)
                             }
                             className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:border-cyan-500 hover:text-cyan-200"
                           >
@@ -1073,6 +1037,7 @@ export function LaunchpadDrawer({
                                 title: `Buy $${item.symbol} (${item.quoteAsset} Pair)`,
                                 subtitle: `Token-2022 ${item.mintAddress.slice(0, 8)}... • Curve ${item.bondingCurveProgressPct.toFixed(1)}%`,
                                 purpose: "token_launch",
+                                previewOnly: true,
                                 amountUsd: 10,
                                 targetEndpoint: "/api/x402/swap",
                                 inputMint: item.quoteMint,
@@ -1087,7 +1052,7 @@ export function LaunchpadDrawer({
                             className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
                           >
                             <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                            Buy ${item.symbol} via 3-Way Pay
+                            Preview ${item.symbol} purchase
                           </button>
                         </div>
                       </article>
@@ -1112,7 +1077,8 @@ export function LaunchpadDrawer({
             <span>App-computed — not a CoinGecko field.</span>
           </footer>
         </div>
-      </dialog>
+        {copyError && <p role="alert" className="px-4 pb-3 text-xs text-amber-200">{copyError}</p>}
+    </dialog>
 
       {/* Self-contained UniversalPayModal fallback when parent doesn't manage global modal */}
       {!onOpenUniversalPay && internalPayIntent ? (
@@ -1130,7 +1096,7 @@ export function LaunchpadDrawer({
           requestPayload={internalPayIntent.requestPayload}
           walletAddress={walletAddress}
           anonId={userAnonId}
-          anonlBalance={anonlBalance}
+          previewOnly={internalPayIntent.previewOnly}
           referralCode={referralCode}
         />
       ) : null}

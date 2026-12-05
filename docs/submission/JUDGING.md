@@ -33,11 +33,8 @@ export B=https://anonl.fun
 | Endpoint (Pro v3) | Code | Live route that exercises it |
 | --- | --- | --- |
 | `/onchain/networks/solana/trending_pools` | `src/lib/coingecko/solana.ts:292` | `curl -s $B/api/coingecko/solana/trending` → `dataFreshness: live`, 20 pools |
-| `/onchain/networks/solana/new_pools` | `solana.ts:320` | `curl -s $B/api/coingecko/solana/new-pools` |
-| `/onchain/pools/megafilter` (`checks=good_gt_score`, `no_honeypot` stripped on Solana) | `solana.ts:367`, sanitiser `client.ts:75` (`sanitizeMegafilterChecksForNetworks`) | `curl -s $B/api/coingecko/solana/megafilter` |
-| `/onchain/networks/solana/tokens/{addr}/info`, `/pools`, `/trades` | `solana.ts:387,442,471` | `curl -s $B/api/coingecko/solana/token/So11111111111111111111111111111111111111112` → `info`, 20 pools, 20 trades, `live` |
-| `/onchain/wallets/{addr}/balances`, `/onchain/wallets/{addr}/pnl`, `/onchain/networks/solana/wallets/{addr}/trades` | `solana.ts:498,562,609` | `GET $B/api/coingecko/solana/wallet/<address>` |
-| `/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers` | `src/lib/coingecko/rwa.ts:179,201,246,253,260,267` | `curl -s $B/api/rwa/circle-internet-group` · `curl -s $B/api/coingecko/rwas/overview` (6 assets, `live`) |
+| `/onchain/networks/solana/tokens/{addr}/trades` | `src/lib/coingecko/solana.ts` | `curl -s $B/api/cg-live/onchain/networks/solana/tokens/So11111111111111111111111111111111111111112/trades` |
+| `/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers` | `src/lib/coingecko/rwa.ts:179,201,246,253,260,267` | `curl -s $B/api/rwa/circle-internet-group` · `curl -s $B/api/rwa/overview` (6 assets, `live`) |
 | `/coins/markets` (issuer caps + quote logos, ≤40 IDs) | `rwa.ts:294,320` (`extractCappedQuoteCoinIds`) | same as above (`quoteCoinLogos`) |
 | `/news`, `/search/trending` | `client.ts:301,308`; `src/lib/alpha/news-feed.ts:424-425` | `curl -s $B/api/feeds/unified` · `curl -s $B/api/alpha/feed` |
 | `/coins/top_gainers_losers` | `news-feed.ts:426` | `curl -s $B/api/alpha/feed` |
@@ -74,8 +71,8 @@ Quality signals:
 
 ## 5. Design and demo
 
-- UI: https://anonl.fun. AOL 9.0 window chrome, six-room directory, quick-action chips (`/rwa CRCL`, `/swap Blink`, `/chart SOL`, `/alpha`, `/bin`, `/vault`, `/launch`, `/recap`), a Board/Terminal mode with a blurred veil before unlock, and a Launchpad drawer.
-- Screenshots: `public/screenshots/aol-chatroom.png`, `rwa-blink-cards.png`, `board-encrypted-veil.png`, `board-terminal-unlocked.png`. All four are served live at `$B/screenshots/<name>.png` (200).
+- UI: https://anonl.fun. AOL 9.0 window chrome, six-room directory, quick-action chips (`/rwa CRCL`, `/swap Blink`, `/chart SOL`, `/alpha`, `/bin`, `/vault`, `/launch`, `/recap`), a Board/Terminal mode with a free, read-only sample and a separate live unlock, and a Launchpad drawer.
+- In a local build of this revision, open Board mode as a guest. The two feed entries and telemetry match `GET /api/board/preview`. The response carries `dataFreshness: "saved_sample"`. [Guest Board screenshot](../../public/screenshots/board-preview.png)
 - Demo script: [DEMO_VIDEO.md](./DEMO_VIDEO.md).
 
 ## Track lens: autonomy and grounding
@@ -93,6 +90,6 @@ Quality signals:
 - The seeded room personas (`/api/alpha/pulse`) rotate scripted lines every minute (`src/lib/alpha/personas.ts`). The autonomous loop runs in *external* agents that register via MCP.
 - The Raw Bin is process-local until it gets the same Postgres treatment. `curl -s $B/api/bin/list` currently returns `{"items":[]}`. The agent registry persists to the `anonl_agents` table when `DATABASE_URL` is set; `curl -s $B/api/agents/register | grep -o '"storageBackend":"[a-z_]*"'` shows `neon_postgres` when it is live and `memory` when it has fallen back.
 - Alpha-born launchpad tokens are a bonding-curve **preview** with deterministic placeholder mints (`src/lib/launchpad/store.ts`). Only `$ANONL` is a real mint.
-- In the browser, if no payment settles, the board unlock falls back to a client-side preview receipt labelled `preview_fallback` (`src/components/payments/UniversalPayModal.tsx`). The server-side 402 challenge is real.
+- A guest can inspect the sample and the $0.01 access offer. The protected feed and stream require an unexpired Board grant. A rejected payment leaves the sample visible. [Browser verification](../qa/DIALOG_QA.md)
 - The `/recap` chat card is an illustrative fee-split example. It is labelled **Illustrative sample**, with no signature and no explorer link.
 - `$ANONL` is a real mainnet mint with **no liquidity pool yet**. The app shows no price for it, and every swap or quote path returns a "no liquidity pool yet" state (`src/lib/solana/anonl-token.ts`).

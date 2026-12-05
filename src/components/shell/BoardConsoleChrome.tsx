@@ -87,7 +87,7 @@ export function BoardConsoleChrome({
         </h1>
         <span className="board-access" data-state={unlocked ? "granted" : "locked"}>
           {unlocked ? <LockOpen size={12} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
-          {unlocked ? "Access granted" : "Encrypted"}
+          {unlocked ? "Access granted" : "Sample preview · live locked"}
         </span>
       </div>
 
@@ -138,7 +138,7 @@ export function BoardConsoleChrome({
               <strong>Board</strong>
               <span>streams · identities · provenance</span>
             </div>
-            <div className="board-pane__body">{boardViewSlot ?? <PaneSkeleton label="awaiting board view" />}</div>
+            <div className="board-pane__body">{(unlocked && boardViewSlot) || <PaneSkeleton label="awaiting board view" />}</div>
           </div>
 
           <div id={`${baseId}-terminal`} className={paneClass("terminal")}>
@@ -147,7 +147,7 @@ export function BoardConsoleChrome({
               <span>wterm · stream tail</span>
             </div>
             <div className="board-pane__body overflow-hidden">
-              {terminalSlot ?? <PaneSkeleton label="awaiting terminal" />}
+              {(unlocked && terminalSlot) || <PaneSkeleton label="awaiting terminal" />}
             </div>
           </div>
         </div>
