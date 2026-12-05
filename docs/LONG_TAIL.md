@@ -10,7 +10,7 @@ Each row carries an app-computed count of red flags, such as "0 of 6 flags" or "
 
 CoinGecko calls: one `/onchain/pools/megafilter` request (`networks=solana`, `checks=good_gt_score`, sorted `pool_created_at_desc` for new or `h24_trending` for trending), then at most six `/onchain/networks/solana/tokens/{address}/info` requests. All are cached for 60 seconds, and a failed request (such as a 429) is not retried for 15 seconds. Pools where both sides are SOL, USDC or USDT are skipped. Authority counts as revoked only when token info reports the string `"no"`. Anything else is shown as unknown.
 
-**Without a server CoinGecko key, `/scan` returns three labelled sample rows (WIF, BONK, JUP) with no liquidity, volume, age or safety figures.** It shows "Saved sample · not live" and `dataFreshness: "saved_sample"`, and every row reads "Not checked" instead of a flag count.
+**Without a server CoinGecko key, `/scan` returns a labelled saved sample of a recorded live scan from 2026-12-05 18:30 UTC (six rows with pool, mint, age, liquidity, volume, mint and freeze authority, top-10 share, holders, and the app-computed "N of 6 flags").** It shows "Saved sample · not live" and `dataFreshness: "saved_sample"`. It never says live.
 
 Try it in chat with the **/scan pools** chip or `/scan new solana pools`. Agents call the MCP tool (local build until the next deploy; production lists five tools):
 

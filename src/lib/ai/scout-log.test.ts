@@ -230,11 +230,14 @@ describe("server scout log", () => {
   });
 
   it("without a CoinGecko key shows a labelled saved sample and compares nothing", async () => {
+    const { POOL_SCAN_SAMPLE_CAPTURED_AT } = await import("@/lib/coingecko/pool-scan-sample");
     const props = await fetchScoutLogProps({ client: null });
     expect(props.dataFreshness).toBe("saved_sample");
     expect(props.status).toBe("not_live");
+    expect(props.asOf).toBe(POOL_SCAN_SAMPLE_CAPTURED_AT);
     expect(props.events).toEqual([]);
     expect(props.title).toContain("saved sample");
+    expect(props.note).toContain("recorded scan");
   });
 
   it("is listed as an MCP tool that returns the log, attribution and read-only note", async () => {
@@ -246,9 +249,11 @@ describe("server scout log", () => {
       const res = await handleMcpRequest({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "anonl_scout_log", arguments: { mode: "trending" } } });
       const result = (res.json as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
       expect(result.isError).toBe(false);
+      const { POOL_SCAN_SAMPLE_CAPTURED_AT } = await import("@/lib/coingecko/pool-scan-sample");
       expect(result.structuredContent).toMatchObject({
         mode: "trending",
         dataFreshness: "saved_sample",
+        asOf: POOL_SCAN_SAMPLE_CAPTURED_AT,
         status: "not_live",
         chatCommand: "/scout trending",
         readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,

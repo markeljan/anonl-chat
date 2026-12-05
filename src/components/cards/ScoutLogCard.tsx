@@ -101,7 +101,7 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
   const live = props.dataFreshness === "live";
   const freshness = saved ? "Saved sample · not live" : live ? "Live" : "Partly saved";
   const subtitle = saved
-    ? "Saved sample · no live CoinGecko pool data · nothing compared"
+    ? `Saved sample${props.asOf ? ` from ${props.asOf.slice(0, 16).replace("T", " ")} UTC` : ""} · no live CoinGecko pool data · nothing compared`
     : `CoinGecko onchain · scan ${when(props.asOf, props.asOf)} · watching since ${when(props.watchingSince, props.asOf)} · ${props.scansCompared} scan(s) compared`;
   return (
     <CardShell

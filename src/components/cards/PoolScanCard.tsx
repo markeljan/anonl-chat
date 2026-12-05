@@ -35,14 +35,14 @@ const AUTHORITY_TONE: Record<AuthorityStatus, string> = {
   unknown: "text-amber-300",
 };
 
-/** "Not checked" when no token info came back (or a saved sample); otherwise the reported status. */
+/** "Not checked" when no token info came back; otherwise the reported status. */
 function authorityFact(status: AuthorityStatus, checked: boolean): { value: string; tone: string } {
   return checked
     ? { value: AUTHORITY_LABEL[status], tone: AUTHORITY_TONE[status] }
     : { value: "Not checked", tone: "text-slate-400" };
 }
 
-/** Missing live values read "n/a" (never "$0"); saved-sample rows read "sample". */
+/** Missing live values read "n/a" (never "$0"); missing saved-sample values read "sample". */
 export function formatScanUsd(value: number | null, saved: boolean): string {
   if (value === null) return saved ? "sample" : "n/a";
   return formatUsd(value, true);
@@ -183,9 +183,11 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
       title={props.title}
       subtitleWrap
       subtitle={
-        props.asOf
-          ? `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC`
-          : "Saved sample · no live CoinGecko pool data"
+        saved
+          ? props.asOf
+            ? `Saved scan capture from ${props.asOf.slice(0, 16).replace("T", " ")} UTC`
+            : "Saved sample · no live CoinGecko pool data"
+          : `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf ? props.asOf.slice(0, 16).replace("T", " ") : "—"} UTC`
       }
       rightSlot={
         <span
