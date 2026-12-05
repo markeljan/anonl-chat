@@ -300,7 +300,7 @@ export async function POST(request: Request) {
 
   const stream = createUIMessageStream<AnOnLUIMessage>({
     execute: async ({ writer }) => {
-      if (!hasGatewayCredentials()) {
+      if (!hasGatewayCredentials(request.headers)) {
         await runFallback(writer);
         return;
       }
