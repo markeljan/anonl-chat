@@ -59,7 +59,7 @@ try {
     const credit = page.getByRole("contentinfo").getByRole("link", { name: "Data by CoinGecko API" });
     const toolbar = page.locator(".aol-toolbar");
     const chips = toolbar.getByRole("button");
-    assert.equal(await chips.count(), 9);
+    assert.equal(await chips.count(), 10);
     const composer = page.locator(".aol-composer");
     const visibleTargets = [
       ...await actions.all(), ...await modes.all(),
@@ -79,6 +79,25 @@ try {
     if (width === 390) {
       const feed = await page.getByRole("region", { name: "Chat messages" }).boundingBox();
       assert.ok(feed && feed.height >= 420, "chat feed is at least 420px at 390x844");
+      for (const action of await actions.all()) {
+        const overflow = await action.evaluate((el) => {
+          const nodes = [el, ...el.querySelectorAll("*")];
+          return nodes.some((node) => node.scrollWidth > node.clientWidth + 1);
+        });
+        assert.equal(overflow, false, "quick-action text is truncated at 390");
+      }
+      await page.setViewportSize({ width: 360, height: 844 });
+      for (const action of await actions.all()) {
+        const box = await action.boundingBox();
+        assert.ok(box && box.width >= 40 && box.height >= 40, "Shell control has a 40px hit area at 360");
+        const overflow = await action.evaluate((el) => {
+          const nodes = [el, ...el.querySelectorAll("*")];
+          return nodes.some((node) => node.scrollWidth > node.clientWidth + 1);
+        });
+        assert.equal(overflow, false, "quick-action text is truncated at 360");
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+      await page.setViewportSize({ width: 390, height: 844 });
     }
     for (const chip of await chips.all()) {
       await chip.scrollIntoViewIfNeeded();
