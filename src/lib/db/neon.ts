@@ -21,6 +21,14 @@ export type SqlClient = (
 let clientFactoryOverride: ((databaseUrl: string) => SqlClient) | null = null;
 const tables = new Map<string, { client: SqlClient; ready: Promise<void> }>();
 
+/**
+ * True under `bun test` (NODE_ENV=test) when no mock factory is injected. bun test auto-loads
+ * .env.local, which may hold a real (even production) DATABASE_URL: tests must never reach it.
+ */
+export function isRealDatabaseBlockedForTests(): boolean {
+  return process.env.NODE_ENV === "test" && clientFactoryOverride === null;
+}
+
 export function getValidDatabaseUrl(): string | null {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return null;
@@ -44,6 +52,8 @@ export async function getReadySqlClient(
   table: string,
   bootstrap: (sql: SqlClient) => Promise<void>,
 ): Promise<SqlClient | null> {
+  // Under test, only an injected mock client is ever used; otherwise behave as if unset.
+  if (isRealDatabaseBlockedForTests()) return null;
   const databaseUrl = getValidDatabaseUrl();
   if (!databaseUrl) return null;
   let entry = tables.get(table);

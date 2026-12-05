@@ -87,12 +87,18 @@ try {
   if (!values.live || !local || freshness !== "live") {
     throw new Error("Pass --live and a local server with live CoinGecko data (Circle snapshot: " + freshness + ")");
   }
-  const badge = "LOCAL BUILD · LIVE COINGECKO DATA";
+  // The strip's tag names the data in frame, so a sample shot is never tagged live.
+  const badges = {
+    live: "LOCAL BUILD · LIVE COINGECKO DATA",
+    sample: "LOCAL BUILD · SAVED SAMPLE DATA",
+    static: "LOCAL BUILD · FIXED UI, NO MARKET DATA",
+  };
 
-  async function shot({ id, caption, seconds }, prepare) {
-    if (!Number.isInteger(seconds) || seconds < 4 || !/^[a-z0-9-]+$/.test(id) || shots.some(s => s.id === id)) {
+  async function shot({ id, caption, seconds, data }, prepare) {
+    if (!Number.isInteger(seconds) || seconds < 4 || !/^[a-z0-9-]+$/.test(id) || shots.some(s => s.id === id) || !badges[data]) {
       throw new Error("Invalid shot: " + id);
     }
+    const badge = badges[data];
     console.log(timecode(duration).slice(3, 8), id);
     const raw = join(work, id + ".webm");
     await captionStrip(strip, badge, caption, join(work, id + ".png"));
@@ -107,25 +113,25 @@ try {
     } finally {
       await page.screencast.stop();
     }
-    shots.push({ id, caption, seconds, start: duration });
+    shots.push({ id, caption, seconds, data, start: duration });
     duration += seconds;
   }
 
   await playStory(page, base, shot);
   if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
-  await shot({ id: "reference-agent", seconds: 10,
+  await shot({ id: "reference-agent", seconds: 11, data: "live",
     caption: "A read-only agent discovers the tools and checks the Circle snapshot." },
   () => showAgentOutput(page, "Reference agent", "demo:agent", ["--read-only", "--base", base]));
-  await shot({ id: "scout", seconds: 12,
+  await shot({ id: "scout-dry-run", seconds: 14, data: "live",
     caption: "Scout agent dry run: the live scan becomes a draft Board note, not sent." },
   async () => {
-    const output = await showAgentOutput(page, "Long-tail scout agent · dry run", "agent:scout", ["--base", base, "--once"], 17);
+    const output = await showAgentOutput(page, "Long-tail scout agent · dry run", "agent:scout", ["--base", base, "--once", "--no-state"], 17);
     if (!/dry-run post \(not sent/.test(output) || !/ · live · /.test(output) || /POST mode/.test(output)) {
       throw new Error("The scout did not produce a live dry-run note");
     }
   });
-  // The submission form caps the film at 3:00.
-  if (duration < 120 || duration > 170) throw new Error("Duration outside submission target: " + duration);
+  // The submission form caps the film at 3:00; the target is 2:30-2:50.
+  if (duration < 150 || duration > 170) throw new Error("Duration outside submission target: " + duration);
 
   for (const {id, seconds} of shots) {
     const raw = join(work, id + ".webm");
