@@ -27,6 +27,8 @@ import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
+import { scoutLogSummary } from "./scout-log-card";
+import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -125,7 +127,7 @@ export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
 }
 
 /** Reply for text that matched no command, keyword or symbol. It carries no card. */
-const COMMAND_LIST = "/scan pools, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
+const COMMAND_LIST = "/scan pools, /scout, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
 export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
 export const HELP_REPLY = `Commands you can run: ${COMMAND_LIST}.`;
 
@@ -217,6 +219,15 @@ export async function generateDeterministicFallback(params: {
         summaryText: poolScanSummary(props),
         spec: specFromCard("PoolScanCard", props),
         cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
+    case "scout": {
+      const props = await fetchScoutLogProps({ mode: intent.scanMode });
+      return {
+        summaryText: scoutLogSummary(props),
+        spec: specFromCard("ScoutLogCard", props),
+        cards: [{ type: "ScoutLogCard", props }],
       };
     }
 

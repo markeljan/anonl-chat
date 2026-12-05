@@ -34,3 +34,7 @@ yarn-error.log*
 next-env.d.ts
 .vercel
 .env*
+
+# Scout agent snapshot (bun run agent:scout --once)
+/.scout-state*.json
+/.scout-state*.json.*.tmp

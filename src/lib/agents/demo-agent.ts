@@ -50,10 +50,17 @@ export interface DemoCliOptions {
   help: boolean;
 }
 
+/** Fixed marker for a masked session key; it carries none of the key's secret characters. */
+export const MASKED_SESSION_KEY_PREFIX = "anonl_…";
+/** Secret characters (after `anonl_sk_`) a key needs before its last 4 are shown at all. */
+const MASK_TAIL_MIN_SECRET_LENGTH = 16;
+
+/** `anonl_…wxyz`: a fixed marker plus at most the last 4 characters, never any other part of the key. */
 export function maskSessionKey(value: string): string {
   if (!value.startsWith("anonl_sk_")) return value;
-  if (value.length <= 16) return "anonl_sk_***";
-  return `${value.slice(0, 12)}…${value.slice(-4)}`;
+  const secret = value.slice("anonl_sk_".length);
+  if (secret.length < MASK_TAIL_MIN_SECRET_LENGTH) return MASKED_SESSION_KEY_PREFIX;
+  return `${MASKED_SESSION_KEY_PREFIX}${secret.slice(-4)}`;
 }
 
 export function maskSecrets<T>(value: T): T {
