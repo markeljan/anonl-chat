@@ -17,7 +17,7 @@ export function useSeedLiveQuote<T extends BlinkSwapCardProps>(props: T): T {
   useEffect(() => {
     if (!wanted) return;
     const controller = new AbortController();
-    // Gives up after SEED_QUOTE_CLIENT_TIMEOUT_MS (2.5 s), so a stalled request never keeps a socket open.
+    // Gives up after SEED_QUOTE_CLIENT_TIMEOUT_MS (4 s, longer than the server's 2.5 s budget), so a stalled request ends.
     void requestSeedQuote(props.feeBps, controller.signal).then((body) => {
       const accepted = acceptSeedQuote(props, body);
       if (accepted && !controller.signal.aborted) setLive({ key, ...accepted });
