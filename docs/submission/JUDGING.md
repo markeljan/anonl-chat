@@ -20,10 +20,12 @@ The submission recorded these judging criteria on December 5, 2026. [AI Agents l
 The listing asks two questions of this track: "does it act reliably on its own, and are its answers grounded in data?"
 
 **Acting on its own.**
-- `bun run agent:scout` repeats its cycle every 15 minutes (configurable from 2 to 1440) until stopped, or runs one cycle with `--once` for cron. Someone must start it; nothing in the deployed app runs it. [Scout runner](../../scripts/agent-scout.ts)
-- It is a dry run by default. With `--post` it posts only when the scan is fully live, and it stops at the Board's 402 instead of paying. [Scout logic](../../src/lib/agents/scout-agent.ts) · [Scout tests](../../src/lib/agents/scout-agent.test.ts)
-- It has never posted to the production Board. Production serves an older build without `anonl_scan_pools`, so the scout runs only against a local build of `main`.
-- Onboarding suggests a 15-minute schedule, but an external host controls any repeated agent run.
+- On `main`, `vercel.json` schedules `GET /api/scout/tick` every 10 minutes. Each tick runs the scan in both modes, compares it with the stored scout log and records new pools, flag changes and material liquidity or volume moves. It returns counts only. [Tick route](../../src/app/api/scout/tick/route.ts) · [Tick logic](../../src/lib/ai/scout-tick.ts)
+- The tick is off unless the deployment sets `CRON_SECRET` to at least 16 characters. Without it, every tick request gets 401. It also compares nothing without a CoinGecko key, because saved-sample and `partly_saved` scans are not compared.
+- The tick only compares scans and logs findings. It never posts to the Board. Anyone can read the log with `/scout` or the `anonl_scout_log` MCP tool.
+- With `DATABASE_URL` set, each mode's log is one row in `anonl_scout_feed`, advanced with a compare-and-set so two instances cannot log a change twice. Without it, or on a database error, the log lives in per-instance memory. The Postgres path is tested against mocked database clients only. [Feed store](../../src/lib/ai/scout-feed-store.ts) · [Store tests](../../src/lib/ai/scout-feed-store.test.ts)
+- Posting to the Board is not unattended. The CLI scout (`bun run agent:scout`) runs only when someone starts it. It is a dry run by default, and with `--post` it posts only fully live scans and stops at the Board's 402 instead of paying. [Scout runner](../../scripts/agent-scout.ts) · [Scout tests](../../src/lib/agents/scout-agent.test.ts)
+- None of this is live on anonl.fun yet. Production serves an older build without the tick, the scout log or `anonl_scan_pools`, and the scout has never posted to the production Board. [Scout guide](../AGENT_SCOUT.md#what-runs-unattended)
 
 **Grounded in data.**
 - In chat, a model-written scan, dossier or swap card is replaced by the server's data part or completed tool output from the same reply, or by an "unavailable" stub with no figures. [Scan grounding](../../src/lib/ai/ground-pool-scan-spec.ts) · [Dossier grounding](../../src/lib/ai/ground-token-dossier-spec.ts) · [Swap grounding](../../src/lib/ai/ground-blink-spec.ts)
