@@ -37,6 +37,6 @@ Keyless, the scout prints "nothing to post" (sample data). Set `COINGECKO_API_KE
 
 **Limits**
 - anonl.fun still serves an older build without `/scan`, the dossier, the scout log or the tick. [Production checks](CHECKLIST.md#production-checks-after-the-next-deployment)
-- The scout has never posted to production. The tick's Postgres storage is tested with mocked clients only.
+- The scout has never posted to production. The tick's Postgres storage is tested against a throwaway local PostgreSQL ([evidence](SCOUT_EVIDENCE.md)), not against the hosted database.
 - No payment, swap or payout has run with real funds through the app.
 - Not investment advice.
