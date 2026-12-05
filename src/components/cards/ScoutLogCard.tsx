@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { Eye, Radar, Search } from "lucide-react";
+import { Eye, History, Radar, Search } from "lucide-react";
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
+import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
 import { CardShell, CoinGeckoAttributionFooter, formatUsd } from "./CardChrome";
 
 export interface ScoutLogCardInteractiveProps extends ScoutLogCardProps {
@@ -97,6 +98,68 @@ function WatchedRow({ row, saved }: { row: ScoutLogWatched; saved: boolean }) {
   );
 }
 
+function money(value: number | null): string {
+  return formatUsd(value, true).replace("—", "n/a");
+}
+
+const price = formatTokenPriceUsd;
+
+function changeTone(pct: number | null): string {
+  if (pct === null) return "text-slate-400";
+  return pct <= -50 ? "text-amber-200" : "text-slate-200";
+}
+
+function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: string | null }) {
+  const awaiting = row.status === "awaiting_check";
+  return (
+    <li data-testid="scout-outcome-row" data-status={row.status} className="border-b border-slate-800/70 py-1.5 last:border-b-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <span className="min-w-0 break-words text-xs text-slate-200">
+          {row.pool} <span className="font-mono text-[11px] text-slate-500">{row.mint}</span>
+        </span>
+        <span className="font-mono text-[11px] text-slate-400">
+          first seen {row.age} ago · {row.firstTag} then*
+        </span>
+      </div>
+      {awaiting ? (
+        <p className="font-mono text-[11px] text-slate-400">
+          then liq {money(row.liquidityThenUsd)} · price {price(row.priceThenUsd)} · {row.statusText}
+        </p>
+      ) : (
+        <p className="font-mono text-[11px] text-slate-300">
+          liq {money(row.liquidityThenUsd)} → {money(row.liquidityNowUsd)}{" "}
+          <span className={changeTone(row.liquidityChangePct)}>({formatPctChange(row.liquidityChangePct)}*)</span> · price {price(row.priceThenUsd)} →{" "}
+          {price(row.priceNowUsd)} <span className={changeTone(row.priceChangePct)}>({formatPctChange(row.priceChangePct)}*)</span>
+        </p>
+      )}
+      {!awaiting && row.status !== "tracked" ? <p className="text-[11px] leading-snug text-amber-200">{row.statusText}</p> : null}
+      {row.lastCheckedAt ? (
+        <p className="font-mono text-[10px] text-slate-500">checked {formatScoutEventTime(row.lastCheckedAt, reference ?? row.lastCheckedAt)}</p>
+      ) : null}
+    </li>
+  );
+}
+
+function OutcomesSection({ outcomes, reference }: { outcomes: ScoutOutcomes; reference: string | null }) {
+  return (
+    <section data-testid="scout-outcomes" data-state={outcomes.state} aria-label="Then vs now">
+      <h3 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <History className="h-3.5 w-3.5" aria-hidden="true" />
+        Then vs now
+      </h3>
+      {outcomes.summary ? <p className="mt-1 text-xs font-medium text-slate-200">{outcomes.summary}*</p> : null}
+      {outcomes.rows.length > 0 ? (
+        <ul className="mt-1">
+          {outcomes.rows.map((row) => (
+            <OutcomeRow key={row.poolAddress} row={row} reference={reference} />
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">{outcomes.note}</p>
+    </section>
+  );
+}
+
 export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
   const live = props.dataFreshness === "live";
@@ -162,9 +225,11 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
         </>
       ) : null}
 
+      {props.outcomes ? <OutcomesSection outcomes={props.outcomes} reference={props.asOf} /> : null}
+
       <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.readOnlyNote}</p>
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
-        * Findings, flags and moves: {props.computedDisclaimer} {POOL_RISK_RULES} Pool names are quoted as data; names that read
+        * Findings, flags, moves and then-vs-now changes: {props.computedDisclaimer} {POOL_RISK_RULES} Pool names are quoted as data; names that read
         like advice or instructions are withheld. Not investment advice.
       </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />

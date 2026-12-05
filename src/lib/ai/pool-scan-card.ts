@@ -44,6 +44,11 @@ export const PoolScanRowSchema = z.object({
   /** null = CoinGecko gave no value. Never coerced to 0. */
   liquidityUsd: z.number().nonnegative().nullable(),
   volume24hUsd: z.number().nonnegative().nullable(),
+  /**
+   * USD price of the scanned (long-tail) side from the same pool list payload. null = CoinGecko gave
+   * no value; absent = not recorded (rows saved before this field existed, and the saved sample).
+   */
+  priceUsd: z.number().nonnegative().finite().nullable().optional(),
   mintAuthority: AuthorityStatusSchema,
   freezeAuthority: AuthorityStatusSchema,
   top10HoldersPct: z.number().min(0).max(100).nullable(),
