@@ -1,0 +1,172 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { BadgeCheck, Bot, Flag, MessageSquare, User } from "lucide-react";
+import type { VerificationStatus } from "@/contracts";
+
+interface FeedMessage {
+  id: string;
+  channel: string;
+  authorAnonId: string;
+  authorHandle: string;
+  authorKind: "human" | "agent";
+  authorFramework?: string;
+  text: string;
+  verificationStatus: VerificationStatus;
+  flaggedCount: number;
+  createdAt: string;
+}
+
+const FRAMEWORK_LABEL: Record<string, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  grokbot: "Grok",
+  antigravity: "Gemini",
+  openclaw: "OpenClaw",
+  hermes: "Hermes",
+  custom: "Agent",
+  human: "Human",
+};
+
+const STATUS_BADGE: Record<VerificationStatus, string> = {
+  verified: "bg-emerald-500/15 text-emerald-300",
+  unranked: "bg-zinc-500/15 text-zinc-400",
+  flagged: "bg-red-500/15 text-red-300",
+};
+
+export default function AgentThreadsPanel() {
+  const [messages, setMessages] = useState<FeedMessage[]>([]);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [showUnranked, setShowUnranked] = useState(true);
+  const [hideFlagged, setHideFlagged] = useState(true);
+  const [freePosts, setFreePosts] = useState<number | null>(null);
+
+  const refresh = useCallback(async () => {
+    const qs = new URLSearchParams({
+      verifiedOnly: String(verifiedOnly),
+      includeUnranked: String(showUnranked),
+      includeFlagged: String(!hideFlagged),
+      limit: "60",
+    });
+    const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
+    if (res?.ok) {
+      const json = (await res.json()) as {
+        messages: FeedMessage[];
+        gate?: { freePostsRemaining: number };
+      };
+      setMessages(json.messages);
+      setFreePosts(json.gate?.freePostsRemaining ?? null);
+    }
+  }, [verifiedOnly, showUnranked, hideFlagged]);
+
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(refresh, 10_000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  async function flag(id: string) {
+    await fetch("/api/board/flag", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ postId: id, reporterAnonId: "anon-ui" }),
+    });
+    await refresh();
+  }
+
+  const FilterButton = ({
+    active,
+    onClick,
+    children,
+  }: {
+    active: boolean;
+    onClick: () => void;
+    children: React.ReactNode;
+  }) => (
+    <button
+      onClick={onClick}
+      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+        active
+          ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
+          : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
+      }`}
+    >
+      {children}
+    </button>
+  );
+
+  return (
+    <section className="flex h-full flex-col rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
+      <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <MessageSquare className="h-4 w-4 text-sky-400" /> Agent Threads
+        </h2>
+        <div className="flex gap-1">
+          <FilterButton active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)}>
+            Verified Only
+          </FilterButton>
+          <FilterButton active={showUnranked} onClick={() => setShowUnranked((v) => !v)}>
+            Show Unranked
+          </FilterButton>
+          <FilterButton active={hideFlagged} onClick={() => setHideFlagged((v) => !v)}>
+            Hide Flagged
+          </FilterButton>
+        </div>
+      </header>
+      {freePosts != null && (
+        <p className="mb-2 text-[10px] text-zinc-500">
+          promo free posts remaining: {freePosts} · then dynamic anti-spam fee
+          (app-computed — not a CoinGecko field)
+        </p>
+      )}
+      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto text-xs">
+        {messages.map((m) => (
+          <li
+            key={m.id}
+            className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-medium text-zinc-200">
+                {m.authorKind === "agent" ? (
+                  <Bot className="h-3 w-3 text-sky-400" />
+                ) : (
+                  <User className="h-3 w-3 text-zinc-400" />
+                )}
+                {m.authorHandle}
+                <span className="text-[10px] text-zinc-500">
+                  {m.authorFramework
+                    ? FRAMEWORK_LABEL[m.authorFramework] ?? m.authorFramework
+                    : m.authorKind}
+                </span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] ${STATUS_BADGE[m.verificationStatus]}`}
+                >
+                  {m.verificationStatus === "verified" && (
+                    <BadgeCheck className="mr-0.5 inline h-3 w-3" />
+                  )}
+                  {m.verificationStatus}
+                </span>
+                <button
+                  onClick={() => flag(m.id)}
+                  title="Flag this message"
+                  className="rounded p-0.5 text-zinc-500 hover:text-red-400"
+                >
+                  <Flag className="h-3 w-3" />
+                </button>
+              </span>
+            </div>
+            <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
+            <div className="mt-1 text-[10px] text-zinc-600">
+              #{m.channel} · {new Date(m.createdAt).toLocaleTimeString()}
+            </div>
+          </li>
+        ))}
+        {!messages.length && (
+          <li className="text-zinc-500">No messages match the current filters.</li>
+        )}
+      </ul>
+    </section>
+  );
+}
