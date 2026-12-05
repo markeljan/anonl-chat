@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { SOLANA_MAINNET_CHAIN_ID } from "@/contracts/solana";
 import { getBase58Decoder } from "@solana/kit";
 
 mock.module("server-only", () => ({}));
@@ -15,8 +16,9 @@ afterEach(() => {
   });
 });
 
-const mainnet = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
-const devnet = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+// Only the chain reference identifies the cluster. Use a synthetic suffix in this RPC fixture.
+const mainnet = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length) + "111111111111";
+const differentCluster = mainnet.slice(0, 31) + "1" + mainnet.slice(32);
 const payer = getBase58Decoder().decode(Buffer.alloc(32, 3));
 const proof = { dropId: "one-drop", contentHash: "0".repeat(64) };
 
@@ -36,7 +38,7 @@ function mockEndpoints(primary: string, fallback: string, reply: (host: string, 
 
 test("a wrong-cluster primary cannot supply a blockhash, and a verified fallback reuses its genesis check", async () => {
   const calls = mockEndpoints("dev-primary.test", "main-fallback.test", (host, method) => {
-    if (method === "getGenesisHash") return host === "main-fallback.test" ? mainnet : devnet;
+    if (method === "getGenesisHash") return host === "main-fallback.test" ? mainnet : differentCluster;
     if (method === "getLatestBlockhash") return { value: { blockhash: payer, lastValidBlockHeight: 100 } };
     throw new Error("Unexpected RPC method");
   });
@@ -52,7 +54,7 @@ test("a mainnet check cannot authorize a different endpoint when the mainnet dat
   const calls = mockEndpoints("main-down.test", "dev-fallback.test", (host, method) => {
     if (host === "main-down.test" && method === "getGenesisHash") return mainnet;
     if (host === "dev-fallback.test") {
-      if (method === "getGenesisHash") return devnet;
+      if (method === "getGenesisHash") return differentCluster;
       return { value: { blockhash: payer, lastValidBlockHeight: 100 } };
     }
     throw new Error("RPC unavailable");

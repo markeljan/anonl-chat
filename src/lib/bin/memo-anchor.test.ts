@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { SOLANA_MAINNET_CHAIN_ID } from "@/contracts/solana";
 import { getBase58Decoder, getCompiledTransactionMessageDecoder, getTransactionDecoder } from "@solana/kit";
 
 mock.module("server-only", () => ({}));
@@ -43,7 +44,7 @@ beforeEach(() => {
     if (offline) throw new Error("offline");
     let result: unknown;
     if (method === "getGenesisHash") {
-      result = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+      result = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length) + "111111111111";
     } else if (method === "getLatestBlockhash") {
       result = { context: { slot: 11 }, value: { blockhash: payer, lastValidBlockHeight: 300 } };
     } else if (method === "getTransaction") {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { SOLANA_MAINNET_CHAIN_ID } from "@/contracts/solana";
 import { getBase58Decoder } from "@solana/kit";
 
 mock.module("server-only", () => ({}));
@@ -25,7 +26,7 @@ beforeEach(() => {
   globalThis.fetch = (async (_url, init) => {
     const { method, id } = JSON.parse(String(init?.body));
     if (method === "getGenesisHash") {
-      return Response.json({ jsonrpc: "2.0", id, result: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" });
+      return Response.json({ jsonrpc: "2.0", id, result: SOLANA_MAINNET_CHAIN_ID.slice("solana:".length) + "111111111111" });
     }
     if (method !== "getLatestBlockhash") throw new Error("unexpected RPC method");
     return Response.json({ jsonrpc: "2.0", id, result: {

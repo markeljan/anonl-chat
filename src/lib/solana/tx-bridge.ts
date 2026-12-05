@@ -31,7 +31,7 @@ export function actionTransaction(transaction: string, message: string, receiptU
 }
 
 const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
-const MAINNET_GENESIS_HASH = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const MAINNET_CHAIN_REFERENCE = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length);
 const genesisChecks = new Map<string, Promise<void>>();
 
 function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void> {
@@ -42,7 +42,7 @@ function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void
   const check = createSolanaRpcFromTransport(transport).getGenesisHash()
     .send({ abortSignal: AbortSignal.timeout(2_000) })
     .then(hash => {
-      if (hash !== MAINNET_GENESIS_HASH) throw new Error("Solana RPC is not on mainnet");
+      if (!hash.startsWith(MAINNET_CHAIN_REFERENCE)) throw new Error("Solana RPC is not on mainnet");
     })
     .catch(error => {
       genesisChecks.delete(url);
