@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { Terminal, useTerminal } from "@wterm/react";
-import "@wterm/react/css";
 import type { RoomSlug } from "@/contracts/rooms";
 import { executeTerminalCommand, previewFeedLines, ANSI } from "@/lib/board/terminal-commands";
 
@@ -125,7 +124,8 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
         onReady?.();
       }}
       onData={onData}
-      className="h-full w-full bg-black"
+      // Whole rows: wterm pins output to the bottom, so a fractional row would clip the first line.
+      className="h-[round(down,100%,var(--term-row-height))] w-full bg-black"
     />
   );
 }

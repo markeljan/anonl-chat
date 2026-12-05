@@ -58,7 +58,7 @@ try {
     const modes = page.getByRole("group", { name: "Interface mode" }).getByRole("button");
     const credit = page.getByRole("contentinfo").getByRole("link", { name: "Data by CoinGecko API" });
     const chips = page.locator(".aol-toolbar").getByRole("button");
-    assert.equal(await chips.count(), 8);
+    assert.equal(await chips.count(), 9);
     const composer = page.locator(".aol-composer");
     const visibleTargets = [
       ...await actions.all(), ...await modes.all(), ...await chips.all(),
