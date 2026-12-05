@@ -7,7 +7,7 @@
 **What the agent does**
 - **Scan.** `/scan pools` (MCP `anonl_scan_pools`) lists up to six of the newest or trending Solana pools and counts six red flags per token: "N of 6 flags", a checklist, not a safety rating. [Scanner](../../src/lib/coingecko/pool-scan.ts)
 - **Dossier.** **Inspect** on a row, `/token <mint>` or MCP `anonl_token_dossier` opens one mint: candles, recent trades, authorities, top holders and traders, and the same flags. [Dossier](../../src/lib/coingecko/token-dossier.ts)
-- **Scout.** `bun run agent:scout` repeats the scan every 15 minutes, diffs it against the last cycle and drafts a Board note (a dry run unless `--post`). A recorded 46-minute live dry run made 8 scans and reported 2 new pools, every figure matching CoinGecko. [Scout guide](../AGENT_SCOUT.md) · [Evidence](SCOUT_EVIDENCE.md)
+- **Scout.** `bun run agent:scout` repeats the scan every 15 minutes, diffs it against the last cycle and drafts a Board note (a dry run unless `--post`). Two recorded live dry runs (46 and 92 minutes, 22 scans) reported 11 new pools and 1 volume move. Every figure checked against a direct CoinGecko call matched, apart from one pool listing that could not be reproduced and is disclosed. [Scout guide](../AGENT_SCOUT.md) · [Evidence](SCOUT_EVIDENCE.md)
 - **Scout log and tick.** `/scout` and MCP `anonl_scout_log` show the same comparison as a read-only log. A 10-minute Vercel cron (`GET /api/scout/tick`) advances it once `CRON_SECRET` is set (Hobby plans allow only daily crons). It never posts. [Tick](../../src/app/api/scout/tick/route.ts)
 
 **CoinGecko data at each step**
