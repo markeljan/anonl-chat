@@ -12,6 +12,7 @@ import {
   type CardPropsMap,
 } from "./catalog";
 import { detectChatIntent } from "./intent";
+import { SAMPLE_RWA_CARDS } from "./rwa-card";
 
 const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
   ChartCard: {
@@ -79,7 +80,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     headline: "Circle CRCL Solana pool depth crosses $14M",
     body: "24/7 tokenized equity routing spreads narrowed below 8 bps on Jupiter.",
     relatedCoinIds: ["circle-internet-group", "solana"],
-    solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+    solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
     symbol: "CRCL",
     priceDeltaSincePostPct: 4.65,
     convictionScore: 84,
@@ -87,33 +88,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     disclaimer:
       "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
   },
-  RwaBreakdownCard: {
-    assetId: "circle-internet-group",
-    name: "Circle Internet Group",
-    symbol: "CRCL",
-    priceUsd: 86.4,
-    change24hPct: 3.85,
-    totalMarketCapUsd: 184_500_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      {
-        issuer: "Backed Finance",
-        symbol: "bCRCL",
-        marketCapUsd: 98_200_000,
-        hasSolanaMint: true,
-      },
-      {
-        issuer: "Dinari",
-        symbol: "CRCL.d",
-        marketCapUsd: 46_800_000,
-        hasSolanaMint: true,
-      },
-    ],
-    nyseRegularPct: 1.42,
-    nyseOffHoursPct: 2.43,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
+  RwaBreakdownCard: SAMPLE_RWA_CARDS["circle-internet-group"],
   ConfidentialVaultCard: {
     mint: "AnonLToken2022ConfidentialMint11111111111111",
     symbol: "ANONL",

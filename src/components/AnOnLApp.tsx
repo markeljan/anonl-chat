@@ -28,6 +28,7 @@ import type { CitedMessageInput } from "@/lib/ai/intent";
 import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bonding-curve";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
+import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
@@ -69,24 +70,7 @@ const FALLBACK_ROSTER: RosterParticipant[] = [
 function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
   switch (room) {
     case "rwa-stocks":
-      return specFromCard("RwaBreakdownCard", {
-        assetId: "circle-internet-group",
-        name: "Circle Internet Group",
-        symbol: "CRCL",
-        priceUsd: 142.84,
-        change24hPct: 4.12,
-        totalMarketCapUsd: 268_400_000,
-        issuerCount: 3,
-        solanaIssuerCount: 2,
-        topIssuers: [
-          { issuer: "Backed Finance", symbol: "bCRCL", marketCapUsd: 144_200_000, hasSolanaMint: true },
-          { issuer: "Ondo Global Markets", symbol: "CRCLon", marketCapUsd: 96_800_000, hasSolanaMint: true },
-          { issuer: "Dinari", symbol: "CRCL.d", marketCapUsd: 27_400_000, hasSolanaMint: false },
-        ],
-        nyseRegularPct: 1.48,
-        nyseOffHoursPct: 2.64,
-        attribution: "Data by CoinGecko API · saved sample",
-      });
+      return specFromCard("RwaBreakdownCard", SAMPLE_RWA_CARDS["circle-internet-group"]);
     case "whale-tape":
       return specFromCard("NewsTweetCard", {
         itemId: "alpha-crcl-whale-01",

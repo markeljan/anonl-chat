@@ -5,7 +5,14 @@ import { cgFetchJson } from "@/lib/coingecko/client";
 import {
   checkMarketRequest, invalidMarketQuery, marketMethodNotAllowed, onlyQueryKeys, unknownMarketRoute,
 } from "@/lib/coingecko/public-route";
-import { getRwaAnalyticsSnapshot } from "@/lib/coingecko/rwa";
+import {
+  getRwaAnalyticsSnapshot,
+  liveRwaTapeMint,
+  readMarketCapFreshness,
+  readTokenListFreshness,
+  RWA_SOLANA_TRADES_PER_PAGE,
+  tokenListIsLive,
+} from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import { getSolanaTokenTrades } from "@/lib/coingecko/solana";
 
@@ -36,16 +43,23 @@ export async function GET(
     if (tracked) {
       const assetId = tracked.id;
       const snapshot = await getRwaAnalyticsSnapshot(assetId);
-      const topSolMint = snapshot.solTokens[0]?.solanaMint;
+      const topSolMint = liveRwaTapeMint(snapshot);
+      const tokenListFreshness = readTokenListFreshness(snapshot) ?? snapshot.dataFreshness;
+      const rankedBySavedMarketCaps = readMarketCapFreshness(snapshot) !== "live";
       if (!topSolMint) {
+        const liveList = tokenListIsLive(snapshot);
         return NextResponse.json(
           {
             ok: true,
             assetId,
             solanaMint: null,
             trades: [],
-            note: "No Solana-minted issuer token available for this RWA",
+            note: liveList
+              ? "No Solana-minted issuer token available for this RWA"
+              : "No live CoinGecko Solana token list for this RWA",
             dataFreshness: snapshot.dataFreshness,
+            tokenListFreshness,
+            rankedBySavedMarketCaps,
             attribution: COINGECKO_ATTRIBUTION,
           },
           {
@@ -59,7 +73,7 @@ export async function GET(
       }
 
       const tradesRes = await getSolanaTokenTrades(topSolMint, {
-        perPage: 25,
+        perPage: RWA_SOLANA_TRADES_PER_PAGE,
       });
       return NextResponse.json(
         {
@@ -67,6 +81,8 @@ export async function GET(
           assetId,
           solanaMint: topSolMint,
           ...tradesRes,
+          tokenListFreshness,
+          rankedBySavedMarketCaps,
         },
         {
           status: 200,

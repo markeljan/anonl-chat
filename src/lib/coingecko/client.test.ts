@@ -14,7 +14,9 @@ mock.module("server-only", () => ({}));
 const { ShortTtlCache, getCoinGeckoCache, getX4o2Cache } = await import("./cache");
 const {
   cgFetchJson,
+  COINGECKO_UPSTREAM_FAILURE_TTL_MS,
   fetchCoinGeckoAlphaFeeds,
+  runWithFallback,
   sanitizeCoinGeckoQuery,
   sanitizeMegafilterChecksForNetworks,
 } = await import("./client");
@@ -467,6 +469,8 @@ describe("coingecko client, solana, and rwa", () => {
       expect(parsedRwa.assetId).toBe("circle-internet-group");
       expect(parsedRwa.tokens.some((t) => t.dupSymbol)).toBe(true);
       expect(parsedRwa.solTokens.length).toBeGreaterThan(0);
+      expect(parsedRwa.issuerCount).toBe(3);
+      expect(parsedRwa.solTokens.length).toBe(1);
 
       // 4. /api/feeds/unified
       const feedsReq = new NextRequest("http://localhost:3000/api/feeds/unified?limit=10");
@@ -490,5 +494,43 @@ describe("coingecko client, solana, and rwa", () => {
       if (prevProKey !== undefined) process.env.COINGECKO_PRO_API_KEY = prevProKey;
       if (prevX4o2Key !== undefined) process.env.X402_API_KEY = prevX4o2Key;
     }
+  });
+
+  it("caches CoinGecko upstream failures briefly without storing sample data as live", async () => {
+    let liveCalls = 0;
+    const liveLoader = async () => {
+      liveCalls += 1;
+      const err = new Error("HTTP 429");
+      (err as Error & { status?: number }).status = 429;
+      throw err;
+    };
+    const fallback = () => ({ sample: true as const });
+    const dummyClient = {} as unknown as Coingecko;
+
+    const first = await runWithFallback("cg:test:fail-cache", 5_000, liveLoader, fallback, {
+      client: dummyClient,
+    });
+    expect(first.dataFreshness).toBe("saved_sample");
+    expect(first.data).toEqual({ sample: true });
+    expect(first.cacheHit).toBe(false);
+    expect(liveCalls).toBe(1);
+
+    const second = await runWithFallback("cg:test:fail-cache", 5_000, liveLoader, fallback, {
+      client: dummyClient,
+    });
+    expect(second.dataFreshness).toBe("saved_sample");
+    expect(second.cacheHit).toBe(true);
+    expect(liveCalls).toBe(1);
+
+    const cached = getCoinGeckoCache().get<{ sample: boolean }>("cg:test:fail-cache");
+    expect(cached).toBeUndefined();
+
+    getCoinGeckoCache().invalidate("fail:cg:test:fail-cache");
+    const third = await runWithFallback("cg:test:fail-cache", 5_000, liveLoader, fallback, {
+      client: dummyClient,
+    });
+    expect(third.dataFreshness).toBe("saved_sample");
+    expect(liveCalls).toBe(2);
+    expect(COINGECKO_UPSTREAM_FAILURE_TTL_MS).toBe(15_000);
   });
 });

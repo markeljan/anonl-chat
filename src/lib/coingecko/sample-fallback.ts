@@ -33,6 +33,9 @@ export const COINGECKO_ATTRIBUTION: Attribution = {
 
 export const SAMPLE_SNAPSHOT_TIMESTAMP = "2026-12-04T20:00:00.000Z";
 
+/** Live CoinGecko xStocks CRCLX mint. Sample payloads may display it; they never invent an address. */
+export const SAMPLE_CRCLX_SOLANA_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
+
 export const SAMPLE_SOLANA_TRENDING_POOLS: TrendingPoolGetNetworkResponse = {
   data: [
     {
@@ -156,7 +159,7 @@ export const SAMPLE_SOLANA_TRENDING_POOLS: TrendingPoolGetNetworkResponse = {
         },
       },
       relationships: {
-        base_token: { data: { id: "solana_Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL", type: "token" } },
+        base_token: { data: { id: "solana_XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1", type: "token" } },
         quote_token: { data: { id: `solana_${USDC_SOLANA_MINT}`, type: "token" } },
         dex: { data: { id: "meteora", type: "dex" } },
       },
@@ -294,7 +297,7 @@ export const SAMPLE_SOLANA_NEW_POOLS: NewPoolGetNetworkResponse = {
       },
       relationships: {
         base_token: { data: { id: "solana_TapeMint333333333333333333333333333333333", type: "token" } },
-        quote_token: { data: { id: "solana_Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL", type: "token" } },
+        quote_token: { data: { id: "solana_XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1", type: "token" } },
         dex: { data: { id: "meteora", type: "dex" } },
       },
     },
@@ -327,7 +330,7 @@ export const SAMPLE_SOLANA_MEGAFILTER_POOLS: MegafilterGetResponse = {
 export function buildSampleSolanaTokenInfo(address: string): InfoGetResponse {
   const isSol = address === WRAPPED_SOL_MINT || address === NATIVE_SOL_WALLET_ADDRESS;
   const isUsdc = address === USDC_SOLANA_MINT;
-  const isCrcl = address.toLowerCase().includes("crcl") || address === "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL";
+  const isCrcl = address === SAMPLE_CRCLX_SOLANA_MINT || address.toLowerCase().includes("crcl");
 
   return {
     data: {
@@ -591,7 +594,7 @@ export function buildSampleWalletPnl(walletAddress: string): PnlGetResponse {
             total_sell_usd: "28200.00",
           },
           {
-            address: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
+            address: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
             name: "Circle xStock",
             symbol: "CRCLx",
             network: "solana",
@@ -776,7 +779,7 @@ const RWA_SAMPLE_PRESETS: Record<string, RwaSamplePreset> = {
         issuerId: "backed-finance",
         issuerName: "Backed Finance (xStocks)",
         platforms: {
-          solana: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
+          solana: SAMPLE_CRCLX_SOLANA_MINT,
           ethereum: "0xcrclx0000000000000000000000000000000001",
         },
         marketCapUsd: 42855000,
