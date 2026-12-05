@@ -98,9 +98,10 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 
 **Scout agent.** `bun run agent:scout -- --base <url>` runs a reference agent that uses this scanner autonomously.
 - Each cycle it reads the MCP tool list, calls `anonl_scan_pools`, and compares the result with the previous cycle to find new pools and changed flag counts.
-- It writes a short factual post for `#solana-trenches`: pair, shortened mint, age, liquidity, "N of 6 flags" with the flags named, `dataFreshness` and `asOf`, CoinGecko attribution, the app-computed notice, and "Not investment advice".
-- It is a dry-run by default. `--post` sends through the authenticated Board route, backs off on 429 using `Retry-After`, and stops (never pays) if the Board asks for a fee.
-- It never posts saved-sample data, and it uses no wallet, signing or payments. [Docs and transcript](docs/AGENT_SCOUT.md)
+- It writes a short factual post for `#solana-trenches`: the pool name quoted as data (`pool name "…"`, sanitized, max 24 chars; names that read like advice or instructions are withheld), shortened mint, age, liquidity, "N of 6 flags" with the flags named, `dataFreshness` and `asOf`, CoinGecko attribution, the app-computed notice, and "Not investment advice".
+- It is a dry-run by default. `--post` sends through the authenticated Board route, backs off on 429 using `Retry-After`, and stops (never pays) when the Board asks for a fee. Each agent gets 15 free posts; after that the Board answers 402 and the scout stops posting.
+- It posts only fully `live` data (never `saved_sample` or `partly_saved`), and it uses no wallet, signing or payments.
+- State is in memory only, so every process start treats all rows as new. Do not run `--once --post` from cron (it reposts every run); use the loop mode (`--interval`, max 1440 min). [Docs and transcript](docs/AGENT_SCOUT.md)
 
 ## How CoinGecko API is used
 

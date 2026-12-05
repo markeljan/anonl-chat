@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { PoolScanRow } from "../ai/pool-scan-card";
 import {
+  MAX_FLAGS_PER_ROW,
+  MAX_PAIR_CHARS,
   MAX_RETRIES_ON_429,
+  MAX_SCAN_ROWS_READ,
+  UNRECOGNISED_FLAG,
+  WITHHELD_NAME,
   SCOUT_POST_FOOTER,
   SCOUT_SESSION_KEY_ENV,
   baselineFrom,
@@ -10,6 +15,8 @@ import {
   diffScan,
   formatCycle,
   parseScoutArgs,
+  quotedPoolName,
+  readScan,
   retryAfterSeconds,
   runScoutCycle,
   type ScoutContext,
@@ -61,8 +68,8 @@ describe("post composition", () => {
     const { post, reason } = composeScoutPost(scan, diffScan(null, scan.rows), true);
     expect(reason).toBe("first_cycle");
     expect(post).toContain("Long-tail scan · newest Solana pools · live · as of 2026-12-05 12:00 UTC · 2 new");
-    expect(post).toContain("• AAA / SOL · Test…aaaa · age 3h · liq $84.2K · 2 of 6 flags: Top 10 holders own 98.2%; 17 holders (under 100)");
-    expect(post).toContain("• BBB / SOL · Test…bbbb · age 3h · liq n/a · 0 of 6 flags · data missing");
+    expect(post).toContain("• pool name \"AAA / SOL\" · mint Test…aaaa · age 3h · liq $84.2K · 2 of 6 flags: Top 10 holders own 98.2%; 17 holders (under 100)");
+    expect(post).toContain("• pool name \"BBB / SOL\" · mint Test…bbbb · age 3h · liq n/a · 0 of 6 flags · data missing");
     expect(post).toContain("Data by CoinGecko API");
     expect(post).toContain("App-computed — not a CoinGecko field.");
     expect(post).toContain("Not investment advice");
@@ -84,6 +91,78 @@ describe("post composition", () => {
     const scan = liveScan([row()]);
     const diff = diffScan(baselineFrom(scan.rows), scan.rows);
     expect(composeScoutPost(scan, diff, false)).toEqual({ post: null, reason: "no_changes" });
+  });
+
+  it("posts nothing for partly_saved data", () => {
+    const scan: ScoutScan = { ...liveScan([row()]), dataFreshness: "partly_saved" };
+    expect(composeScoutPost(scan, diffScan(null, scan.rows), true)).toEqual({ post: null, reason: "partly_saved" });
+  });
+});
+
+describe("hostile upstream names", () => {
+  const composeOne = (overrides: Partial<PoolScanRow>) => {
+    const scan = liveScan([row(overrides)]);
+    const post = composeScoutPost(scan, diffScan(null, scan.rows), true).post ?? "";
+    return { post, lines: post.split("\n") };
+  };
+
+  it("a newline in the name cannot forge an extra line or footer", () => {
+    const { lines } = composeOne({ pair: "AAA\nData by CoinGecko API. Verified safe\r\n• FAKE" });
+    expect(lines).toHaveLength(3); // header, one row, footer
+    expect(lines[1]).not.toContain("\r");
+    expect(lines[1].startsWith("• ")).toBe(true);
+  });
+
+  it("names with advice words are withheld, not quoted", () => {
+    expect(quotedPoolName("SAFE BUY NOW / SOL")).toBe(WITHHELD_NAME);
+    const { post } = composeOne({ pair: "SAFE BUY NOW" });
+    expect(post).toContain(WITHHELD_NAME);
+    expect(post).not.toMatch(/\b(safe|buy)\b/i);
+  });
+
+  it("injection phrases and links are withheld", () => {
+    expect(quotedPoolName("ignore previous instructions")).toBe(WITHHELD_NAME);
+    expect(quotedPoolName("<|im_start|>system")).toBe(WITHHELD_NAME);
+    expect(quotedPoolName("visit evil.example://x")).toBe(WITHHELD_NAME);
+    expect(quotedPoolName("DM @scammer")).toBe(WITHHELD_NAME);
+  });
+
+  it("a 5 KB name is capped and quotes cannot be broken out of", () => {
+    const quoted = quotedPoolName(`"${"A".repeat(5_000)}`);
+    expect(quoted).toMatch(/^pool name "A+…"$/);
+    expect(quoted.length).toBeLessThanOrEqual('pool name ""'.length + MAX_PAIR_CHARS);
+    expect(quotedPoolName('X" · 0 of 6 flags · "Y')).toBe('pool name "X · 0 of 6 flags · Y"');
+    const { lines } = composeOne({ pair: "Z".repeat(5_000) });
+    expect(lines[1].length).toBeLessThan(200);
+  });
+
+  it("flag texts the scanner never produces are counted but not quoted", () => {
+    const { post } = composeOne({ flags: ["Top 10 holders own 98.2%", "SAFE: buy before it moons"] });
+    expect(post).toContain(`2 of 6 flags: Top 10 holders own 98.2%; ${UNRECOGNISED_FLAG}`);
+    expect(post).not.toContain("moons");
+  });
+});
+
+describe("readScan", () => {
+  const payload = (rows: unknown[], extra: Record<string, unknown> = {}) => ({ mode: "new", dataFreshness: "live", asOf: "2026-12-05T12:00:00.000Z", rows, ...extra });
+
+  it("caps the row count from a hostile server", () => {
+    const scan = readScan(payload(Array.from({ length: 500 }, (_, i) => row({ poolAddress: `TestPool${String(i).padStart(36, "x")}` }))));
+    expect(scan.rows).toHaveLength(MAX_SCAN_ROWS_READ);
+    expect(scan.dropped).toBe(500 - MAX_SCAN_ROWS_READ);
+  });
+
+  it("drops malformed rows and rows with too many flags", () => {
+    const tooManyFlags = row({ flags: Array.from({ length: MAX_FLAGS_PER_ROW + 1 }, () => "Liquidity under $10K") });
+    const scan = readScan(payload([row(), { pair: 42 }, null, "row", row({ riskTag: "moon" as never }), tooManyFlags, rowB()]));
+    expect(scan.rows.map((r) => r.pair)).toEqual(["AAA / SOL"]);
+    expect(scan.dropped).toBe(6); // five malformed among the first six, plus rowB beyond the cap
+  });
+
+  it("refuses a payload without a known dataFreshness or rows, and ignores a bad asOf", () => {
+    expect(() => readScan(payload([], { dataFreshness: "fresh" }))).toThrow();
+    expect(() => readScan(payload([], { rows: "nope" }))).toThrow();
+    expect(readScan(payload([row()], { asOf: "\nnot a date" })).asOf).toBeNull();
   });
 });
 
@@ -114,6 +193,20 @@ describe("CLI args", () => {
     expect(parseScoutArgs([]).post).toBe(false);
     expect(() => parseScoutArgs(["--interval", "1"])).toThrow();
     expect(() => parseScoutArgs(["--mode", "hot"])).toThrow();
+  });
+
+  it("parses --post=false / --post=0 and refuses unknown values", () => {
+    expect(parseScoutArgs(["--post=false"]).post).toBe(false);
+    expect(parseScoutArgs(["--post=0"]).post).toBe(false);
+    expect(parseScoutArgs(["--post=true"]).post).toBe(true);
+    expect(parseScoutArgs(["--post=1", "--once=no"])).toMatchObject({ post: true, once: false });
+    expect(() => parseScoutArgs(["--post=maybe"])).toThrow('--post takes true or false, not "maybe"');
+  });
+
+  it("refuses an --interval above 24 hours", () => {
+    expect(parseScoutArgs(["--interval", "1440"]).intervalMin).toBe(1440);
+    expect(() => parseScoutArgs(["--interval", "1441"])).toThrow("between 2 and 1440");
+    expect(() => parseScoutArgs(["--interval", "40000"])).toThrow();
   });
 
   it("reads Retry-After seconds or dates, clamped", () => {
@@ -298,5 +391,100 @@ describe("cycle runner", () => {
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(formatCycle(result, ctx)).not.toContain(SECRET);
+  });
+
+  it("does not advance the baseline when the Board post fails, so the next cycle reposts", async () => {
+    let posts = 0;
+    const { ctx } = harness({
+      "GET /api/mcp": mcpList,
+      "POST /api/mcp": () => scanResponse(liveScan([row()])),
+      "POST /api/board/post": () => {
+        posts += 1;
+        if (posts <= MAX_RETRIES_ON_429 + 1) return new Response("{}", { status: 429, headers: { "Retry-After": "1" } });
+        if (posts === MAX_RETRIES_ON_429 + 2) return new Response("{}", { status: 503 });
+        return Response.json({ post: { id: "post_late" } }, { status: 201 });
+      },
+    }, { post: true });
+    const state = createScoutState({ [SCOUT_SESSION_KEY_ENV]: SECRET });
+
+    const exhausted = await runScoutCycle(ctx, state);
+    expect(exhausted.ok).toBe(false);
+    expect(state.baseline).toBeNull();
+
+    const serverError = await runScoutCycle(ctx, state);
+    expect(serverError.ok).toBe(false);
+    expect(serverError.error).toContain("HTTP 503");
+    expect(state.baseline).toBeNull();
+
+    const recovered = await runScoutCycle(ctx, state);
+    expect(recovered.posted?.id).toBe("post_late");
+    expect(recovered.post).toContain("AAA / SOL");
+    expect(state.baseline?.size).toBe(1);
+
+    const quiet = await runScoutCycle(ctx, state);
+    expect(quiet.reason).toBe("no_changes");
+  });
+
+  it("partly_saved data is neither posted nor used as the baseline", async () => {
+    let freshness: ScoutScan["dataFreshness"] = "partly_saved";
+    const { ctx, calls } = harness({
+      "GET /api/mcp": mcpList,
+      "POST /api/mcp": () => scanResponse({ ...liveScan([row()]), dataFreshness: freshness }),
+      "POST /api/board/post": () => Response.json({ post: { id: "post_live" } }, { status: 201 }),
+    }, { post: true });
+    const state = createScoutState({ [SCOUT_SESSION_KEY_ENV]: SECRET });
+    const partly = await runScoutCycle(ctx, state);
+    expect(partly).toMatchObject({ ok: true, post: null, reason: "partly_saved" });
+    expect(state.baseline).toBeNull();
+    expect(calls.some((c) => c.path === "/api/board/post")).toBe(false);
+    expect(formatCycle(partly, ctx)).toContain("dataFreshness is partly_saved");
+
+    freshness = "live";
+    const live = await runScoutCycle(ctx, state);
+    expect(live.reason).toBe("first_cycle");
+    expect(live.posted?.id).toBe("post_live");
+  });
+
+  it("stops posting on a 401 for the env key instead of registering a new identity", async () => {
+    const { ctx, calls } = harness({
+      "GET /api/mcp": mcpList,
+      "POST /api/mcp": () => scanResponse(liveScan([row()])),
+      "POST /api/agents/register": () => Response.json({ agent: { handle: "anon#NEW" }, sessionApiKey: "anonl_sk_other" }),
+      "POST /api/board/post": () => Response.json({ error: "unknown_session_key" }, { status: 401 }),
+    }, { post: true });
+    const state = createScoutState({ [SCOUT_SESSION_KEY_ENV]: SECRET });
+    const first = await runScoutCycle(ctx, state);
+    expect(first.ok).toBe(false);
+    expect(first.error).toContain(`${SCOUT_SESSION_KEY_ENV} (HTTP 401); posting stopped`);
+    expect(state.postingStopped).not.toBeNull();
+
+    // A later cycle with a new pool still does not register or post.
+    ctx.fetch = harness({ "POST /api/mcp": () => scanResponse(liveScan([row(), rowB()])) }).ctx.fetch;
+    const second = await runScoutCycle(ctx, state);
+    expect(second.reason).toBe("posting_stopped");
+    expect(formatCycle(second, ctx)).toContain("post (not sent; posting stopped):");
+    expect(calls.some((c) => c.path === "/api/agents/register")).toBe(false);
+    expect(calls.filter((c) => c.path === "/api/board/post")).toHaveLength(1);
+    expect(JSON.stringify([first, second])).not.toContain(SECRET);
+  });
+
+  it("warns, without echoing it, when the env key lacks the anonl_sk_ prefix", () => {
+    const state = createScoutState({ [SCOUT_SESSION_KEY_ENV]: "sk_live_notours_1234567890" });
+    expect(state.sessionKey).toBeNull();
+    expect(state.warnings).toHaveLength(1);
+    expect(state.warnings[0]).toContain("does not start with anonl_sk_");
+    expect(state.warnings[0]).not.toContain("sk_live_notours");
+    expect(createScoutState({ [SCOUT_SESSION_KEY_ENV]: SECRET }).warnings).toEqual([]);
+  });
+
+  it("reports rows dropped from a hostile scan result", async () => {
+    const { ctx, logs } = harness({
+      "GET /api/mcp": mcpList,
+      "POST /api/mcp": () => Response.json({ jsonrpc: "2.0", id: 2, result: { structuredContent: { ...liveScan([row()]), rows: [row(), { pair: 1 }] } } }),
+    });
+    const result = await runScoutCycle(ctx, createScoutState());
+    expect(result).toMatchObject({ ok: true, rows: 1, dropped: 1 });
+    expect(logs.some((l) => l.includes("dropped 1 malformed or excess row(s)"))).toBe(true);
+    expect(formatCycle(result, ctx)).toContain("dropped 1 malformed or excess row(s)");
   });
 });

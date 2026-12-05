@@ -10,7 +10,13 @@ import {
   type ScoutContext,
 } from "@/lib/agents/scout-agent";
 
-const options = parseScoutArgs(process.argv.slice(2));
+let options: ReturnType<typeof parseScoutArgs>;
+try {
+  options = parseScoutArgs(process.argv.slice(2));
+} catch (err) {
+  process.stderr.write(`agent:scout: ${err instanceof Error ? err.message : String(err)}\nRun with --help for usage.\n`);
+  process.exit(2);
+}
 if (options.help) {
   process.stdout.write(SCOUT_HELP);
   process.exit(0);
@@ -30,6 +36,8 @@ const state = createScoutState(process.env);
 
 out(`AnOnL.fun long-tail scout · ${options.post ? "POST mode" : "dry-run"} · mode ${options.mode} · base ${options.base}`);
 out("fetch only: no wallet, no signing, no payments");
+out("state is in memory only: a restart treats every row as new");
+for (const warning of state.warnings) out(`warning: ${warning}`);
 
 for (let cycle = 1; ; cycle += 1) {
   out(`\ncycle ${cycle} · ${new Date().toISOString()}`);

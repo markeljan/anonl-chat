@@ -57,12 +57,19 @@ function failureKey(key: string): string {
   return `${key}:failed`;
 }
 
+/** A cached success wins over a failure marker; the marker only stops re-firing a cold request. */
 function recentlyFailed(key: string, bypassCache?: boolean): boolean {
-  return !bypassCache && getCoinGeckoCache().get<string>(failureKey(key)) !== undefined;
+  if (bypassCache) return false;
+  const cache = getCoinGeckoCache();
+  return cache.get(key) === undefined && cache.get<string>(failureKey(key)) !== undefined;
 }
 
 function rememberFailure(key: string, message: string): void {
   getCoinGeckoCache().set(failureKey(key), message, UPSTREAM_FAILURE_TTL_MS);
+}
+
+function clearFailure(key: string): void {
+  getCoinGeckoCache().invalidate(failureKey(key));
 }
 
 /** Pools where both sides are SOL/USDC/USDT carry no long-tail token to scan. */
@@ -199,6 +206,7 @@ async function loadTokenSafetyFacts(
       () => client.onchain.networks.tokens.info.get(mint, { network: "solana" }),
       { bypassCache },
     );
+    clearFailure(key);
     return extractSafetyFacts(value);
   } catch (err) {
     rememberFailure(key, redactErrorMessage(err));
@@ -273,6 +281,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
       () => client.onchain.pools.megafilter.get(params),
       { bypassCache: opts.bypassCache },
     );
+    clearFailure(listKey);
     pools = normalizeSolanaPools(value);
     amounts = rawPoolAmounts(value);
   } catch (err) {

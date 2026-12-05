@@ -299,7 +299,50 @@ describe("scanner follow-ups", () => {
     expect(second.dataFreshness).toBe("saved_sample");
     expect(second.error).toContain("429");
     expect(megafilterCalls).toHaveLength(1);
-    expect(UPSTREAM_FAILURE_TTL_MS).toBe(15_000);
+  });
+
+  it("retries after the failure marker expires, then serves the recovered data", async () => {
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      let fail = true;
+      let calls = 0;
+      const client = {
+        onchain: {
+          pools: {
+            megafilter: {
+              get: async () => {
+                calls += 1;
+                if (fail) throw Object.assign(new Error("429 Too Many Requests"), { status: 429 });
+                return MEGAFILTER_FIXTURE;
+              },
+            },
+          },
+          networks: { tokens: { info: { get: async (mint: string) => tokenInfo(mint, "no", "no", "18.2") } } },
+        },
+      } as unknown as Coingecko;
+
+      expect((await scanSolanaLongTailPools({ client, limit: 1 })).dataFreshness).toBe("saved_sample");
+      fail = false;
+      now += UPSTREAM_FAILURE_TTL_MS - 1;
+      expect((await scanSolanaLongTailPools({ client, limit: 1 })).dataFreshness).toBe("saved_sample");
+      expect(calls).toBe(1); // still inside the failure window: not re-fired
+
+      now += 2;
+      const recovered = await scanSolanaLongTailPools({ client, limit: 1 });
+      expect(recovered.dataFreshness).toBe("live");
+      expect(calls).toBe(2);
+
+      // The success cleared the marker; a cached success also wins over any marker set later.
+      expect(getCoinGeckoCache().stats().keys.filter((k) => k.endsWith(":failed"))).toEqual([]);
+      getCoinGeckoCache().set("cg:sol:scan:pool_created_at_desc:good_gt_score:5000:failed", "stale", UPSTREAM_FAILURE_TTL_MS);
+      const again = await scanSolanaLongTailPools({ client, limit: 1 });
+      expect(again.dataFreshness).toBe("live");
+      expect(calls).toBe(2);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   it("caches token info failures too, so a repeat scan makes only the megafilter call (cached)", async () => {
