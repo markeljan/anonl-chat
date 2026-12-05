@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-server";
 
-const QA_SCRIPTS = ["deep-links.mjs", "chat.mjs", "dialogs.mjs", "board-panels.mjs", "axe.mjs"] as const;
+const QA_SCRIPTS = ["deep-links.mjs", "first-screen.mjs", "chat.mjs", "dialogs.mjs", "board-panels.mjs", "axe.mjs"] as const;
 
 function runScript(file: string, env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve, reject) => {

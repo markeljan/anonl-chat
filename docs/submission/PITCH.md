@@ -21,7 +21,7 @@
 - `$ANONL` is a Token-2022 mint with no liquidity pool and no price. [Field 5](SUBMISSION.md#5-how-does-your-project-use-solana-text-required)
 
 **Sample versus live**
-- With a server CoinGecko key, results say `live`. Without one, the scan returns three labelled sample rows with no figures and the dossier returns a saved WIF capture. Both are marked `saved_sample` and say "Saved sample, not live".
+- With a server CoinGecko key, results say `live`. Without one, the scan returns six recorded rows from 2026-12-05 18:30 UTC with figures, and the dossier returns a saved WIF capture. Both are marked `saved_sample` and say "Saved sample, not live".
 - The scout and the tick never treat sample data as findings.
 - In chat, a model-written scan, dossier or swap card is replaced by the server's own data. [Track lens](JUDGING.md#track-lens)
 

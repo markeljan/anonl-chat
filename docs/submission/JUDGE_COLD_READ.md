@@ -29,7 +29,7 @@ A pass through the repository as a judge with ten minutes and no keys would make
   - Private feed and stream: 402. Anonymous post and review: 401. x402: v2 with 0 offers.
   - Chat markers: all `True`.
 - **Agents.** The scout printed `8 tools`, `3 rows · saved_sample` and `nothing to post`, and exited 0. The demo agent made five 200s.
-- **Smoke.** `19 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, the same as JUDGING.md.
+- **Smoke.** `19 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, the same as JUDGING.md at that commit.
 - **Production.** Five MCP tools, Circle `11 issuers, 4 Solana, live`, 402 on the unpaid Board, and 404 on `/api/chart`. This matches the docs' "production runs an older build".
 - **Film.** 162.0 s, which is 2:42 as stated.
 - **Claims against code.**
@@ -95,3 +95,13 @@ Ranked against the listing's criteria (usefulness, CoinGecko data at work, execu
 3. **Let the scout tick run on production for days before the deadline.** `/scout` and `anonl_scout_log` would then show a real history of new pools and flag changes, not "2 live scans compared". This is the strongest evidence for "acts reliably on its own", the track's own question.
 4. **Shorten the README to one screen of pitch, quickstart and evidence links.** Lead with the scan still and the three MCP curls. Today the evidence is correct but buried in sections of up to 1,000 words.
 5. **Give keyless judges something real to look at.** Replace the three empty scan rows with a dated, clearly labelled recorded live scan (as the dossier already does with its WIF capture), and add keyless scan/dossier/scout checks to `bun run smoke`. A judge without a key would then see actual flag counts and a CI-verified long-tail path.
+
+## Later on `main`
+
+The tables above are what printed at `e4b93d9` and `8ed5825`. These items closed on later `main` and are not rewritten in those tables:
+
+- Findings 11 and 14, and recommendation 5: the keyless scan is six recorded live-scan rows from 2026-12-05 18:30 UTC with figures (`saved_sample`), and `bun run smoke` calls the three long-tail MCP tools. Smoke now reports `22 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, then the MCP SDK client reports `25 ok, 0 FAIL`.
+- Finding 13 and recommendation 4: README.md is 82 lines, with the scan still and the MCP curls on the first screen.
+- Finding 7: SOCIAL.md test counts were recounted again (707 run, 699 pass, 8 skip).
+
+Still open from this read: finding 10 (production is an older build), finding 12 (video URL and team handles), finding 15 (GitHub repo name `anonl-chat`).
