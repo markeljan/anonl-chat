@@ -20,7 +20,7 @@ afterEach(() => {
 const mainnet = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length) + "111111111111";
 const differentCluster = mainnet.slice(0, 31) + "1" + mainnet.slice(32);
 const payer = getBase58Decoder().decode(Buffer.alloc(32, 3));
-const proof = { dropId: "one-drop", contentHash: "0".repeat(64) };
+const proof = { dropId: "one-drop", hmacSha256: "0".repeat(64) };
 
 function mockEndpoints(primary: string, fallback: string, reply: (host: string, method: string) => unknown) {
   process.env.SOLANA_RPC_URL = "https://" + primary;

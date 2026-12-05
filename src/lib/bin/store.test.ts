@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { createHmac } from "node:crypto";
 
 mock.module("server-only", () => ({}));
 
@@ -306,7 +307,13 @@ describe("durable Raw Bin (mocked Neon client)", () => {
     coldStart(db.factory);
     const loaded = await getRawBinDurable(item.id);
     expect(loaded.storageBackend).toBe("neon_postgres");
-    expect(unlockRawBin(item.id, { viewerAnonId: "viewer", rail: "x402" }).payload).toBe('{"x":1}');
+    const opened = unlockRawBin(item.id, { viewerAnonId: "viewer", rail: "x402" });
+    expect(opened.payload).toBe('{"x":1}');
+    expect(opened.verification?.scheme).toBe("hmac-sha256-v2");
+    const keyBase64 = opened.verification!.keyBase64;
+    const digest = createHmac("sha256", Buffer.from(keyBase64, "base64")).update(opened.payload, "utf8").digest("hex");
+    expect(loaded.item?.cid).toBe(`vault-v2-${digest}`);
+    expect(JSON.stringify(db.calls)).not.toContain(keyBase64);
     expect(() => unlockRawBin(item.id, { viewerAnonId: "other", rail: "" as never })).toThrow("payment required");
   });
 

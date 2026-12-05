@@ -12,7 +12,8 @@ import {
 import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
-import RawBinAnchor from "./RawBinAnchor";
+import RawBinAnchor, { type CommitmentScheme } from "./RawBinAnchor";
+import UnlockedBinContent, { type UnlockedBin } from "./UnlockedBinContent";
 import type { CardCallbacks } from "@/components/cards/CardRenderer";
 import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
 import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
@@ -37,6 +38,7 @@ interface PublicBinItem {
   authorHandle: string;
   anchorSignature?: string;
   anchorEligible: boolean;
+  commitmentScheme?: CommitmentScheme;
   createdAt: string;
 }
 
@@ -60,7 +62,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
   const [payload, setPayload] = useState("");
   const [contentType, setContentType] = useState<BinContentType>("text");
   const [busy, setBusy] = useState(false);
-  const [unlocked, setUnlocked] = useState<Record<string, string>>({});
+  const [unlocked, setUnlocked] = useState<Record<string, UnlockedBin>>({});
   const [reviews, setReviews] = useState<Record<string, { rating?: number; comment?: string }>>({});
   function editReview(id: string, changes: { rating?: number; comment?: string }) {
     setReviews((previous) => ({ ...previous, [id]: { ...previous[id], ...changes } }));
@@ -126,9 +128,9 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         return;
       }
       if (!response.ok) throw new Error();
-      const { payload } = await response.json();
+      const { payload, verification, item: openedItem } = await response.json();
       if (typeof payload !== "string") throw new Error();
-      setUnlocked(previous => ({ ...previous, [item.id]: payload }));
+      setUnlocked(previous => ({ ...previous, [item.id]: { payload, verification, item: openedItem } }));
     } catch {
       setError("Unable to open this drop. Try again shortly.");
     }
@@ -246,7 +248,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                 ) : (
                   <ShieldAlert className="mr-0.5 inline h-3 w-3" />
                 )}
-                {item.promptInjectionRisk}
+                {item.commitmentScheme === "hmac-sha256-v2" && "Public metadata risk: "}{item.promptInjectionRisk}
               </span>
             </div>
             <div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500">
@@ -258,12 +260,12 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
             </div>
             <p className="mt-1 text-zinc-400">{item.previewSummary}</p>
 
-            <RawBinAnchor id={item.id} known={{ signature: item.anchorSignature, eligible: item.anchorEligible }} />
+            <RawBinAnchor id={item.id} known={{
+              signature: item.anchorSignature, eligible: item.anchorEligible, commitmentScheme: item.commitmentScheme,
+            }} />
 
             {unlocked[item.id] ? (
-              <pre className="mt-2 max-h-24 overflow-auto rounded bg-zinc-950 p-2 font-mono text-[10px] text-emerald-300">
-                {unlocked[item.id]}
-              </pre>
+              <UnlockedBinContent {...unlocked[item.id]} />
             ) : (
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 <Lock className="h-3 w-3 text-zinc-500" />

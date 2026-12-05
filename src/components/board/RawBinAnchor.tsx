@@ -3,9 +3,12 @@
 import { useEffect, useState } from "react";
 import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 
+export type CommitmentScheme = "hmac-sha256-v2" | "arweave";
+
 interface AnchorState {
   signature?: string;
   eligible: boolean;
+  commitmentScheme?: CommitmentScheme;
 }
 
 interface AnchorPlan {
@@ -64,6 +67,7 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
         setLoaded({
           eligible: data.eligible === true,
           signature: data.status === "anchored" ? data.signature : undefined,
+          commitmentScheme: data.commitmentScheme,
         });
       }
     }).catch(() => {
@@ -145,6 +149,12 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
             Content commitment anchored on Solana · View transaction ↗
           </a>
           <p className="text-zinc-400">The receipt identifies the memo publisher. The drop may have a different author.</p>
+          {stored?.commitmentScheme === "hmac-sha256-v2" && (
+            <p className="text-zinc-300">To verify, base64-decode the key from unlock, compute HMAC-SHA-256 over the UTF-8 payload, and compare the lowercase hex to <code>hmacSha256</code> in the Explorer memo.</p>
+          )}
+          {stored?.commitmentScheme === "arweave" && (
+            <p className="text-zinc-300">To verify, compare the drop’s Arweave transaction ID with <code>cid</code> in the Explorer memo.</p>
+          )}
         </>
       ) : (
         <>
