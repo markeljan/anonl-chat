@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
-import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko";
+import type { RwaIssuerToken } from "@/contracts/coingecko";
 import {
+  blinkDisplayedSymbol,
+  isCatalogSwapMint,
   isExecutableSolanaMint,
   isTrackedRwaTicker,
   parseSolanaTokenDecimals,
@@ -80,8 +82,9 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
   });
 
   test("live snapshots yield an issuer-labelled leg; saved samples and empty Solana sets do not", () => {
-    const live: Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness"> = {
-      dataFreshness: "live",
+    const live = {
+      dataFreshness: "live" as const,
+      tokenListFreshness: "live" as const,
       solTokens: [
         token({
           id: "xstocks-circle",
@@ -112,6 +115,7 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
       rwaSwapLegFromSnapshot(
         {
           dataFreshness: "saved_sample",
+          tokenListFreshness: "saved_sample",
           solTokens: [
             token({
               id: "sample",
@@ -125,11 +129,12 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
         "CRCL",
       ),
     ).toBeNull();
-    expect(rwaSwapLegFromSnapshot({ dataFreshness: "live", solTokens: [] }, "XAU")).toBeNull();
+    expect(rwaSwapLegFromSnapshot({ dataFreshness: "live", tokenListFreshness: "live", solTokens: [] }, "XAU")).toBeNull();
     expect(
       rwaSwapLegFromSnapshot(
         {
           dataFreshness: "live",
+          tokenListFreshness: "live",
           solTokens: [
             token({
               id: "demo",
@@ -143,6 +148,53 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
         "CRCL",
       ),
     ).toBeNull();
+  });
+
+  test("a mint is executable only when the token list itself is live CoinGecko", () => {
+    const solTokens = [
+      token({
+        id: "xstocks-circle",
+        issuer: "xStocks",
+        symbol: "CRCLX",
+        solanaMint: LIVE_CRCLX_MINT,
+        marketCapUsd: 91_082_031,
+        priceUsd: 142.85,
+      }),
+    ];
+    expect(
+      rwaSwapLegFromSnapshot({ dataFreshness: "live", solTokens }, "CRCL"),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        { dataFreshness: "partly_saved", tokenListFreshness: "saved_sample", solTokens },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        { dataFreshness: "partly_saved", tokenListFreshness: "partly_saved", solTokens },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        { dataFreshness: "partly_saved", tokenListFreshness: "live", solTokens },
+        "CRCL",
+      )?.mint,
+    ).toBe(LIVE_CRCLX_MINT);
+  });
+
+  test("Blink labels use the token ticker and catalog mints stay server-known", () => {
+    expect(
+      blinkDisplayedSymbol("Swap SOL -> CRCLX (xStocks CRCLX) via Jupiter Blink", "output", "CRCL"),
+    ).toBe("CRCLX");
+    expect(
+      blinkDisplayedSymbol("Swap CRCLX (xStocks CRCLX) -> USDC via Jupiter Blink", "input", "CRCL"),
+    ).toBe("CRCLX");
+    expect(blinkDisplayedSymbol("Swap SOL -> USDC via Jupiter Blink", "input", "SOL")).toBe("SOL");
+    expect(isCatalogSwapMint(WRAPPED_SOL_MINT)).toBe(true);
+    expect(isCatalogSwapMint(USDC_SOLANA_MINT)).toBe(true);
+    expect(isCatalogSwapMint(LIVE_CRCLX_MINT)).toBe(false);
   });
 
   test("supportsSwapPair accepts a resolved RWA mint and still rejects mismatches", () => {

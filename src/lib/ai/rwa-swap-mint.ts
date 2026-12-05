@@ -2,6 +2,7 @@ import "server-only";
 
 import { cgFetchJson } from "@/lib/coingecko/client";
 import { getRwaAnalyticsSnapshot } from "@/lib/coingecko/rwa";
+import { getMintInfo } from "@/lib/solana/jupiter";
 import {
   SWAP_ASSETS,
   isExecutableSolanaMint,
@@ -75,9 +76,14 @@ export async function resolveSwapLeg(
     const pick = rwaSwapLegFromSnapshot(snapshot, upper);
     if (!pick) return null;
     if (givenMint && givenMint !== pick.mint) return null;
-    const decimals = await resolveSolanaMintDecimals(pick.mint);
-    if (decimals == null) return null;
-    return { ...pick, decimals };
+    const [cgDecimals, chainDecimals] = await Promise.all([
+      resolveSolanaMintDecimals(pick.mint),
+      getMintInfo(pick.mint)
+        .then((info) => parseSolanaTokenDecimals(info.decimals))
+        .catch(() => null),
+    ]);
+    if (cgDecimals == null || chainDecimals == null || chainDecimals !== cgDecimals) return null;
+    return { ...pick, decimals: chainDecimals };
   } catch {
     return null;
   }

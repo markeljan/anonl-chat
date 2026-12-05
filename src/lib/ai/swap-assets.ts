@@ -59,16 +59,22 @@ export function pickTopSolanaIssuerToken(
 
 export type RwaSwapMintPick = Omit<ResolvedSwapLeg, "decimals">;
 
+export type RwaMintSourceSnapshot = Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness"> & {
+  /** Freshness of `/rwas/{id}?tokens=true` itself. Missing means fail closed. */
+  tokenListFreshness?: "live" | "partly_saved" | "saved_sample";
+};
+
 /**
  * Executable RWA swap mint from a CoinGecko RWA snapshot.
- * Saved samples never yield a mint: a missing upstream must keep the honest no-route card.
- * Decimals are filled in later from live CoinGecko on-chain token data; never assumed.
+ * Only a live token list yields a mint. Overall snapshot freshness can be
+ * partly_saved when a chart falls back; that must not make a sample mint executable.
+ * Decimals are filled in later from live CoinGecko + on-chain mint data; never assumed.
  */
 export function rwaSwapLegFromSnapshot(
-  snapshot: Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness">,
+  snapshot: RwaMintSourceSnapshot,
   requestedTicker: string,
 ): RwaSwapMintPick | null {
-  if (snapshot.dataFreshness === "saved_sample") return null;
+  if (snapshot.tokenListFreshness !== "live") return null;
   const top = pickTopSolanaIssuerToken(snapshot.solTokens);
   if (!top?.solanaMint) return null;
   return {
@@ -80,10 +86,26 @@ export function rwaSwapLegFromSnapshot(
   };
 }
 
+export function isCatalogSwapMint(mint: string): boolean {
+  return Object.values(SWAP_ASSETS).some((asset) => asset.mint === mint);
+}
+
 export function mintMatchesSwapSymbol(symbol: string, mint: string): boolean {
   if (!symbol || !mint) return false;
   if (SWAP_ASSETS[symbol]?.mint === mint) return true;
   return isTrackedRwaTicker(symbol) && isExecutableSolanaMint(mint);
+}
+
+/** Token ticker shown on the Blink (CRCLX), not the tracked issuer ticker (CRCL). */
+export function blinkDisplayedSymbol(
+  title: string,
+  side: "input" | "output",
+  fallback: string,
+): string {
+  const input = /^Swap ([A-Za-z0-9]+)/.exec(title)?.[1];
+  const output = /-> ([A-Za-z0-9]+)/.exec(title)?.[1];
+  const value = side === "input" ? input : output;
+  return value || fallback;
 }
 
 export function supportsSwapPair(

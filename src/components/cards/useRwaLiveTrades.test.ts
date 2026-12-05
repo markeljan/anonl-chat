@@ -226,6 +226,74 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     expect(html).toContain("rwa-live-tape");
     expect(html).toContain("No Solana-minted issuer token");
     expect(html).toContain("Data by CoinGecko API");
+    expect(html).not.toContain("Live Solana tape");
+    expect(html).not.toContain("Live Solana trade tape");
     expect(fetchCount).toBe(0);
+  });
+
+  test("a failed poll keeps trades but drops the live label", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.lastPollLive).toBe(true);
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    const updatedAt = states.at(-1)?.lastUpdatedAt;
+    expect(updatedAt).toBeTruthy();
+
+    fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    expect(states.at(-1)?.lastUpdatedAt).toBe(updatedAt);
+    expect(states.at(-1)?.dataFreshness).not.toBe("live");
+    unsub();
+  });
+
+  test("the card says live only after a live poll, labels partly_saved, and shows last-updated when paused", async () => {
+    const circleProps = {
+      assetId: "circle-internet-group",
+      name: "Circle",
+      symbol: "CRCL",
+      priceUsd: 142.85,
+      change24hPct: 1.2,
+      totalMarketCapUsd: 1,
+      issuerCount: 1,
+      solanaIssuerCount: 1,
+      topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+      nyseRegularPct: 0,
+      nyseOffHoursPct: 0,
+      attribution: "Data by CoinGecko API",
+    };
+
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    const liveHtml = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
+    expect(liveHtml).toContain("Live Solana tape");
+    expect(liveHtml).toContain("data-live=\"true\"");
+
+    fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    const pausedHtml = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
+    expect(pausedHtml).toContain("last updated");
+    expect(pausedHtml).toContain("paused");
+    expect(pausedHtml).not.toContain("Live Solana tape");
+    expect(pausedHtml).toContain("data-live=\"false\"");
+    unsub();
+    resetRwaLiveTradePoller();
+
+    fetchImpl = async () =>
+      jsonResponse({
+        ...livePayload,
+        dataFreshness: "partly_saved",
+      });
+    const unsubPartly = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    const partlyHtml = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
+    expect(partlyHtml).toContain("Partly saved");
+    expect(partlyHtml).not.toContain("Live Solana tape");
+    expect(partlyHtml).toContain("rwa-live-tape-partly-saved");
+    unsubPartly();
   });
 });

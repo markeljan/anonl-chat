@@ -227,6 +227,32 @@ function formatTradeTime(timestamp: string): string {
   return date.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+function tapeHeading(tape: RwaLiveTradeState): string {
+  if (tape.lastPollLive) return "Live Solana tape · top issuer mint";
+  if (
+    tape.trades.length > 0 &&
+    tape.lastUpdatedAt &&
+    tape.dataFreshness !== "partly_saved" &&
+    tape.dataFreshness !== "saved_sample"
+  ) {
+    return `Solana tape · last updated ${formatTradeTime(tape.lastUpdatedAt)}, paused`;
+  }
+  return "Solana tape · top issuer mint";
+}
+
+function tapeAriaLabel(tape: RwaLiveTradeState): string {
+  if (tape.lastPollLive) return "Live Solana trade tape";
+  if (
+    tape.trades.length > 0 &&
+    tape.lastUpdatedAt &&
+    tape.dataFreshness !== "partly_saved" &&
+    tape.dataFreshness !== "saved_sample"
+  ) {
+    return `Solana trade tape, last updated ${formatTradeTime(tape.lastUpdatedAt)}, paused`;
+  }
+  return "Solana trade tape";
+}
+
 function RwaLiveTradeTape({
   assetId,
   hasSolanaMint,
@@ -237,19 +263,21 @@ function RwaLiveTradeTape({
   const tape: RwaLiveTradeState = useRwaLiveTrades(assetId, hasSolanaMint);
   const paused = tape.status === "paused";
   const sample = tape.dataFreshness === "saved_sample";
+  const partlySaved = tape.dataFreshness === "partly_saved";
 
   return (
     <section
       data-testid="rwa-live-tape"
       data-status={tape.status}
       data-freshness={tape.dataFreshness ?? ""}
-      aria-label="Live Solana trade tape"
+      data-live={tape.lastPollLive ? "true" : "false"}
+      aria-label={tapeAriaLabel(tape)}
       className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5"
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
           <Radio className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
-          <span>Live Solana tape · top issuer mint</span>
+          <span data-testid="rwa-live-tape-heading">{tapeHeading(tape)}</span>
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {paused && tape.pauseReason ? (
@@ -259,6 +287,14 @@ function RwaLiveTradeTape({
             >
               <Pause className="h-3 w-3" aria-hidden="true" />
               {pauseLabel(tape.pauseReason)}
+            </span>
+          ) : null}
+          {partlySaved ? (
+            <span
+              data-testid="rwa-live-tape-partly-saved"
+              className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200"
+            >
+              Partly saved
             </span>
           ) : null}
           {sample ? (

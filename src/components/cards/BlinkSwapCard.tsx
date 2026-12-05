@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
-import { isTrackedRwaTicker, supportsSwapPair } from "@/lib/ai/swap-assets";
+import { blinkDisplayedSymbol, isTrackedRwaTicker, supportsSwapPair } from "@/lib/ai/swap-assets";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
@@ -47,6 +47,8 @@ export function BlinkSwapCard({
   );
 
   const estimate = readBlinkOutput(props, amount);
+  const paySymbol = blinkDisplayedSymbol(props.title, "input", props.inputSymbol);
+  const outSymbol = blinkDisplayedSymbol(props.title, "output", props.outputSymbol);
 
   const handleExecute = async () => {
     if (!onExecuteSwap || !shareable || !validAmount) return;
@@ -128,7 +130,7 @@ export function BlinkSwapCard({
         <div className="rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <label htmlFor={amountInputId} className="font-medium text-slate-300">
-              Pay ({props.inputSymbol})
+              Pay ({paySymbol})
             </label>
             <div className="flex items-center gap-1">
               {AMOUNT_PRESETS.map((preset) => (
@@ -162,7 +164,7 @@ export function BlinkSwapCard({
 
         <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Out ({props.outputSymbol})</span>
+            <span>Estimated Out ({outSymbol})</span>
             {estimate.showImpact && <span className="tabular-nums text-slate-300">
               Jupiter price impact {jupiterImpact.format(props.priceImpactPct)}
             </span>}

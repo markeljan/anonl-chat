@@ -25,6 +25,9 @@ export type RwaLiveTradeState = {
   trades: RwaLiveTrade[];
   solanaMint: string | null;
   dataFreshness: "live" | "partly_saved" | "saved_sample" | null;
+  /** True only while the latest poll succeeded with CoinGecko `dataFreshness: live`. */
+  lastPollLive: boolean;
+  lastUpdatedAt: string | null;
   note: string | null;
 };
 
@@ -34,6 +37,8 @@ const EMPTY_STATE: RwaLiveTradeState = {
   trades: [],
   solanaMint: null,
   dataFreshness: null,
+  lastPollLive: false,
+  lastUpdatedAt: null,
   note: "No Solana-minted issuer token for this asset. Live tape skipped.",
 };
 
@@ -43,6 +48,8 @@ const PENDING_STATE: RwaLiveTradeState = {
   trades: [],
   solanaMint: null,
   dataFreshness: null,
+  lastPollLive: false,
+  lastUpdatedAt: null,
   note: null,
 };
 
@@ -135,15 +142,16 @@ async function poll(slot: Slot): Promise<void> {
     };
     const mint = typeof json.solanaMint === "string" && json.solanaMint.length > 0 ? json.solanaMint : null;
     const freshness = json.dataFreshness ?? "saved_sample";
+    if (!res.ok) {
+      emit(slot, {
+        ...slot.state,
+        lastPollLive: false,
+        dataFreshness: slot.state.dataFreshness === "live" ? null : (slot.state.dataFreshness ?? "saved_sample"),
+        note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
+      });
+      return;
+    }
     if (!mint) {
-      if (!res.ok) {
-        emit(slot, {
-          ...slot.state,
-          dataFreshness: slot.state.dataFreshness ?? "saved_sample",
-          note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
-        });
-        return;
-      }
       slot.stoppedEmpty = true;
       stopInterval(slot);
       emit(slot, {
@@ -152,6 +160,8 @@ async function poll(slot: Slot): Promise<void> {
         trades: [],
         solanaMint: null,
         dataFreshness: freshness,
+        lastPollLive: freshness === "live",
+        lastUpdatedAt: slot.state.lastUpdatedAt,
         note: json.note || EMPTY_STATE.note,
       });
       syncAll();
@@ -163,12 +173,15 @@ async function poll(slot: Slot): Promise<void> {
       trades: parseTrades(json.trades),
       solanaMint: mint,
       dataFreshness: freshness,
+      lastPollLive: freshness === "live",
+      lastUpdatedAt: new Date().toISOString(),
       note: null,
     });
   } catch {
     emit(slot, {
       ...slot.state,
-      dataFreshness: slot.state.dataFreshness ?? "saved_sample",
+      lastPollLive: false,
+      dataFreshness: slot.state.dataFreshness === "live" ? null : (slot.state.dataFreshness ?? "saved_sample"),
       note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
     });
   } finally {
@@ -260,6 +273,8 @@ export function subscribeRwaLiveTrades(
         trades: [],
         solanaMint: null,
         dataFreshness: null,
+        lastPollLive: false,
+        lastUpdatedAt: null,
         note: null,
       },
     };
