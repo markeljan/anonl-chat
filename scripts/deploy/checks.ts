@@ -5,28 +5,34 @@ export interface DeployChecks {
   base: URL;
   readOnly: boolean;
   expectPostgres: boolean;
+  expectSamples: boolean;
   request: (path: string, init?: RequestInit) => Promise<Response>;
   image: (url: URL) => Promise<Response>;
   check: (name: string, run: () => Promise<string | void>) => Promise<void>;
+  skip: (name: string, reason: string) => void;
 }
 
 export function parseOptions(args: string[]) {
   let base = new URL("http://localhost:3000");
   let readOnly = false;
+  let expectSamples = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === "--") continue;
     if (flag === "--read-only") readOnly = true;
+    else if (flag === "--expect-samples" || flag === "--no-live") expectSamples = true;
     else if (flag === "--base") {
       const url = URL.parse(args[++i] ?? "");
       if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
           url.pathname !== "/" || url.search || url.hash) throw new CheckFailure("Expected an HTTP(S) origin for --base");
       base = url;
-    } else throw new CheckFailure("Unknown option. Use --base ORIGIN and/or --read-only");
+    } else {
+      throw new CheckFailure("Unknown option. Use --base ORIGIN, --read-only, and/or --expect-samples");
+    }
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
   if (!local && base.protocol !== "https:") throw new CheckFailure("Use HTTPS for a remote deploy check");
-  return { base, readOnly, expectPostgres: !local };
+  return { base, readOnly, expectPostgres: !local, expectSamples };
 }
 
 // A bare documented prefix such as "anonl_sk_..." is not a credential.
@@ -94,6 +100,7 @@ export type FetchDeploy = (url: URL, init: RequestInit) => Promise<Response>;
 export function makeChecks(options: ReturnType<typeof parseOptions>, output: (line: string) => void, fetcher: FetchDeploy = fetch) {
   let passed = 0;
   let failed = 0;
+  let skipped = 0;
   let scanned = 0;
   let flagged = 0;
   let incomplete = 0;
@@ -146,6 +153,11 @@ export function makeChecks(options: ReturnType<typeof parseOptions>, output: (li
         failed++;
       }
     },
+    skip(name, reason) {
+      const detail = safeDiagnostic(reason) ? reason : "omitted";
+      output(`skip ${name} — ${detail}`);
+      skipped++;
+    },
   };
 
   return {
@@ -155,7 +167,12 @@ export function makeChecks(options: ReturnType<typeof parseOptions>, output: (li
         if (flagged || incomplete || !scanned) throw new CheckFailure(`${flagged} flagged, ${incomplete} incomplete, ${scanned} inspected`);
         return `${scanned} responses inspected`;
       });
-      output(`Summary: ${passed} ok, ${failed} FAIL (${options.readOnly ? "read-only" : "writes enabled"})`);
+      const mode = options.readOnly ? "read-only" : "writes enabled";
+      if (options.expectSamples) {
+        output(`Summary: ${passed} ok, ${failed} FAIL, ${skipped} skipped (${mode}, expect-samples)`);
+      } else {
+        output(`Summary: ${passed} ok, ${failed} FAIL (${mode})`);
+      }
       return failed ? 1 : 0;
     },
   };

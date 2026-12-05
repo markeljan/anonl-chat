@@ -29,6 +29,14 @@ export function openGraphImage(html: string, base: URL): URL {
   return url;
 }
 
+/** Keyless builds bake a canonical host. Fetch the same path on the checked origin. */
+export function resolveShareImageUrl(url: URL, base: URL, expectSamples: boolean): URL {
+  if (expectSamples && url.origin !== base.origin) {
+    return new URL(url.pathname + url.search, base);
+  }
+  return url;
+}
+
 export function checkActionHeaders(headers: Headers) {
   for (const [name, expected] of Object.entries(ACTIONS_CORS_HEADERS)) {
     if (!name.toLowerCase().startsWith("access-control-")) continue;
@@ -72,7 +80,8 @@ export async function checkPublic(c: DeployChecks) {
   });
 
   await c.check("Open Graph share image", async () => {
-    const url = openGraphImage(home, c.base);
+    const advertised = openGraphImage(home, c.base);
+    const url = resolveShareImageUrl(advertised, c.base, c.expectSamples);
     const response = await c.image(url);
     expectStatus(response);
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
@@ -81,6 +90,9 @@ export async function checkPublic(c: DeployChecks) {
     if (!bytes.length) throw new CheckFailure("share image is empty");
     if (type === "image/png" && ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) {
       throw new CheckFailure("invalid PNG image signature");
+    }
+    if (url.origin === c.base.origin && advertised.origin !== c.base.origin) {
+      return `served by checked origin (advertised ${advertised.host})`;
     }
     return url.origin === c.base.origin ? "served by checked origin" : "served by canonical image origin";
   });

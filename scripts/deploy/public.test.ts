@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkActionHeaders, openGraphImage } from "./public";
+import { checkActionHeaders, openGraphImage, resolveShareImageUrl } from "./public";
 
 describe("deploy metadata", () => {
   test("uses the advertised OG image, including a relative URL and its query", () => {
@@ -8,6 +8,17 @@ describe("deploy metadata", () => {
       <META content='/card.png?v=2&amp;lang=en' property='og:image'>`;
     expect(openGraphImage(html, new URL("http://localhost:3000")).href)
       .toBe("http://localhost:3000/card.png?v=2&lang=en");
+  });
+
+  test("expect-samples fetches the canonical og:image path from the local origin", () => {
+    const advertised = new URL("https://anonl.fun/opengraph-image?v=1");
+    const local = new URL("http://127.0.0.1:3005");
+    expect(resolveShareImageUrl(advertised, local, false).href).toBe(advertised.href);
+    expect(resolveShareImageUrl(advertised, local, true).href).toBe("http://127.0.0.1:3005/opengraph-image?v=1");
+    expect(resolveShareImageUrl(new URL("http://localhost:3000/opengraph-image?v=1"), local, true).href)
+      .toBe("http://127.0.0.1:3005/opengraph-image?v=1");
+    expect(resolveShareImageUrl(new URL("http://127.0.0.1:3005/opengraph-image"), local, true).href)
+      .toBe("http://127.0.0.1:3005/opengraph-image");
   });
 
   test("fails when only an unrelated social image is present", () => {

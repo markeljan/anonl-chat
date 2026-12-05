@@ -5,11 +5,36 @@ import { paymentChallenge, runDeployCheck } from "../check-deploy";
 test("CLI accepts Bun's separator, defaults to localhost and validates the remote origin", () => {
   expect(parseOptions([]).base.href).toBe("http://localhost:3000/");
   expect(parseOptions(["--", "--base", "https://anonl.fun", "--read-only"])).toMatchObject({
-    readOnly: true, expectPostgres: true,
+    readOnly: true, expectPostgres: true, expectSamples: false,
   });
+  expect(parseOptions(["--read-only", "--expect-samples"])).toMatchObject({
+    readOnly: true, expectSamples: true, expectPostgres: false,
+  });
+  expect(parseOptions(["--no-live"]).expectSamples).toBe(true);
   for (const base of ["", "file:///tmp", "https://localhost/?q=1", "https://u:p@example.org", "http://example.org"]) {
     expect(() => parseOptions(["--base", base])).toThrow();
   }
+});
+
+test("expect-samples records skipped checks without failing the run", async () => {
+  const lines: string[] = [];
+  const { c, finish } = makeChecks(parseOptions(["--expect-samples"]), line => lines.push(line), async () =>
+    new Response("{}", { headers: { "content-type": "application/json" } }));
+  await c.request("/fixture");
+  c.skip("Live CoinGecko-only probe", "requires COINGECKO_API_KEY; keyless build serves saved samples");
+  expect(await finish()).toBe(0);
+  expect(lines.some(line => line.startsWith("skip Live CoinGecko-only probe"))).toBe(true);
+  expect(lines.at(-1)).toContain("1 skipped");
+  expect(lines.at(-1)).toContain("expect-samples");
+});
+
+test("default summary omits skipped when expect-samples is off", async () => {
+  const lines: string[] = [];
+  const { c, finish } = makeChecks(parseOptions(["--read-only"]), line => lines.push(line), async () =>
+    new Response("{}", { headers: { "content-type": "application/json" } }));
+  await c.request("/fixture");
+  expect(await finish()).toBe(0);
+  expect(lines.at(-1)).toBe("Summary: 1 ok, 0 FAIL (read-only)");
 });
 
 test("scan permits the one newly issued registration field and detects extra copies anywhere else", () => {
