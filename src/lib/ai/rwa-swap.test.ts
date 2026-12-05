@@ -1,16 +1,43 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { WRAPPED_SOL_MINT } from "@/contracts/solana";
-import type { RwaAnalyticsSnapshot } from "@/contracts/coingecko";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko";
 
 mock.module("server-only", () => ({}));
 
 /** Live CoinGecko RWA snapshot, 2026-12-05, GET https://anonl.fun/api/rwa/circle-internet-group */
 const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
+/** Live on-chain 2026-12-05: Ondo CRCLON, 9 decimals */
+const LIVE_CRCLON_MINT = "6xHEyem9hmkGtVq6XGCiQUGpPsHBaoYuYdFNZa5ondo";
+/** Live on-chain 2026-12-05: Backpack CRCL, 6 decimals */
+const LIVE_BACKPACK_CRCL_MINT = "CRCL4kkDNmBCRjfrKJGqSnx7UsboEnjFpTTEvs5KmNmi";
 
 const holder: { snapshot: RwaAnalyticsSnapshot | null } = { snapshot: null };
+const tokenDecimals: {
+  freshness: "live" | "saved_sample";
+  byMint: Record<string, number>;
+} = { freshness: "live", byMint: {} };
 
 mock.module("@/lib/coingecko/rwa", () => ({
   getRwaAnalyticsSnapshot: async () => holder.snapshot,
+}));
+
+mock.module("@/lib/coingecko/client", () => ({
+  cgFetchJson: async (path: string) => {
+    if (tokenDecimals.freshness !== "live") {
+      return { data: null, dataFreshness: "saved_sample", status: 200, cacheHit: false, rateLimited: false };
+    }
+    const mint = path.split("/").pop() ?? "";
+    if (!(mint in tokenDecimals.byMint)) {
+      return { data: null, dataFreshness: "live", status: 200, cacheHit: false, rateLimited: false };
+    }
+    return {
+      data: { data: { attributes: { decimals: tokenDecimals.byMint[mint] } } },
+      dataFreshness: "live",
+      status: 200,
+      cacheHit: false,
+      rateLimited: false,
+    };
+  },
 }));
 
 const { fetchBlinkSwapProps } = await import("./data-sources");
@@ -19,10 +46,22 @@ const realFetch = globalThis.fetch;
 
 afterEach(() => {
   holder.snapshot = null;
+  tokenDecimals.freshness = "live";
+  tokenDecimals.byMint = {};
   globalThis.fetch = realFetch;
 });
 
-function liveCircleSnapshot(): RwaAnalyticsSnapshot {
+function solToken(partial: Partial<RwaIssuerToken> & Pick<RwaIssuerToken, "id" | "symbol" | "issuer" | "solanaMint">): RwaIssuerToken {
+  return {
+    chains: ["solana"],
+    marketCapUsd: 1,
+    priceUsd: 142.85,
+    dupSymbol: false,
+    ...partial,
+  };
+}
+
+function liveCircleSnapshot(solTokens?: RwaIssuerToken[]): RwaAnalyticsSnapshot {
   return {
     assetId: "circle-internet-group",
     name: "Circle",
@@ -33,17 +72,14 @@ function liveCircleSnapshot(): RwaAnalyticsSnapshot {
     change24hPct: 1.2,
     issuerCount: 4,
     tokens: [],
-    solTokens: [
-      {
+    solTokens: solTokens ?? [
+      solToken({
         id: "xstocks-circle",
         symbol: "CRCLX",
         issuer: "xStocks",
-        chains: ["solana"],
         solanaMint: LIVE_CRCLX_MINT,
         marketCapUsd: 91_082_031,
-        priceUsd: 142.85,
-        dupSymbol: false,
-      },
+      }),
     ],
     chartSeries: [],
     solPools: [],
@@ -58,19 +94,31 @@ function liveCircleSnapshot(): RwaAnalyticsSnapshot {
   };
 }
 
+function mockJupiter(outAmount = "1234567890") {
+  const calls: string[] = [];
+  globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("jup.ag")) {
+      calls.push(url);
+      return new Response(JSON.stringify({ outAmount, priceImpactPct: 0.12 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("{}", { status: 404 });
+  }) as unknown as typeof fetch;
+  return calls;
+}
+
+function jupiterAmount(url: string): string | null {
+  return new URL(url).searchParams.get("amount");
+}
+
 describe("fetchBlinkSwapProps RWA mint resolution", () => {
   test("a live CoinGecko Solana issuer mint produces a shareable CRCL Blink that names the issuer", async () => {
     holder.snapshot = liveCircleSnapshot();
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("jup.ag")) {
-        return new Response(JSON.stringify({ outAmount: "12345678", priceImpactPct: 0.12 }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response("{}", { status: 404 });
-    }) as unknown as typeof fetch;
+    tokenDecimals.byMint[LIVE_CRCLX_MINT] = 8;
+    mockJupiter("12345678");
 
     const card = await fetchBlinkSwapProps({
       inputSymbol: "SOL",
@@ -91,18 +139,16 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
       ...liveCircleSnapshot(),
       dataFreshness: "saved_sample",
       solTokens: [
-        {
+        solToken({
           id: "sample",
           symbol: "CRCLX",
           issuer: "Backed Finance (xStocks)",
-          chains: ["solana"],
           solanaMint: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
           marketCapUsd: 42_855_000,
-          priceUsd: 142.85,
-          dupSymbol: false,
-        },
+        }),
       ],
     };
+    tokenDecimals.byMint["Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL"] = 8;
     const jup = mock(async () => new Response("{}", { status: 500 }));
     globalThis.fetch = jup as unknown as typeof fetch;
 
@@ -115,9 +161,100 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
   });
 
   test("a live asset with no Solana token stays a no-route preview", async () => {
-    holder.snapshot = { ...liveCircleSnapshot(), solTokens: [], dataFreshness: "live" };
+    holder.snapshot = liveCircleSnapshot([]);
     const card = await fetchBlinkSwapProps({ inputSymbol: "USDC", outputSymbol: "CRCL" });
     expect(card.outputMint).toBe("");
     expect(card.blinkUrl).toBe("");
+  });
+
+  test("a 9-decimal top token scales the output preview and the CRCL input base units", async () => {
+    holder.snapshot = liveCircleSnapshot([
+      solToken({
+        id: "ondo-circle",
+        symbol: "CRCLON",
+        issuer: "Ondo Finance",
+        solanaMint: LIVE_CRCLON_MINT,
+        marketCapUsd: 59_126_294,
+      }),
+    ]);
+    tokenDecimals.byMint[LIVE_CRCLON_MINT] = 9;
+
+    const outCalls = mockJupiter("1234567890");
+    const asOutput = await fetchBlinkSwapProps({
+      inputSymbol: "SOL",
+      outputSymbol: "CRCL",
+      suggestedAmount: 0.5,
+    });
+    expect(asOutput.outputMint).toBe(LIVE_CRCLON_MINT);
+    expect(asOutput.estimatedOutUi).toBe("1.2345 CRCLON");
+    expect(asOutput.blinkUrl).toContain("/blink/");
+
+    const inCalls = mockJupiter("1000000000");
+    const asInput = await fetchBlinkSwapProps({
+      inputSymbol: "CRCL",
+      outputSymbol: "SOL",
+      suggestedAmount: 0.5,
+    });
+    expect(asInput.inputMint).toBe(LIVE_CRCLON_MINT);
+    expect(asInput.outputMint).toBe(WRAPPED_SOL_MINT);
+    expect(jupiterAmount(inCalls[0] ?? "")).toBe("500000000");
+    expect(asInput.estimatedOutUi).toContain("SOL");
+    expect(outCalls.length).toBe(1);
+  });
+
+  test("a 6-decimal top token scales the output preview and the CRCL input base units", async () => {
+    holder.snapshot = liveCircleSnapshot([
+      solToken({
+        id: "backpack-circle",
+        symbol: "CRCL",
+        issuer: "Backpack",
+        solanaMint: LIVE_BACKPACK_CRCL_MINT,
+        marketCapUsd: 12_000,
+      }),
+    ]);
+    tokenDecimals.byMint[LIVE_BACKPACK_CRCL_MINT] = 6;
+
+    mockJupiter("1234567890");
+    const asOutput = await fetchBlinkSwapProps({
+      inputSymbol: "USDC",
+      outputSymbol: "CRCL",
+      suggestedAmount: 0.5,
+    });
+    expect(asOutput.outputMint).toBe(LIVE_BACKPACK_CRCL_MINT);
+    expect(asOutput.inputMint).toBe(USDC_SOLANA_MINT);
+    expect(asOutput.estimatedOutUi).toBe("1234.5678 CRCL");
+
+    const inCalls = mockJupiter("1000000");
+    const asInput = await fetchBlinkSwapProps({
+      inputSymbol: "CRCL",
+      outputSymbol: "USDC",
+      suggestedAmount: 0.5,
+    });
+    expect(asInput.inputMint).toBe(LIVE_BACKPACK_CRCL_MINT);
+    expect(jupiterAmount(inCalls[0] ?? "")).toBe("500000");
+    expect(asInput.estimatedOutUi).toContain("USDC");
+  });
+
+  test("unresolved live decimals keep the honest no-route card", async () => {
+    holder.snapshot = liveCircleSnapshot();
+    const jup = mock(async () => new Response("{}", { status: 500 }));
+    globalThis.fetch = jup as unknown as typeof fetch;
+
+    const asOutput = await fetchBlinkSwapProps({ inputSymbol: "SOL", outputSymbol: "CRCL" });
+    expect(asOutput.outputMint).toBe("");
+    expect(asOutput.blinkUrl).toBe("");
+    expect(asOutput.estimatedOutUi).toBe("Unavailable");
+    expect(asOutput.title).toContain("no Solana route from CoinGecko");
+
+    const asInput = await fetchBlinkSwapProps({ inputSymbol: "CRCL", outputSymbol: "SOL" });
+    expect(asInput.inputMint).toBe("");
+    expect(asInput.blinkUrl).toBe("");
+    expect(jup).not.toHaveBeenCalled();
+
+    tokenDecimals.freshness = "saved_sample";
+    tokenDecimals.byMint[LIVE_CRCLX_MINT] = 8;
+    const sampleDecimals = await fetchBlinkSwapProps({ inputSymbol: "SOL", outputSymbol: "CRCL" });
+    expect(sampleDecimals.outputMint).toBe("");
+    expect(jup).not.toHaveBeenCalled();
   });
 });

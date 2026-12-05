@@ -4,6 +4,7 @@ import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko
 import {
   isExecutableSolanaMint,
   isTrackedRwaTicker,
+  parseSolanaTokenDecimals,
   pickTopSolanaIssuerToken,
   rwaSwapLegFromSnapshot,
   supportsSwapPair,
@@ -96,9 +97,17 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
       mint: LIVE_CRCLX_MINT,
       tokenSymbol: "CRCLX",
       issuerLabel: "xStocks CRCLX",
-      decimals: 8,
       fallbackUsd: 142.85,
     });
+    expect(rwaSwapLegFromSnapshot(live, "CRCL")).not.toHaveProperty("decimals");
+    expect(parseSolanaTokenDecimals(8)).toBe(8);
+    expect(parseSolanaTokenDecimals(9)).toBe(9);
+    expect(parseSolanaTokenDecimals(6)).toBe(6);
+    expect(parseSolanaTokenDecimals(8.5)).toBeNull();
+    expect(parseSolanaTokenDecimals("8")).toBeNull();
+    expect(parseSolanaTokenDecimals(-1)).toBeNull();
+    expect(parseSolanaTokenDecimals(19)).toBeNull();
+    expect(parseSolanaTokenDecimals(undefined)).toBeNull();
     expect(
       rwaSwapLegFromSnapshot(
         {

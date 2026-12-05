@@ -9,14 +9,15 @@ export const SWAP_ASSETS: Record<string, { mint: string; decimals: number; fallb
   WIF: { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6, fallbackUsd: 2.86 },
 };
 
-/**
- * RWA issuer tokens do not publish decimals on the CoinGecko RWA snapshot.
- * Tokenized-stock SPL mints (xStocks and peers) use 8; the Jupiter quote is
- * still in base units, so this only affects the preview amount string.
- */
-export const RWA_SPL_DECIMALS = 8;
-
 const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/** SPL decimals are 0–18. Reject anything else rather than guessing. */
+export function parseSolanaTokenDecimals(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 18) {
+    return null;
+  }
+  return value;
+}
 
 export type ResolvedSwapLeg = {
   symbol: string;
@@ -56,21 +57,23 @@ export function pickTopSolanaIssuerToken(
   return sorted[0] ?? null;
 }
 
+export type RwaSwapMintPick = Omit<ResolvedSwapLeg, "decimals">;
+
 /**
- * Executable RWA swap leg from a CoinGecko RWA snapshot.
+ * Executable RWA swap mint from a CoinGecko RWA snapshot.
  * Saved samples never yield a mint: a missing upstream must keep the honest no-route card.
+ * Decimals are filled in later from live CoinGecko on-chain token data; never assumed.
  */
 export function rwaSwapLegFromSnapshot(
   snapshot: Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness">,
   requestedTicker: string,
-): ResolvedSwapLeg | null {
+): RwaSwapMintPick | null {
   if (snapshot.dataFreshness === "saved_sample") return null;
   const top = pickTopSolanaIssuerToken(snapshot.solTokens);
   if (!top?.solanaMint) return null;
   return {
     symbol: requestedTicker.toUpperCase(),
     mint: top.solanaMint,
-    decimals: RWA_SPL_DECIMALS,
     fallbackUsd: top.priceUsd && top.priceUsd > 0 ? top.priceUsd : 0,
     issuerLabel: `${top.issuer} ${top.symbol}`,
     tokenSymbol: top.symbol,
