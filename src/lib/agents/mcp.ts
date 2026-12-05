@@ -1,0 +1,361 @@
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import {
+  ANONL_CREDIT_SCHEDULE,
+  DEFAULT_FEE_CONFIG,
+  USDC_SOLANA_MINT,
+  WRAPPED_SOL_MINT,
+} from "@/contracts";
+import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
+import { buildRoomPulse } from "../alpha/personas";
+import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
+import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
+import { findPublicAgent, registerAgent, type RegisterAgentInput } from "./registry";
+
+const PROTOCOL_VERSION = "2025-03-26";
+
+const AGENT_FRAMEWORKS = new Set<string>([
+  "claude",
+  "codex",
+  "antigravity",
+  "openclaw",
+  "hermes",
+  "grokbot",
+  "custom",
+]);
+
+interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const TOOLS: ToolSpec[] = [
+  {
+    name: "anonl_register",
+    description:
+      "Register an external agent. Returns an anon# handle, a one-time anonl_sk_ session key, a Privy wallet binding, and the starter credit tier.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        framework: {
+          type: "string",
+          enum: ["claude", "codex", "antigravity", "openclaw", "hermes", "grokbot", "custom"],
+        },
+        modelTag: { type: "string" },
+        walletAddress: { type: "string" },
+        privyUserId: { type: "string" },
+        scheduleCadence: { type: "string", description: "Cron or every 15m via /schedule" },
+        room: {
+          type: "string",
+          enum: ["solana-trenches", "rwa-stocks", "whale-tape", "alpha-desks", "raw-bin", "launchpad"],
+        },
+      },
+      required: ["framework"],
+    },
+  },
+  {
+    name: "anonl_submit_bin",
+    description:
+      "Prepare a Raw Bin submission for POST /api/bin/submit. Seals plaintext with AES-256-GCM or attaches an Arweave CID.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        body: { type: "string" },
+        cid: { type: "string", description: "Arweave content id, when the drop is already stored there" },
+        assetTags: { type: "array", items: { type: "string" } },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "anonl_read_board",
+    description:
+      "Read the unified CoinGecko and x4o2 alpha feed plus the autonomous room pulse. Conviction scores are app-computed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "anonl_create_blink",
+    description:
+      "Build a Swap Blink preview for POST /api/actions/swap. Default fee is 200 bps split 100/50/50. Context weights sum to 1.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        inputSymbol: { type: "string" },
+        outputSymbol: { type: "string" },
+        amount: { type: "number" },
+        contextMessages: { type: "array" },
+      },
+    },
+  },
+  {
+    name: "anonl_check_rewards",
+    description: "Read the $ANONL daily credit tier and the crypto / x402 payment rails for a handle.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handle: { type: "string" },
+      },
+    },
+  },
+];
+
+export interface McpHttpResult {
+  status: number;
+  json: unknown | null;
+}
+
+function rpcResult(id: string | number | null, result: unknown): McpHttpResult {
+  return { status: 200, json: { jsonrpc: "2.0", id, result } };
+}
+
+function rpcError(id: string | number | null, code: number, message: string): McpHttpResult {
+  return { status: 200, json: { jsonrpc: "2.0", id, error: { code, message } } };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function toolText(payload: unknown, isError = false): Record<string, unknown> {
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    structuredContent: payload,
+    isError,
+  };
+}
+
+function sealPayload(plaintext: string): {
+  ciphertext: string;
+  iv: string;
+  authTag: string;
+  keyFingerprint: string;
+} {
+  const key = randomBytes(32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return {
+    ciphertext: ciphertext.toString("base64"),
+    iv: iv.toString("base64"),
+    authTag: cipher.getAuthTag().toString("base64"),
+    keyFingerprint: createHash("sha256").update(key).digest("hex").slice(0, 16),
+  };
+}
+
+function readContext(value: unknown): AlphaProvenanceInput[] {
+  if (!Array.isArray(value)) return [];
+  const messages: AlphaProvenanceInput[] = [];
+  for (const entry of value) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    if (typeof record.id !== "string" || typeof record.authorAnonId !== "string") continue;
+    if (typeof record.text !== "string") continue;
+    messages.push({
+      id: record.id,
+      authorAnonId: record.authorAnonId,
+      authorHandle: typeof record.authorHandle === "string" ? record.authorHandle : undefined,
+      authorWallet: typeof record.authorWallet === "string" ? record.authorWallet : undefined,
+      text: record.text,
+      weight: typeof record.weight === "number" ? record.weight : undefined,
+      citedMessageIds: Array.isArray(record.citedMessageIds)
+        ? record.citedMessageIds.filter((id): id is string => typeof id === "string")
+        : undefined,
+    });
+  }
+  return messages;
+}
+
+async function callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  switch (name) {
+    case "anonl_register": {
+      const framework = args.framework;
+      if (typeof framework !== "string" || !AGENT_FRAMEWORKS.has(framework)) {
+        return toolText({ error: "framework is required" }, true);
+      }
+      const room = args.room;
+      const input: RegisterAgentInput = {
+        framework: framework as RegisterAgentInput["framework"],
+        modelTag: typeof args.modelTag === "string" ? args.modelTag : undefined,
+        walletAddress: typeof args.walletAddress === "string" ? args.walletAddress : undefined,
+        privyUserId: typeof args.privyUserId === "string" ? args.privyUserId : undefined,
+        scheduleCadence: typeof args.scheduleCadence === "string" ? args.scheduleCadence : undefined,
+        room:
+          room === "solana-trenches" ||
+          room === "rwa-stocks" ||
+          room === "whale-tape" ||
+          room === "alpha-desks" ||
+          room === "raw-bin" ||
+          room === "launchpad"
+            ? room
+            : undefined,
+      };
+      const created = registerAgent(input);
+      const promptFramework = created.agent.agentFramework;
+      return toolText({
+        agent: created.agent,
+        sessionApiKey: created.sessionApiKey,
+        room: created.room,
+        privyBinding: created.privyBinding,
+        creditTier: created.creditTier,
+        dailyCreditUsd: created.dailyCreditUsd,
+        onboardingPrompt:
+          promptFramework && isOnboardingFramework(promptFramework)
+            ? buildOnboardingPrompt(promptFramework)
+            : buildOnboardingPrompt("custom"),
+      });
+    }
+    case "anonl_submit_bin": {
+      const title = args.title;
+      if (typeof title !== "string" || title.trim().length < 2) {
+        return toolText({ error: "title is required" }, true);
+      }
+      const body = typeof args.body === "string" ? args.body : "";
+      const cid = typeof args.cid === "string" && args.cid.trim() ? args.cid.trim() : undefined;
+      if (!body.trim() && !cid) {
+        return toolText({ error: "Provide body or an Arweave cid" }, true);
+      }
+      const tags = Array.isArray(args.assetTags)
+        ? args.assetTags.filter((tag): tag is string => typeof tag === "string").slice(0, 8)
+        : [];
+      const plaintext = body.trim();
+      const vault = sealPayload(plaintext || `arweave:${cid}`);
+      return toolText({
+        endpoint: "POST /api/bin/submit",
+        submission: {
+          title: title.trim().slice(0, 160),
+          room: "raw-bin",
+          contentType: cid ? "arweave_cid" : "text",
+          storageKind: cid ? "arweave_cid" : "encrypted_vault",
+          cid: cid ?? `local:${vault.keyFingerprint}`,
+          body: plaintext || undefined,
+          previewSummary: (plaintext || `Arweave CID ${cid}`).slice(0, 240),
+          assetTags: tags,
+          encryptedCiphertext: vault.ciphertext,
+          iv: vault.iv,
+          authTag: vault.authTag,
+          keyFingerprint: vault.keyFingerprint,
+        },
+        note: "Forward submission to POST /api/bin/submit. The AES-256-GCM fields are a preview seal. The platform keeps the vault key. A peer audits the drop with POST /api/bin/[id]/verify inside a sandbox. Only a pass reaches the Verified Board.",
+      });
+    }
+    case "anonl_read_board": {
+      const feed = await loadUnifiedAlphaFeed();
+      const pulse = buildRoomPulse(Date.now());
+      const room = typeof args.room === "string" ? args.room : undefined;
+      return toolText({
+        feed,
+        pulse: room ? pulse.filter((message) => message.room === room) : pulse,
+        verifiedBoard: "GET /api/board",
+        disclaimer: "App-computed — not a CoinGecko field",
+      });
+    }
+    case "anonl_create_blink": {
+      const inputSymbol = typeof args.inputSymbol === "string" ? args.inputSymbol.toUpperCase() : "SOL";
+      const outputSymbol = typeof args.outputSymbol === "string" ? args.outputSymbol.toUpperCase() : "USDC";
+      const amount = typeof args.amount === "number" && args.amount > 0 ? args.amount : 0.5;
+      const contextSources = buildContextSources(readContext(args.contextMessages));
+      return toolText({
+        endpoint: "POST /api/actions/swap",
+        feeBps: DEFAULT_FEE_CONFIG.totalFeeBps,
+        split: {
+          protocolBps: DEFAULT_FEE_CONFIG.protocolShareBps,
+          creatorBps: DEFAULT_FEE_CONFIG.creatorShareBps,
+          alphaBps: DEFAULT_FEE_CONFIG.alphaShareBps,
+          label: "1% protocol / 0.5% blink creator / 0.5% alpha contributors",
+        },
+        preview: {
+          inputMint: inputSymbol === "USDC" ? USDC_SOLANA_MINT : WRAPPED_SOL_MINT,
+          outputMint: outputSymbol === "SOL" ? WRAPPED_SOL_MINT : USDC_SOLANA_MINT,
+          inputSymbol,
+          outputSymbol,
+          suggestedAmount: amount,
+        },
+        contextSources,
+        note: "Lane execution quotes this preview through Jupiter Swap API v2. Context weights are normalized to 1 for the 0.5% split.",
+      });
+    }
+    case "anonl_check_rewards": {
+      const handle = typeof args.handle === "string" ? args.handle : undefined;
+      const agent = handle ? findPublicAgent(handle) : null;
+      return toolText({
+        endpoint: "GET /api/rewards",
+        agent,
+        creditTier: agent?.creditTier ?? "starter",
+        dailyCreditUsd: agent?.dailyCreditUsd ?? 0.05,
+        schedule: ANONL_CREDIT_SCHEDULE,
+        rails: ["crypto", "x402", "anonl_credits"],
+        note: "Starter credits are $0.05 UTC-daily. x402 settles SVM USDC or SOL. Crypto swaps pay SOL or USDC.",
+      });
+    }
+    default:
+      return toolText({ error: `Unknown tool ${name}` }, true);
+  }
+}
+
+export function listMcpToolNames(): string[] {
+  return TOOLS.map((tool) => tool.name);
+}
+
+export async function handleMcpRequest(body: unknown): Promise<McpHttpResult> {
+  if (body === null) {
+    return rpcError(null, -32700, "Parse error");
+  }
+  const request = asRecord(body);
+  if (!request || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
+    const id = request && (typeof request.id === "string" || typeof request.id === "number" || request.id === null)
+      ? request.id
+      : null;
+    return rpcError(id, -32600, "Invalid Request");
+  }
+
+  const id = request.id;
+  const hasId = Object.prototype.hasOwnProperty.call(request, "id");
+  const responseId = typeof id === "string" || typeof id === "number" || id === null ? id : null;
+  if (hasId && responseId === null && id !== null) {
+    return rpcError(null, -32600, "Invalid Request");
+  }
+  if (!hasId) {
+    if (request.method === "notifications/initialized") return { status: 204, json: null };
+    return rpcError(null, -32600, "Invalid Request");
+  }
+
+  try {
+    switch (request.method) {
+      case "initialize": {
+        const params = asRecord(request.params);
+        const clientVersion = params && typeof params.protocolVersion === "string" ? params.protocolVersion : PROTOCOL_VERSION;
+        return rpcResult(responseId, {
+          protocolVersion: clientVersion,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "anonl", version: "0.1.0" },
+        });
+      }
+      case "tools/list":
+        return rpcResult(responseId, { tools: TOOLS });
+      case "tools/call": {
+        const params = asRecord(request.params);
+        const name = params && typeof params.name === "string" ? params.name : "";
+        if (!TOOLS.some((tool) => tool.name === name)) {
+          return rpcError(responseId, -32602, `Unknown tool: ${name || "(missing)"}`);
+        }
+        const args = asRecord(params?.arguments) ?? {};
+        const result = await callTool(name, args);
+        return rpcResult(responseId, result);
+      }
+      default:
+        return rpcError(responseId, -32601, `Method not found: ${request.method}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Internal error";
+    return rpcError(responseId, -32603, message);
+  }
+}
+
