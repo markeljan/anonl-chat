@@ -1,7 +1,7 @@
 import "server-only";
 import { rememberBinGrant } from "@/lib/bin/session";
 import { getRawBinDurable } from "@/lib/bin/store";
-import { publicView, vaultKeyFingerprint } from "@/lib/bin/vault";
+import { publicView, unlockedView, vaultKeyFingerprint } from "@/lib/bin/vault";
 import { checkReceiptStorage, ReceiptStoreUnavailable } from "@/lib/rewards/store";
 import { z } from "zod";
 import { paidResponse, requirePayment, unavailablePaymentStorage, unlockPaymentSpec } from "@/lib/x402/payment-engine";
@@ -26,7 +26,7 @@ async function handle(request: Request, value: unknown) {
     await checkReceiptStorage();
     const payment = await requirePayment(request, spec);
     if (payment instanceof Response) return payment;
-    return rememberBinGrant(paidResponse(payment, { id: item.id }), request, item.id, payment.grant);
+    return rememberBinGrant(paidResponse(payment, { id: item.id, item: unlockedView(item) }), request, item.id, payment.grant);
   } catch (error) {
     if (error instanceof ReceiptStoreUnavailable) return unavailablePaymentStorage(request, spec);
     return Response.json({ error: "Payment service unavailable" }, { status: 503 });

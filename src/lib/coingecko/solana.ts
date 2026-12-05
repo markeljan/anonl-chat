@@ -16,6 +16,7 @@ import type { PnlGetResponse } from "@coingecko/coingecko-typescript/resources/o
 
 import type { Attribution } from "@/contracts/coingecko";
 import { NATIVE_SOL_WALLET_ADDRESS } from "@/contracts/solana";
+import { isAuthorityRevoked } from "./authority";
 import { type DataFreshness, runWithFallback, sanitizeMegafilterChecksForNetworks } from "./client";
 import {
   COINGECKO_ATTRIBUTION,
@@ -402,8 +403,9 @@ export async function getSolanaTokenInfo(
     imageUrl: a.image?.small ?? a.image_url ?? null,
     mintAuthority: a.mint_authority ?? null,
     freezeAuthority: a.freeze_authority ?? null,
-    mintRevoked: !a.mint_authority,
-    freezeRevoked: !a.freeze_authority,
+    // CoinGecko reports a revoked authority as "no"; null is undocumented, so not revoked.
+    mintRevoked: isAuthorityRevoked(a.mint_authority),
+    freezeRevoked: isAuthorityRevoked(a.freeze_authority),
     gtScore: a.gt_score ?? 0,
     gtScoreDetails: a.gt_score_details ?? {},
     gtVerified: Boolean(a.gt_verified),

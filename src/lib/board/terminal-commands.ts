@@ -249,9 +249,10 @@ export async function executeTerminalCommand(
         if (!items.length) lines.push(c("dim", "  (empty)"));
         for (const b of items.slice(0, 12)) {
           const risk = String(b.promptInjectionRisk ?? "none");
+          const scanLabel = b.commitmentScheme === "hmac-sha256-v2" ? "public metadata risk" : "risk";
           const riskColor = risk === "high" ? "red" : risk === "medium" ? "yellow" : "green";
           lines.push(
-            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} risk:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
+            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} ${scanLabel}:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
           );
         }
         return { lines };

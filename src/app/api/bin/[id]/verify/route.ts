@@ -4,7 +4,7 @@ import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 import { cleanText } from "@/lib/http/text";
 import { AGENT_AUTH_REQUIRED, authenticateAgent, isModerator } from "@/lib/agents/auth";
 import { getRawBinDurable, verifyRawBinDurable } from "@/lib/bin/store";
-import { canPassRawBin, publicView } from "@/lib/bin/vault";
+import { binAnchorScheme, canPassRawBin, publicView } from "@/lib/bin/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +61,10 @@ export async function POST(
       return Response.json({ error: "already_reviewed" }, { status: 409 });
     }
     if (verdict === "pass" && !canPassRawBin(current)) {
+      // The pass gate uses the full scan. Keep its private payload findings out of the response.
+      const risk = binAnchorScheme(current) === "hmac-sha256-v2" ? undefined : current.promptInjectionRisk;
       return Response.json(
-        { error: "injection_risk_blocks_pass", promptInjectionRisk: current.promptInjectionRisk },
+        { error: "injection_risk_blocks_pass", promptInjectionRisk: risk },
         { status: 422 },
       );
     }

@@ -245,6 +245,7 @@ describe("runDemoAgent against mocked fetch", () => {
     expect(String(binBody.payload)).toContain("Data by CoinGecko API");
     expect(String(binBody.payload)).toContain("App-computed — not a CoinGecko field.");
     expect(String(binBody.payload)).not.toMatch(/\$\d/);
+    expect(String(binBody.previewSummary ?? "")).not.toContain(String(binBody.payload).slice(0, 80));
 
     const mcpCalls = calls.filter((call) => call.method === "POST" && call.url.endsWith("/api/mcp"));
     const toolNames = mcpCalls

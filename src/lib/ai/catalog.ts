@@ -14,6 +14,7 @@ import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
+import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -45,6 +46,7 @@ export const ALL_CARD_TYPES = [
   "ConfidentialVaultCard",
   "RawBinDropCard",
   "TokenLaunchCard",
+  "PoolScanCard",
 ] as const;
 
 export type CardType = (typeof ALL_CARD_TYPES)[number];
@@ -58,7 +60,17 @@ export interface CardPropsMap {
   ConfidentialVaultCard: ConfidentialVaultCardProps;
   RawBinDropCard: RawBinDropCardProps;
   TokenLaunchCard: TokenLaunchCardProps;
+  PoolScanCard: PoolScanCardProps;
 }
+
+/**
+ * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard).
+ * Every spec builder and validator in this file reads from this map.
+ */
+export const CARD_PROPS_SCHEMAS = {
+  ...GEN_UI_CARD_SCHEMAS,
+  PoolScanCard: PoolScanCardPropsSchema,
+} as const;
 
 export type AnyCardPayload = {
   [K in CardType]: { type: K; props: CardPropsMap[K] };
@@ -221,6 +233,42 @@ export const anonlCatalog = defineCatalog(schema, {
         blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
       },
     },
+    PoolScanCard: {
+      props: PoolScanCardPropsSchema,
+      slots: [],
+      description:
+        "Long-tail Solana pool scanner (newest or trending CoinGecko onchain pools, checks=good_gt_score). Each row: pair, pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and an app-computed red-flag tag. Copy rows from the tool verbatim; never add pools, prices or advice. A swap button appears only on rows the verified Blink path supports.",
+      example: {
+        title: "Solana pools · saved sample",
+        mode: "new",
+        network: "solana",
+        checksUsed: "good_gt_score",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        rows: [
+          {
+            pair: "WIF / SOL",
+            dexName: "",
+            poolAddress: null,
+            tokenSymbol: "WIF",
+            tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+            poolCreatedAt: null,
+            liquidityUsd: null,
+            volume24hUsd: null,
+            mintAuthority: "unknown",
+            freezeAuthority: "unknown",
+            top10HoldersPct: null,
+            holdersCount: null,
+            riskTag: "unchecked",
+            flags: [],
+            swapSymbol: "WIF",
+          },
+        ],
+        note: "Saved sample, not live.",
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
   },
   actions: {
     executeBlinkSwap: {
@@ -290,7 +338,7 @@ export function specFromCard<K extends CardType>(
   props: CardPropsMap[K],
   options?: { key?: string; state?: Record<string, unknown> },
 ): Spec {
-  const schemaForType = GEN_UI_CARD_SCHEMAS[type] as unknown as z.ZodType<
+  const schemaForType = CARD_PROPS_SCHEMAS[type] as unknown as z.ZodType<
     CardPropsMap[K]
   >;
   const parsedProps = schemaForType.parse(props);
@@ -330,7 +378,7 @@ export function specFromCards(
 
   cards.forEach((card, index) => {
     const childKey = `card-${index}-${card.type.toLowerCase()}`;
-    const schemaForType = GEN_UI_CARD_SCHEMAS[card.type] as z.ZodType<unknown>;
+    const schemaForType = CARD_PROPS_SCHEMAS[card.type] as z.ZodType<unknown>;
     const parsedProps = schemaForType.parse(card.props) as Record<string, unknown>;
     childKeys.push(childKey);
     elements[childKey] = {
@@ -403,7 +451,7 @@ export function isCardType(type: string): type is CardType {
 }
 
 /**
- * Validate structural integrity AND every element's card props against GEN_UI_CARD_SCHEMAS.
+ * Validate structural integrity AND every element's card props against CARD_PROPS_SCHEMAS.
  */
 export function validateAnonlSpec(spec: Spec): {
   valid: boolean;
@@ -440,7 +488,7 @@ export function validateAnonlSpec(spec: Spec): {
       continue;
     }
 
-    const schemaForType = GEN_UI_CARD_SCHEMAS[element.type];
+    const schemaForType = CARD_PROPS_SCHEMAS[element.type] as z.ZodType<unknown>;
     const parsed = schemaForType.safeParse(element.props);
     if (!parsed.success) {
       errors.push(`Element "${key}" (${element.type}): ${parsed.error.message}`);
