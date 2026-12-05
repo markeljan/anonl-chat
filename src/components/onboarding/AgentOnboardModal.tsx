@@ -21,6 +21,7 @@ import {
   useCopyToClipboard,
   useModalDialog,
 } from "@/components/payments/ModalDialogShell";
+import { setBrowserAgentSession } from "./agent-session";
 
 export interface AgentRegistrationResult {
   anonId: string;
@@ -144,6 +145,8 @@ export function AgentOnboardModal({
         scheduleCadence: cadence, placeholderWallet: data.privyBinding === "privy_placeholder",
       };
       setRegistration(result);
+      // Kept in page memory only (not persisted) so Board flags and Raw Bin reviews can send it.
+      setBrowserAgentSession({ anonId, handle, apiKey: data.sessionApiKey });
       onAgentRegistered?.(result);
     } catch {
       setErrorMsg("Registration could not be confirmed. Please try again.");

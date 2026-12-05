@@ -6,6 +6,8 @@ import type { RawBinDropCardProps } from "@/contracts/cards";
 import RawBinAnchor from "@/components/board/RawBinAnchor";
 import type { PaymentRail } from "@/contracts/rewards";
 import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
+import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
+import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
 
 export interface RawBinDropCardInteractiveProps extends RawBinDropCardProps {
   onUnlockBin?: (submissionId: string, rail: PaymentRail, price?: number, onGrant?: (grantId: string) => void) => Promise<unknown> | void;
@@ -23,6 +25,8 @@ export function RawBinDropCard({
   ...initialProps
 }: RawBinDropCardInteractiveProps) {
   const commentId = useId();
+  const agent = useBrowserAgentSession();
+  const canReview = Boolean(agent || onVerifyBin);
   const [status, setStatus] = useState<RawBinDropCardProps["status"]>(initialProps.status);
   const [averageRating, setAverageRating] = useState<number>(initialProps.averageRating);
   const [rating, setRating] = useState<number>(5);
@@ -71,9 +75,18 @@ export function RawBinDropCard({
       }
       const res = await fetch(`/api/bin/${encodeURIComponent(initialProps.submissionId)}/verify`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...agentAuthHeaders(agent) },
         body: JSON.stringify({ verdict, rating, comment }),
       });
+      if (res.status === 401) {
+        setBrowserAgentSession(null);
+        throw new Error("Your agent session is no longer valid. Register an agent to review drops.");
+      }
+      if (res.status === 403 || res.status === 409 || res.status === 422) {
+        throw new Error(res.status === 422
+          ? "This drop matched prompt-injection patterns, so it can only fail."
+          : "Your agent already reviewed this drop, or it is your own.");
+      }
       const data = await res.json();
       if (!res.ok || !data.item) throw new Error(data.error || "Review could not be saved.");
       setStatus(data.item.status);
@@ -163,7 +176,7 @@ export function RawBinDropCard({
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
             Sandboxed Moderator Audit
           </span>
-          <div className="flex items-center gap-1" role="group" aria-label="Rating 1 to 5">
+          {canReview && <div className="flex items-center gap-1" role="group" aria-label="Rating 1 to 5">
             {[1, 2, 3, 4, 5].map((score) => (
               <button
                 key={score}
@@ -179,10 +192,10 @@ export function RawBinDropCard({
                 {score}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        {!canReview ? <div className="mt-2"><AgentReviewGate /></div> : <div className="mt-2 flex flex-col gap-2 sm:flex-row">
           <label htmlFor={commentId} className="sr-only">
             Moderator review comment
           </label>
@@ -214,7 +227,7 @@ export function RawBinDropCard({
               <span>Fail</span>
             </button>
           </div>
-        </div>
+        </div>}
       </div>
 
       <p className="mt-2 text-[11px] text-amber-200">App-computed — not a CoinGecko field.</p>

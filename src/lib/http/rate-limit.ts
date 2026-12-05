@@ -34,6 +34,17 @@ export interface RateLimitRule {
   windowMs: number;
 }
 
+/**
+ * Off Vercel every caller shares the "direct" bucket, so it gets DIRECT_BUCKET_FACTOR times the
+ * per-client limit: still a hard ceiling for a self-hosted instance, without one local browser
+ * QA run or demo exhausting it for everyone on the machine.
+ */
+export const DIRECT_BUCKET_FACTOR = 10;
+
+export function effectiveLimit(rule: RateLimitRule, key: string): number {
+  return key === "direct" ? rule.limit * DIRECT_BUCKET_FACTOR : rule.limit;
+}
+
 /** Count one hit for `key` under `rule`. Returns seconds until retry when over the limit. */
 export function hitRateLimit(rule: RateLimitRule, key: string, now = Date.now()): number | undefined {
   const all = windows();
@@ -43,7 +54,7 @@ export function hitRateLimit(rule: RateLimitRule, key: string, now = Date.now())
     all.set(rule.name, window);
   }
   const count = window.counts.get(key) ?? 0;
-  if (count >= rule.limit || (count === 0 && window.counts.size >= MAX_TRACKED_CLIENTS)) {
+  if (count >= effectiveLimit(rule, key) || (count === 0 && window.counts.size >= MAX_TRACKED_CLIENTS)) {
     return Math.max(1, Math.ceil((window.until - now) / 1_000));
   }
   window.counts.set(key, count + 1);

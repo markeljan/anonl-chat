@@ -6,11 +6,12 @@ import next from "next";
 const request = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input.url ?? input);
-  if (url.hostname === "lite-api.jup.ag" && url.pathname === "/swap/v1/quote") {
+  // Lite is offline, while the second host has a quote for one input amount.
+  if (url.hostname === "api.jup.ag" && url.pathname === "/swap/v1/quote") {
     if (url.searchParams.get("amount") === "250000000") {
       return Response.json({
         inputMint: url.searchParams.get("inputMint"), outputMint: url.searchParams.get("outputMint"),
-        inAmount: "250000000", outAmount: "41234567", priceImpactPct: "0.05",
+        inAmount: "250000000", outAmount: "41234567", priceImpactPct: "0.0002745875815112629407572693",
       });
     }
     return new Response(null, { status: 503 });
