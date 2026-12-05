@@ -311,7 +311,7 @@ export function AgentOnboardModal({
             </button>
           </div>
 
-          <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95">
+          <pre className="max-h-[calc(10lh+1.75rem+2px)] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95">
             {activePrompt}
           </pre>
           <p className="text-[11px] text-zinc-400">

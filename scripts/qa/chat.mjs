@@ -44,7 +44,10 @@ try {
       await dialog.waitFor({ state: "hidden" });
     }
     async function attribution(card) {
-      assert.equal(await card.getByRole("link", { name: "Data by CoinGecko API" }).getAttribute("href"), "https://www.coingecko.com");
+      // A card can carry more than one attribution (the RWA card's live tape has its own); check every one.
+      const links = card.getByRole("link", { name: "Data by CoinGecko API" });
+      await links.first().waitFor();
+      for (const link of await links.all()) assert.equal(await link.getAttribute("href"), "https://www.coingecko.com");
       await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
     }
     async function swap(card) {
@@ -136,7 +139,7 @@ try {
     await page.unroute("**/api/bin/*/verify");
     for (const [label,rail] of [["x402","x402"],["$ANONL Credits","anonl_credits"],["SOL/USDC","crypto"]]) {
       await button(bin,label).click();
-      await button(bin,"Unlock (3-Way Pay)").click();
+      await bin.getByRole("button", { name: /^Unlock( sample)? \(3-Way Pay\)$/ }).click();
       await page.locator(`dialog[open] #pay-tab-${rail}[aria-selected="true"]`).waitFor();
       await escape();
       assert.equal(await bin.locator("pre").count(),0);
@@ -204,7 +207,7 @@ try {
     for (const amount of ["0.1","0.5","1"]) {
       await button(launch, amount + " CRCL").click();
       assert.equal(await button(launch,amount + " CRCL").getAttribute("aria-pressed"),"true");
-      await button(launch,"Blink Buy " + amount + " CRCL").click();
+      await button(launch,"Preview buy flow · " + amount + " CRCL").click();
       await page.getByRole("dialog").getByRole("heading", {name:/CRCLGAP/}).waitFor();
       await escape();
     }

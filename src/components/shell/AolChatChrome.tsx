@@ -58,6 +58,11 @@ export interface AolChatChromeProps {
   /** Controlled mobile pane. Leave unset for internal state. */
   mobilePane?: AolMobilePane;
   onMobilePaneChange?: (pane: AolMobilePane) => void;
+  /**
+   * The server has no market-data key. Room topics (frozen in contracts) promise live data,
+   * so the topic bar tags them "Saved samples".
+   */
+  savedSamplesOnly?: boolean;
   className?: string;
 }
 
@@ -118,6 +123,7 @@ export function AolChatChrome({
   alphaPingKey,
   mobilePane,
   onMobilePaneChange,
+  savedSamplesOnly = false,
   className,
 }: AolChatChromeProps) {
   const baseId = useId();
@@ -172,6 +178,11 @@ export function AolChatChrome({
         <p className="min-w-0 flex-1">
           {room.topic}
         </p>
+        {savedSamplesOnly ? (
+          <span className="aol-tag" title="This server has no CoinGecko key, so market data in this room are saved samples, not live.">
+            Saved samples
+          </span>
+        ) : null}
         {room.isEncryptedByDefault ? (
           <span className="aol-tag">
             <Lock size={11} aria-hidden="true" />
