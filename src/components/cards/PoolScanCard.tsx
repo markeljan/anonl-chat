@@ -1,12 +1,12 @@
 "use client";
 
 import React from "react";
-import { ArrowLeftRight, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { ArrowLeftRight, ListChecks, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
-  POOL_RISK_TAG_LABELS,
+  formatPoolRiskTag,
   type AuthorityStatus,
   type PoolRiskTag,
   type PoolScanCardProps,
@@ -58,7 +58,8 @@ export function formatScanUsd(value: number | null, saved: boolean): string {
 }
 
 const RISK_TONE: Record<PoolRiskTag, string> = {
-  fewer_flags: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200",
+  // Neutral on purpose: zero flags is a count, not an endorsement.
+  no_flags: "border-slate-500/50 bg-slate-800/60 text-slate-200",
   caution: "border-amber-400/40 bg-amber-500/10 text-amber-200",
   high_risk: "border-rose-400/40 bg-rose-500/10 text-rose-200",
   unchecked: "border-slate-500/50 bg-slate-800/60 text-slate-300",
@@ -66,7 +67,7 @@ const RISK_TONE: Record<PoolRiskTag, string> = {
 
 function RiskIcon({ tag }: { tag: PoolRiskTag }) {
   const cls = "h-3 w-3";
-  if (tag === "fewer_flags") return <ShieldCheck className={cls} aria-hidden="true" />;
+  if (tag === "no_flags") return <ListChecks className={cls} aria-hidden="true" />;
   if (tag === "unchecked") return <ShieldQuestion className={cls} aria-hidden="true" />;
   return <ShieldAlert className={cls} aria-hidden="true" />;
 }
@@ -120,7 +121,7 @@ function PoolRow({
           title="App-computed — not a CoinGecko field."
         >
           <RiskIcon tag={row.riskTag} />
-          {POOL_RISK_TAG_LABELS[row.riskTag]}*
+          {formatPoolRiskTag(row)}*
         </span>
       </div>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-6">
@@ -176,6 +177,7 @@ export function PoolScanCard({ onBuildBlink, ...props }: PoolScanCardInteractive
       badge="Long tail"
       badgeTone="violet"
       title={props.title}
+      subtitleWrap
       subtitle={
         props.asOf
           ? `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC`

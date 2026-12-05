@@ -76,17 +76,28 @@ export interface TokenSafetyFacts {
   safetyChecked: boolean;
   mintAuthority: PoolScanRow["mintAuthority"];
   freezeAuthority: PoolScanRow["freezeAuthority"];
+  isHoneypot: boolean;
   top10HoldersPct: number | null;
   holdersCount: number | null;
 }
 
 export const UNKNOWN_SAFETY_FACTS: TokenSafetyFacts = {
   safetyChecked: false,
+  isHoneypot: false,
   mintAuthority: "unknown",
   freezeAuthority: "unknown",
   top10HoldersPct: null,
   holdersCount: null,
 };
+
+/**
+ * Token Info documents is_honeypot as true, false or "unknown". Only true is a flag; a string
+ * "true"/"yes" is accepted defensively (it can only add a flag, never clear one).
+ */
+export function parseHoneypot(raw: unknown): boolean {
+  if (raw === true) return true;
+  return typeof raw === "string" && ["true", "yes"].includes(raw.trim().toLowerCase());
+}
 
 export function extractSafetyFacts(info: InfoGetResponse): TokenSafetyFacts {
   const a = info.data?.attributes;
@@ -94,6 +105,7 @@ export function extractSafetyFacts(info: InfoGetResponse): TokenSafetyFacts {
   const count = a.holders?.count;
   return {
     safetyChecked: true,
+    isHoneypot: parseHoneypot(a.is_honeypot),
     mintAuthority: parseAuthorityStatus(a.mint_authority),
     freezeAuthority: parseAuthorityStatus(a.freeze_authority),
     top10HoldersPct: parsePct(a.holders?.distribution_percentage?.top_10),

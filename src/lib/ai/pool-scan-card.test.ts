@@ -41,6 +41,20 @@ test("hides the swap button when the mint is not on the verified Blink path", ()
   expect(html).not.toContain("Blink</button>");
 });
 
+test("a zero-flag row is neutral and factual, not an endorsement", () => {
+  const html = renderToStaticMarkup(createElement(PoolScanCard, card([{ ...baseRow, freezeAuthority: "revoked", riskTag: "no_flags", flags: [] }])));
+  expect(html).toContain("0 of 6 flags*");
+  expect(html).not.toContain("Fewer red flags");
+  expect(html).not.toContain("lucide-shield-check");
+  expect(html).not.toMatch(/border-emerald-400\/40 bg-emerald-500\/10 text-emerald-200[^"]*"[^>]*title="App-computed/);
+  expect(html).toContain("Zero flags is not a safety rating");
+});
+
+test("the live subtitle wraps instead of truncating at narrow widths", () => {
+  const html = renderToStaticMarkup(createElement(PoolScanCard, card([baseRow])));
+  expect(html).toMatch(/<p class="mt-0\.5 text-xs text-slate-300 break-words">CoinGecko onchain · checks=good_gt_score · as of/);
+});
+
 test("missing live amounts read n/a, never $0", () => {
   const html = renderToStaticMarkup(createElement(PoolScanCard, card([{ ...baseRow, liquidityUsd: null, volume24hUsd: null }])));
   expect(html).toContain("n/a");

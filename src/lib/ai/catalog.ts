@@ -258,22 +258,22 @@ export const anonlCatalog = defineCatalog(schema, {
       description:
         "Long-tail Solana pool scanner (newest or trending CoinGecko onchain pools, checks=good_gt_score). Each row: pair, pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and an app-computed red-flag tag. Copy rows from the tool verbatim; never add pools, prices or advice. A swap button appears only on rows the verified Blink path supports.",
       example: {
-        title: "Newest Solana pools",
+        title: "Solana pools · saved sample",
         mode: "new",
         network: "solana",
         checksUsed: "good_gt_score",
         dataFreshness: "saved_sample",
-        asOf: "2026-12-04T20:00:00.000Z",
+        asOf: null,
         rows: [
           {
             pair: "WIF / SOL",
-            dexName: "Raydium",
+            dexName: "",
             poolAddress: null,
             tokenSymbol: "WIF",
             tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
-            poolCreatedAt: "2023-11-20T00:00:00Z",
-            liquidityUsd: 12400000,
-            volume24hUsd: 38900000,
+            poolCreatedAt: null,
+            liquidityUsd: null,
+            volume24hUsd: null,
             mintAuthority: "unknown",
             freezeAuthority: "unknown",
             top10HoldersPct: null,

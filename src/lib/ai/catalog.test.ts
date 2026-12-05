@@ -269,6 +269,17 @@ describe("AnOnL json-render catalog", () => {
     }
   });
 
+  it("the PoolScanCard prompt example claims no figures, dates or capture time", () => {
+    const example = (anonlCatalog.data.components.PoolScanCard as { example: Record<string, unknown> }).example;
+    expect(example.asOf).toBeNull();
+    for (const row of example.rows as Array<Record<string, unknown>>) {
+      expect(row.liquidityUsd).toBeNull();
+      expect(row.volume24hUsd).toBeNull();
+      expect(row.poolCreatedAt).toBeNull();
+      expect(row.dexName).toBe("");
+    }
+  });
+
   it("generates inline prompt instructions documenting all 8 card types", () => {
     const prompt = anonlCatalog.prompt({ mode: "inline" });
     for (const cardType of ALL_CARD_TYPES) {

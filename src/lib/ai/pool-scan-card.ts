@@ -15,16 +15,22 @@ export const POOL_SCAN_COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko f
 export const AuthorityStatusSchema = z.enum(["revoked", "unknown"]);
 export type AuthorityStatus = z.infer<typeof AuthorityStatusSchema>;
 
-/** App-computed safety read. Deliberately not Buy/Sell language: it only counts red flags. */
-export const PoolRiskTagSchema = z.enum(["fewer_flags", "caution", "high_risk", "unchecked"]);
+/**
+ * App-computed red-flag count. It is a count of listed checks, not a safety rating or
+ * endorsement: "no_flags" only means none of the listed checks fired.
+ */
+export const PoolRiskTagSchema = z.enum(["no_flags", "caution", "high_risk", "unchecked"]);
 export type PoolRiskTag = z.infer<typeof PoolRiskTagSchema>;
 
-export const POOL_RISK_TAG_LABELS: Record<PoolRiskTag, string> = {
-  fewer_flags: "Fewer red flags",
-  caution: "Caution",
-  high_risk: "High risk",
-  unchecked: "Not checked",
-};
+/** Number of red-flag checks behind the tag (see POOL_RISK_RULES). */
+export const POOL_FLAG_CHECKS = 6;
+
+/** Factual tag text: "0 of 6 flags", "2 of 6 flags", "0 of 6 flags · data missing", "Not checked". */
+export function formatPoolRiskTag(row: { riskTag: PoolRiskTag; flags: readonly string[] }): string {
+  if (row.riskTag === "unchecked") return "Not checked";
+  const count = `${row.flags.length} of ${POOL_FLAG_CHECKS} flags`;
+  return row.riskTag === "caution" && row.flags.length === 0 ? `${count} · data missing` : count;
+}
 
 export const PoolScanRowSchema = z.object({
   pair: z.string().min(1).max(64),
@@ -77,19 +83,21 @@ export const LOW_HOLDER_COUNT = 100;
 
 /** Shown on the card so every threshold behind the tag is visible. */
 export const POOL_RISK_RULES =
-  `Red flags: mint or freeze authority not reported revoked, top 10 holders ≥ ${CONCENTRATED_TOP10_PCT}%, ` +
-  `under ${LOW_HOLDER_COUNT} holders, liquidity under $10K. Missing values block "Fewer red flags". ` +
-  "Top-10 share can include pool and bonding-curve accounts.";
+  `Flags counted (${POOL_FLAG_CHECKS}): mint authority or freeze authority not reported revoked, CoinGecko honeypot flag, ` +
+  `top 10 holders ≥ ${CONCENTRATED_TOP10_PCT}%, under ${LOW_HOLDER_COUNT} holders, liquidity under $10K. ` +
+  "Zero flags is not a safety rating; missing values are marked. Top-10 share can include pool and bonding-curve accounts.";
 
 /**
  * App-computed red-flag count from CoinGecko facts. It is a checklist, not advice.
- * "fewer_flags" requires every fact to be present and clean; `safetyChecked: false`
+ * "no_flags" requires every fact to be present and no check to fire; `safetyChecked: false`
  * (no token info at all) yields "unchecked".
  */
 export function computePoolRisk(facts: {
   safetyChecked: boolean;
   mintAuthority: AuthorityStatus;
   freezeAuthority: AuthorityStatus;
+  /** CoinGecko is_honeypot === true. "unknown"/false add nothing (unknown is common on Solana). */
+  isHoneypot?: boolean;
   top10HoldersPct: number | null;
   holdersCount: number | null;
   liquidityUsd: number | null;
@@ -99,6 +107,7 @@ export function computePoolRisk(facts: {
   if (facts.safetyChecked) {
     if (facts.mintAuthority !== "revoked") flags.push("Mint authority not reported revoked");
     if (facts.freezeAuthority !== "revoked") flags.push("Freeze authority not reported revoked");
+    if (facts.isHoneypot) flags.push("CoinGecko flags token as honeypot");
     if (facts.top10HoldersPct !== null && facts.top10HoldersPct >= CONCENTRATED_TOP10_PCT) {
       flags.push(`Top 10 holders own ${facts.top10HoldersPct.toFixed(1)}%`);
     }
@@ -116,5 +125,5 @@ export function computePoolRisk(facts: {
     facts.volume24hUsd === null;
   if (flags.length >= 2) return { riskTag: "high_risk", flags };
   if (flags.length === 1 || missing) return { riskTag: "caution", flags };
-  return { riskTag: "fewer_flags", flags };
+  return { riskTag: "no_flags", flags };
 }

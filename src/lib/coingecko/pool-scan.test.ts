@@ -10,12 +10,13 @@ const {
   SAMPLE_POOL_SCAN_ROWS,
   extractSafetyFacts,
   parseAuthorityStatus,
+  parseHoneypot,
   parseUsdOrNull,
   pickScannedToken,
   scanSolanaLongTailPools,
 } = await import("./pool-scan");
 const { buildPoolScanCardProps, fetchPoolScanProps, verifiedSwapSymbol } = await import("@/lib/ai/pool-scan-props");
-const { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, computePoolRisk, detectPoolScanMode } = await import(
+const { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, computePoolRisk, detectPoolScanMode, formatPoolRiskTag } = await import(
   "@/lib/ai/pool-scan-card"
 );
 const { SWAP_ASSETS } = await import("@/lib/ai/swap-assets");
@@ -136,7 +137,7 @@ describe("safety facts", () => {
 
   it("extracts top-10 share and holder count, rejecting out-of-range percentages", () => {
     const facts = extractSafetyFacts(tokenInfo(TOKEN_A, "no", null, "31.4") as never);
-    expect(facts).toEqual({ safetyChecked: true, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234 });
+    expect(facts).toEqual({ safetyChecked: true, isHoneypot: false, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234 });
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", "140") as never).top10HoldersPct).toBeNull();
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", undefined) as never).top10HoldersPct).toBeNull();
   });
@@ -151,11 +152,32 @@ describe("safety facts", () => {
     volume24hUsd: 20_000,
   };
 
-  it("gives \"Fewer red flags\" only when every fact is present and clean", () => {
-    expect(computePoolRisk(clean)).toEqual({ riskTag: "fewer_flags", flags: [] });
+  it("gives a zero-flag tag only when every fact is present and no check fires", () => {
+    expect(computePoolRisk(clean)).toEqual({ riskTag: "no_flags", flags: [] });
   });
 
-  it("missing liquidity, volume, holder count or top-10 share blocks \"Fewer red flags\"", () => {
+  it("labels tags as factual counts, never as an endorsement", () => {
+    expect(formatPoolRiskTag({ riskTag: "no_flags", flags: [] })).toBe("0 of 6 flags");
+    expect(formatPoolRiskTag({ riskTag: "caution", flags: [] })).toBe("0 of 6 flags · data missing");
+    expect(formatPoolRiskTag({ riskTag: "high_risk", flags: ["a", "b"] })).toBe("2 of 6 flags");
+    expect(formatPoolRiskTag({ riskTag: "unchecked", flags: [] })).toBe("Not checked");
+  });
+
+  it("reads CoinGecko is_honeypot: only true (or a true/yes string) is a flag", () => {
+    expect(parseHoneypot(true)).toBe(true);
+    expect(parseHoneypot("yes")).toBe(true);
+    expect(parseHoneypot("true")).toBe(true);
+    expect(parseHoneypot(false)).toBe(false);
+    expect(parseHoneypot("unknown")).toBe(false);
+    expect(parseHoneypot(undefined)).toBe(false);
+    const info = tokenInfo(TOKEN_A, "no", "no", "10");
+    (info.data.attributes as Record<string, unknown>).is_honeypot = true;
+    expect(extractSafetyFacts(info as never).isHoneypot).toBe(true);
+    expect(computePoolRisk({ ...clean, isHoneypot: true }))
+      .toEqual({ riskTag: "caution", flags: ["CoinGecko flags token as honeypot"] });
+  });
+
+  it("missing liquidity, volume, holder count or top-10 share blocks the zero-flag tag", () => {
     for (const missing of [{ liquidityUsd: null }, { volume24hUsd: null }, { holdersCount: null }, { top10HoldersPct: null }]) {
       expect(computePoolRisk({ ...clean, ...missing })).toEqual({ riskTag: "caution", flags: [] });
     }
@@ -165,7 +187,7 @@ describe("safety facts", () => {
     const fsd = computePoolRisk({ ...clean, holdersCount: 17, top10HoldersPct: 0.7 });
     expect(fsd.riskTag).toBe("caution");
     expect(fsd.flags).toEqual(["17 holders (under 100)"]);
-    expect(computePoolRisk({ ...clean, holdersCount: 100 }).riskTag).toBe("fewer_flags");
+    expect(computePoolRisk({ ...clean, holdersCount: 100 }).riskTag).toBe("no_flags");
   });
 
   it("an authority not reported revoked is a flag, worded as a CoinGecko fact", () => {
@@ -227,7 +249,7 @@ describe("live scan shaping", () => {
       mintAuthority: "revoked",
       freezeAuthority: "revoked",
       top10HoldersPct: 18.2,
-      riskTag: "fewer_flags",
+      riskTag: "no_flags",
     });
     expect(rows[1]).toMatchObject({
       tokenSymbol: "BBB",
@@ -300,7 +322,7 @@ describe("gateway grounding", () => {
         props: {
           title: "Newest Solana pools", mode: "new", network: "solana", checksUsed: "good_gt_score",
           dataFreshness: "live", asOf: "2026-12-05T12:00:00.000Z",
-          rows: [{ ...SAMPLE_POOL_SCAN_ROWS[0], liquidityUsd: 9e9, riskTag: "fewer_flags", swapSymbol: "WIF" }],
+          rows: [{ ...SAMPLE_POOL_SCAN_ROWS[0], liquidityUsd: 9e9, riskTag: "no_flags", swapSymbol: "WIF" }],
           attribution: "Data by CoinGecko API", computedDisclaimer: "App-computed — not a CoinGecko field.",
           ...overrides,
         },
