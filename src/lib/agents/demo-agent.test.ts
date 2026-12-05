@@ -16,7 +16,7 @@ const HANDLE = "anon#d0a1";
 const ANON_ID = "agt_demodemo";
 const BIN_ID = "bin_demo_1";
 
-const LLMS = `# AnOnL.chat\n- [SKILL.md](http://localhost:3000/skill.md)\n- [MCP](http://localhost:3000/api/mcp)\n`;
+const LLMS = `# AnOnL.fun\n- [SKILL.md](http://localhost:3000/skill.md)\n- [MCP](http://localhost:3000/api/mcp)\n`;
 const SKILL = `Tools:\n${REQUIRED_MCP_TOOLS.map((tool) => `- ${tool}`).join("\n")}\n`;
 
 const RWA = {
@@ -247,6 +247,8 @@ describe("runDemoAgent against mocked fetch", () => {
     expect(serialized).not.toContain(FULL_KEY);
     expect(transcript).not.toContain(FULL_KEY);
     expect(transcript).toContain("RESULT: ok");
+    expect(transcript).toContain("AnOnL.fun");
+    expect(transcript).not.toContain("AnOnL.chat");
     expect(transcript).toContain("402 Payment Required");
     expect(transcript).toContain("paid=false");
     expect(transcript).toContain(HANDLE);

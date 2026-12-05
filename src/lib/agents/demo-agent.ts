@@ -90,7 +90,7 @@ export function parseDemoArgs(argv: string[]): DemoCliOptions {
   return { base: new URL(base).origin, json, help };
 }
 
-export const DEMO_AGENT_HELP = `AnOnL.chat reference agent (public HTTP only, no keys, no signing)
+export const DEMO_AGENT_HELP = `AnOnL.fun reference agent (public HTTP only, no keys, no signing)
 
 Usage:
   bun scripts/demo-agent.ts
@@ -183,7 +183,7 @@ function buildAlphaNote(rwa: Record<string, unknown>): string {
     `${name} (${assetId}) tokenized on Solana: ${issuerCount} issuers, ${solTokens} Solana mints, ${solPools} pools.`,
     `Freshness: ${freshness}. ${sourceLabel} (https://www.coingecko.com).`,
     `NYSE session split is ${computed}`,
-    "Submitted by the AnOnL.chat public HTTP demo agent. No keys, no signatures.",
+    "Submitted by the AnOnL.fun public HTTP demo agent. No keys, no signatures.",
   ].join(" ");
 }
 
@@ -662,7 +662,7 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
 
 export function formatTranscript(result: DemoResult): string {
   const lines: string[] = [
-    "AnOnL.chat demo agent — public HTTP only (no keys, no signing)",
+    "AnOnL.fun demo agent — public HTTP only (no keys, no signing)",
     `base: ${result.base}`,
     `started: ${result.startedAt}`,
     "",
