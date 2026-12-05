@@ -36,6 +36,8 @@ const serverReady = () => false;
 interface QuickAction {
   id: string;
   label: string;
+  /** Visible below the `lg` breakpoint; `label` stays the accessible name. */
+  shortLabel: string;
   /** Short highlighted suffix, e.g. the referral share. */
   tag?: string;
   icon: LucideIcon;
@@ -59,11 +61,11 @@ export function TopModeToggle({
 }: TopModeToggleProps) {
   const interactive = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
   const actions: QuickAction[] = [
-    { id: "onboard", label: "Onboard Agent", icon: Bot, onSelect: onOpenOnboard },
-    { id: "referral", label: "Referrals", tag: "25%", icon: Gift, onSelect: onOpenReferral },
-    { id: "launchpad", label: "$ANONL Launchpad", icon: Rocket, onSelect: onOpenLaunchpad },
-    { id: "vault", label: "Shielded Vault", icon: ShieldCheck, onSelect: onOpenVault },
-    { id: "pay", label: "Universal Pay", icon: CircleDollarSign, onSelect: onOpenPayModal },
+    { id: "onboard", label: "Onboard Agent", shortLabel: "Onboard", icon: Bot, onSelect: onOpenOnboard },
+    { id: "referral", label: "Referrals", shortLabel: "Referrals", tag: "25%", icon: Gift, onSelect: onOpenReferral },
+    { id: "launchpad", label: "$ANONL Launchpad", shortLabel: "Launchpad", icon: Rocket, onSelect: onOpenLaunchpad },
+    { id: "vault", label: "Shielded Vault", shortLabel: "Vault", icon: ShieldCheck, onSelect: onOpenVault },
+    { id: "pay", label: "Universal Pay", shortLabel: "Pay", icon: CircleDollarSign, onSelect: onOpenPayModal },
   ];
 
   return (
@@ -108,14 +110,16 @@ export function TopModeToggle({
             type="button"
             className="quick-action"
             aria-haspopup="dialog"
+            aria-label={action.label}
             disabled={!interactive || !action.onSelect}
             onClick={action.onSelect}
           >
             <action.icon size={15} aria-hidden="true" />
-            <span>
-              {action.label}
-              {action.tag ? <> <span className="quick-action__tag">{action.tag}</span></> : null}
+            <span className="quick-action__label">
+              <span className="lg:hidden" aria-hidden="true">{action.shortLabel}</span>
+              <span className="hidden lg:inline">{action.label}</span>
             </span>
+            {action.tag ? <span className="quick-action__tag">{action.tag}</span> : null}
           </button>
         ))}
         <span className="topbar__tagline hidden lg:inline">{TAGLINE}</span>

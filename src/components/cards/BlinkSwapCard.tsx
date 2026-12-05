@@ -193,7 +193,7 @@ export function BlinkSwapCard({
             <ArrowRightLeft className="h-4 w-4 text-cyan-400" aria-hidden="true" />
             <span>{validAmount ? estimate.output : "—"}</span>
           </div>
-          <p data-testid="blink-quote-source" className="mt-1 text-xs text-slate-300">{estimate.label}</p>
+          <p data-testid="blink-quote-source" className="mt-1 text-xs leading-snug text-slate-300" title={estimate.label}>{estimate.label}</p>
           {estimate.scaledFromJupiter &&
             <p className="text-xs text-slate-400">Scaled locally from the original Jupiter quote.</p>}
         </div>
