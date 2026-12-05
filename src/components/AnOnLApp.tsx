@@ -31,7 +31,9 @@ import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bond
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
-import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
+import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
+import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
+import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
@@ -111,7 +113,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
         outAmountUi: "139.00 USDC",
-        realizedPnlUsd: 64.25,
+        realizedPnlUsd: ILLUSTRATIVE_RECAP_FIGURES.realizedPnlUsd,
         feePaidUsd: 2.78,
         protocolEarnedUsd: 1.39,
         creatorEarnedUsd: 0.70,
@@ -163,6 +165,8 @@ export interface AnOnLAppProps {
   initialReferralCode?: string | null;
   /** The server has no market-data key, so room data are saved samples. */
   savedSamplesOnly?: boolean;
+  /** "Latest from the scout" strip, built server-side from the stored log or the recorded sample. */
+  scoutTeaser?: ScoutTeaser | null;
 }
 
 function AnOnLAppInner({
@@ -171,6 +175,7 @@ function AnOnLAppInner({
   initialPrompt = null,
   initialReferralCode = null,
   savedSamplesOnly = false,
+  scoutTeaser = null,
 }: AnOnLAppProps) {
   const wallet = useAnonWallet();
 
@@ -490,6 +495,10 @@ function AnOnLAppInner({
 
   const chatComposerSlot = (
     <div className="w-full space-y-1.5">
+      {/* First screen only: the long-tail scout's latest, until the visitor sends something. */}
+      {scoutTeaser && activeRoom === "solana-trenches" && messages.length === 0 ? (
+        <ScoutTeaserStrip teaser={scoutTeaser} onRun={(prompt) => void dispatchPrompt(prompt)} disabled={isBusy} />
+      ) : null}
       {citedMessages.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-violet-500/40 bg-violet-950/50 px-2.5 py-1 text-[11px] text-violet-100">
           <span className="flex items-center gap-1">
