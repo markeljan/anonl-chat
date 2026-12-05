@@ -1,6 +1,6 @@
 # Judge's evidence guide
 
-Start with **#rwa-stocks → /rwa CRCL**. The card compares issuers and Solana mint coverage and labels the NYSE session split as an app calculation. Cite a message to open a swap preview, then switch to Board mode to try the guest terminal. The 2:41 capture follows this path using saved samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
+Start with **#rwa-stocks → /rwa CRCL**. The card compares issuers and Solana mint coverage and labels the NYSE session split as an app calculation. Cite a message to open a swap preview, then switch to Board mode to try the guest terminal. The 2:30 capture opens with `/scan` and a token dossier, then follows this path on a local build with live CoinGecko data; the Board and terminal shots use their labelled samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
 
 ## Criteria and evidence
 
@@ -82,6 +82,27 @@ The tool result is a JSON card in `result.content[0].text`. It contains `title`,
 
 A keyless local server returns `Solana pools · saved sample | saved_sample | good_gt_score | None` and three rows, WIF, BONK and JUP, with real mints. Their figures are `None`, authority is `unknown` and `riskTag` is `unchecked`. The card renders "Not checked" and says "Saved sample, not live … Not investment advice." With a server key, rows carry live figures, `asOf` is the scan time, and the card shows "N of 6 flags". The count is a checklist, not a safety rating. Authority counts as `revoked` only when token info reports `"no"`. Missing figures stay `null` and are never coerced to 0. The chat check prints `True` for each marker. [Scanner and tests](../../src/lib/coingecko/pool-scan.test.ts) · [Flag rules](../../src/lib/ai/pool-scan-card.ts)
 
+
+### Token dossier
+
+On `main`, not yet deployed. The dossier inspects one long-tail mint. It makes up to four CoinGecko calls: token info, the token's pools, the top pool's USD OHLCV candles and the token's last eight trades. It shows the scanner's six flag checks by name.
+
+```bash
+curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"mint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["found"], "|", d["title"], "|", d["freshness"], "| partial", d["partial"], "| swap", d["swapSymbol"], "|", len(d["candles"]), "candles |", len(d["trades"]), "trades |", len(d["flags"]), "of 6 flags |", d["missing"]); print(d["note"]); print(d["attribution"]["label"], "|", d["disclaimer"])'
+curl -fsS "$B/api/chat" -H 'Content-Type: application/json' -d '{"messages":[{"id":"judge","role":"user","parts":[{"type":"text","text":"/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}]}]}' | python3 -c 'import sys; body=sys.stdin.read(); print({marker: marker in body for marker in ("TokenDossierCard","Not investment advice","[DONE]")})'
+```
+
+A keyless server prints `True | Token dossier · saved sample (WIF) | saved_sample | partial False | swap None | 48 candles | …`. The note reads "Saved sample, not live: … a saved WIF capture from 2026-12-05 11:09 UTC. No swap is offered. Not investment advice." The attribution is `Data by CoinGecko API · saved sample | App-computed — not a CoinGecko field.` Without a key every valid mint, including a wallet address, gets this same WIF sample. The chat check prints `True` for each marker. A malformed mint returns a JSON-RPC `Invalid params` error.
+
+With a server key, a few results depend on the request and on CoinGecko:
+- A dossier for the requested mint comes back with `freshness: "live"` and an `asOf` time.
+- `partial: true`, shown on the card as "Partly live", appears when the candles or trades are missing, with those sections named in `missing`.
+- `found: false` with "CoinGecko has no token data for this mint" comes back for a mint CoinGecko does not know, with no card.
+- `reason: "busy"` and `retryAfterSeconds` come back past 60 new mints a minute per instance or 15 per caller.
+- After a CoinGecko 429, new lookups return the labelled sample for 30 seconds.
+- `swapSymbol` is set only for live data on a mint the verified Blink path supports (WIF, BONK, JUP), and never when CoinGecko flags a honeypot.
+
+[Loader](../../src/lib/coingecko/token-dossier.ts) · [Props](../../src/lib/ai/token-dossier-props.ts) · [Card](../../src/components/cards/TokenDossierCard.tsx) · [Tests](../../src/lib/coingecko/token-dossier.test.ts)
 
 ### Long-tail scout agent
 
