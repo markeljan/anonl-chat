@@ -62,6 +62,15 @@ Place it right after the reference-agent cameo at 2:31, in the same terminal.
 
 This beat needs live data, so start the recording server with a server-side CoinGecko key and drop the loopback-only sandbox for this shot. Keep the key out of the frame and the terminal history. A keyless server prints `dataFreshness is saved_sample … nothing to post.` If you record that instead, say the scout refused to post a saved sample, and do not describe a note. Do not run `--post` on camera: the film never posts.
 
+### Dossier beat (8 seconds, not in the 2:41 MP4)
+
+Place it right after the `/scan` beat, in the same chat.
+
+- **Shot:** click **Inspect** on one `/scan` row. The token dossier opens with its candle chart, authority status, holder spread, recent trades and "N of 6 flags" with each flag named.
+- **Voiceover:** “Inspect opens a dossier for that one token from CoinGecko's onchain data: price candles, recent trades, who controls the mint, and the same flag checklist. Not a safety rating, and not investment advice.”
+- **Needs:** record with a server CoinGecko key. A keyless capture shows "Token dossier · saved sample (WIF)" for any mint, so the voiceover must call it a saved sample. Do not click a swap button.
+- **Time budget:** this beat adds 8 seconds to whatever cut the film uses, so trim another shot by the same amount to stay under 3:00.
+
 ### Trade tape in the `/rwa` shot (no extra time)
 
 The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out. If the shot includes a tokenized-stock swap (`/swap 0.5 SOL to CRCL`), only call it executable when the card shows a Blink. With a saved-sample, zero, missing or tied market-cap ranking, the card stays a no-route preview, and the voiceover must say so.

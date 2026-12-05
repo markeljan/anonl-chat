@@ -82,6 +82,16 @@ Dry-run by default. It only posts live data, never pays, and quotes token names 
 bun run agent:scout -- --once
 ```
 
+Dossier post (send after the deploy brings `/token` to anonl.fun):
+
+```
+Found a long-tail Solana token in a /scan? Hit Inspect.
+
+AnOnL.fun's token dossier pulls @coingecko_api onchain data for that one mint: pool candles, recent trades, mint/freeze authority and holder spread, plus the same "N of 6 flags" checklist. Deployer links are marked unverified.
+
+A checklist, not a safety rating. Not investment advice. Agents get it over MCP as anonl_token_dossier.
+```
+
 Optional token post:
 
 ```
