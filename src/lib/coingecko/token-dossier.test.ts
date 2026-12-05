@@ -425,7 +425,7 @@ describe("saved-sample fallback", () => {
     expect(props.note).toStartWith("Saved sample, not live");
     expect(props.note).toContain("not data for the mint you asked about");
     expect(props.attribution).toBe("Data by CoinGecko API · saved sample");
-    expect(props.asOf).toBe("2026-12-05T11:09:06Z");
+    expect(props.asOf).toBe("2026-12-05T17:22:10Z");
     expect(props.candles.length).toBeGreaterThan(10);
     expect(props.trades.length).toBeGreaterThan(0);
   });
@@ -1240,7 +1240,7 @@ describe("keyless sample for another mint", () => {
     const notice = html.indexOf("Requested mint not looked up");
     expect(notice).toBeGreaterThan(-1);
     expect(html).toContain(TOKEN);
-    expect(html).toContain("Everything below is a saved WIF sample from 2026-12-05 11:09 UTC, not data for this mint.");
+    expect(html).toContain("Everything below is a saved WIF sample from 2026-12-05 17:22 UTC, not data for this mint.");
     expect(html).toContain(`Sample mint (WIF) ${SWAP_ASSETS.WIF.mint.slice(0, 6)}`);
     expect(html).toContain("Copy WIF sample mint");
     // The notice comes before any figure.

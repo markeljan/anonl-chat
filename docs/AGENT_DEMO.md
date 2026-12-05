@@ -19,7 +19,7 @@ AnOnL.fun reference agent · read-only
 200  GET /api/mcp
 200  POST /api/mcp  tools/list
 200  GET /api/rwa/circle-internet-group
-Circle RWA · 3 issuers · saved_sample
+Circle RWA · 11 issuers · saved_sample
 Data by CoinGecko API
 ```
 
@@ -62,7 +62,7 @@ started: 2026-12-05T05:30:47.159Z
 5. [ok] POST /api/mcp  200
    JSON-RPC tools/list (5 tools)
 6. [ok] GET /api/rwa/circle-internet-group  200
-   Circle · 3 issuers · freshness saved_sample
+   Circle · 11 issuers · freshness saved_sample
 7. [ok] POST /api/mcp  200
    board feed items=10 pulse=1
 8. [ok] POST /api/mcp  200

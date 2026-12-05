@@ -470,8 +470,8 @@ describe("coingecko client, solana, and rwa", () => {
       expect(parsedRwa.assetId).toBe("circle-internet-group");
       expect(parsedRwa.tokens.some((t) => t.dupSymbol)).toBe(true);
       expect(parsedRwa.solTokens.length).toBeGreaterThan(0);
-      expect(parsedRwa.issuerCount).toBe(3);
-      expect(parsedRwa.solTokens.length).toBe(1);
+      expect(parsedRwa.issuerCount).toBe(11);
+      expect(parsedRwa.solTokens.length).toBe(4);
 
       // 4. /api/feeds/unified
       const feedsReq = new NextRequest("http://localhost:3000/api/feeds/unified?limit=10");
