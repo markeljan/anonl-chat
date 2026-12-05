@@ -1,5 +1,7 @@
+import "server-only";
 import { readJsonObject } from "@/lib/http/read-json-object";
-import { publicView, verifyRawBin } from "@/lib/bin/vault";
+import { verifyRawBinDurable } from "@/lib/bin/store";
+import { publicView } from "@/lib/bin/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,7 @@ export async function POST(
     return Response.json({ error: "rating_must_be_1_to_5" }, { status: 400 });
   }
   try {
-    const item = verifyRawBin(id, {
+    const { item, storageBackend } = await verifyRawBinDurable(id, {
       verifierAnonId: String(body.verifierAnonId ?? "moderator"),
       verifierHandle: String(body.verifierHandle ?? "anon#MOD1"),
       verifierWallet:
@@ -28,7 +30,7 @@ export async function POST(
         typeof body.sandboxNotes === "string" ? body.sandboxNotes : undefined,
       comment: typeof body.comment === "string" ? body.comment : undefined,
     });
-    return Response.json({ item: publicView(item) });
+    return Response.json({ item: publicView(item), storageBackend });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "verify_failed";
     return Response.json({ error: msg }, { status: msg === "bin not found" ? 404 : 400 });
