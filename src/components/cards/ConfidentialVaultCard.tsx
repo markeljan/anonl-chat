@@ -115,7 +115,7 @@ export function ConfidentialVaultCard({
             step="1"
             value={amountUi}
             onChange={(e) => setAmountUi(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+            className="mt-1 min-h-10 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
           />
         </div>
         <div>
@@ -127,7 +127,7 @@ export function ConfidentialVaultCard({
             type="text"
             value={recipient}
             onChange={(e) => setRecipient(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
+            className="mt-1 min-h-10 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
           />
         </div>
       </div>
@@ -137,7 +137,7 @@ export function ConfidentialVaultCard({
           type="button"
           disabled={busyAction !== null}
           onClick={() => runAction("deposit")}
-          className="min-h-8 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-60"
+          className="min-h-10 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-60"
         >
           {busyAction === "deposit" ? "Depositing…" : "Deposit"}
         </button>
@@ -145,7 +145,7 @@ export function ConfidentialVaultCard({
           type="button"
           disabled={busyAction !== null}
           onClick={() => runAction("apply_pending")}
-          className="min-h-8 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-60"
+          className="min-h-10 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-60"
         >
           {busyAction === "apply_pending" ? "Applying…" : "Apply Pending"}
         </button>
@@ -153,7 +153,7 @@ export function ConfidentialVaultCard({
           type="button"
           disabled={busyAction !== null}
           onClick={() => runAction("claim_rewards")}
-          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-60"
+          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-60"
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{busyAction === "claim_rewards" ? "Claiming…" : "Claim Shielded"}</span>
@@ -162,7 +162,7 @@ export function ConfidentialVaultCard({
           type="button"
           disabled={busyAction !== null}
           onClick={() => runAction("confidential_transfer")}
-          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-60"
+          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-60"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{busyAction === "confidential_transfer" ? "Sending…" : "Anon Tip"}</span>

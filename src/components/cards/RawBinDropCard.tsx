@@ -144,7 +144,7 @@ export function RawBinDropCard({
               type="button"
               aria-pressed={rail === option}
               onClick={() => setRail(option)}
-              className={`min-h-7 rounded border px-2 py-1 text-[11px] font-medium ${
+              className={`min-h-10 rounded border px-2 py-1 text-[11px] font-medium ${
                 rail === option
                   ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
                   : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
@@ -163,7 +163,7 @@ export function RawBinDropCard({
           type="button"
           disabled={busy}
           onClick={() => void handleUnlock()}
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
         >
           <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Unlock (3-Way Pay)</span>
@@ -182,7 +182,7 @@ export function RawBinDropCard({
                 type="button"
                 aria-pressed={rating === score}
                 onClick={() => setRating(score)}
-                className={`min-h-6 min-w-6 rounded border text-[11px] font-bold tabular-nums ${
+                className={`min-h-10 min-w-10 rounded border text-[11px] font-bold tabular-nums ${
                   rating === score
                     ? "border-amber-400 bg-amber-500/25 text-amber-200"
                     : "border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200"
@@ -204,14 +204,14 @@ export function RawBinDropCard({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Audit note (e.g. Verified clean, zero prompt injection)"
-            className="flex-1 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+            className="min-h-10 min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
           />
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={busy}
               onClick={() => handleVerify("pass")}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+              className="inline-flex min-h-10 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Pass</span>
@@ -220,7 +220,7 @@ export function RawBinDropCard({
               type="button"
               disabled={busy}
               onClick={() => handleVerify("fail")}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+              className="inline-flex min-h-10 items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
             >
               <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Fail</span>

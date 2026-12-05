@@ -1,0 +1,47 @@
+/* The shell's five quick-action dialogs share a minimum touch target. */
+.shell > dialog[open]:has(#fw-tab-claude, #apply-ref-code, #lp-tab-overview, #pay-tab-crypto, #confidential-vault-title) {
+  & :where(button, select, input:not([type]), input[type="text"], input[type="number"], input[type="range"]):not([hidden], .sr-only) {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+
+  & button[aria-label^="Close"] {
+    flex-shrink: 0;
+  }
+
+  /* These links are already flex items. Leave their display and visibility to the component. */
+  & :where(a[href="/skill.md"], a[href="/llms.txt"], a[href="https://www.coingecko.com"]):not([hidden], .sr-only) {
+    min-block-size: 40px;
+    align-content: center;
+  }
+}
+
+.shell > dialog:has(#lp-tab-create) label:has(> input[type="checkbox"]) {
+  min-block-size: 40px;
+}
+
+/* Improve contrast for the dark panels' muted metadata while retaining text/state utilities. */
+.shell > dialog:has(#apply-ref-code, #lp-tab-overview, #pay-tab-crypto) .text-zinc-500 {
+  --color-zinc-500: var(--color-zinc-400);
+}
+
+@media (max-width: 40rem) {
+  .shell > dialog:has(#lp-tab-overview) {
+    max-inline-size: 100%;
+  }
+
+  .shell > dialog:has(#apply-ref-code) div:has(> input[aria-label="Referral invite URL"]) {
+    flex-direction: column;
+
+    & > * {
+      align-self: stretch;
+    }
+  }
+}
+
+/* The invite button normally uses amber. Keep its disabled colors on hover as well. */
+.shell > dialog:has(#apply-ref-code) input[aria-label="Referral invite URL"] + button:disabled {
+  --color-amber-300: var(--color-zinc-800);
+  --color-amber-400: var(--color-zinc-800);
+  --color-zinc-950: var(--color-zinc-400);
+}

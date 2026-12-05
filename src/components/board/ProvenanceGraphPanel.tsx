@@ -77,7 +77,7 @@ export default function ProvenanceGraphPanel({ preview = false }: { preview?: bo
           </div>
         ))}
       </div>
-      <p className="mb-2 text-[10px] text-zinc-500">
+      <p className="mb-2 text-[11px] text-zinc-400">
         Default fee split ({(f.totalFeeBps / 100).toFixed(1)}% total).
       </p>
 

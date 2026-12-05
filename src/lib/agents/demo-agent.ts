@@ -124,7 +124,7 @@ function headerGet(headers: HeadersInit | undefined, name: string): string | nul
   return null;
 }
 
-async function readBody(response: Response): Promise<{ text: string; json: unknown }> {
+export async function readBody(response: Response): Promise<{ text: string; json: unknown }> {
   const text = await response.text();
   let json: unknown = null;
   if (text) {
@@ -144,7 +144,7 @@ function rpcErrorMessage(payload: unknown): string | undefined {
   return undefined;
 }
 
-function mcpToolPayload(rpc: unknown): Record<string, unknown> {
+export function mcpToolPayload(rpc: unknown): Record<string, unknown> {
   const rec = asRecord(rpc);
   const rpcError = rpcErrorMessage(rpc);
   if (rpcError) throw new Error(rpcError);

@@ -75,13 +75,13 @@ export function CopyPillButton({
     }
   };
 
-  if (manualValue) return <label className="grid text-xs">Copy manually<input readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
+  if (manualValue) return <label className="grid text-xs">Copy manually<input className="min-h-10" readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
 
   return (
     <button
       type="button"
       onClick={handleCopy}
-      className={`inline-flex min-h-7 items-center gap-1.5 rounded-md border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${className}`}
+      className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${className}`}
     >
       {copied ? (
         <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
@@ -111,7 +111,7 @@ export function CoinGeckoAttributionFooter({
         href="https://www.coingecko.com"
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+        className="inline-flex min-h-10 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
       >
         <span>{label}</span>
         <ExternalLink className="h-3 w-3" aria-hidden="true" />

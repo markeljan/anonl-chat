@@ -11,8 +11,8 @@ try {
   assert.equal(await controls.count(), 5);
   for (const control of await controls.all()) assert.ok(await control.isDisabled());
   await beforeHydration.close();
-  for (const width of [1280, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 844 }, permissions: ["clipboard-read", "clipboard-write"] });
+  for (const [width, height] of [[390, 844], [768, 1024], [1280, 720]]) {
+    const page = await browser.newPage({ viewport: { width, height }, permissions: ["clipboard-read", "clipboard-write"] });
     page.setDefaultTimeout(11000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.name));
@@ -64,15 +64,45 @@ try {
       await page.keyboard.press("Tab");
       assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)), action);
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), action + " panel width");
+      const close = dialog.getByRole("button", { name: /^Close/i });
+      const box = await close.boundingBox();
+      assert.ok(box && box.width >= 40 && box.height >= 40, action + " close target");
       if (action === "Onboard Agent") {
+        // The dialog's touch sizing must preserve Tailwind visibility and display utilities.
+        const link = dialog.getByRole("link", { name: "/skill.md" });
+        const utilityStates = await link.evaluate(element => {
+          const original = element.className;
+          try {
+            element.className = "hidden";
+            const hidden = element.getClientRects().length === 0;
+            element.className = "sr-only";
+            const clipped = element.getBoundingClientRect();
+            element.className = "block";
+            return { hidden, srOnly: clipped.width === 1 && clipped.height === 1, display: getComputedStyle(element).display };
+          } finally {
+            element.className = original;
+          }
+        });
+        assert.deepEqual(utilityStates, { hidden: true, srOnly: true, display: "block" });
         for (const tab of await dialog.getByRole("tab").all()) await tab.click();
-        for (const cadence of ["15m", "30m", "1h", "4h"]) await dialog.getByRole("button", { name: cadence, exact: true }).click();
+        for (const cadence of ["15m", "30m", "1h", "4h"]) {
+          const button = dialog.getByRole("button", { name: cadence, exact: true });
+          const bounds = await button.boundingBox();
+          assert.ok(bounds && bounds.width >= 40 && bounds.height >= 40, cadence + " target");
+          await button.click();
+          assert.equal(await button.getAttribute("aria-pressed"), "true");
+        }
         await dialog.getByRole("button", { name: /Copy One-Prompt/ }).click();
         assert.match(await page.evaluate(() => navigator.clipboard.readText()), /grok/i);
         await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable:true, value:undefined }));
         await dialog.getByRole("button", { name: /Copied|Copy One-Prompt/ }).click();
         await dialog.getByRole("alert").filter({hasText:"Clipboard unavailable"}).waitFor();
         await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+        await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+        assert.ok(await close.evaluate(button => {
+          const bounds = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+        }), "Onboarding close is reachable at the end of the dialog");
       } else if (action === "Referrals") {
         assert.ok(await dialog.getByRole("button", { name: "Copy Link" }).isDisabled());
         await dialog.locator("#apply-ref-code").fill("qaunknowncode");
@@ -181,7 +211,7 @@ try {
     await page.keyboard.press("Escape");
     await board.getByText("Access granted",{exact:true}).waitFor();
     assert.equal(await board.getByText("Read-only sample · free", {exact:true}).count(), 0);
-    if (width === 390) await board.getByRole("tab",{name:"terminal"}).click();
+    if (width < 1024) await board.getByRole("tab",{name:"terminal"}).click();
     const terminal = board.locator(".wterm");
     await terminal.getByText(/type help to begin/).first().waitFor();
     await terminal.click();

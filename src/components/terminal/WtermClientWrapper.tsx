@@ -8,7 +8,7 @@ import type { BoardTerminalProps } from "./WtermTerminalInner";
 const WtermTerminalInner = dynamic(() => import("./WtermTerminalInner"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-full w-full items-center justify-center bg-black font-mono text-xs text-zinc-500">
+    <div className="flex h-full w-full items-center justify-center bg-black font-mono text-xs text-zinc-400">
       loading wterm…
     </div>
   ),

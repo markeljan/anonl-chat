@@ -93,7 +93,7 @@ export function NewsTweetCard({
           <button
             type="button"
             onClick={handleCite}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-violet-400/50 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/50 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30"
           >
             <MessageSquareQuote className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
