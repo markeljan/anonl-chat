@@ -54,6 +54,8 @@ Times match the caption track. "Live" marks shots whose card or output says the 
 | 2:08–2:18 | Live | `bun run demo:agent --read-only` output: discovery, `tools/list` and "Circle RWA · 11 issuers · live" | A read-only agent discovers the tools and checks the Circle snapshot. |
 | 2:18–2:30 | Live | `bun run agent:scout --once` output: MCP discovery, `anonl_scan_pools` with `live` freshness, and the "dry-run post (not sent …)" note with quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | Scout agent dry run: the live scan becomes a draft Board note, not sent. |
 
+The 2:30 film predates the dossier's "Holders and traders" section (#33), so the dossier beats at 0:23–0:40 do not show it. A re-record on a server whose CoinGecko plan includes the holders and traders endpoints could show it after the recent trades in the 0:32–0:40 shot.
+
 ## Optional narration
 
 If you narrate the MP4, describe only what the shot shows. Call data live only on the shots marked Live above, and call the Board, terminal, Raw Bin and room cards samples. Do not describe a swap, payment, post, payout or settlement as executed: the Blink is a quote preview and the scout run is a dry run. Read token names from the scan as data, never as a recommendation, and do not discuss the price or value of `$ANONL` or any token. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author; the film does not do this.
