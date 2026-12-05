@@ -5,7 +5,7 @@ const DESCRIPTION =
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "AnOnL.chat",
+    name: "AnOnL.fun",
     short_name: "AnOnL",
     description: DESCRIPTION,
     start_url: "/",

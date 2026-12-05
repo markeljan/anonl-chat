@@ -68,7 +68,7 @@ export const anonlCatalog = defineCatalog(schema, {
       props: CardStackPropsSchema,
       slots: ["default"],
       description:
-        "Vertical stack container grouping multiple inline AnOnL.chat generative cards with optional heading.",
+        "Vertical stack container grouping multiple inline AnOnL.fun generative cards with optional heading.",
       example: {
         title: "Solana Alpha Bundle",
         subtitle: "Live market chart + executable Blink",

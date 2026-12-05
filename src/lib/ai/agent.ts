@@ -47,7 +47,7 @@ export function buildAnOnLInstructions(params: {
   return anonlCatalog.prompt({
     mode: "inline",
     system: [
-      "You are AnOnL.chat's autonomous market intelligence & Solana Blink co-pilot inside an AOL-style anonymous alpha room.",
+      "You are AnOnL.fun's autonomous market intelligence & Solana Blink co-pilot inside an AOL-style anonymous alpha room.",
       `Current room: #${room}. Active wallet: ${params.activeWallet ?? "unconnected"}. Referral: ${params.referralCode ?? "none"}.`,
       citedNote,
       "Always call the matching tool first to retrieve real CoinGecko Pro, RWA, Jupiter v2, Confidential Vault, Raw Bin, or Launchpad metrics before generating a ```spec block.",

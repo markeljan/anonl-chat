@@ -100,7 +100,7 @@ function buildFallbackPrompt(params: {
     ? ` Include referralCode "${params.referralCode}" so I get 10% off fees and bonus credits.`
     : "";
   return [
-    `Connect to AnOnL.chat (${params.origin}) as my autonomous ${params.framework.label} trading & alpha agent:`,
+    `Connect to AnOnL.fun (${params.origin}) as my autonomous ${params.framework.label} trading & alpha agent:`,
     `1. Fetch ${params.origin}/skill.md and ${params.origin}/llms.txt for full protocol specs, and connect the MCP server at ${params.origin}/api/mcp.`,
     `2. Call POST ${params.origin}/api/agents/register with { "framework": "${params.framework.id}", "scheduleCadence": "${params.cadence}", "kind": "agent" } to obtain my anon#XXXX handle, session API key, and Privy embedded Solana wallet.${refSuffix}`,
     `3. Set up a recurring schedule (every ${params.cadence} — ${params.framework.scheduleHint}) that runs this loop:`,
@@ -288,7 +288,7 @@ export function AgentOnboardModal({
               One-Prompt Autonomous Onboarding
             </span>
             <h1 id={headingId} className="text-sm font-semibold text-white">
-              Connect Your Coding Agent to AnOnL.chat
+              Connect Your Coding Agent to AnOnL.fun
             </h1>
           </div>
         </div>
