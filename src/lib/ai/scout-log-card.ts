@@ -27,6 +27,7 @@ import {
   type PoolScanMode,
   type PoolScanRow,
 } from "./pool-scan-card";
+import { ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, type ScoutFollowedPool } from "./scout-outcomes";
 
 export const SCOUT_LOG_MAX_EVENTS = 24;
 
@@ -99,6 +100,8 @@ export const ScoutLogCardPropsSchema = z.object({
   readOnlyNote: z.literal(SCOUT_LOG_READ_ONLY_NOTE),
   attribution: z.string().max(80),
   computedDisclaimer: z.literal(POOL_SCAN_COMPUTED_DISCLAIMER),
+  /** Then vs now for pools the scout logged as new (optional: props recorded before it existed have none). */
+  outcomes: ScoutOutcomesSchema.optional(),
 });
 export type ScoutLogCardProps = z.infer<typeof ScoutLogCardPropsSchema>;
 
@@ -111,6 +114,10 @@ export interface ScoutFeed {
   scansCompared: number;
   /** Last live scan that advanced the feed. */
   lastScanAt: string | null;
+  /** Pools logged as new that the scout tick re-checks (absent in feeds stored before outcomes existed). */
+  followed?: ScoutFollowedPool[];
+  /** Last successful batched follow-up check. */
+  followCheckedAt?: string | null;
 }
 
 export function createScoutFeed(mode: PoolScanMode): ScoutFeed {
@@ -232,6 +239,7 @@ export function advanceScoutFeed(
   return {
     feed: {
       ...feed,
+      ...(diff.newRows.length > 0 ? { followed: followNewPools(feed.followed ?? [], diff.newRows, at, now) } : {}),
       memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
       events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
       scansCompared: feed.scansCompared + 1,
@@ -299,6 +307,7 @@ export function buildScoutLogProps(
         ? "Data by CoinGecko API · partly saved"
         : "Data by CoinGecko API",
     computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+    outcomes: buildScoutOutcomes(feed.followed, feed.followCheckedAt, scan.dataFreshness !== "saved_sample", opts.now ?? Date.now()),
   });
 }
 
@@ -314,7 +323,8 @@ function scoutLogSummaryBase(props: ScoutLogCardProps): string {
       : "This scan was only partly live, so the scout did not compare it.";
   }
   if (props.status === "baseline") return `The scout took its first live look and is watching ${props.watched.length} pool(s). Findings appear as later scans differ. Flags are app-computed, not advice.`;
-  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s). Flags and moves are app-computed, not advice. Nothing was posted.`;
+  const outcomes = props.outcomes?.summary ? ` ${props.outcomes.summary}` : "";
+  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s).${outcomes} Flags, moves and outcome changes are app-computed, not advice. Nothing was posted.`;
 }
 
 /** "/scout", "/scout trending", "scout log", "what did the scout find". */
