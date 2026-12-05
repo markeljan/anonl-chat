@@ -24,18 +24,13 @@ export function groundBlinkSpec(spec: Spec, parts: UIMessage["parts"]): Spec {
     if (element.type !== "BlinkSwapCard") continue;
     const props = element.props ?? {};
     const verified = quotedCards.get(String(props.cardId));
-    if (verified) {
-      elements[key] = { ...element, props: verified };
-    } else {
-      const output = props.estimatedOutUi;
-      // Without a matching source, neither a quote nor a saved sample is
-      // established. Keep the plain amount on legacy cards.
-      if (typeof output !== "string" || output.includes(" · ")) {
-        elements[key] = { ...element, props: { ...props, estimatedOutUi:
-          typeof output === "string" ? output.split(" · ")[0] : "Unavailable",
-        } };
-      }
-    }
+    // Discard model event bindings as well as its economics and URLs.
+    elements[key] = verified
+      ? { type: "BlinkSwapCard", props: verified, children: [] }
+      : { type: "CardStack", props: {
+          title: "Swap details unavailable",
+          subtitle: "Indicative estimate · source unknown, not a quote",
+        }, children: [] };
   }
   return { ...spec, elements };
 }

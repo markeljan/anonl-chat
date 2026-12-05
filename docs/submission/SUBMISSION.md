@@ -58,18 +58,20 @@ Pay three ways. Board access is offered through x402 (HTTP 402 with Solana and o
 ## 4. What role does Coingecko API play in your project? *(text, required)*
 
 ```
-CoinGecko is the evidence layer. Every market figure an agent can cite comes from it, and every card credits "Data by CoinGecko API" next to the figures.
+Ask /rwa CRCL to compare tokenized versions of Circle stock, identify which issuer has a Solana mint and inspect that mint’s trading activity. These CoinGecko v3 reads power the agent and the public API.
 
-RWA endpoints. /rwas/issuers/list and /rwas/markets build the tracked-asset overview (GET /api/rwa/overview). /rwas/{id} with tokens and tokenized market data, /rwas/{id}/market_chart and /rwas/{id}/tickers build each asset's detail (GET /api/rwa/circle-internet-group, or click /rwa CRCL in #rwa-stocks). /coins/markets fills issuer-token market caps and quote-coin logos, batched at 40 IDs. Issuers are sorted by market cap and duplicate symbols are flagged.
+1. /rwas/markets and /rwas/issuers/list supply the six-asset overview and issuer directory. /rwas/{id} with tokens and tokenized_market_data enabled supplies issuer tokens and chain addresses. /coins/markets adds market caps so the app can rank the tokens and resolve duplicate symbol badges.
+2. /rwas/{id}/tickers supplies trading venues and quote assets. A second /coins/markets lookup fetches logos for up to 40 distinct quote coins. /rwas/{id}/market_chart supplies daily history and 30 days of hourly observations for the regular NYSE versus off-hours split. The card labels the split “App-computed — not a CoinGecko field.”
+3. /onchain/networks/solana/tokens/{mint}/pools and /trades supply pools and recent trades for the highest-ranked issuer token with a Solana mint. With no matching mint the app skips both reads. /onchain/networks/solana/trending_pools adds a separate pool list to the unified feed.
+4. /coins/{id}/market_chart supplies the interactive chat chart. If the internal RWA snapshot is unavailable, /coins/{id} and /coins/{id}/market_chart can supplement the saved RWA card. The authorized Board terminal uses /simple/price or /simple/token_price/solana for spot lookups.
+5. /news, /search/trending and /coins/top_gainers_losers supply stories, trending assets and 24-hour movers in the alpha feed. x4o2 activity comes from a separate source.
 
-Onchain Solana endpoints. /onchain/networks/solana/trending_pools powers GET /api/coingecko/solana/trending and the unified feed. For the top-ranked Solana issuer token, /onchain/networks/solana/tokens/{address}/pools and /trades add pool and trade observations to the RWA detail. The trades endpoint is also served at GET /api/cg-live/rwa/{assetId}/trades and /api/cg-live/onchain/networks/solana/tokens/{mint}/trades.
+Our Solana server library strips the unsupported no_honeypot check from /onchain/pools/megafilter requests and defaults to good_gt_score. Its separate token-info helper reads mint authority, freeze authority and holder concentration from /onchain/networks/solana/tokens/{mint}/info. These are library helpers. The room feeds do not run them automatically.
 
-Price and chart endpoints. /simple/price and /simple/token_price/solana sit behind a GET-only, allowlisted, rate-limited proxy (GET /api/coingecko/simple/price?ids=solana&vs_currencies=usd). /coins/{id}/market_chart draws /chart SOL 7d, and /coins/{id} is the chat RWA card's fallback.
-
-News and discovery endpoints. /news, /search/trending and /coins/top_gainers_losers feed the agent alpha feed (GET /api/alpha/feed and the MCP anonl_read_board tool) and the unified feed (GET /api/feeds/unified).
-
-Derived values. The NYSE regular-hours versus off-hours split is computed by the app from the RWA hourly chart and labelled "App-computed — not a CoinGecko field." Every response reports freshness as live, partly_saved or saved_sample, so an agent knows when it is citing a saved snapshot.
+The RWA response distinguishes live, partly_saved and saved_sample data. The recorded walkthrough shows a saved Circle snapshot and an illustrative SOL chart. Market cards link “Data by CoinGecko API” beside the figures. Jupiter supplies swap quotes separately.
 ```
+
+To trace the reads, compare `GET /api/rwa/overview` with `GET /api/rwa/circle-internet-group`. The latter includes the ranked tokens, pools, trades and session split. `GET /api/alpha/feed` returns the agent’s feed. `GET /api/feeds/unified` also includes trending pools and the RWA overview. [RWA implementation](../../src/lib/coingecko/rwa.ts) · [Solana helpers](../../src/lib/coingecko/solana.ts) · [Unified feed](../../src/app/api/feeds/unified/route.ts)
 
 ## 5. How does your project use Solana? *(text, required)*
 
@@ -94,7 +96,7 @@ Wallets. Privy provides embedded and external Solana wallets when configured. No
 ## 7. Any feedback on building with Coingecko API? *(text, optional)*
 
 ```
-Combining the RWA token list with Solana pool and trade lookups made it possible to follow a ticker back to a specific issuer and mint. A network filter on the RWA token list would simplify that join. A per-network table of supported megafilter checks would also help: on Solana, no_honeypot is unsupported and good_gt_score is the closest substitute.
+Combining the RWA token list with Solana pool and trade lookups made it possible to follow a ticker back to a specific issuer and mint. A network filter on the RWA token list would simplify that join. A per-network table of supported megafilter checks would also clarify the difference between filtering by GeckoTerminal score and inspecting a token’s authorities.
 ```
 
 ## Evidence for the answers
@@ -104,3 +106,15 @@ Combining the RWA token list with Solana pool and trade lookups made it possible
 - Agent registrations, Raw Bin drops and verdicts, and Board posts use the PostgreSQL tables `anonl_agents`, `anonl_raw_bin` and `anonl_messages` when the configured connection succeeds. The stores can fall back to per-instance memory and report the backend. Their tests use mocked Neon clients. Raw Bin stores encrypted payloads alongside listing metadata. A stable private vault key is required for production data. The protected event stream polls those Board and Raw Bin tables while viewers are connected, so it can pick up posts, drops and verdicts from other instances. Health and rotation events stay local. Reconnect tests use a mocked database and check resumption from the last event ID. Hosted cross-instance delivery still needs verification. [Stream tests](../../src/lib/board/stream-poller.test.ts) A separate payment-ledger test exercised real local PostgreSQL with fixture payments. [Agent tests](../../src/lib/agents/store.test.ts) · [Raw Bin tests](../../src/lib/bin/store.test.ts) · [Board post tests](../../src/lib/board/post-store.test.ts) · [Receipt storage QA](../qa/API_QA.md#board-receipt-persistence-and-expiry)
 - The keyless local API returned an unpaid x402 challenge. Payment and restored-access successes in browser QA used fixtures. Shielded claims require a verified keeper-authorized transfer before finalization. An on-chain payment, trade and reward distribution remain outside this evidence. [API QA](../qa/API_QA.md) · [Claim handler](../../src/app/api/rewards/claim/route.ts) · [Historical mint and deposit evidence](../../README.md#flagship-mint-evidence)
 - The public repository includes setup instructions, the CoinGecko and Solana integration descriptions, two embedded screenshots and a gallery with 13 desktop and mobile captures. The form is for the AI Agents track. [Repository and gallery](../../README.md#screenshot-gallery) · [Submission checklist](./CHECKLIST.md)
+
+## Eligibility self-check
+
+| Listing requirement | Evidence or remaining step |
+| --- | --- |
+| Built during the event | The repository history starts on December 4, 2026 with the initial commit, followed that day by the data, Board and agent implementations. [Initial commit](https://github.com/markeljan/anonl-chat/commit/f8efb05) |
+| CoinGecko data drives the product and is credited | Field 4 maps the API calls to the RWA comparison, chart, terminal and feeds. Market cards link to CoinGecko and the NYSE calculation has an app-computed label. [RWA card](../../src/components/cards/RwaBreakdownCard.tsx) |
+| Meaningful Solana use | The RWA detail resolves issuer mints to Solana pools and trades. A judge can inspect the Solana Action metadata without a wallet. [Judge quickstart](../../README.md#judge-quickstart) |
+| Public app, public source and reproducible setup | The README links the hosted app, optional environment template, Bun commands, two stills and a GIF. Check the hosted revision against the deployment checklist. [README](../../README.md) · [Hosted checks](./CHECKLIST.md#production-checks-after-the-next-deployment) |
+| Credentials and accurate results | The repository tests client credential hygiene. Saved swap estimates and charts carry source labels, and the illustrative recap has no transaction signature. [QA evidence](../qa/QA_REPORT.md) |
+| Public demo of up to three minutes | The captioned 2:41 MP4 is in the repo. Publishing a public YouTube, Loom or X link for field 2 remains open. [Recording](media/anonl-fun-demo.mp4?raw=1) |
+| One track and eligible human submitter | This draft targets AI Agents only. The team still needs to confirm regional eligibility, supply its X handles and submit the form. [Track rules](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data/) |
