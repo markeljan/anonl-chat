@@ -11,7 +11,7 @@ import {
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
-import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
@@ -155,7 +155,7 @@ export const anonlCatalog = defineCatalog(schema, {
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
         outAmountUi: "139.00 USDC",
-        realizedPnlUsd: 64.25,
+        realizedPnlUsd: ILLUSTRATIVE_RECAP_FIGURES.realizedPnlUsd,
         feePaidUsd: 2.78,
         protocolEarnedUsd: 1.39,
         creatorEarnedUsd: 0.70,

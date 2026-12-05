@@ -138,6 +138,43 @@ try {
       await quoteOrigin(card);
     }
     await expectSeed(await seededCard(page), await seedQuote);
+    // First screen also shows the scout's latest (stored log or the recorded sample), honestly
+    // labelled, without pushing the composer or the swap card off screen.
+    async function expectScoutTeaser(p) {
+      const strip = p.getByTestId("scout-teaser");
+      await strip.waitFor();
+      const source = await strip.getAttribute("data-source");
+      assert.ok(["saved_sample", "stored_log"].includes(source), "scout teaser source");
+      assert.equal(await strip.getByTestId("scout-teaser-freshness").innerText(), source === "saved_sample" ? "Saved sample" : "Stored scout log");
+      assert.match(await strip.getByTestId("scout-teaser-time").innerText(), /\d\d:\d\d UTC/);
+      assert.equal(await strip.getByRole("link", { name: "Data by CoinGecko API" }).getAttribute("href"), "https://www.coingecko.com");
+      await strip.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
+      await button(strip, "Run /scan pools").waitFor();
+      await button(strip, "Open /scout log").waitFor();
+      const vh = p.viewportSize().height;
+      const within = async (locator, what) => {
+        const b = await locator.boundingBox();
+        assert.ok(b && b.y >= 0 && b.y + b.height <= vh + 1, `${what} is off the first screen at ${width}px`);
+        return b;
+      };
+      await within(strip, "scout teaser");
+      await within(p.getByRole("textbox", { name: /slash command/ }), "composer");
+      // The seeded swap card still shows its controls inside the visible feed.
+      const feedBox = await within(p.getByRole("region", { name: "Chat messages" }), "chat feed");
+      const review = await (await seededCard(p)).getByRole("button", { name: "Review swap options", exact: true }).boundingBox();
+      assert.ok(review && review.y >= feedBox.y - 1 && review.y + review.height <= feedBox.y + feedBox.height + 1, `swap card pushed out of view at ${width}px`);
+    }
+    await expectScoutTeaser(page);
+    if (width === 1280) {
+      // Its action runs /scan pools, and the strip steps aside once the conversation starts.
+      const other = await ctx.newPage();
+      await other.goto(baseURL);
+      const strip = other.getByTestId("scout-teaser");
+      await button(strip, "Run /scan pools").click();
+      await other.getByRole("region", { name: "Chat messages" }).locator("article").getByText(/Solana pools/).first().waitFor();
+      await strip.waitFor({ state: "detached" });
+      await other.close();
+    }
     if (width === 1280) {
       // Both branches, independent of whether this server can reach Jupiter.
       const live = { live: true, estimatedOutUi: "27.31 USDC · Live Jupiter quote at card creation", priceImpactPct: 0.0001 };

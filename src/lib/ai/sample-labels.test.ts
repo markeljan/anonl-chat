@@ -9,6 +9,7 @@ mock.module("server-only", () => ({}));
 const {
   CHART_LIVE_ATTRIBUTION,
   CHART_SAMPLE_ATTRIBUTION,
+  ILLUSTRATIVE_RECAP_FIGURES,
   ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
   isIllustrativeTradeRecap,
   isSampleChart,
@@ -46,6 +47,23 @@ describe("/recap illustrative sample", () => {
     expect(props.explorerUrl).toBe("");
     expect(isIllustrativeTradeRecap(props)).toBe(true);
     expect(tradeRecapExplorerUrl(props)).toBeNull();
+  });
+
+  test("illustrative figures are plausible and add up: PnL = sale − cost basis − fee", async () => {
+    const props = await fetchTradeRecapProps({});
+    const f = ILLUSTRATIVE_RECAP_FIGURES;
+    expect(props.inAmountUi).toBe("2.50 SOL");
+    expect(props.outAmountUi).toBe("139.00 USDC");
+    expect(props.feePaidUsd).toBe(2.78);
+    expect(props.realizedPnlUsd).toBe(4.97);
+    expect(f.realizedPnlUsd).toBeCloseTo(f.outUsdc - f.inSol * f.entryUsdPerSol - f.feeUsd, 2);
+    // A single swap's realized PnL stays a small share of its size (was $64.25 on $139).
+    expect(Math.abs(props.realizedPnlUsd ?? 0) / f.outUsdc).toBeLessThan(0.1);
+    const html = renderToStaticMarkup(createElement(TradeRecapCard, props));
+    // The illustrative card shows no PnL line at all; the figure is only in the props.
+    expect(html).not.toContain("4.97");
+    expect(html).not.toContain("64.25");
+    expect(html).toContain("Illustrative sample");
   });
 
   test("legacy made-up signature is treated as illustrative; a real signature is not", () => {
