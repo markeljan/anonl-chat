@@ -1,3 +1,4 @@
+import "server-only";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import {
   ANONL_CREDIT_SCHEDULE,
@@ -9,7 +10,8 @@ import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
-import { findPublicAgent, registerAgent, type RegisterAgentInput } from "./registry";
+import { type RegisterAgentInput } from "./registry";
+import { findAgentByHandleDurable, registerAgentDurable } from "./store";
 
 const PROTOCOL_VERSION = "2025-03-26";
 
@@ -197,7 +199,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
             ? room
             : undefined,
       };
-      const created = registerAgent(input);
+      const { registered: created, storageBackend } = await registerAgentDurable(input);
       const promptFramework = created.agent.agentFramework;
       return toolText({
         agent: created.agent,
@@ -206,6 +208,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         privyBinding: created.privyBinding,
         creditTier: created.creditTier,
         dailyCreditUsd: created.dailyCreditUsd,
+        storageBackend,
         onboardingPrompt:
           promptFramework && isOnboardingFramework(promptFramework)
             ? buildOnboardingPrompt(promptFramework)
@@ -284,10 +287,12 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
     }
     case "anonl_check_rewards": {
       const handle = typeof args.handle === "string" ? args.handle : undefined;
-      const agent = handle ? findPublicAgent(handle) : null;
+      const lookup = handle ? await findAgentByHandleDurable(handle) : null;
+      const agent = lookup?.agent ?? null;
       return toolText({
         endpoint: "GET /api/rewards",
         agent,
+        ...(lookup ? { storageBackend: lookup.storageBackend } : {}),
         creditTier: agent?.creditTier ?? "starter",
         dailyCreditUsd: agent?.dailyCreditUsd ?? 0.05,
         schedule: ANONL_CREDIT_SCHEDULE,

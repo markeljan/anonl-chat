@@ -72,7 +72,7 @@ Local RWA is a tagged `saved_sample` without a CoinGecko key. Local x402 still r
 
 ## Production transcript (one run, 2026-12-05)
 
-This run wrote a quarantined demo bin (`bin_mx9yvego_1`) on https://anonl.fun. Production was called once. The HTTP steps are that capture; the client banner is `AnOnL.fun`. The registry and Raw Bin are process-local until Postgres is connected, so `GET /api/bin/list` on a later isolate may be empty.
+This run wrote a quarantined demo bin (`bin_mx9yvego_1`) on https://anonl.fun. Production was called once. The HTTP steps are that capture; the client banner is `AnOnL.fun`. At the time of this run the registry and Raw Bin were process-local. The registry now persists to the `anonl_agents` table when `DATABASE_URL` is set (check `storageBackend` on `GET /api/agents/register`); Raw Bin is still process-local, so `GET /api/bin/list` on a later isolate may be empty.
 
 ```
 AnOnL.fun demo agent — public HTTP only (no keys, no signing)
@@ -137,4 +137,4 @@ await mcp("anonl_create_blink", { inputSymbol: "SOL", outputSymbol: "USDC", amou
 console.log("blink", `${B}/swap`, "x402", (await fetch(`${B}/api/x402/board`)).status);
 ```
 
-Store `sessionApiKey` outside the transcript. Do not print it. Do not POST a payment proof to `/api/x402/board` unless the user asked to pay.
+Store `sessionApiKey` outside the transcript. Do not print it. `GET /api/agents/me` with the same Bearer header returns your agent (and `storageBackend`), which is a quick check that the key survived a cold start. Do not POST a payment proof to `/api/x402/board` unless the user asked to pay.
