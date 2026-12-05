@@ -134,9 +134,10 @@ export async function playStory(page, base, shot) {
 
   await shot({
     id: "blink", seconds: 8,
-    caption: "An unsigned Solana Blink pairs the swap estimate with its cited contributor.",
+    caption: "The Blink labels the source of the displayed swap amount.",
   }, async () => {
     blink = await newCard(() => composer.press("Enter"));
+    await blink.getByTestId("blink-quote-source").waitFor();
     await blink.getByText("Cited Alpha Contributors (1)", { exact: true }).waitFor();
     await blink.getByRole("button", { name: "Copy Blink URL" }).waitFor();
     await frame(blink.getByLabel("Pay (SOL)"));

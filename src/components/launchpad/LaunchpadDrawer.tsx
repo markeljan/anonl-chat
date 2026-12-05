@@ -53,7 +53,7 @@ export interface UniversalPayIntent {
   title: string;
   subtitle?: string;
   purpose: UniversalPayPurpose;
-  amountUsd: number;
+  amountUsd?: number;
   targetEndpoint?: string;
   inputMint?: string;
   outputMint?: string;

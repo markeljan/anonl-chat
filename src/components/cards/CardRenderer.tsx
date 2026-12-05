@@ -26,6 +26,7 @@ import type {
 import type { PaymentRail } from "@/contracts/rewards";
 import type { RoomSlug } from "@/contracts/rooms";
 import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
+import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
@@ -355,6 +356,7 @@ export function MessagePartRenderer({
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
   const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
+  const grounded = useMemo(() => spec && groundBlinkSpec(spec, parts as UIMessage["parts"]), [spec, parts]);
 
   const toolParts = useMemo(
     () =>
@@ -376,7 +378,7 @@ export function MessagePartRenderer({
         </div>
       ) : null}
       {hasSpec ? (
-        <CardRenderer spec={spec} loading={isStreaming} callbacks={callbacks} />
+        <CardRenderer spec={grounded} loading={isStreaming} callbacks={callbacks} />
       ) : null}
     </div>
   );

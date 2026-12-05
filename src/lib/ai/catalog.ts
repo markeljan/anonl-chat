@@ -12,6 +12,7 @@ import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { markBlinkOutput } from "./blink-quote";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -100,7 +101,7 @@ export const anonlCatalog = defineCatalog(schema, {
       props: GEN_UI_CARD_SCHEMAS.BlinkSwapCard,
       slots: [],
       description:
-        "Live Jupiter Solana Blink swap card with configurable 2.0% fee split (1.0% Protocol / 0.5% Creator / 0.5% Alpha Context), referral discount badge, and cited alpha sources.",
+        "Solana Blink with a sourced output estimate, fee split, referral discount, and cited alpha sources. Preserve the estimate source from the tool.",
       example: {
         cardId: "blink-sol-usdc-demo",
         title: "Swap SOL -> USDC via Jupiter Blink",
@@ -109,7 +110,7 @@ export const anonlCatalog = defineCatalog(schema, {
         inputSymbol: "SOL",
         outputSymbol: "USDC",
         suggestedAmount: 0.5,
-        estimatedOutUi: "95.46 USDC",
+        estimatedOutUi: markBlinkOutput("95.46 USDC", "sample"),
         priceImpactPct: 0.08,
         feeBps: 200,
         protocolBps: 100,
@@ -247,7 +248,7 @@ export const anonlCatalog = defineCatalog(schema, {
         amount: z.number().positive(),
         rail: z.enum(["crypto", "x402", "anonl_credits"]).default("crypto"),
       }),
-      description: "Execute a Jupiter Blink swap using Crypto, x402, or $ANONL daily credits.",
+      description: "Open swap preparation and payment options for a Solana Blink.",
     },
     citeAlphaSource: {
       params: z.object({

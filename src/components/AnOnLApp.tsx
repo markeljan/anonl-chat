@@ -13,6 +13,7 @@ import {
   type RoomSlug,
 } from "@/contracts";
 import type { UiMode } from "@/design/modes";
+import { markBlinkOutput, readBlinkOutput } from "@/lib/ai/blink-quote";
 import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { WalletControlBar } from "@/components/wallet/WalletControlBar";
@@ -24,7 +25,6 @@ import {
 } from "@/components/cards";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bonding-curve";
-import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
@@ -140,7 +140,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         inputSymbol: "SOL",
         outputSymbol: "USDC",
         suggestedAmount: 0.5,
-        estimatedOutUi: "95.46 USDC",
+        estimatedOutUi: markBlinkOutput("95.46 USDC", "sample"),
         priceImpactPct: 0.05,
         feeBps: refOn ? 180 : 200,
         protocolBps: refOn ? 90 : 100,
@@ -344,12 +344,10 @@ function AnOnLAppInner({
         void currentDispatch.current(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
       },
       onExecuteSwap: (card, amount, rail) => {
-        const estimatedUsd = amount * SWAP_ASSETS[card.inputSymbol].fallbackUsd;
         openUniversalPay({
-          title: `Execute ${amount} ${card.inputSymbol} -> ${card.outputSymbol} Blink`,
-          subtitle: `${card.feeBps / 100}% fee split (${card.protocolBps / 100}% Protocol / ${card.creatorBps / 100}% Creator / ${card.alphaBps / 100}% Alpha Context)`,
+          title: `Prepare ${amount} ${card.inputSymbol} → ${card.outputSymbol} swap`,
+          subtitle: `${readBlinkOutput(card, amount).label}. The swap requires a fresh route and wallet approval.`,
           purpose: "swap_ticket",
-          amountUsd: estimatedUsd,
           cardId: card.cardId === "blink-sol-usdc-live" ? undefined : card.cardId,
           initialRail: rail,
           requestPayload: { amount: String(amount) },
