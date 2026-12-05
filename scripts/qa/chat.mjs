@@ -161,8 +161,18 @@ try {
       await within(p.getByRole("textbox", { name: /slash command/ }), "composer");
       // The seeded swap card still shows its controls inside the visible feed.
       const feedBox = await within(p.getByRole("region", { name: "Chat messages" }), "chat feed");
-      const review = await (await seededCard(p)).getByRole("button", { name: "Review swap options", exact: true }).boundingBox();
-      assert.ok(review && review.y >= feedBox.y - 1 && review.y + review.height <= feedBox.y + feedBox.height + 1, `swap card pushed out of view at ${width}px`);
+      // The feed opens on the top of the seeded card (scripts/qa/first-screen.mjs), so its title row
+      // must be inside the visible feed; its controls sit at the card's foot, below the fold.
+      const card = await seededCard(p);
+      const inFeed = (b) => b && b.y >= feedBox.y - 1 && b.y + b.height <= feedBox.y + feedBox.height + 1;
+      const titleRow = await card.locator("header h2").first().boundingBox();
+      assert.ok(inFeed(titleRow), `swap card pushed out of view at ${width}px`);
+      // The controls are still there: "Review swap options" comes into the visible feed once the feed is scrolled to the bottom.
+      const reviewButton = button(card, "Review swap options");
+      await reviewButton.waitFor();
+      await p.getByRole("region", { name: "Chat messages" }).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await p.waitForTimeout(250);
+      assert.ok(inFeed(await reviewButton.boundingBox()), `swap card controls out of view after scrolling the feed to the bottom at ${width}px`);
     }
     await expectScoutTeaser(page);
     if (width === 1280) {
