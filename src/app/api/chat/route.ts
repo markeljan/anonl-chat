@@ -34,7 +34,7 @@ import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
-import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
 /** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
 const MAX_CHAT_BODY_BYTES = 512 * 1024;
@@ -344,6 +344,8 @@ export async function POST(request: Request) {
   if (!promptText) return Response.json({ error: "A user message with text is required" }, { status: 400 });
   const origin = new URL(request.url).origin;
   const intent = detectChatIntent(promptText, body.room, body.citedMessages);
+  // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
+  const callerKey = clientAddress(request);
 
   const runFallback = async (writer: {
     write: (chunk: AnOnLChunk) => void;
@@ -355,6 +357,7 @@ export async function POST(request: Request) {
       referralCode: body.referralCode,
       citedMessages: body.citedMessages,
       origin,
+      callerKey,
     });
 
     writer.write({ type: "start" });
@@ -390,6 +393,7 @@ export async function POST(request: Request) {
           activeWallet: body.activeWallet,
           referralCode: body.referralCode,
           citedMessages: body.citedMessages,
+          callerKey,
         });
 
         const modelMessages = await convertToModelMessages(uiMessages, {
@@ -415,6 +419,7 @@ export async function POST(request: Request) {
               referralCode: body.referralCode,
               citedMessages: body.citedMessages,
               origin,
+              callerKey,
             });
             return fallbackCardChunks(fallback);
           },
@@ -433,7 +438,7 @@ export async function POST(request: Request) {
                     matches: (props) =>
                       Boolean(props && typeof props === "object" && (props as { requestedMint?: unknown }).requestedMint === intent.tokenMint),
                     load: async () => {
-                      const lookup = await fetchTokenDossier(intent.tokenMint as string);
+                      const lookup = await fetchTokenDossier(intent.tokenMint as string, { callerKey });
                       return lookup.found ? [{ type: "data-token-dossier", data: lookup.props }] : [];
                     },
                   }

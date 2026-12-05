@@ -2,6 +2,7 @@ import "server-only";
 
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
 import {
+  DOSSIER_BUSY,
   DOSSIER_NOT_FOUND,
   loadSolanaTokenDossier,
   type SolanaTokenDossier,
@@ -63,6 +64,7 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     flags: result.flags,
     flagChecks: POOL_FLAG_CHECKS,
     missing: result.missing,
+    partial: result.dataFreshness === "live" && result.missing.length > 0,
     untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
     // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
     swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,
@@ -72,11 +74,21 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
   });
 }
 
-/** Card props, or a short not-found result when CoinGecko has no token data for the mint. */
+/** Card props, or a short card-free result when CoinGecko has no data for the mint or the budget is spent. */
 export async function fetchTokenDossier(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<TokenDossierLookup> {
   const result = await loadSolanaTokenDossier(mint, opts);
   if (result.notFound) {
-    return { found: false, requestedMint: result.requestedMint, message: DOSSIER_NOT_FOUND, attribution: COINGECKO_ATTRIBUTION.sourceLabel };
+    return { found: false, reason: "not_found", requestedMint: result.requestedMint, message: DOSSIER_NOT_FOUND, attribution: COINGECKO_ATTRIBUTION.sourceLabel };
+  }
+  if (result.busy) {
+    return {
+      found: false,
+      reason: "busy",
+      requestedMint: result.requestedMint,
+      message: `${DOSSIER_BUSY}. Try again in ${result.retryAfterSeconds} seconds`,
+      retryAfterSeconds: result.retryAfterSeconds,
+      attribution: COINGECKO_ATTRIBUTION.sourceLabel,
+    };
   }
   return { found: true, props: buildTokenDossierCardProps(result) };
 }

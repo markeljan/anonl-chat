@@ -125,6 +125,8 @@ export const TokenDossierCardPropsSchema = z.object({
   flagChecks: z.literal(POOL_FLAG_CHECKS),
   /** Live sections CoinGecko did not return this time (shown as unavailable, never filled in). */
   missing: z.array(DossierSectionSchema).max(4),
+  /** true when live data is missing sections (the card reads "Partly live"); false otherwise. */
+  partial: z.boolean(),
   untrustedText: DossierUntrustedTextSchema,
   /** Set only for live data whose mint the existing verified Blink path supports. */
   swapSymbol: z.string().max(12).nullable(),
@@ -134,11 +136,16 @@ export const TokenDossierCardPropsSchema = z.object({
 });
 export type TokenDossierCardProps = z.infer<typeof TokenDossierCardPropsSchema>;
 
-/** CoinGecko answered 404 for the mint: no card, no flags, no sample. */
+/**
+ * No card, no flags, no sample: CoinGecko has no data for the mint ("not_found"), or the new-mint
+ * budget is spent ("busy", retry after retryAfterSeconds).
+ */
 export interface TokenDossierNotFound {
   found: false;
+  reason: "not_found" | "busy";
   requestedMint: string;
   message: string;
+  retryAfterSeconds?: number;
   attribution: string;
 }
 

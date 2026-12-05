@@ -300,6 +300,7 @@ export const anonlCatalog = defineCatalog(schema, {
         flags: [],
         flagChecks: 6,
         missing: [],
+        partial: false,
         untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
         swapSymbol: null,
         note: "Saved sample, not live.",

@@ -45,14 +45,27 @@ export const DOSSIER_RATE_LIMITED = "CoinGecko rate limit reached";
 export const DOSSIER_BUSY = "Too many new token lookups right now";
 export const DOSSIER_NOT_FOUND = "CoinGecko has no token data for this mint";
 
-/** CoinGecko returned 404 for both token info and pools: a typo, a wallet, or an unindexed mint. */
+/**
+ * CoinGecko has no token info and no pools for the mint (404s, or info missing and an empty pool
+ * list): a typo, a wallet, or an unindexed mint.
+ */
 export interface SolanaTokenDossierNotFound {
   notFound: true;
+  busy?: false;
   requestedMint: string;
+}
+
+/** The new-mint budget refused this lookup. No card and no sample: the caller retries later. */
+export interface SolanaTokenDossierBusy {
+  busy: true;
+  notFound?: false;
+  requestedMint: string;
+  retryAfterSeconds: number;
 }
 
 export interface SolanaTokenDossier {
   notFound?: false;
+  busy?: false;
   requestedMint: string;
   mint: string;
   symbol: string;
@@ -81,6 +94,8 @@ export interface SolanaTokenDossierOptions {
   apiKey?: string | null;
   bypassCache?: boolean;
   now?: () => number;
+  /** Per-caller budget key (the route's per-IP rate-limit key). Without one only the global cap applies. */
+  callerKey?: string;
 }
 
 /** CoinGecko caches onchain token info and pools for about 60s, so shorter TTLs only spend credits. */
@@ -110,33 +125,66 @@ function statusOf(err: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
-/** After any upstream 429, uncached dossier lookups for every mint pause this long. */
+/** After a real upstream 429, uncached dossier lookups for every mint pause this long. */
 export const DOSSIER_BREAKER_MS = 30_000;
-/** Distinct uncached mints one instance looks up per minute. */
-export const DOSSIER_NEW_MINTS_PER_MINUTE = 30;
+/** Distinct uncached mints one instance looks up per minute, across all callers. */
+export const DOSSIER_NEW_MINTS_PER_MINUTE = 60;
+/** Distinct uncached mints one caller (per-IP key from the chat or MCP route) looks up per minute. */
+export const DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE = 15;
+/** Caller buckets kept per window; beyond this, new callers share the global budget only. */
+const MAX_CALLER_BUCKETS = 5_000;
 
-type DossierGuards = { breakerUntil: number; windowUntil: number; mints: Set<string> };
+type DossierGuards = { breakerUntil: number; windowUntil: number; mints: Set<string>; callers: Map<string, Set<string>> };
 const guardStore = globalThis as typeof globalThis & { __anonlDossierGuards?: DossierGuards };
+function freshGuards(): DossierGuards {
+  return { breakerUntil: 0, windowUntil: 0, mints: new Set(), callers: new Map() };
+}
 function guards(): DossierGuards {
-  guardStore.__anonlDossierGuards ??= { breakerUntil: 0, windowUntil: 0, mints: new Set() };
+  guardStore.__anonlDossierGuards ??= freshGuards();
   return guardStore.__anonlDossierGuards;
 }
 
 export function resetTokenDossierGuardsForTests(): void {
-  guardStore.__anonlDossierGuards = { breakerUntil: 0, windowUntil: 0, mints: new Set() };
+  guardStore.__anonlDossierGuards = freshGuards();
 }
 
-/** false when this mint would be a new upstream lookup beyond the per-minute budget. */
-function admitMint(mint: string, now: number): boolean {
+/**
+ * Spends new-mint budget for an uncached lookup. Returns undefined when admitted, otherwise the
+ * seconds until the window resets. A caller over its own cap cannot use up the global budget.
+ */
+function admitMint(mint: string, callerKey: string | undefined, now: number): number | undefined {
   const g = guards();
   if (now >= g.windowUntil) {
     g.windowUntil = now + 60_000;
     g.mints = new Set();
+    g.callers = new Map();
   }
-  if (g.mints.has(mint)) return true;
-  if (g.mints.size >= DOSSIER_NEW_MINTS_PER_MINUTE) return false;
+  const retryAfter = Math.max(1, Math.ceil((g.windowUntil - now) / 1000));
+  let mine = callerKey ? g.callers.get(callerKey) : undefined;
+  if (callerKey && !mine && g.callers.size < MAX_CALLER_BUCKETS) {
+    mine = new Set();
+    g.callers.set(callerKey, mine);
+  }
+  if (mine?.has(mint)) return undefined;
+  if (mine && mine.size >= DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE) return retryAfter;
+  if (!g.mints.has(mint) && g.mints.size >= DOSSIER_NEW_MINTS_PER_MINUTE) return retryAfter;
   g.mints.add(mint);
-  return true;
+  mine?.add(mint);
+  return undefined;
+}
+
+/** Thrown inside the loader while the breaker is open; it never re-arms the breaker. */
+class BreakerOpenError extends Error {
+  readonly status = 429;
+  constructor() {
+    super("breaker open");
+  }
+}
+
+function answerableFromCache(key: string, peekShared?: string): boolean {
+  const cache = getTokenDossierCache();
+  if (cache.get(key) !== undefined || cache.get(`${key}:failed`) !== undefined) return true;
+  return peekShared !== undefined && getCoinGeckoCache().get(peekShared) !== undefined;
 }
 
 /**
@@ -164,13 +212,15 @@ async function loadWithFailureCache<T>(
     }
   }
   const guarded = async () => {
-    if (Date.now() < guards().breakerUntil) throw Object.assign(new Error("breaker open"), { status: 429 });
+    if (Date.now() < guards().breakerUntil) throw new BreakerOpenError();
     return loader();
   };
   try {
     const { value } = await cache.getOrLoad(key, ttlMs, guarded, { bypassCache });
     return value;
   } catch (err) {
+    // Rejected by the open breaker: no upstream call happened, so nothing to remember or extend.
+    if (err instanceof BreakerOpenError) throw new DossierUpstreamError(429);
     const status = statusOf(err);
     if (status === 429) guards().breakerUntil = Math.max(guards().breakerUntil, Date.now() + DOSSIER_BREAKER_MS);
     cache.set<CachedFailure>(failKey, { status }, DOSSIER_FAILURE_TTL_MS);
@@ -324,24 +374,34 @@ export function sampleDossier(requestedMint: string, error: string): SolanaToken
 export async function loadSolanaTokenDossier(
   mint: string,
   opts: SolanaTokenDossierOptions = {},
-): Promise<SolanaTokenDossier | SolanaTokenDossierNotFound> {
+): Promise<SolanaTokenDossier | SolanaTokenDossierNotFound | SolanaTokenDossierBusy> {
   if (!isValidSolanaMint(mint)) throw new InvalidSolanaMintError();
   const client = opts.client !== undefined ? opts.client : getCoinGeckoClient({ apiKey: opts.apiKey });
   if (!client) return sampleDossier(mint, DOSSIER_UNAVAILABLE);
   const nowMs = opts.now?.() ?? Date.now();
-  if (!admitMint(mint, Date.now())) return sampleDossier(mint, DOSSIER_BUSY);
+
+  const infoKey = `cg:sol:dossier-token-info:${mint}`;
+  const poolsKey = `cg:sol:dossier-pools:${mint}`;
+  // An Inspect right after /scan reuses the scanner's fresh token info call.
+  const scanInfoKey = `cg:sol:scan-token-info:${mint}`;
+  // A mint whose required calls are cached (or failure-cached) needs no budget and no breaker check.
+  const cached = !opts.bypassCache && answerableFromCache(infoKey, scanInfoKey) && answerableFromCache(poolsKey);
+  if (!cached) {
+    if (Date.now() < guards().breakerUntil) return sampleDossier(mint, DOSSIER_RATE_LIMITED);
+    const retryAfterSeconds = admitMint(mint, opts.callerKey, Date.now());
+    if (retryAfterSeconds !== undefined) return { busy: true, requestedMint: mint, retryAfterSeconds };
+  }
 
   const [infoRes, poolsRes, tradesRes] = await Promise.allSettled([
     loadWithFailureCache<InfoGetResponse>(
-      `cg:sol:dossier-token-info:${mint}`,
+      infoKey,
       TOKEN_INFO_TTL_MS,
       () => client.onchain.networks.tokens.info.get(mint, { network: "solana" }),
       opts.bypassCache,
-      // An Inspect right after /scan reuses the scanner's fresh token info call.
-      `cg:sol:scan-token-info:${mint}`,
+      scanInfoKey,
     ),
     loadWithFailureCache<PoolGetResponse>(
-      `cg:sol:dossier-pools:${mint}`,
+      poolsKey,
       TOKEN_POOLS_TTL_MS,
       () => client.onchain.networks.tokens.pools.get(mint, { network: "solana", include: "base_token,quote_token,dex", page: 1 }),
       opts.bypassCache,
@@ -354,9 +414,9 @@ export async function loadSolanaTokenDossier(
     ),
   ]);
 
+  const is404 = (r: unknown) => r instanceof DossierUpstreamError && r.status === 404;
   if (infoRes.status === "rejected" && poolsRes.status === "rejected") {
-    const notFound = [infoRes.reason, poolsRes.reason].every((r) => r instanceof DossierUpstreamError && r.status === 404);
-    if (notFound) return { notFound: true, requestedMint: mint };
+    if (is404(infoRes.reason) && is404(poolsRes.reason)) return { notFound: true, requestedMint: mint };
     const rateLimited = [infoRes.reason, poolsRes.reason].some((r) => r instanceof DossierUpstreamError && r.rateLimited);
     return sampleDossier(mint, rateLimited ? DOSSIER_RATE_LIMITED : DOSSIER_UNAVAILABLE);
   }
@@ -379,6 +439,11 @@ export async function loadSolanaTokenDossier(
       : null;
   const topPool = poolsResponse ? normalizeSolanaPools(poolsResponse)[0] ?? null : null;
   if (!topPool) missing.push("pool");
+  // No token info (404 or an empty record) and no pool (404 or an empty list) is the same answer
+  // as both 404s: CoinGecko does not know this mint, so there is nothing live to show.
+  const infoGone = infoRes.status === "rejected" ? is404(infoRes.reason) : !info?.data?.attributes;
+  const poolsGone = poolsRes.status === "rejected" ? is404(poolsRes.reason) : !topPool;
+  if (infoGone && poolsGone) return { notFound: true, requestedMint: mint };
   const amounts = poolsResponse && topPool ? rawPoolAmounts(poolsResponse).get(topPool.id) : undefined;
 
   let pool: DossierPool | null = null;
@@ -394,12 +459,13 @@ export async function loadSolanaTokenDossier(
       address: topPool.address && isValidSolanaMint(topPool.address) ? topPool.address : null,
       name: cleanText(topPool.name || `${topPool.baseSymbol} / ${topPool.quoteSymbol}`, 64) ?? "Pool",
       dexName: cleanText(topPool.dexName, 48) ?? "",
-      createdAt: topPool.poolCreatedAt || null,
+      createdAt: typeof topPool.poolCreatedAt === "string" && topPool.poolCreatedAt ? topPool.poolCreatedAt.slice(0, 40) : null,
       priceUsd: parseUsdOrNull(priceRaw),
       liquidityUsd: amounts?.liquidityUsd ?? null,
       volume24hUsd: amounts?.volume24hUsd ?? null,
-      // Pools-by-token fdv_usd is the queried token's FDV (checked live 2026-12-05: USDC's top
-      // pool ACR / USDC returned USDC's FDV, matching /tokens/{USDC}, not ACR's).
+      // Pools-by-token fdv_usd is the queried token's FDV on either side (checked live 2026-12-05:
+      // USDC as quote against ACR, MONERO, SOL, STELLAR, HYPE, APT all gave ~8.09B = /tokens/USDC;
+      // wSOL as quote against MONERO, XRP, WETH and as base in SOL / USDC all gave ~755M = /tokens/wSOL).
       fdvUsd: parseUsdOrNull(raw.fdv_usd),
       // price_change_percentage is the pool's (base token) move: the same value comes back
       // whichever side is queried, so it is shown only when this mint is the base token.

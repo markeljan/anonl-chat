@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -9,7 +9,9 @@ mock.module("server-only", () => ({}));
 const { getCoinGeckoCache, getTokenDossierCache } = await import("./cache");
 const { getCoinGeckoClient } = await import("./client");
 const {
+  DOSSIER_BREAKER_MS,
   DOSSIER_BUSY,
+  DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE,
   DOSSIER_NEW_MINTS_PER_MINUTE,
   DOSSIER_NOT_FOUND,
   DOSSIER_RATE_LIMITED,
@@ -184,10 +186,23 @@ afterAll(() => {
   resetRateLimitsForTests();
 });
 
+/** Distinct valid 44-char base58 test mints: a prefix plus the index in base58. */
+function capMint(prefix: string, i: number): string {
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let n = i;
+  let tail = "";
+  do {
+    tail = A[n % 58] + tail;
+    n = Math.floor(n / 58);
+  } while (n > 0);
+  return `TestMint${prefix}`.padEnd(44 - tail.length, "z") + tail;
+}
+
 /** A found dossier (never the not-found result). */
 async function loadFound(mint: string, opts: Parameters<typeof loadSolanaTokenDossier>[1] = {}) {
   const result = await loadSolanaTokenDossier(mint, opts);
   if (result.notFound) throw new Error("expected a dossier, got not found");
+  if (result.busy) throw new Error("expected a dossier, got busy");
   return result;
 }
 
@@ -532,6 +547,7 @@ describe("review fixes", () => {
       const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
       expect(data).toEqual({
         found: false,
+        reason: "not_found",
         requestedMint: TOKEN,
         message: DOSSIER_NOT_FOUND,
         attribution: { label: "Data by CoinGecko API", url: "https://www.coingecko.com" },
@@ -609,13 +625,15 @@ describe("review fixes", () => {
     expect(other.error).toBe(DOSSIER_RATE_LIMITED);
   });
 
-  it("caps distinct new mints per minute per instance; repeat mints still load", async () => {
+  it("caps distinct new mints per minute per instance with a short busy result; repeat mints still load", async () => {
     const { client } = mockedClient();
-    const mints = Array.from({ length: DOSSIER_NEW_MINTS_PER_MINUTE }, (_, i) => `TestMintCap${"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[i]}`.padEnd(44, "z"));
+    const mints = Array.from({ length: DOSSIER_NEW_MINTS_PER_MINUTE }, (_, i) => capMint("Gob", i));
     for (const mint of mints) expect((await loadFound(mint, { client, now: () => NOW })).dataFreshness).toBe("live");
-    const extra = await loadFound("TestMintCapExtrazzzzzzzzzzzzzzzzzzzzzzzzzzzz", { client, now: () => NOW });
-    expect(extra.dataFreshness).toBe("saved_sample");
-    expect(extra.error).toBe(DOSSIER_BUSY);
+    const extra = await loadSolanaTokenDossier(capMint("Xtra", 0), { client, now: () => NOW });
+    // Busy is not the WIF sample: no card data at all, just when to retry.
+    expect(extra).toEqual({ busy: true, requestedMint: capMint("Xtra", 0), retryAfterSeconds: expect.any(Number) });
+    expect((extra as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(0);
+    expect((extra as { retryAfterSeconds: number }).retryAfterSeconds).toBeLessThanOrEqual(60);
     expect((await loadFound(mints[0], { client, now: () => NOW })).dataFreshness).toBe("live");
   });
 
@@ -658,6 +676,122 @@ describe("review fixes", () => {
     // The server's dossier for the typed mint wins over the model's tool output.
     const fixed = groundTokenDossierSpec(spec, [{ type: "data-token-dossier-mint", data: TOKEN }, toolPart, { type: "data-token-dossier", data: real }] as never);
     expect(Object.values(fixed.elements)[0]?.props).toEqual(real);
+  });
+});
+
+describe("review round 2", () => {
+  afterEach(() => setSystemTime());
+
+  it("N1: a call rejected by the open breaker does not extend it; 30s after the real 429 upstream is reached again", async () => {
+    const t0 = Date.parse("2026-12-05T12:00:00Z");
+    setSystemTime(new Date(t0));
+    const limited = mockedClient({ fail: { info: 429, pools: 429, trades: 429 } });
+    await loadFound(TOKEN, { client: limited.client, now: () => NOW });
+    const healthy = mockedClient();
+    // Healthy mints keep arriving while the breaker is open: each is refused without an upstream call.
+    for (const [i, offset] of [15_000, 20_000, 29_000].entries()) {
+      setSystemTime(new Date(t0 + offset));
+      const blocked = await loadFound(capMint("Brk", i), { client: healthy.client, now: () => NOW });
+      expect(blocked.dataFreshness).toBe("saved_sample");
+      expect(blocked.error).toBe(DOSSIER_RATE_LIMITED);
+    }
+    expect(healthy.calls).toHaveLength(0);
+    setSystemTime(new Date(t0 + DOSSIER_BREAKER_MS + 1));
+    const live = await loadFound(capMint("Brk", 0), { client: healthy.client, now: () => NOW });
+    expect(healthy.calls.length).toBeGreaterThan(0);
+    expect(live.dataFreshness).toBe("live");
+  });
+
+  it("N2: info 404 plus an empty pool list (or empty info plus pools 404) is not found, never a live card", async () => {
+    const empty = mockedClient({ fail: { info: 404 }, pools: { data: [], included: [] } });
+    expect(await loadSolanaTokenDossier(TOKEN, { client: empty.client, now: () => NOW })).toEqual({ notFound: true, requestedMint: TOKEN });
+    getTokenDossierCache().invalidate();
+    const blankInfo = mockedClient({ info: { data: { id: "x", type: "token" } }, fail: { pools: 404 } });
+    expect(await loadSolanaTokenDossier(TOKEN, { client: blankInfo.client, now: () => NOW })).toEqual({ notFound: true, requestedMint: TOKEN });
+    getTokenDossierCache().invalidate();
+    // Info present and no pools is still a real (partly live) token.
+    const noPools = mockedClient({ pools: { data: [], included: [] } });
+    const partial = await loadFound(TOKEN, { client: noPools.client, now: () => NOW });
+    expect(partial.symbol).toBe("TDOS");
+    expect(partial.missing).toContain("pool");
+  });
+
+  it("N3: a cached mint is served after the budget is spent, and costs no budget", async () => {
+    const { client } = mockedClient();
+    await loadFound(TOKEN, { client, now: () => NOW });
+    resetTokenDossierGuardsForTests();
+    for (let i = 0; i < DOSSIER_NEW_MINTS_PER_MINUTE; i++) await loadFound(capMint("Fip", i), { client, now: () => NOW });
+    expect((await loadSolanaTokenDossier(capMint("Uver", 0), { client, now: () => NOW })).busy).toBe(true);
+    expect((await loadFound(TOKEN, { client, now: () => NOW })).dataFreshness).toBe("live");
+  });
+
+  it("N3: one caller sending many new mints is capped on its own and cannot starve other callers", async () => {
+    const { client } = mockedClient();
+    for (let i = 0; i < DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE; i++) {
+      expect((await loadFound(capMint("Hog", i), { client, now: () => NOW, callerKey: "203.0.113.9" })).dataFreshness).toBe("live");
+    }
+    for (let i = 0; i < 40; i++) {
+      const r = await loadSolanaTokenDossier(capMint("HogX", i), { client, now: () => NOW, callerKey: "203.0.113.9" });
+      expect(r.busy).toBe(true);
+    }
+    expect((await loadFound(TOKEN, { client, now: () => NOW, callerKey: "198.51.100.7" })).dataFreshness).toBe("live");
+  });
+
+  it("N3: busy reaches chat and MCP as a short retry message with no card and no sample", async () => {
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const g = (globalThis as unknown as { __anonlDossierGuards: { windowUntil: number; mints: Set<string> } }).__anonlDossierGuards;
+      g.windowUntil = Date.now() + 60_000;
+      for (let i = 0; i < DOSSIER_NEW_MINTS_PER_MINUTE; i++) g.mints.add(capMint("Busy", i));
+      const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+      expect(reply.cards).toEqual([]);
+      expect(reply.summaryText).toContain(DOSSIER_BUSY);
+      expect(reply.summaryText).toMatch(/try again in \d+ seconds/i);
+      expect(JSON.stringify(reply.spec)).not.toContain("saved sample");
+      expect(JSON.stringify(reply.spec)).not.toContain("WIF");
+      const res = await handleMcpRequest({
+        jsonrpc: "2.0", id: 31, method: "tools/call",
+        params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+      });
+      const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+      expect(data).toMatchObject({ found: false, reason: "busy", requestedMint: TOKEN, retryAfterSeconds: expect.any(Number) });
+      expect(String(data.message)).toContain(DOSSIER_BUSY);
+      expect(data).not.toHaveProperty("candles");
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+  });
+
+  it("7b: a non-string pool name or pool_created_at neither throws nor breaks the card schema", async () => {
+    const pools = structuredClone(POOLS) as unknown as { data: Array<{ attributes: Record<string, unknown> }> };
+    pools.data[0].attributes.name = { evil: true };
+    pools.data[0].attributes.pool_created_at = 1796472000;
+    const { client } = mockedClient({ pools });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool?.createdAt).toBeNull();
+    expect(typeof result.pool?.name).toBe("string");
+    expect(() => buildTokenDossierCardProps(result)).not.toThrow();
+  });
+
+  it("10b: partial is explicit in the props and the MCP JSON when live sections are missing", async () => {
+    const { client } = mockedClient({ fail: { trades: 500 } });
+    const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+    expect(props.dataFreshness).toBe("live");
+    expect(props.partial).toBe(true);
+    expect(props.missing).toContain("trades");
+    getTokenDossierCache().invalidate();
+    const full = mockedClient();
+    expect(buildTokenDossierCardProps(await loadFound(TOKEN, { client: full.client, now: () => NOW })).partial).toBe(false);
+    expect(buildTokenDossierCardProps(await loadFound(TOKEN, { client: null })).partial).toBe(false);
+    const tool = (await handleMcpRequest({ jsonrpc: "2.0", id: 32, method: "tools/list" })).json as { result: { tools: Array<{ name: string; description: string }> } };
+    expect(tool.result.tools.find((t) => t.name === "anonl_token_dossier")?.description).toContain("partial true");
+  });
+
+  it("N5: transfer verbs with 'token' and an address do not open a dossier", () => {
+    for (const text of [`send 5 token to ${TOKEN}`, `transfer token to ${TOKEN}`, `pay ${TOKEN} 10 token`, `withdraw token to ${TOKEN}`, `deposit token from ${TOKEN}`]) {
+      expect(detectChatIntent(text).kind).not.toBe("token");
+    }
+    expect(detectChatIntent(`tell me about token ${TOKEN}`).kind).toBe("token");
   });
 });
 

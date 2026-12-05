@@ -54,7 +54,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       headers: { ...AGENT_CORS_HEADERS, "Retry-After": String(retryAfter), "Cache-Control": "private, no-store" },
     });
   }
-  const result = await handleMcpRequest(body);
+  const result = await handleMcpRequest(body, { callerKey: client });
   if (result.json === null) {
     return new NextResponse(null, { status: result.status, headers: AGENT_CORS_HEADERS });
   }

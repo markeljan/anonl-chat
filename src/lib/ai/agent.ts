@@ -130,6 +130,8 @@ export async function generateDeterministicFallback(params: {
   referralCode?: string;
   citedMessages?: CitedMessageInput[];
   origin?: string;
+  /** Per-IP key for the token dossier's per-caller lookup budget. */
+  callerKey?: string;
 }): Promise<{
   summaryText: string;
   spec: Spec;
@@ -214,11 +216,17 @@ export async function generateDeterministicFallback(params: {
           cards: [],
         };
       }
-      const lookup = await fetchTokenDossier(intent.tokenMint);
+      const lookup = await fetchTokenDossier(intent.tokenMint, { callerKey: params.callerKey });
       if (!lookup.found) {
+        const busy = lookup.reason === "busy";
         return {
-          summaryText: `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
-          spec: tokenDossierUnavailableSpec(lookup.requestedMint, "No CoinGecko token data for this mint"),
+          summaryText: busy
+            ? `${lookup.message}.`
+            : `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
+          spec: tokenDossierUnavailableSpec(
+            lookup.requestedMint,
+            busy ? `Busy: try again in ${lookup.retryAfterSeconds ?? 60} seconds` : "No CoinGecko token data for this mint",
+          ),
           cards: [],
         };
       }

@@ -145,12 +145,18 @@ export function getX4o2Cache(): ShortTtlCache {
 }
 
 /**
+ * Up to 4 entries per mint (info, pools, trades, OHLCV) for a full minute of the dossier's global
+ * new-mint budget (60), plus headroom, so an entry expires (60s TTL) before FIFO eviction reaches it.
+ */
+export const DOSSIER_CACHE_ENTRIES = 320;
+
+/**
  * Token dossier lookups take any mint, so they get their own small bounded cache: spraying mints
  * evicts only other dossier entries, never RWA, chart or scan data in the shared cache.
  */
 export function getTokenDossierCache(): ShortTtlCache {
   if (!globalCaches.__anonlDossierCache) {
-    globalCaches.__anonlDossierCache = new ShortTtlCache(160);
+    globalCaches.__anonlDossierCache = new ShortTtlCache(DOSSIER_CACHE_ENTRIES);
   }
   return globalCaches.__anonlDossierCache;
 }
