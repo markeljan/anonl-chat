@@ -165,26 +165,53 @@ export function parseUsdOrNull(raw: unknown): number | null {
   return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
+/** Amounts read from the raw pool payload (never coerced to 0). */
+export interface RawPoolAmounts {
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  /** USD price of each side as returned; absent when the payload was not read for prices. */
+  basePriceUsd?: number | null;
+  quotePriceUsd?: number | null;
+}
+
 /**
  * normalizeSolanaPools coerces missing reserve/volume to 0, so the scanner reads them from the
  * raw megafilter payload by pool id.
  */
-export function rawPoolAmounts(response: { data?: ReadonlyArray<{ id: string; attributes?: unknown }> | null }): Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }> {
-  const map = new Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }>();
+export function rawPoolAmounts(response: { data?: ReadonlyArray<{ id: string; attributes?: unknown }> | null }): Map<string, RawPoolAmounts> {
+  const map = new Map<string, RawPoolAmounts>();
   for (const item of response.data ?? []) {
-    const attr = (item.attributes ?? {}) as { reserve_in_usd?: unknown; volume_usd?: { h24?: unknown } | null };
-    map.set(item.id, { liquidityUsd: parseUsdOrNull(attr.reserve_in_usd), volume24hUsd: parseUsdOrNull(attr.volume_usd?.h24) });
+    const attr = (item.attributes ?? {}) as {
+      reserve_in_usd?: unknown;
+      volume_usd?: { h24?: unknown } | null;
+      base_token_price_usd?: unknown;
+      quote_token_price_usd?: unknown;
+    };
+    map.set(item.id, {
+      liquidityUsd: parseUsdOrNull(attr.reserve_in_usd),
+      volume24hUsd: parseUsdOrNull(attr.volume_usd?.h24),
+      basePriceUsd: parseUsdOrNull(attr.base_token_price_usd),
+      quotePriceUsd: parseUsdOrNull(attr.quote_token_price_usd),
+    });
   }
   return map;
+}
+
+/** True when the scanned (long-tail) token is the quote side of the pool (see pickScannedToken). */
+export function scannedSideIsQuote(pool: Pick<SolanaPoolSummary, "baseTokenAddress" | "quoteTokenAddress">): boolean {
+  const baseIsQuote = pool.baseTokenAddress !== null && QUOTE_MINTS.has(pool.baseTokenAddress);
+  const quoteIsQuote = pool.quoteTokenAddress !== null && QUOTE_MINTS.has(pool.quoteTokenAddress);
+  return baseIsQuote && !quoteIsQuote;
 }
 
 export function shapeScanRow(
   pool: SolanaPoolSummary,
   facts: TokenSafetyFacts,
-  amounts: { liquidityUsd: number | null; volume24hUsd: number | null },
+  amounts: RawPoolAmounts,
 ): ScannedPoolRow {
   const token = pickScannedToken(pool);
   const { liquidityUsd, volume24hUsd } = amounts;
+  const sidePrice = scannedSideIsQuote(pool) ? amounts.quotePriceUsd : amounts.basePriceUsd;
   const { riskTag, flags } = computePoolRisk({ ...facts, liquidityUsd, volume24hUsd });
   return {
     pair: (pool.name || `${pool.baseSymbol} / ${pool.quoteSymbol}`).slice(0, 64),
@@ -195,6 +222,7 @@ export function shapeScanRow(
     poolCreatedAt: pool.poolCreatedAt || null,
     liquidityUsd,
     volume24hUsd,
+    ...(sidePrice !== undefined ? { priceUsd: sidePrice } : {}),
     mintAuthority: facts.mintAuthority,
     freezeAuthority: facts.freezeAuthority,
     top10HoldersPct: facts.top10HoldersPct,
@@ -264,7 +292,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
   };
 
   let pools: SolanaPoolSummary[];
-  let amounts: ReturnType<typeof rawPoolAmounts>;
+  let amounts: Map<string, RawPoolAmounts>;
   const listKey = `cg:sol:scan:${sort}:${checksUsed}:${MIN_RESERVE_USD}`;
   if (recentlyFailed(listKey, opts.bypassCache)) {
     return sampleResult(mode, checksUsed, limit, getCoinGeckoCache().get<string>(failureKey(listKey)));
