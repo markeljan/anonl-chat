@@ -49,7 +49,7 @@ function createFakeNeon(options: { failOn?: RegExp } = {}) {
     const text = strings.join("$").replace(/\s+/g, " ").trim();
     calls.push({ text, values });
     if (options.failOn?.test(text)) throw new Error("connection refused");
-    if (text.startsWith("CREATE TABLE") || text.startsWith("ALTER TABLE")) return [];
+    if (text.startsWith("CREATE TABLE") || text.startsWith("CREATE INDEX") || text.startsWith("ALTER TABLE")) return [];
     if (text.startsWith("INSERT INTO anonl_raw_bin")) {
       const row = Object.fromEntries(
         INSERT_COLUMNS.map((column, i) => [

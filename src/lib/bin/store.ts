@@ -62,10 +62,20 @@ async function bootstrapRawBin(sql: SqlClient): Promise<void> {
   // scan. Fold into db-schema.sql when the contracts owner next touches it.
   await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS prompt_injection_risk TEXT`;
   await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS injection_matches JSONB NOT NULL DEFAULT '[]'::jsonb`;
+  // Stream cursor: set by the database clock on every write the live stream should see. Added
+  // without a default first so existing rows stay NULL (and are never replayed as new events).
+  await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS stream_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE anonl_raw_bin ALTER COLUMN stream_at SET DEFAULT NOW()`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_anonl_raw_bin_stream ON anonl_raw_bin (stream_at, id)`;
 }
 
 function getReadyClient(): Promise<SqlClient | null> {
   return getReadySqlClient("anonl_raw_bin", bootstrapRawBin);
+}
+
+/** Ready client for read-only consumers such as the cross-isolate stream poller. */
+export function getRawBinClient(): Promise<SqlClient | null> {
+  return getReadyClient();
 }
 
 function jsonArray(value: unknown): unknown[] {
@@ -278,7 +288,8 @@ export async function verifyRawBinDurable(id: string, input: VerifyInput): Promi
             FROM jsonb_array_elements(verifications || ${JSON.stringify([verdict])}::jsonb) AS v
           ),
           status = ${item.status},
-          promoted_message_id = COALESCE(promoted_message_id, ${item.promotedMessageId ?? null})
+          promoted_message_id = COALESCE(promoted_message_id, ${item.promotedMessageId ?? null}),
+          stream_at = NOW()
         WHERE id = ${id}
         RETURNING
           id, author_anon_id, author_handle, author_wallet, title, content_type, storage_kind,
