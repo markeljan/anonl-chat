@@ -65,6 +65,8 @@ Record the deployed revision, UTC date and observed result for each check. The e
 
 - [ ] Upload the recorded MP4 to YouTube, Loom or X, check playback while logged out, and paste the working URL into field 2.
 - [ ] Confirm the team's X handles for field 6.
+- [ ] To switch the scout tick on, set `CRON_SECRET` (at least 16 random characters) in Vercel production. Without it `GET /api/scout/tick` answers 401 and the scout log advances only when someone opens `/scout` or calls `anonl_scout_log`. Do not paste the value anywhere else.
+- [ ] Expect a new table in the production database. With `DATABASE_URL` set, the first scout log read or tick after the deploy creates the additive table `anonl_scout_feed` (`CREATE TABLE IF NOT EXISTS`). No existing table changes.
 - [ ] A human signs in to Superteam Earn and submits the seven fields to the AI Agents track. The recorded deadline is **2026-12-15 23:59:59 UTC**. The listing asks for one project per track. [Official listing](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data)
 - [ ] Optional publication of the prepared social copy is a separate decision after the public video link is available. [Drafts](./SOCIAL.md)
 
