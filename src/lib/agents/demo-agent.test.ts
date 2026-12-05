@@ -187,6 +187,21 @@ describe("session key masking", () => {
     const masked = maskSecrets({ sessionApiKey: FULL_KEY, nested: `Bearer ${FULL_KEY}` });
     expect(JSON.stringify(masked)).not.toContain(FULL_KEY);
   });
+
+  test("shows a fixed marker and no more than the last 4 secret characters", () => {
+    const secret = FULL_KEY.slice("anonl_sk_".length);
+    const masked = maskSessionKey(FULL_KEY);
+    expect(masked).toBe(`anonl_…${secret.slice(-4)}`);
+    const shown = masked.slice("anonl_…".length);
+    expect(shown.length).toBeLessThanOrEqual(4);
+    // No run of 5 or more secret characters survives anywhere in the output.
+    for (let i = 0; i + 5 <= secret.length; i++) expect(masked).not.toContain(secret.slice(i, i + 5));
+    // Not even the leading secret characters the old shape printed.
+    expect(masked).not.toContain(secret.slice(0, 3));
+    expect(maskSessionKey("anonl_sk_short")).toBe("anonl_…");
+    const inText = String(maskSecrets(`Authorization: Bearer ${FULL_KEY} end`));
+    expect(inText).toBe(`Authorization: Bearer anonl_…${secret.slice(-4)} end`);
+  });
 });
 
 describe("runDemoAgent against mocked fetch", () => {

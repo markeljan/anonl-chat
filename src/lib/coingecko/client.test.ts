@@ -14,6 +14,7 @@ mock.module("server-only", () => ({}));
 const { ShortTtlCache, getCoinGeckoCache, getX4o2Cache } = await import("./cache");
 const {
   cgFetchJson,
+  CG_FETCH_FAILURE_TTL_MS,
   COINGECKO_UPSTREAM_FAILURE_TTL_MS,
   fetchCoinGeckoAlphaFeeds,
   runWithFallback,
@@ -532,5 +533,83 @@ describe("coingecko client, solana, and rwa", () => {
     expect(third.dataFreshness).toBe("saved_sample");
     expect(liveCalls).toBe(2);
     expect(COINGECKO_UPSTREAM_FAILURE_TTL_MS).toBe(15_000);
+  });
+});
+
+describe("cgFetchJson negative cache", () => {
+  beforeEach(() => {
+    getCoinGeckoCache().invalidate();
+  });
+
+  function counting(status: number | "network") {
+    const calls: string[] = [];
+    const fetchImpl = async (input: string | URL | Request) => {
+      calls.push(String(input));
+      if (status === "network") throw new TypeError("fetch failed");
+      return new Response(JSON.stringify({ error: "x" }), { status });
+    };
+    return { calls, fetchImpl };
+  }
+
+  for (const status of [500, 503, 429, "network"] as const) {
+    it(`remembers a ${status} failure per URL for CG_FETCH_FAILURE_TTL_MS`, async () => {
+      const { calls, fetchImpl } = counting(status);
+      const path = "onchain/networks/solana/trending_pools";
+      const first = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+      expect(first.dataFreshness).toBe("saved_sample");
+      expect(first.cacheHit).toBe(false);
+      const second = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+      expect(calls).toHaveLength(1);
+      expect(second.dataFreshness).toBe("saved_sample");
+      expect(second.cacheHit).toBe(true);
+      expect(second.status).toBe(status === "network" ? 502 : status);
+      expect(second.rateLimited).toBe(status === 429);
+      expect(second.data).toEqual(first.data);
+      // The sample fallback is never stored as the live entry.
+      expect(getCoinGeckoCache().get(`cg:${path}?`)).toBeUndefined();
+      // A different URL is not affected.
+      await cgFetchJson(path, { page: 2 }, { apiKey: "test-key-not-real", fetchImpl });
+      expect(calls).toHaveLength(2);
+      // bypassCache always goes upstream.
+      await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl, bypassCache: true });
+      expect(calls).toHaveLength(3);
+      // After the failure entry expires, the URL is fetched again.
+      getCoinGeckoCache().invalidate("cgfail:");
+      await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+      expect(calls).toHaveLength(4);
+    });
+  }
+
+  it("never caches a 404 or other 4xx, as a failure or as data", async () => {
+    for (const status of [404, 400]) {
+      getCoinGeckoCache().invalidate();
+      const { calls, fetchImpl } = counting(status);
+      const path = "onchain/networks/solana/tokens/NotARealMint111111111111111111111/info";
+      const first = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+      const second = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+      expect(calls).toHaveLength(2);
+      for (const res of [first, second]) {
+        expect(res.dataFreshness).toBe("saved_sample");
+        expect(res.cacheHit).toBe(false);
+        expect(res.status).toBe(status);
+      }
+      expect(getCoinGeckoCache().stats().keys.filter((k) => k.includes("NotARealMint"))).toEqual([]);
+    }
+  });
+
+  it("uses a 5-10s failure window and recovers to live data after it", async () => {
+    expect(CG_FETCH_FAILURE_TTL_MS).toBeGreaterThanOrEqual(5_000);
+    expect(CG_FETCH_FAILURE_TTL_MS).toBeLessThanOrEqual(10_000);
+    let fail = true;
+    const fetchImpl = async () =>
+      fail ? new Response("{}", { status: 503 }) : Response.json({ data: [{ id: "live" }] });
+    const path = "onchain/networks/solana/new_pools";
+    expect((await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl })).dataFreshness).toBe("saved_sample");
+    fail = false;
+    expect((await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl })).dataFreshness).toBe("saved_sample");
+    getCoinGeckoCache().invalidate("cgfail:");
+    const recovered = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
+    expect(recovered.dataFreshness).toBe("live");
+    expect(recovered.data).toEqual({ data: [{ id: "live" }] });
   });
 });

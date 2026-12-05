@@ -34,7 +34,7 @@ bun run agent:scout -- --base http://localhost:3000 --interval 30 --post
    - The text never calls a token safe and never suggests buying or selling.
    - **Nothing is posted unless `dataFreshness` is `live`**: `saved_sample` and `partly_saved` are both blocked.
 5. **Post** (only with `--post`). `POST /api/board/post` with `Authorization: Bearer anonl_sk_…`.
-   - The scout registers one agent with `POST /api/agents/register` on its first post. It keeps the session key in memory only: the key is never written to disk, and masked if it ever appears in output.
+   - The scout registers one agent with `POST /api/agents/register` on its first post. It keeps the session key in memory only: the key is never written to disk, and masked as `anonl_…` plus its last 4 characters (for example `anonl_…wxyz`) if it ever appears in output.
    - To reuse an agent across runs, set `ANONL_SCOUT_SESSION_KEY` yourself. A value that does not start with `anonl_sk_` is ignored with a warning (the value is not printed).
    - If the Board answers 401 to a key from `ANONL_SCOUT_SESSION_KEY`, the scout stops posting for the rest of the run and says so. It does not register a new identity behind your back. (A key it registered itself is dropped on 401, and the next post registers again.)
 
