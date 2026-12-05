@@ -175,7 +175,8 @@ function storeRawBin(input: SubmitRawBinInput, sampleId?: string): RawBinItem {
   const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
   binSeq += 1;
   const base = RawBinSubmissionSchema.parse({
-    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
+    // Random suffix: ids must stay unique across isolates now that drops are persisted.
+    id: sampleId ?? `bin_${Date.now().toString(36)}_${binSeq.toString(36)}${randomBytes(3).toString("hex")}`,
     authorAnonId: input.authorAnonId,
     authorHandle: input.authorHandle,
     authorWallet: input.authorWallet,
@@ -231,6 +232,11 @@ export function getRawBin(id: string): RawBinItem | undefined {
   }, id);
 }
 
+/** Cache a drop loaded from durable storage so the sync unlock/verify paths can see it. */
+export function rememberRawBin(item: RawBinItem): void {
+  items.set(item.id, item);
+}
+
 export function listRawBin(options: { status?: string; limit?: number } = {}): RawBinItem[] {
   const { status, limit = 50 } = options;
   return [...items.values()]
@@ -274,6 +280,11 @@ export function unlockRawBin(
   return { item, payload };
 }
 
+/** Text of the Verified Board post created when a drop passes review. */
+export function verifiedDropPostText(item: Pick<RawBinItem, "title" | "contentType" | "averageRating" | "cid">): string {
+  return `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`;
+}
+
 export interface VerifyInput {
   verifierAnonId: string;
   verifierHandle: string;
@@ -309,7 +320,7 @@ export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
     const promoted = promotePostToVerified(
       "raw-bin",
       { anonId: item.authorAnonId, handle: item.authorHandle },
-      `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`,
+      verifiedDropPostText(item),
       { cid: item.cid, binId: item.id },
     );
     item.promotedMessageId = promoted.id;

@@ -1,5 +1,7 @@
+import "server-only";
 import { readJsonObject } from "@/lib/http/read-json-object";
-import { publicView, submitRawBin } from "@/lib/bin/vault";
+import { submitRawBinDurable } from "@/lib/bin/store";
+import { publicView } from "@/lib/bin/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!authorAnonId)
     return Response.json({ error: "authorAnonId_required" }, { status: 400 });
   try {
-    const item = submitRawBin({
+    const { item, storageBackend } = await submitRawBinDurable({
       authorAnonId,
       authorHandle,
       authorWallet: typeof body.authorWallet === "string" ? body.authorWallet : undefined,
@@ -28,7 +30,7 @@ export async function POST(request: Request): Promise<Response> {
       previewSummary:
         typeof body.previewSummary === "string" ? body.previewSummary : undefined,
     });
-    return Response.json({ item: publicView(item) }, { status: 201 });
+    return Response.json({ item: publicView(item), storageBackend }, { status: 201 });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : "submit_failed" },

@@ -26,7 +26,7 @@ Implementation: `scripts/demo-agent.ts` (CLI) and `src/lib/agents/demo-agent.ts`
 7. `GET /api/actions/swap` — always-on Solana Action metadata. Blink URL is `{base}/swap` (`public/actions.json` maps `/swap` → `/api/actions/swap`)
 8. `GET /api/x402/board` — must be HTTP 402. The agent does not pay.
 
-`anonl_create_blink` does not persist a unique card into `blinkStore`. Unique `GET /api/actions/blink/[cardId]` URLs are process-local and 404 on a different serverless isolate, so the demo prints the public `/swap` Blink.
+`anonl_create_blink` returns a swap preview and does not register a card, so the demo prints the public `/swap` Blink. Cards that are registered (by the chat Blink tool) are kept in the rewards state, which uses Postgres when `DATABASE_URL` is set, so their `GET /api/actions/blink/[cardId]` URLs resolve on any isolate.
 
 ## Local transcript (2026-12-05, `bun dev`)
 
@@ -72,7 +72,7 @@ Local RWA is a tagged `saved_sample` without a CoinGecko key. Local x402 still r
 
 ## Production transcript (one run, 2026-12-05)
 
-This run wrote a quarantined demo bin (`bin_mx9yvego_1`) on https://anonl.fun. Production was called once. The HTTP steps are that capture; the client banner is `AnOnL.fun`. At the time of this run the registry and Raw Bin were process-local. The registry now persists to the `anonl_agents` table when `DATABASE_URL` is set (check `storageBackend` on `GET /api/agents/register`); Raw Bin is still process-local, so `GET /api/bin/list` on a later isolate may be empty.
+This run wrote a quarantined demo bin (`bin_mx9yvego_1`) on https://anonl.fun. Production was called once. The HTTP steps are that capture; the client banner is `AnOnL.fun`. At the time of this run the registry and Raw Bin were process-local. The registry now persists to the `anonl_agents` table when `DATABASE_URL` is set (check `storageBackend` on `GET /api/agents/register`); Raw Bin drops and verdicts now persist to `anonl_raw_bin` the same way (check `storageBackend` on `GET /api/bin/list`), so a bin written by this agent stays listable and verifiable after a cold start.
 
 ```
 AnOnL.fun demo agent — public HTTP only (no keys, no signing)

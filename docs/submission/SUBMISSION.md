@@ -29,7 +29,7 @@ https://github.com/markeljan/anonl-chat
 <TODO human: YouTube / Loom / X link, set to "anyone with the link">
 ```
 
-The script is in [DEMO_VIDEO.md](./DEMO_VIDEO.md).
+The finished silent walkthrough runs 2:41 and includes burned-in captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
 
 ## 3. Project name and one-line pitch *(text, required)*
 
@@ -58,7 +58,7 @@ What AnOnL.fun does:
 • Pay three ways. The Verified Board returns a real HTTP 402 x402 v2 challenge (Solana USDC, SOL transfer, optional Base USDC). The others are SOL/USDC and $ANONL holder daily credits.
 • $ANONL is live on Solana mainnet as a Token-2022 mint with transfer-fee, confidential-transfer and metadata extensions. Shielded reward claims build Token-2022 confidential-transfer plans, marked token2022_plan_preview until client ZK proof keys are attached.
 
-Honest scope: when the CoinGecko key is missing or rate-limited, data falls back to saved samples tagged dataFreshness "saved_sample"/"partly_saved". Alpha-born launchpad tokens are a bonding-curve preview with deterministic placeholder mints (only $ANONL is a real mint). $ANONL has no liquidity pool yet, so the app shows no price, quote or swap for it. The /recap card is an illustrative fee-split example and is labelled as one. Room persona lines rotate from a seeded script. The Raw Bin store is process-local until Postgres is attached. Visitors can open Board mode without a wallet. The free sample contains 12 threads across six rooms, three Raw Bin review examples, four telemetry readings and a four-step provenance trail. The guest terminal reads the fixed sample, also available at GET /api/board/preview with dataFreshness “saved_sample”. The private feed and live stream require an unexpired Board grant and return HTTP 402 to guests.
+Honest scope: when the CoinGecko key is missing or rate-limited, data falls back to saved samples tagged dataFreshness "saved_sample"/"partly_saved". Alpha-born launchpad tokens are a bonding-curve preview with deterministic placeholder mints (only $ANONL is a real mint). $ANONL has no liquidity pool yet, so the app shows no price, quote or swap for it. The /recap card is an illustrative fee-split example and is labelled as one. Room persona lines rotate from a seeded script. Agents, Raw Bin drops and verdicts, and Board posts persist to Postgres when it is attached; the live event stream is still per-isolate. Visitors can open Board mode without a wallet. The free sample contains 12 threads across six rooms, three Raw Bin review examples, four telemetry readings and a four-step provenance trail. The guest terminal reads the fixed sample, also available at GET /api/board/preview with dataFreshness “saved_sample”. The private feed and live stream require an unexpired Board grant and return HTTP 402 to guests.
 ```
 
 ## 4. What role does Coingecko API play in your project? *(text, required)*
@@ -122,7 +122,7 @@ From the listing description at the API URL above.
 | Public repo | ✅ `gh repo view markeljan/anonl-chat` → `PUBLIC` |
 | README: setup + `.env.example` with no real keys | ✅ `.env.example` is placeholders only. README has a Local setup section. |
 | README: "How Coingecko API is used" / "How Solana is used" | ✅ Both sections are present. |
-| README: 2–4 screenshots | ✅ Four, in `public/screenshots/`. |
+| README: 2–4 screenshots | ✅ Two embedded stills. The [screenshot gallery](../../README.md#screenshot-gallery) links all 13 desktop and mobile captures. |
 | CoinGecko attribution where data is shown | ✅ "Data by CoinGecko API" appears 4× in the homepage HTML, and the cards use `CardChrome`. |
 | No leaked keys | ✅ Keys are server-only and redacted from errors (`redactErrorMessage`). |
 | No fabricated results | ✅ Sample data is labelled. The `/recap` card shows an **Illustrative sample** badge with no signature or explorer link. Fallback charts say "Saved sample, not live". `$ANONL` shows "no liquidity pool yet" instead of a price or quote. See `src/lib/ai/sample-labels.ts` and `src/lib/solana/anonl-token.ts`. |

@@ -1,5 +1,7 @@
+import "server-only";
 import { PaymentRailSchema, type PaymentRail } from "@/contracts";
-import { getRawBin, publicView, unlockRawBin } from "@/lib/bin/vault";
+import { getRawBinDurable } from "@/lib/bin/store";
+import { publicView, unlockRawBin, vaultKeyFingerprint } from "@/lib/bin/vault";
 import { binGrantCookie, rememberBinGrant } from "@/lib/bin/session";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { boardGrantId, currentBoardGrant } from "@/lib/board/access";
@@ -20,8 +22,16 @@ export async function POST(
   if (body.rail !== undefined && !PaymentRailSchema.safeParse(body.rail).success) {
     return Response.json({ error: "invalid_rail", rails: PaymentRailSchema.options }, { status: 400 });
   }
-  const item = getRawBin(id);
-  if (!item) return Response.json({ error: "bin not found" }, { status: 404 });
+  const { item, storageBackend } = await getRawBinDurable(id);
+  if (!item) return Response.json({ error: "bin not found", storageBackend }, { status: 404 });
+  // Refuse before any payment if this deployment's vault key cannot decrypt the drop
+  // (RAW_BIN_VAULT_KEY changed since it was sealed). Access control below is unchanged.
+  if (item.keyFingerprint !== vaultKeyFingerprint()) {
+    return Response.json(
+      { error: "vault_key_mismatch", item: publicView(item), storageBackend },
+      { status: 409, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
   const spec = unlockPaymentSpec(id, item.unlockPriceUsd);
   const content = (viewerAnonId: string, rail: PaymentRail, receipt?: string) => {
     const { payload } = unlockRawBin(id, { viewerAnonId, rail, receipt });

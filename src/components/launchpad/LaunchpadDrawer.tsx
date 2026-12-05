@@ -509,6 +509,9 @@ export function LaunchpadDrawer({
                       + Launch from Alpha →
                     </button>
                   </div>
+                  <p className="text-xs text-zinc-400">
+                    Launch estimates use the fixed planning prices shown below.
+                  </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {(pairedMarkets.length > 0
                       ? pairedMarkets

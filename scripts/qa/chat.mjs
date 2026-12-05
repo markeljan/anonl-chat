@@ -69,7 +69,13 @@ try {
       await attribution(card);
     }
     async function verifyRecap(card) {
-      await card.getByText("Fee Distribution Receipt", {exact:true}).waitFor();
+      await card.getByText("Illustrative sample", {exact:true}).waitFor();
+      for (const label of ["Example swap", "Example fee", "Example fee distribution"]) {
+        await card.getByText(label, {exact:true}).waitFor();
+      }
+      for (const label of ["Swapped", "Total Fee Paid", "Fee Distribution Receipt"]) {
+        assert.equal(await card.getByText(label, {exact:true}).count(), 0);
+      }
       await card.getByText("477.30 USDC", {exact:true}).waitFor();
       const amounts = await card.locator("dl dd").allTextContents();
       assert.deepEqual(amounts, ["$4.78", "$2.39", "$2.38", "$0.00"]);

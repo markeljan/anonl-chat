@@ -1,0 +1,147 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { defaultBase, newCapturePage, openCaptureBrowser } from "./browser.mjs";
+import { playStory } from "./story.mjs";
+
+const { values } = parseArgs({ options: {
+  base: { type: "string", default: defaultBase },
+  out: { type: "string", default: join(tmpdir(), "anonl-demo") },
+  gif: { type: "string" },
+  "saved-samples": { type: "boolean", default: false },
+} });
+const base = new URL(values.base).origin;
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname);
+const out = resolve(values.out);
+await mkdir(out, { recursive: true });
+const work = await mkdtemp(join(out, ".recording-"));
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const screen = { width: 1280, height: 720 };
+const fps = 20;
+const shots = [];
+let duration = 0;
+
+function ffmpeg(args) {
+  execFileSync("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...args], { cwd: work });
+}
+function timecode(t) {
+  return new Date(t * 1000).toISOString().slice(11, 23);
+}
+function clipDuration(path) {
+  return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration",
+    "-of", "default=noprint_wrappers=1:nokey=1", path], { encoding: "utf8" }).trim());
+}
+
+// The subtitle strip sits outside the recorded screen so it cannot cover a card's
+// attribution, sample label, controls or a native dialog in the top layer.
+async function captionStrip(page, label, caption, path) {
+  await page.evaluate(({ label, caption }) => {
+    document.querySelector("#label").textContent = label;
+    document.querySelector("#caption").textContent = caption;
+    const box = document.querySelector("#caption").getBoundingClientRect();
+    if (box.top < 2 || box.bottom > innerHeight - 2) throw new Error("Caption does not fit the strip");
+  }, { label, caption });
+  await page.screenshot({ path });
+}
+
+async function showAgentOutput(page) {
+  const args = ["--no-env-file", "run", "demo:agent", "--read-only", "--base", base];
+  const output = execFileSync("bun", args, {
+    encoding: "utf8", cwd: root, env: { PATH: process.env.PATH }, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  await page.goto("about:blank");
+  await page.setContent(`<style>
+    *{box-sizing:border-box}body{margin:0;background:#0c1118;color:#d6dfec;font:24px/1.45 ui-monospace,monospace;
+    min-height:100vh;display:grid;place-items:center}main{width:92%;padding:34px 40px;background:#101821;
+    border:1px solid #314153;border-radius:12px}h1{margin:0 0 16px;font:600 22px system-ui;color:#78f1c6}
+    pre{margin:14px 0 0;white-space:pre-wrap}code{font:19px ui-monospace,monospace;color:#a5c5f0}
+    </style><main><h1>Reference agent</h1><code></code><pre></pre></main>`);
+  await page.locator("code").evaluate((el, command) => { el.textContent = command; }, "$ bun run demo:agent --read-only --base " + base);
+  await page.locator("pre").evaluate((el, text) => { el.textContent = text.trimEnd(); }, output);
+}
+
+const browser = await openCaptureBrowser();
+try {
+  const page = await newCapturePage(browser, base, screen);
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.name));
+  const strip = await browser.newPage({ viewport: { width: 1280, height: 72 } });
+  await strip.setContent(`<style>
+    *{box-sizing:border-box}body{margin:0;display:flex;align-items:center;gap:22px;padding:0 36px;height:72px;
+    border-top:2px solid #355248;background:#0c1118;color:#f8fafc;font-family:Arial,sans-serif}
+    #label{flex:none;font-size:13px;letter-spacing:1.5px;color:#97f2ca;font-weight:700;
+    border:1px solid #446a5c;border-radius:5px;padding:7px 9px}#caption{font-size:23px;line-height:1.2;font-weight:600}
+    </style><span id="label"></span><span id="caption"></span>`);
+  const snapshot = await page.request.get(base + "/api/rwa/circle-internet-group");
+  if (!snapshot.ok()) throw new Error("Could not check snapshot freshness before recording");
+  const freshness = (await snapshot.json()).dataFreshness;
+  // Some public feeds work without a key. Use the sample label only when the
+  // operator has isolated the local server and the Circle endpoint agrees.
+  if (values["saved-samples"] && (!local || freshness !== "saved_sample")) {
+    throw new Error("--saved-samples requires a local server serving the saved Circle snapshot");
+  }
+  const badge = values["saved-samples"] ? "SAVED SAMPLES" : "WALKTHROUGH";
+
+  async function shot({ id, caption, seconds }, prepare) {
+    if (!Number.isInteger(seconds) || seconds < 4 || !/^[a-z0-9-]+$/.test(id) || shots.some(s => s.id === id)) {
+      throw new Error("Invalid shot: " + id);
+    }
+    console.log(timecode(duration).slice(3, 8), id);
+    const raw = join(work, id + ".webm");
+    await captionStrip(strip, badge, caption, join(work, id + ".png"));
+    await page.screencast.start({ path: raw, size: screen, fps, quality: 94 });
+    const start = performance.now();
+    try {
+      await prepare();
+      // Keep a few seconds of real navigation/typing and dwell on the resulting
+      // view. A slow network request never takes time away from the final frame.
+      const actionMs = Math.min(performance.now() - start, 2600);
+      await delay(seconds * 1000 - actionMs + 100);
+    } finally {
+      await page.screencast.stop();
+    }
+    shots.push({ id, caption, seconds, start: duration });
+    duration += seconds;
+  }
+
+  await playStory(page, base, shot);
+  if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
+  if (local) {
+    await shot({ id: "reference-agent", seconds: 10,
+      caption: "A read-only agent discovers the tools and checks the Circle snapshot." }, () => showAgentOutput(page));
+  }
+  if (duration < 135 || duration > 175) throw new Error("Duration outside submission target: " + duration);
+
+  for (const {id, seconds} of shots) {
+    const raw = join(work, id + ".webm");
+    const trim = Math.max(0, clipDuration(raw) - seconds);
+    ffmpeg(["-ss", trim.toFixed(3), "-i", raw, "-i", id + ".png", "-filter_complex",
+      `[0:v]fps=${fps},scale=1152:648:flags=lanczos,pad=1280:720:64:0:color=0x0c1118,setsar=1,tpad=stop_mode=clone:stop_duration=1[v];[v][1:v]overlay=0:648`,
+      "-t", String(seconds), "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", id + ".mp4"]);
+  }
+  await writeFile(join(work, "clips.txt"), shots.map(s => "file '" + s.id + ".mp4'").join("\n"));
+  const film = join(work, "anonl-fun-demo.mp4");
+  ffmpeg(["-f", "concat", "-safe", "1", "-i", "clips.txt", "-c", "copy", "-movflags", "+faststart", film]);
+  if (Math.abs(clipDuration(film) - duration) > 0.1) throw new Error("Encoded timeline differs from the captions");
+  const vtt = shots.map(s => `${timecode(s.start)} --> ${timecode(s.start + s.seconds)}\n${s.caption}`);
+  await writeFile(join(out, "anonl-fun-demo.vtt"), "WEBVTT\n\n" + vtt.join("\n\n") + "\n");
+  if (values.gif) {
+    const board = shots.find(s => s.id === "board");
+    const gif = join(work, "chat-to-board.gif");
+    ffmpeg(["-ss", String(board.start - 2), "-t", "6", "-i", film, "-filter_complex",
+      "fps=8,scale=800:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=160[p];[b][p]paletteuse=dither=bayer",
+      "-loop", "0", gif]);
+    const bytes = await readFile(gif);
+    if (bytes.length >= 4_000_000) throw new Error("README loop exceeds 4 MB");
+    await writeFile(resolve(values.gif), bytes);
+  }
+  await rename(film, join(out, "anonl-fun-demo.mp4"));
+  console.log("Finished", duration + "s", join(out, "anonl-fun-demo.mp4"));
+} finally {
+  await browser.close();
+  await rm(work, { recursive: true, force: true });
+}

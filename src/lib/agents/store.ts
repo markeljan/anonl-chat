@@ -1,5 +1,4 @@
 import "server-only";
-import { neon } from "@neondatabase/serverless";
 import {
   AnonIdentitySchema,
   ROOM_SLUGS,
@@ -19,6 +18,12 @@ import {
   type RegisteredAgent,
   type StoredAgent,
 } from "./registry";
+import {
+  getReadySqlClient,
+  setSqlClientFactoryForTests,
+  type SqlClient,
+  type StorageBackend,
+} from "@/lib/db/neon";
 
 /**
  * Durable agent registry. With a valid `DATABASE_URL` every registration is written to the
@@ -26,39 +31,17 @@ import {
  * are visible from every serverless isolate. Without it, or when Neon is unreachable, the
  * process-local registry in ./registry serves the request and `storageBackend` says so.
  *
- * Follows the launchpad store (src/lib/launchpad/store.ts): `neon()` client, idempotent
- * CREATE TABLE IF NOT EXISTS bootstrap, catch-all fallback. Errors are swallowed without logging
+ * Client and bootstrap come from the shared helper in src/lib/db/neon.ts (launchpad pattern),
+ * with a catch-all fallback. Errors are swallowed without logging
  * so neither the connection string nor a session key can leak into logs.
  */
 
-export type AgentStorageBackend = "neon_postgres" | "memory";
-
-/** Minimal tagged-template surface of `neon()`; lets tests inject a mock client. */
-export type AgentSqlClient = (
-  strings: TemplateStringsArray,
-  ...values: unknown[]
-) => Promise<Record<string, unknown>[]>;
-
-let clientFactoryOverride: ((databaseUrl: string) => AgentSqlClient) | null = null;
-let tableReady: { client: AgentSqlClient; ready: Promise<void> } | null = null;
+export type AgentStorageBackend = StorageBackend;
+export type AgentSqlClient = SqlClient;
 
 const HANDLE_ATTEMPTS = 4;
 
-function getValidDatabaseUrl(): string | null {
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) return null;
-  if (!url.startsWith("postgres://") && !url.startsWith("postgresql://")) {
-    return null;
-  }
-  return url;
-}
-
-function createClient(databaseUrl: string): AgentSqlClient {
-  if (clientFactoryOverride) return clientFactoryOverride(databaseUrl);
-  return neon(databaseUrl) as unknown as AgentSqlClient;
-}
-
-async function bootstrap(sql: AgentSqlClient): Promise<void> {
+async function bootstrapAgents(sql: AgentSqlClient): Promise<void> {
   // Canonical DDL, verbatim from src/contracts/db-schema.sql.
   await sql`
     CREATE TABLE IF NOT EXISTS anonl_agents (
@@ -85,21 +68,8 @@ async function bootstrap(sql: AgentSqlClient): Promise<void> {
   await sql`ALTER TABLE anonl_agents ADD COLUMN IF NOT EXISTS home_room TEXT`;
 }
 
-/** Returns a ready client, or null when no database is configured. Throws if bootstrap fails. */
-async function getReadyClient(): Promise<AgentSqlClient | null> {
-  const databaseUrl = getValidDatabaseUrl();
-  if (!databaseUrl) return null;
-  if (!tableReady) {
-    const client = createClient(databaseUrl);
-    const ready = bootstrap(client);
-    tableReady = { client, ready };
-    // A failed bootstrap must be retried on the next request, not cached forever.
-    ready.catch(() => {
-      if (tableReady?.ready === ready) tableReady = null;
-    });
-  }
-  await tableReady.ready;
-  return tableReady.client;
+function getReadyClient(): Promise<AgentSqlClient | null> {
+  return getReadySqlClient("anonl_agents", bootstrapAgents);
 }
 
 function isRoomSlug(value: unknown): value is RoomSlug {
@@ -293,10 +263,9 @@ export async function findAgentBySessionKey(sessionApiKey: string): Promise<{
   return { agent: null, storageBackend: "memory" };
 }
 
-/** Test seam: inject a mock SQL client factory (null restores `neon()`). */
+/** Test seam kept for the agent tests; delegates to the shared helper. */
 export function setAgentSqlClientFactoryForTests(
   factory: ((databaseUrl: string) => AgentSqlClient) | null,
 ): void {
-  clientFactoryOverride = factory;
-  tableReady = null;
+  setSqlClientFactoryForTests(factory);
 }
