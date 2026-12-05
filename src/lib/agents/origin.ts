@@ -1,7 +1,7 @@
 export const AGENT_CORS_HEADERS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "Content-Type, Authorization",
+  "access-control-allow-headers": "Content-Type, Authorization, Accept, MCP-Protocol-Version, Mcp-Session-Id",
 };
 
 /** Public app origin for onboarding links. Never reads secret env vars. */

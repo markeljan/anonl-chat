@@ -93,7 +93,7 @@ export const RATE_LIMITS = {
   freshMarketData: { name: "fresh-market-data", limit: 6, windowMs: 60_000 },
   /** MCP `tools/call`: each call can hit CoinGecko, x4o2 or Postgres. */
   mcpToolCall: { name: "mcp-tool-call", limit: 30, windowMs: 60_000 },
-  /** MCP `initialize`, `tools/list` and notifications: static and cheap. */
+  /** MCP `initialize`, `ping`, `tools/list` and notifications: static and cheap. */
   mcpRequest: { name: "mcp-request", limit: 300, windowMs: 60_000 },
 } satisfies Record<string, RateLimitRule>;
 

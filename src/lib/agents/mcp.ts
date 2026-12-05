@@ -21,7 +21,36 @@ import { logInternalError } from "@/lib/http/safe-error";
 import { z } from "zod";
 import { findAgentByHandleDurable, registerAgentDurable } from "./store";
 
-const PROTOCOL_VERSION = "2025-03-26";
+/** Default negotiated version when the client omits one or asks for an unknown version. */
+export const PROTOCOL_VERSION = "2025-03-26";
+
+/** Streamable HTTP versions this tools-only server will speak. */
+export const SUPPORTED_PROTOCOL_VERSIONS = [
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+  "2024-10-07",
+] as const;
+
+export function isSupportedProtocolVersion(value: string): boolean {
+  return (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(value);
+}
+
+/** Echo a version we support; otherwise answer with PROTOCOL_VERSION. Never echo garbage. */
+export function negotiateProtocolVersion(requested: unknown): string {
+  return typeof requested === "string" && isSupportedProtocolVersion(requested)
+    ? requested
+    : PROTOCOL_VERSION;
+}
+
+/** GET SSE is optional; only an explicit text/event-stream token asks for it. A wildcard Accept is discovery. */
+export function wantsMcpSse(accept: string | null | undefined): boolean {
+  if (!accept) return false;
+  return accept.split(",").some((part) => part.split(";")[0].trim().toLowerCase() === "text/event-stream");
+}
+
+export const MCP_JSONRPC_METHODS = ["initialize", "ping", "tools/list", "tools/call"] as const;
 
 const AGENT_FRAMEWORKS = new Set<string>([
   "claude",
@@ -99,7 +128,21 @@ const TOOLS: ToolSpec[] = [
         inputSymbol: { type: "string" },
         outputSymbol: { type: "string" },
         amount: { type: "number" },
-        contextMessages: { type: "array" },
+        contextMessages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              authorAnonId: { type: "string" },
+              authorHandle: { type: "string" },
+              authorWallet: { type: "string" },
+              text: { type: "string" },
+              weight: { type: "number" },
+              citedMessageIds: { type: "array", items: { type: "string" } },
+            },
+          },
+        },
       },
     },
   },
@@ -455,6 +498,9 @@ export async function handleMcpRequest(body: unknown, ctx: McpRequestContext = {
   if (body === null) {
     return rpcError(null, -32700, "Parse error");
   }
+  if (Array.isArray(body)) {
+    return rpcError(null, -32600, "JSON-RPC batching is not supported");
+  }
   const request = asRecord(body);
   if (!request || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
     const id = request && (typeof request.id === "string" || typeof request.id === "number" || request.id === null)
@@ -470,21 +516,22 @@ export async function handleMcpRequest(body: unknown, ctx: McpRequestContext = {
     return rpcError(null, -32600, "Invalid Request");
   }
   if (!hasId) {
-    if (request.method === "notifications/initialized") return { status: 204, json: null };
-    return rpcError(null, -32600, "Invalid Request");
+    // Notifications must not receive a JSON-RPC body. Streamable HTTP uses 202 empty.
+    return { status: 202, json: null };
   }
 
   try {
     switch (request.method) {
       case "initialize": {
         const params = asRecord(request.params);
-        const clientVersion = params && typeof params.protocolVersion === "string" ? params.protocolVersion : PROTOCOL_VERSION;
         return rpcResult(responseId, {
-          protocolVersion: clientVersion,
+          protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "anonl", version: "0.1.0" },
         });
       }
+      case "ping":
+        return rpcResult(responseId, {});
       case "tools/list":
         return rpcResult(responseId, { tools: TOOLS });
       case "tools/call": {
