@@ -73,7 +73,7 @@ export function TopModeToggle({
           <BrandMark size={26} title={PRODUCT_NAME} />
           <span className="brand__word" aria-hidden="true">
             <b>A</b>n<b>O</b>n<b>L</b>
-            <span className="brand__tld">.chat</span>
+            <span className="brand__tld">.fun</span>
           </span>
         </div>
 
