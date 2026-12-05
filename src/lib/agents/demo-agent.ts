@@ -25,6 +25,7 @@ export interface DemoStep {
 }
 
 export interface DemoResult {
+  readOnly?: boolean;
   ok: boolean;
   base: string;
   startedAt: string;
@@ -36,12 +37,14 @@ export interface DemoResult {
 }
 
 export interface DemoAgentOptions {
+  readOnly?: boolean;
   base?: string;
   fetch?: DemoFetch;
   now?: () => Date;
 }
 
 export interface DemoCliOptions {
+  readOnly: boolean;
   base: string;
   json: boolean;
   help: boolean;
@@ -71,10 +74,13 @@ export function maskSecrets<T>(value: T): T {
 export function parseDemoArgs(argv: string[]): DemoCliOptions {
   let base = DEFAULT_DEMO_BASE;
   let json = false;
+  let readOnly = false;
   let help = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? "";
-    if (arg === "--json") json = true;
+    if (arg === "--") continue;
+    if (arg === "--read-only") readOnly = true;
+    else if (arg === "--json") json = true;
     else if (arg === "--help" || arg === "-h") help = true;
     else if (arg === "--base") {
       const next = argv[i + 1];
@@ -87,13 +93,14 @@ export function parseDemoArgs(argv: string[]): DemoCliOptions {
       throw new Error(`Unknown flag ${arg}`);
     }
   }
-  return { base: new URL(base).origin, json, help };
+  return { base: new URL(base).origin, json, help, readOnly };
 }
 
 export const DEMO_AGENT_HELP = `AnOnL.fun reference agent (public HTTP only, no keys, no signing)
 
 Usage:
   bun scripts/demo-agent.ts
+  bun run demo:agent --read-only --base http://localhost:3000
   bun scripts/demo-agent.ts --base https://anonl.fun
   bun run demo:agent -- --json --base http://localhost:3000
 `;
@@ -247,6 +254,7 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
   const finish = (ok: boolean): DemoResult =>
     maskSecrets({
       ok,
+      ...(options.readOnly ? { readOnly: true } : {}),
       base,
       startedAt: started.toISOString(),
       finishedAt: (options.now?.() ?? new Date()).toISOString(),
@@ -277,7 +285,7 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
         ok: false,
         status,
         summary: "failed",
-        error: error instanceof Error ? error.message : String(error),
+        error: options.readOnly ? "Read-only check failed" : error instanceof Error ? error.message : String(error),
       });
       return false;
     }
@@ -324,7 +332,7 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
     return finish(false);
   }
 
-  if (
+  if (!options.readOnly &&
     !(await run("Register agent", "POST", "/api/agents/register", async () => {
       const res = await http(
         fetchImpl,
@@ -380,8 +388,8 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
       }
       return {
         status: res.status,
-        summary: `tools: ${tools.join(", ")}`,
-        detail: { tools },
+        summary: options.readOnly ? `${tools.length} tools advertised` : `tools: ${tools.join(", ")}`,
+        detail: options.readOnly ? { count: tools.length } : { tools },
       };
     }))
   ) {
@@ -411,7 +419,7 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
       return {
         status: res.status,
         summary: `JSON-RPC tools/list (${names.length} tools)`,
-        detail: { names },
+        detail: options.readOnly ? { count: names.length } : { names },
       };
     }))
   ) {
@@ -430,6 +438,18 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
       const body = asRecord(res.json);
       if (!body) throw new Error("RWA route returned no JSON");
       if (body.ok === false) throw new Error("RWA route returned ok:false");
+      if (options.readOnly) {
+        if (body.assetId !== "circle-internet-group" || typeof body.issuerCount !== "number" ||
+            !Number.isInteger(body.issuerCount) || body.issuerCount < 0 ||
+            !["live", "partly_saved", "saved_sample"].includes(String(body.dataFreshness))) {
+          throw new Error("RWA counts or freshness are missing");
+        }
+        return {
+          status: res.status,
+          summary: `Circle RWA · ${body.issuerCount} issuers · ${body.dataFreshness}`,
+          detail: { issuerCount: body.issuerCount, dataFreshness: body.dataFreshness },
+        };
+      }
       alphaNote = buildAlphaNote(body);
       if (alphaNote.length < 40) throw new Error("failed to build a CoinGecko-grounded note");
       return {
@@ -450,6 +470,8 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
   ) {
     return finish(false);
   }
+
+  if (options.readOnly) return finish(true);
 
   const mcpCall = async (id: number, name: string, args: Record<string, unknown>) => {
     const res = await http(
@@ -661,6 +683,17 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
 }
 
 export function formatTranscript(result: DemoResult): string {
+  if (result.readOnly) {
+    const lines = ["AnOnL.fun reference agent · read-only"];
+    for (const step of result.steps) {
+      const note = step.method === "POST" ? "  tools/list" : "";
+      lines.push(`${step.ok ? step.status : "FAIL"}  ${step.method} ${step.path}${note}`);
+    }
+    if (result.ok) {
+      lines.push(result.steps[result.steps.length - 1].summary, "Data by CoinGecko API");
+    }
+    return lines.join("\n") + "\n";
+  }
   const lines: string[] = [
     "AnOnL.fun demo agent — public HTTP only (no keys, no signing)",
     `base: ${result.base}`,

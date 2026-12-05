@@ -13,7 +13,7 @@ if (options.help) {
   process.exit(0);
 }
 
-const result = await runDemoAgent({ base: options.base });
+const result = await runDemoAgent({ base: options.base, readOnly: options.readOnly });
 if (options.json) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 } else {
