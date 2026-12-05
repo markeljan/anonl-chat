@@ -37,6 +37,8 @@ import { RawBinDropCard } from "./RawBinDropCard";
 import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import { TokenLaunchCard } from "./TokenLaunchCard";
 import { TradeRecapCard } from "./TradeRecapCard";
+import { PoolScanCard } from "./PoolScanCard";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -110,6 +112,9 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
       ),
       TokenLaunchCard: ({ props }) => (
         <TokenLaunchCard {...props} onBuyLaunch={callbacks.onBuyLaunch} />
+      ),
+      PoolScanCard: ({ props }) => (
+        <PoolScanCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
     },
     actions: {
@@ -303,6 +308,14 @@ function DirectSpecFallbackRenderer({
                 onBuyLaunch={callbacks?.onBuyLaunch}
               />
             );
+          case "PoolScanCard":
+            return (
+              <PoolScanCard
+                key={key}
+                {...(props as unknown as PoolScanCardProps)}
+                onBuildBlink={callbacks?.onBuildBlink}
+              />
+            );
         }
       })}
     </div>
@@ -398,6 +411,7 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/vault", prompt: "/vault" },
   { label: "/launch", prompt: "/launch CRCLAI" },
   { label: "/recap", prompt: "/recap" },
+  { label: "/scan", prompt: "/scan new solana pools" },
 ] as const;
 
 export interface AnOnLChatFeedProps {

@@ -145,6 +145,36 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     creatorHandle: "anon#3E8B",
     blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
   },
+  PoolScanCard: {
+    title: "Newest Solana pools",
+    mode: "new",
+    network: "solana",
+    checksUsed: "good_gt_score",
+    dataFreshness: "saved_sample",
+    asOf: "2026-12-04T20:00:00.000Z",
+    rows: [
+      {
+        pair: "BONK / SOL",
+        dexName: "Raydium",
+        poolAddress: null,
+        tokenSymbol: "BONK",
+        tokenMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        poolCreatedAt: "2022-12-25T00:00:00Z",
+        liquidityUsd: 9_800_000,
+        volume24hUsd: 21_300_000,
+        mintAuthority: "unknown",
+        freezeAuthority: "unknown",
+        top10HoldersPct: null,
+        holdersCount: null,
+        riskTag: "unchecked",
+        flags: [],
+        swapSymbol: "BONK",
+      },
+    ],
+    note: "Saved sample, not live.",
+    attribution: "Data by CoinGecko API · saved sample",
+    computedDisclaimer: "App-computed — not a CoinGecko field.",
+  },
 };
 
 describe("AnOnL json-render catalog", () => {
@@ -261,6 +291,7 @@ describe("AnOnL chat intent parser", () => {
     expect(detectChatIntent("/vault").kind).toBe("vault");
     expect(detectChatIntent("/launch CRCLAI").kind).toBe("launch");
     expect(detectChatIntent("/recap").kind).toBe("recap");
+    expect(detectChatIntent("/scan").kind).toBe("scan");
   });
 
   it("routes natural language RWA queries and cited alpha swaps accurately", () => {

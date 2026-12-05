@@ -24,6 +24,7 @@ export {
   TokenLaunchCard,
   type TokenLaunchCardInteractiveProps,
 } from "./TokenLaunchCard";
+export { PoolScanCard, type PoolScanCardInteractiveProps } from "./PoolScanCard";
 export { CardStack } from "./CardStack";
 export {
   CardRenderer,

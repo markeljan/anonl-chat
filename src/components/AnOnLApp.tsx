@@ -40,6 +40,7 @@ const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
+  { label: "/scan pools", prompt: "/scan new solana pools" },
   { label: "/alpha", prompt: "/alpha CRCL Solana" },
   { label: "/bin", prompt: "/bin" },
   { label: "/vault", prompt: "/vault" },
@@ -512,7 +513,7 @@ function AnOnLAppInner({
         <input
           aria-label="Send message or slash command to AnOnL room"
           className="ui-input flex-1"
-          placeholder="Type alpha or /rwa circle-internet-group, /swap 0.5 SOL to USDC, /chart SOL, /bin, /launch..."
+          placeholder="Type alpha or /rwa circle-internet-group, /swap 0.5 SOL to USDC, /chart SOL, /scan, /bin, /launch..."
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />

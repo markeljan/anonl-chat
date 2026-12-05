@@ -15,6 +15,7 @@ import {
 } from "./data-sources";
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
 import { isAnonlSymbol } from "@/lib/solana/anonl-token";
+import { fetchPoolScanProps } from "./pool-scan-props";
 
 export interface AnOnLToolContext {
   origin?: string;
@@ -48,6 +49,18 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
           origin: context.origin,
         });
         return { cardType: "ChartCard" as const, props };
+      },
+    }),
+
+    scanSolanaPools: tool({
+      description:
+        "Scan up to 6 newest or trending long-tail Solana pools from CoinGecko onchain data (checks=good_gt_score) with mint/freeze authority and top-10 holder facts. Risk tags are app-computed. A saved sample is not live data.",
+      inputSchema: z.object({
+        mode: z.enum(["new", "trending"]).default("new"),
+      }),
+      execute: async ({ mode }) => {
+        const props = await fetchPoolScanProps({ mode });
+        return { cardType: "PoolScanCard" as const, props };
       },
     }),
 

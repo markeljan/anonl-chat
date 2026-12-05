@@ -9,6 +9,7 @@ import {
 import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
+import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
 import { type RegisterAgentInput } from "./registry";
 import { findAgentByHandleDurable, registerAgentDurable } from "./store";
@@ -92,6 +93,17 @@ const TOOLS: ToolSpec[] = [
         outputSymbol: { type: "string" },
         amount: { type: "number" },
         contextMessages: { type: "array" },
+      },
+    },
+  },
+  {
+    name: "anonl_scan_pools",
+    description:
+      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status and top-10 holder share. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["new", "trending"], description: "Defaults to new" },
       },
     },
   },
@@ -283,6 +295,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         },
         contextSources,
         note: "Lane execution quotes this preview through Jupiter Swap API v2. Context weights are normalized to 1 for the 0.5% split.",
+      });
+    }
+    case "anonl_scan_pools": {
+      const mode = args.mode === "trending" ? "trending" : "new";
+      const card = await fetchPoolScanProps({ mode });
+      return toolText({
+        ...card,
+        chatCommand: "/scan",
+        swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
       });
     }
     case "anonl_check_rewards": {
