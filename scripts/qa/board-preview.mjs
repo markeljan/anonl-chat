@@ -114,6 +114,14 @@ try {
     };
     await board.getByRole("button", {name:"streams", exact:true}).click();
     await term.getByText(/18 observations/).first().waitFor();
+    if (width === 390) {
+      const greeting = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox();
+      const prompt = await term.getByText("guest@board:~$", { exact: true }).last().boundingBox();
+      const viewport = await term.boundingBox();
+      assert.ok(viewport && greeting && prompt &&
+        greeting.y >= viewport.y && prompt.y + prompt.height <= viewport.y + viewport.height,
+      "The first streams result fits from the full greeting through the latest prompt on a phone");
+    }
     const commandTarget = await board.getByRole("button", { name: "help", exact: true }).boundingBox();
     assert.ok(commandTarget && commandTarget.width >= 40 && commandTarget.height >= 40);
     if (width !== 768) await screenshot(width === 390 ? "board-preview-terminal-mobile.png" : "board-preview.png");

@@ -8,6 +8,7 @@ import { cx } from "@/design/cx";
 
 import { handleTablistKeyDown } from "../payments/ModalDialogShell";
 import type { UnreadCounts } from "./types";
+import { useTabPanelProps } from "./useTabPanelProps";
 
 const PANES = ["board", "terminal"] as const;
 export type BoardMobilePane = (typeof PANES)[number];
@@ -46,6 +47,7 @@ export function BoardConsoleChrome({
 }: BoardConsoleChromeProps) {
   const baseId = useId();
   const [pane, setPane] = useState<BoardMobilePane>("board");
+  const tabPanelProps = useTabPanelProps();
   const room = rooms.find((candidate) => candidate.slug === activeRoom);
 
   return (
@@ -121,7 +123,7 @@ export function BoardConsoleChrome({
             key={name}
             type="button"
             role="tab"
-            id={`${baseId}-tab-${name}`}
+            id={`${baseId}-${name}-tab`}
             className="board-tab flex-1 justify-center uppercase tracking-[0.08em]"
             aria-selected={pane === name}
             aria-controls={`${baseId}-${name}`}
@@ -134,7 +136,7 @@ export function BoardConsoleChrome({
       </div>
 
       <div className="board-panes">
-        <div id={`${baseId}-board`} role="tabpanel" aria-labelledby={`${baseId}-tab-board`} className="board-pane" data-selected={pane === "board"}>
+        <div {...tabPanelProps(`${baseId}-board`)} className="board-pane" data-selected={pane === "board"}>
           <div className="board-pane__head">
             <strong>Board</strong>
             <span>threads · queue · telemetry</span>
@@ -142,7 +144,7 @@ export function BoardConsoleChrome({
           <div className="board-pane__body">{boardViewSlot}</div>
         </div>
 
-        <div id={`${baseId}-terminal`} role="tabpanel" aria-labelledby={`${baseId}-tab-terminal`} className="board-pane" data-selected={pane === "terminal"}>
+        <div {...tabPanelProps(`${baseId}-terminal`)} className="board-pane" data-selected={pane === "terminal"}>
           <div className="board-pane__head">
             <strong>Terminal</strong>
             <span>{unlocked ? "wterm · stream tail" : "wterm · sample session"}</span>

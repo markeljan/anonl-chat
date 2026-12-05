@@ -152,7 +152,7 @@
   background: var(--void-700); /* shows through the 1px gap as a hairline */
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .board-panes {
     grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr);
   }
@@ -244,11 +244,11 @@
 .board-unlock:hover { background: #234938; }
 .board-unlock:disabled { opacity: 0.65; }
 
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .board-pane[data-selected="false"] { display: none; }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .board-pane-chooser { display: none; }
 }
 
@@ -281,6 +281,9 @@
   --term-color-13: #cfa9ff;
   --term-color-14: #8af5e6;
   --term-color-15: #ffffff;
+  /* With whole rows, following new output never leaves half a line under the toolbar. */
+  height: round(down, 100%, var(--term-row-height));
+  padding-block: 0;
   border-radius: 0;
   box-shadow: none;
 }

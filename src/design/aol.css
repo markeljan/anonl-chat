@@ -15,7 +15,7 @@
   padding: 6px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .aol-desktop {
     padding: 12px 14px;
   }
@@ -236,7 +236,7 @@
   padding: 6px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .aol-body {
     grid-template-columns: 236px minmax(0, 1fr) 252px;
   }
@@ -667,7 +667,6 @@ button.aol-cmd:active {
   flex: none;
 }
 
-.aol-msg button,
 .aol-composer button,
 .aol-composer input {
   min-height: 40px;

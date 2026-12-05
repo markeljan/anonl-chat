@@ -1,6 +1,6 @@
 # First-visit screenshots
 
-Each pair shows the same interaction in Chrome at 390 × 844 on a local production build using saved samples. The before build was `dc2fee6`. The chat, guest Board, terminal and dialogs were also exercised at 768 × 1024 and 1280 × 720.
+Each pair shows the same interaction in Chrome at 390 × 844 on a local dev build (`bun dev`) with saved sample data and no API keys. The before build was `dc2fee6`. The chat, guest Board, terminal and dialogs were also exercised at 768 × 1024 and 1280 × 720.
 
 ## Chatroom
 
@@ -37,4 +37,4 @@ Each pair shows the same interaction in Chrome at 390 × 844 on a local producti
 | Launchpad secondary controls and labels | [Before](launchpad-detail-before.png) | [After](launchpad-detail-after.png) |
 | Shielded Vault controls | [Before](vault-before.png) | [After](vault-after.png) |
 | Universal Pay controls | [Before](pay-before.png) | [After](pay-after.png) |
-| Universal Pay detail and source credit | [Before](pay-detail-before.png) | [After](pay-detail-after.png) |
+| Universal Pay x402 challenge, decoded header and network availability | [Before](pay-detail-before.png) | [After](pay-detail-after.png) |

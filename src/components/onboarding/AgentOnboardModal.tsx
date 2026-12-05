@@ -160,10 +160,10 @@ export function AgentOnboardModal({
       ref={dialogRef}
       {...DIALOG_CLOSEDBY_ANY}
       aria-labelledby={headingId}
-      className="m-auto w-[min(95vw,720px)] max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/85 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+      className="m-auto scroll-pt-24 w-[min(95vw,720px)] max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/85 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800 bg-gradient-to-r from-cyan-950/80 via-zinc-900 to-violet-950/70 px-4 py-3">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 bg-gradient-to-r from-cyan-950/80 via-zinc-900 to-violet-950/70 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
             <Bot className="h-4 w-4" aria-hidden="true" />

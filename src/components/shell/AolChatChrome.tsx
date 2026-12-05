@@ -9,6 +9,7 @@ import { cx } from "@/design/cx";
 import { handleTablistKeyDown } from "../payments/ModalDialogShell";
 import { BrandMark } from "./BrandMark";
 import { WINDOW_TITLE, YOUVE_GOT_ALPHA } from "./copy";
+import { useTabPanelProps } from "./useTabPanelProps";
 
 export type AolMobilePane = "rooms" | "chat" | "people";
 
@@ -123,6 +124,7 @@ export function AolChatChrome({
   const [internalPane, setInternalPane] = useState<AolMobilePane>("chat");
   const [mountPingKey] = useState(alphaPingKey);
   const { viewportRef, contentRef } = useStickToBottom();
+  const tabPanelProps = useTabPanelProps();
 
   const pane = mobilePane ?? internalPane;
   const selectPane = (next: AolMobilePane) => {
@@ -204,11 +206,11 @@ export function AolChatChrome({
       </div>
 
       <div className="aol-body">
-        <div id={paneId("rooms")} role="tabpanel" aria-labelledby={`${paneId("rooms")}-tab`} className={cx(paneClass("rooms"), "min-h-0 flex-col")}>
+        <div {...tabPanelProps(paneId("rooms"))} className={cx(paneClass("rooms"), "min-h-0 flex-col")}>
           {sidebarSlot}
         </div>
 
-        <div id={paneId("chat")} role="tabpanel" aria-labelledby={`${paneId("chat")}-tab`} className={cx(paneClass("chat"), "aol-chatcol")}>
+        <div {...tabPanelProps(paneId("chat"))} className={cx(paneClass("chat"), "aol-chatcol")}>
           <div ref={viewportRef} className="aol-well aol-chat" tabIndex={0} role="region" aria-label="Chat messages">
             <div ref={contentRef}>
               <p className="aol-sysline">
@@ -251,7 +253,7 @@ export function AolChatChrome({
           </div>
         </div>
 
-        <div id={paneId("people")} role="tabpanel" aria-labelledby={`${paneId("people")}-tab`} className={cx(paneClass("people"), "min-h-0 flex-col")}>
+        <div {...tabPanelProps(paneId("people"))} className={cx(paneClass("people"), "min-h-0 flex-col")}>
           {rosterSlot}
         </div>
       </div>

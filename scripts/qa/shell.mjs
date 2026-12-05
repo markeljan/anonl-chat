@@ -3,6 +3,36 @@ import { launch, baseURL } from "./browser.mjs";
 
 const browser = await launch();
 try {
+  const resizePage = await browser.newPage({ viewport: { width: 1024, height: 844 } });
+  await resizePage.goto(baseURL);
+  for (const chooser of ["Chat room panes", "Console panes"]) {
+    if (chooser === "Console panes") {
+      await resizePage.getByRole("button", { name: /Board \+ Terminal/ }).click();
+    }
+    const tablist = resizePage.locator(`[role="tablist"][aria-label="${chooser}"]`);
+    const tabs = await tablist.getByRole("tab", { includeHidden: true }).all();
+    assert.equal(tabs.length, chooser === "Console panes" ? 2 : 3);
+    for (const width of [1024, 1023, 1024]) {
+      await resizePage.setViewportSize({ width, height: 844 });
+      const tabbed = width < 1024;
+      await tablist.waitFor({ state: tabbed ? "visible" : "hidden" });
+      for (const tab of tabs) {
+        const panelId = await tab.getAttribute("aria-controls");
+        const panel = resizePage.locator(`[id="${panelId}"]`);
+        const semantics = panel.and(resizePage.locator('[role="tabpanel"][aria-labelledby]'));
+        await semantics.waitFor({ state: tabbed ? "attached" : "detached", timeout: 3000 });
+        if (tabbed) {
+          assert.equal(await panel.getAttribute("aria-labelledby"), await tab.getAttribute("id"));
+        } else {
+          assert.ok(await panel.isVisible());
+          assert.equal(await panel.getAttribute("role"), null);
+          assert.equal(await panel.getAttribute("aria-labelledby"), null);
+        }
+      }
+    }
+  }
+  await resizePage.close();
+
   for (const [width, height] of [[390, 844], [768, 1024], [1280, 720]]) {
     const context = await browser.newContext({
       viewport: { width, height },

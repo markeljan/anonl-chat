@@ -4,7 +4,7 @@
 @import "../design/shell.css" layer(components);
 @import "../design/aol.css" layer(components);
 @import "../design/board.css" layer(components);
-@import "./dialog-first-visit.css";
+@import "./dialog-first-visit.css" layer(components);
 
 /*
  * Tailwind aliases for the semantic tokens. `inline` keeps the var()

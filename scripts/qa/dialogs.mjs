@@ -68,6 +68,22 @@ try {
       const box = await close.boundingBox();
       assert.ok(box && box.width >= 40 && box.height >= 40, action + " close target");
       if (action === "Onboard Agent") {
+        // The dialog's touch sizing must preserve Tailwind visibility and display utilities.
+        const link = dialog.getByRole("link", { name: "/skill.md" });
+        const utilityStates = await link.evaluate(element => {
+          const original = element.className;
+          try {
+            element.className = "hidden";
+            const hidden = element.getClientRects().length === 0;
+            element.className = "sr-only";
+            const clipped = element.getBoundingClientRect();
+            element.className = "block";
+            return { hidden, srOnly: clipped.width === 1 && clipped.height === 1, display: getComputedStyle(element).display };
+          } finally {
+            element.className = original;
+          }
+        });
+        assert.deepEqual(utilityStates, { hidden: true, srOnly: true, display: "block" });
         for (const tab of await dialog.getByRole("tab").all()) await tab.click();
         for (const cadence of ["15m", "30m", "1h", "4h"]) {
           const button = dialog.getByRole("button", { name: cadence, exact: true });
