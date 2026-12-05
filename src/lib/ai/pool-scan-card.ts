@@ -49,8 +49,9 @@ export const PoolScanRowSchema = z.object({
   top10HoldersPct: z.number().min(0).max(100).nullable(),
   holdersCount: z.number().int().nonnegative().nullable(),
   /**
-   * The token's own GT Score from CoinGecko Token Info (`gt_score`), as returned. null = live token
-   * info had no score; absent = not recorded (rows saved before this field existed).
+   * The token's own GT Score from CoinGecko Token Info (`gt_score`), as returned. null = no score:
+   * token info had no `gt_score`, or (riskTag "unchecked") the token info call failed; absent = not
+   * recorded (rows saved before this field existed). See gtScoreStatus.
    */
   gtScore: z.number().min(0).max(100).nullable().optional(),
   riskTag: PoolRiskTagSchema,
@@ -86,16 +87,28 @@ export function detectPoolScanMode(text: string): PoolScanMode {
 export const GOOD_GT_SCORE_FLOOR = 75;
 
 /**
- * Whether a row's own GT Score backs the good_gt_score listing. CoinGecko's filtered list and
- * its token info can disagree (a listed pool's token can read below 75), so the card and the
- * scout show the row's own score and say when it is below the floor or missing.
+ * Whether a row's own GT Score backs the good_gt_score listing. `checks=good_gt_score` is
+ * CoinGecko's filter on the pool list; the score on a row is the token's own GT Score from its
+ * token info. The two can disagree (a listed pool's token can read below 75), so the card and the
+ * scout show the row's own score and say when it is below the floor or unknown.
+ * - missing: the token info call succeeded but had no `gt_score`.
+ * - info_unavailable: the token info call failed (the row is "unchecked"), so the score is unknown.
+ * - not_recorded: rows saved before this field existed.
  */
-export type GtScoreStatus = "meets_floor" | "below_floor" | "missing" | "not_recorded";
+export type GtScoreStatus = "meets_floor" | "below_floor" | "missing" | "info_unavailable" | "not_recorded";
 
-export function gtScoreStatus(row: Pick<PoolScanRow, "gtScore">): GtScoreStatus {
+export type GtScoreRow = Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>;
+
+export function gtScoreStatus(row: GtScoreRow): GtScoreStatus {
   if (row.gtScore === undefined) return "not_recorded";
-  if (row.gtScore === null) return "missing";
+  if (row.gtScore === null) return row.riskTag === "unchecked" ? "info_unavailable" : "missing";
   return row.gtScore >= GOOD_GT_SCORE_FLOOR ? "meets_floor" : "below_floor";
+}
+
+/** True when the row's own score does not back the listing: below the floor, not returned, or unknown. */
+export function gtScoreUnbacked(row: GtScoreRow): boolean {
+  const status = gtScoreStatus(row);
+  return status === "below_floor" || status === "missing" || status === "info_unavailable";
 }
 
 /** One decimal, e.g. 58.2 (CoinGecko returns many digits). */
@@ -104,13 +117,17 @@ export function formatGtScore(score: number | null | undefined): string {
 }
 
 /** Row note when the listing is not backed by the row's own score; null when it is (or not recorded). */
-export function gtScoreRowNote(row: Pick<PoolScanRow, "gtScore">): string | null {
-  const status = gtScoreStatus(row);
-  if (status === "below_floor") {
-    return `GT Score ${formatGtScore(row.gtScore)} is below the ${GOOD_GT_SCORE_FLOOR} that checks=good_gt_score asks for; CoinGecko listed the pool anyway.`;
+export function gtScoreRowNote(row: GtScoreRow): string | null {
+  switch (gtScoreStatus(row)) {
+    case "below_floor":
+      return `GT Score ${formatGtScore(row.gtScore)} is below the ${GOOD_GT_SCORE_FLOOR} that checks=good_gt_score asks for; CoinGecko listed the pool anyway. The score is this token's own GT Score; good_gt_score is CoinGecko's filter on the pool list.`;
+    case "missing":
+      return "CoinGecko token info returned no GT Score for this token, so passing the checks=good_gt_score pool-list filter is not confirmed by its own score.";
+    case "info_unavailable":
+      return "Token info unavailable: the CoinGecko token info call failed, so this token's own GT Score is unknown and passing the checks=good_gt_score pool-list filter is not confirmed.";
+    default:
+      return null;
   }
-  if (status === "missing") return "CoinGecko returned no GT Score for this token, so passing checks=good_gt_score is not confirmed.";
-  return null;
 }
 
 export const LOW_LIQUIDITY_USD = 10_000;

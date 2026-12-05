@@ -20,17 +20,24 @@ export function verifiedSwapSymbol(tokenSymbol: string, tokenMint: string | null
   return SWAP_ASSETS[symbol]?.mint === tokenMint ? symbol : null;
 }
 
-/** Live rows whose own GT Score is below the good_gt_score floor or missing. */
-export function rowsWithoutGtBacking(rows: ReadonlyArray<Pick<PoolScanRow, "gtScore">>): number {
+type GtRow = Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>;
+
+/** Live rows whose token info came back with a GT Score below the good_gt_score floor or none at all. */
+export function rowsWithoutGtBacking(rows: ReadonlyArray<GtRow>): number {
   return rows.filter((row) => {
     const status = gtScoreStatus(row);
     return status === "below_floor" || status === "missing";
   }).length;
 }
 
+/** Live rows whose token info call failed, so their own GT Score is unknown (not "returned none"). */
+export function rowsWithoutTokenInfo(rows: ReadonlyArray<GtRow>): number {
+  return rows.filter((row) => gtScoreStatus(row) === "info_unavailable").length;
+}
+
 function gtBackingSentence(count: number): string {
   if (count === 0) return "";
-  return ` ${count} row(s) have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing, so the filter is not backed for them (marked on the row).`;
+  return ` ${count} row(s) have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, so CoinGecko's good_gt_score pool-list filter is not backed by their own score (marked on the row).`;
 }
 
 export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCardProps {
@@ -43,7 +50,7 @@ export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCa
     result.dataFreshness === "saved_sample"
       ? `Saved sample, not live: live CoinGecko data is unavailable. Rows are a recorded scan from ${poolScanSampleCaptureLabel(result.asOf ?? undefined)}. Not investment advice.`
       : result.missingSafetyFacts > 0
-        ? `Live CoinGecko onchain data. Safety facts unavailable for ${result.missingSafetyFacts} row(s).${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`
+        ? `Live CoinGecko onchain data. Safety facts unavailable for ${result.missingSafetyFacts} row(s): token info unavailable, so their own GT Score is unknown too.${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`
         : `Live CoinGecko onchain data, filtered with checks=good_gt_score.${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`;
   return PoolScanCardPropsSchema.parse({
     // The sample is a dated capture, so it never claims to be the newest live pools.
@@ -73,6 +80,9 @@ export function poolScanSummary(props: PoolScanCardProps): string {
   }
   const what = `${props.rows.length} ${props.mode === "new" ? "newest" : "trending"} Solana pool(s)`;
   const unbacked = rowsWithoutGtBacking(props.rows);
-  const gt = unbacked > 0 ? ` ${unbacked} of them have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing, marked on the card.` : "";
+  const noInfo = rowsWithoutTokenInfo(props.rows);
+  const gt =
+    (unbacked > 0 ? ` ${unbacked} of them have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, marked on the card.` : "") +
+    (noInfo > 0 ? ` Token info unavailable for ${noInfo} of them, so their own GT Score is unknown.` : "");
   return `Scanned ${what} from CoinGecko onchain data with mint, freeze and holder checks.${gt} Risk tags are app-computed, not advice.`;
 }

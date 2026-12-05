@@ -1,8 +1,8 @@
 import "server-only";
-import { timingSafeEqual } from "node:crypto";
 import { address } from "@solana/kit";
 import { z } from "zod";
 import { checkCredits } from "@/lib/rewards/credits";
+import { isAuthorizedFeeAdminKey, suppliedFeeAdminKey } from "@/lib/rewards/fee-admin";
 import { readRewards, setFeeConfig } from "@/lib/rewards/ledger";
 import { readAnonlHolding } from "@/lib/solana/holdings";
 
@@ -34,10 +34,7 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const key = process.env.FEE_ADMIN_KEY;
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer /i, "") || request.headers.get("x-fee-admin-key") || "";
-  if (!key || Buffer.byteLength(key) !== Buffer.byteLength(supplied) ||
-      !timingSafeEqual(Buffer.from(key), Buffer.from(supplied))) {
+  if (!isAuthorizedFeeAdminKey(suppliedFeeAdminKey(request), process.env.FEE_ADMIN_KEY)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {

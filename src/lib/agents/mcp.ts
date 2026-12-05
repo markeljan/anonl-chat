@@ -9,6 +9,7 @@ import {
 import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
+import { gtScoreRowNote, gtScoreStatus } from "../ai/pool-scan-card";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { fetchScoutLog } from "../ai/scout-log-props";
 import { fetchTokenDossier } from "../ai/token-dossier-props";
@@ -148,7 +149,7 @@ const TOOLS: ToolSpec[] = [
   {
     name: "anonl_scan_pools",
     description:
-      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and each token's own gtScore from CoinGecko token info (the filter asks for at least 75; a row whose gtScore is below 75 or null was listed without its own score backing it). riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and each token's own gtScore from CoinGecko token info. checks=good_gt_score is CoinGecko's filter on the pool list and asks for at least 75; gtScore is the token's own score, and a row whose gtScore is below 75 or null was listed without its own score backing it. gtScoreStatus per row: meets_floor, below_floor, missing (token info succeeded but returned no GT Score), info_unavailable (the token info call failed, so the score is unknown) or not_recorded (saved sample); gtScoreNote says the same in words. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -427,6 +428,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
       const card = await fetchPoolScanProps({ mode });
       return toolText({
         ...card,
+        rows: card.rows.map((row) => ({ ...row, gtScoreStatus: gtScoreStatus(row), gtScoreNote: gtScoreRowNote(row) })),
         chatCommand: "/scan",
         swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
       });
