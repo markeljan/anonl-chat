@@ -1,0 +1,359 @@
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  type InferUIMessageChunk,
+  type UIMessage,
+} from "ai";
+import {
+  pipeJsonRender,
+  SPEC_DATA_PART,
+  SPEC_DATA_PART_TYPE,
+  type SpecDataPart,
+} from "@json-render/core";
+import {
+  createAnOnLAgent,
+  generateDeterministicFallback,
+  hasGatewayCredentials,
+} from "@/lib/ai/agent";
+import {
+  isCardType,
+  specDataPartsFromSpec,
+  specFromCard,
+  type CardPropsMap,
+  type CardType,
+} from "@/lib/ai/catalog";
+import { detectChatIntent, type CitedMessageInput } from "@/lib/ai/intent";
+
+export const maxDuration = 60;
+
+export type AnOnLUIMessage = UIMessage<
+  never,
+  {
+    [SPEC_DATA_PART]: SpecDataPart;
+  }
+>;
+
+interface IncomingChatMessage {
+  id?: string;
+  role?: "user" | "assistant" | "system";
+  parts?: Array<Record<string, unknown>>;
+  content?: string;
+}
+
+interface ChatRequestBody {
+  messages?: IncomingChatMessage[];
+  room?: string;
+  activeWallet?: string;
+  referralCode?: string;
+  citedMessages?: CitedMessageInput[];
+}
+
+function normalizeIncomingMessages(
+  rawMessages: IncomingChatMessage[],
+): AnOnLUIMessage[] {
+  return rawMessages
+    .filter(
+      (msg) =>
+        msg.role === "user" ||
+        msg.role === "assistant" ||
+        msg.role === "system",
+    )
+    .map((msg, idx) => {
+      const hasValidParts = Array.isArray(msg.parts) && msg.parts.length > 0;
+      const parts = hasValidParts
+        ? (msg.parts as AnOnLUIMessage["parts"])
+        : ([
+            {
+              type: "text" as const,
+              text: typeof msg.content === "string" ? msg.content : "",
+            },
+          ] satisfies AnOnLUIMessage["parts"]);
+
+      return {
+        id: msg.id || `msg-${idx}-${Date.now()}`,
+        role: msg.role === "system" ? "user" : (msg.role ?? "user"),
+        parts,
+      };
+    });
+}
+
+function extractLatestUserText(messages: AnOnLUIMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role !== "user") continue;
+    const text = msg.parts
+      .filter(
+        (part): part is { type: "text"; text: string } =>
+          part.type === "text" && typeof part.text === "string",
+      )
+      .map((part) => part.text)
+      .join(" ")
+      .trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+function splitTextForStreaming(text: string): string[] {
+  const words = text.split(/(\s+)/);
+  const chunks: string[] = [];
+  let buffer = "";
+  for (const token of words) {
+    buffer += token;
+    if (buffer.length >= 24) {
+      chunks.push(buffer);
+      buffer = "";
+    }
+  }
+  if (buffer) {
+    chunks.push(buffer);
+  }
+  return chunks.length > 0 ? chunks : [text];
+}
+
+function extractCardFromToolOutput(
+  output: unknown,
+): { cardType: CardType; props: CardPropsMap[CardType] } | null {
+  if (!output || typeof output !== "object") return null;
+  const candidate = output as { cardType?: unknown; props?: unknown };
+  if (
+    typeof candidate.cardType === "string" &&
+    isCardType(candidate.cardType) &&
+    candidate.props &&
+    typeof candidate.props === "object"
+  ) {
+    return {
+      cardType: candidate.cardType,
+      props: candidate.props as CardPropsMap[CardType],
+    };
+  }
+  return null;
+}
+
+type AnOnLChunk = InferUIMessageChunk<AnOnLUIMessage>;
+
+async function prepareVerifiedGatewayStream(
+  gatewayStream: ReadableStream<AnOnLChunk>,
+  options: {
+    slashCommand: string | null;
+    loadFallbackSpec: () => Promise<ReturnType<typeof specDataPartsFromSpec>>;
+  },
+): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
+  const reader = gatewayStream.getReader();
+  const bufferedPrefix: AnOnLChunk[] = [];
+  let firstContentChunk: AnOnLChunk | null = null;
+  let sawSpecChunk = false;
+  let lastToolCard: {
+    cardType: CardType;
+    props: CardPropsMap[CardType];
+  } | null = null;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        reader.releaseLock();
+        return { ok: false };
+      }
+
+      if (value.type === "error") {
+        await reader.cancel("Gateway stream error").catch(() => {});
+        reader.releaseLock();
+        return { ok: false };
+      }
+
+      if (value.type === "tool-output-available") {
+        const extracted = extractCardFromToolOutput(value.output);
+        if (extracted) {
+          lastToolCard = extracted;
+        }
+      }
+
+      if (value.type === SPEC_DATA_PART_TYPE) {
+        sawSpecChunk = true;
+      }
+
+      if (value.type === "start" || value.type === "start-step") {
+        bufferedPrefix.push(value);
+        continue;
+      }
+
+      firstContentChunk = value;
+      break;
+    }
+  } catch {
+    reader.releaseLock();
+    return { ok: false };
+  }
+
+  const stream = new ReadableStream<AnOnLChunk>({
+    async start(controller) {
+      for (const prefixChunk of bufferedPrefix) {
+        controller.enqueue(prefixChunk);
+      }
+      if (firstContentChunk) {
+        controller.enqueue(firstContentChunk);
+      }
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          if (value.type === "tool-output-available") {
+            const extracted = extractCardFromToolOutput(value.output);
+            if (extracted) {
+              lastToolCard = extracted;
+            }
+          }
+
+          if (value.type === SPEC_DATA_PART_TYPE) {
+            sawSpecChunk = true;
+          }
+
+          if (
+            (value.type === "finish-step" || value.type === "finish") &&
+            !sawSpecChunk
+          ) {
+            if (lastToolCard) {
+              const toolSpec = specFromCard(
+                lastToolCard.cardType,
+                lastToolCard.props as never,
+              );
+              for (const part of specDataPartsFromSpec(toolSpec)) {
+                controller.enqueue({
+                  type: SPEC_DATA_PART_TYPE,
+                  data: part.data,
+                });
+              }
+              sawSpecChunk = true;
+            } else if (options.slashCommand) {
+              const fallbackParts = await options.loadFallbackSpec();
+              for (const part of fallbackParts) {
+                controller.enqueue({
+                  type: SPEC_DATA_PART_TYPE,
+                  data: part.data,
+                });
+              }
+              sawSpecChunk = true;
+            }
+          }
+
+          controller.enqueue(value);
+        }
+        controller.close();
+      } catch {
+        controller.close();
+      } finally {
+        reader.releaseLock();
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
+
+  return { ok: true, stream };
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => ({}))) as ChatRequestBody;
+  const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+  const uiMessages = normalizeIncomingMessages(rawMessages);
+  const promptText = extractLatestUserText(uiMessages);
+  const origin = new URL(request.url).origin;
+  const intent = detectChatIntent(promptText, body.room, body.citedMessages);
+
+  const runFallback = async (writer: {
+    write: (chunk: AnOnLChunk) => void;
+  }) => {
+    const { summaryText, spec } = await generateDeterministicFallback({
+      promptText,
+      room: body.room,
+      activeWallet: body.activeWallet,
+      referralCode: body.referralCode,
+      citedMessages: body.citedMessages,
+      origin,
+    });
+
+    writer.write({ type: "start" });
+    writer.write({ type: "start-step" });
+
+    const textId = `anonl-txt-${Date.now().toString(36)}`;
+    writer.write({ type: "text-start", id: textId });
+    for (const delta of splitTextForStreaming(summaryText)) {
+      writer.write({ type: "text-delta", id: textId, delta });
+    }
+    writer.write({ type: "text-end", id: textId });
+
+    for (const part of specDataPartsFromSpec(spec)) {
+      writer.write({
+        type: SPEC_DATA_PART_TYPE,
+        data: part.data,
+      });
+    }
+
+    writer.write({ type: "finish-step" });
+    writer.write({ type: "finish", finishReason: "stop" });
+  };
+
+  const stream = createUIMessageStream<AnOnLUIMessage>({
+    execute: async ({ writer }) => {
+      if (!hasGatewayCredentials()) {
+        await runFallback(writer);
+        return;
+      }
+
+      try {
+        const agent = createAnOnLAgent({
+          room: body.room,
+          origin,
+          activeWallet: body.activeWallet,
+          referralCode: body.referralCode,
+          citedMessages: body.citedMessages,
+        });
+
+        const modelMessages = await convertToModelMessages(uiMessages, {
+          tools: agent.tools,
+          ignoreIncompleteToolCalls: true,
+        });
+
+        const result = await agent.stream({
+          prompt: modelMessages,
+        });
+
+        const gatewayStream = pipeJsonRender(
+          result.toUIMessageStream<AnOnLUIMessage>(),
+        );
+
+        const verified = await prepareVerifiedGatewayStream(gatewayStream, {
+          slashCommand: intent.slashCommand,
+          loadFallbackSpec: async () => {
+            const { spec } = await generateDeterministicFallback({
+              promptText,
+              room: body.room,
+              activeWallet: body.activeWallet,
+              referralCode: body.referralCode,
+              citedMessages: body.citedMessages,
+              origin,
+            });
+            return specDataPartsFromSpec(spec);
+          },
+        });
+
+        if (!verified.ok) {
+          await runFallback(writer);
+          return;
+        }
+
+        writer.merge(verified.stream);
+      } catch {
+        await runFallback(writer);
+      }
+    },
+    onError: () => "AnOnL chat stream encountered an error.",
+  });
+
+  return createUIMessageStreamResponse({ stream });
+}

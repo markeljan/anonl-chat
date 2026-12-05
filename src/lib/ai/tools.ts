@@ -1,0 +1,175 @@
+import "server-only";
+
+import { tool } from "ai";
+import { z } from "zod";
+import {
+  fetchAlphaNewsProps,
+  fetchBlinkSwapProps,
+  fetchChartCardProps,
+  fetchConfidentialVaultProps,
+  fetchRawBinDropProps,
+  fetchRwaBreakdownProps,
+  fetchTokenLaunchProps,
+  fetchTradeRecapProps,
+} from "./data-sources";
+import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
+
+export interface AnOnLToolContext {
+  origin?: string;
+  activeWallet?: string;
+  referralCode?: string;
+  citedMessages?: CitedMessageInput[];
+}
+
+export function createAnOnLTools(context: AnOnLToolContext = {}) {
+  return {
+    getChartData: tool({
+      description:
+        "Fetch live CoinGecko USD price chart points and return ChartCard props for Solana or RWA tokens.",
+      inputSchema: z.object({
+        symbolOrCoinId: z
+          .string()
+          .describe("Token ticker or CoinGecko ID, e.g. SOL, BONK, JUP, CRCL, NVDA, BTC"),
+        timeframe: z.enum(["24h", "7d", "30d", "90d"]).default("7d"),
+      }),
+      execute: async ({ symbolOrCoinId, timeframe }) => {
+        const resolved = resolveCoinGeckoId(symbolOrCoinId);
+        const props = await fetchChartCardProps({
+          coinId: resolved.coinId,
+          symbol: resolved.symbol,
+          timeframe,
+          origin: context.origin,
+        });
+        return { cardType: "ChartCard" as const, props };
+      },
+    }),
+
+    buildBlinkSwap: tool({
+      description:
+        "Quote a Solana Jupiter Swap v2 Blink with configurable fee split (2.0% default: 1.0% Protocol / 0.5% Creator / 0.5% Alpha Context) and return BlinkSwapCard props.",
+      inputSchema: z.object({
+        inputSymbol: z.string().default("SOL"),
+        outputSymbol: z.string().default("USDC"),
+        suggestedAmount: z.number().positive().default(0.5),
+      }),
+      execute: async ({ inputSymbol, outputSymbol, suggestedAmount }) => {
+        const props = await fetchBlinkSwapProps({
+          inputSymbol,
+          outputSymbol,
+          suggestedAmount,
+          referralCode: context.referralCode,
+          citedMessages: context.citedMessages,
+          origin: context.origin,
+        });
+        return { cardType: "BlinkSwapCard" as const, props };
+      },
+    }),
+
+    getTradeRecap: tool({
+      description:
+        "Return an executed Solana swap TradeRecapCard with Explorer link, PnL delta, and fee distribution receipt.",
+      inputSchema: z.object({
+        pair: z.string().default("SOL/USDC"),
+        inAmountUi: z.string().default("2.50 SOL"),
+        traderHandle: z.string().default("anon#4C19"),
+      }),
+      execute: async ({ pair, inAmountUi, traderHandle }) => {
+        const props = await fetchTradeRecapProps({
+          pair,
+          inAmountUi,
+          traderHandle,
+          referralCode: context.referralCode,
+        });
+        return { cardType: "TradeRecapCard" as const, props };
+      },
+    }),
+
+    getAlphaNews: tool({
+      description:
+        "Fetch latest X/CoinGecko alpha narrative with priceDeltaSincePostPct and app-computed conviction score disclaimer.",
+      inputSchema: z.object({
+        topic: z.string().optional(),
+        symbol: z.string().default("CRCL"),
+      }),
+      execute: async ({ topic, symbol }) => {
+        const props = await fetchAlphaNewsProps({
+          topic,
+          symbol,
+          origin: context.origin,
+        });
+        return { cardType: "NewsTweetCard" as const, props };
+      },
+    }),
+
+    getRwaBreakdown: tool({
+      description:
+        "Fetch tokenized equity & RWA analytics (default Circle CRCL, plus NVDA, TSLA, SPY, QQQ, Gold) with Solana issuer counts and NYSE session split.",
+      inputSchema: z.object({
+        assetOrTicker: z
+          .string()
+          .default("circle-internet-group")
+          .describe("Asset ID or ticker: circle-internet-group (CRCL), nvidia (NVDA), tesla (TSLA), spy, qqq, gold"),
+      }),
+      execute: async ({ assetOrTicker }) => {
+        const assetId = resolveRwaAssetId(assetOrTicker);
+        const props = await fetchRwaBreakdownProps({
+          assetId,
+          origin: context.origin,
+        });
+        return { cardType: "RwaBreakdownCard" as const, props };
+      },
+    }),
+
+    getConfidentialVault: tool({
+      description:
+        "Inspect Token-2022 Confidential Transfers vault state (public balance, encrypted pending/available ciphertexts, claimable $ANONL rewards).",
+      inputSchema: z.object({
+        mint: z.string().optional(),
+      }),
+      execute: async ({ mint }) => {
+        const props = await fetchConfidentialVaultProps({
+          walletAddress: context.activeWallet,
+          mint,
+          origin: context.origin,
+        });
+        return { cardType: "ConfidentialVaultCard" as const, props };
+      },
+    }),
+
+    getRawBinDrop: tool({
+      description:
+        "Fetch an encrypted Raw Bin alpha drop with CID hash, $0.01 unlock price, and quarantine/moderator status.",
+      inputSchema: z.object({
+        submissionId: z.string().optional(),
+        query: z.string().optional(),
+      }),
+      execute: async ({ submissionId, query }) => {
+        const props = await fetchRawBinDropProps({
+          submissionId,
+          query,
+          origin: context.origin,
+        });
+        return { cardType: "RawBinDropCard" as const, props };
+      },
+    }),
+
+    getTokenLaunch: tool({
+      description:
+        "Fetch or preview a StonkFun-inspired Token-2022 bonding curve launch paired to SOL, USDC, CRCL, or ANONL.",
+      inputSchema: z.object({
+        symbol: z.string().default("CRCLAI"),
+        quoteAsset: z.string().default("CRCL"),
+      }),
+      execute: async ({ symbol, quoteAsset }) => {
+        const props = await fetchTokenLaunchProps({
+          symbol,
+          quoteAsset,
+          origin: context.origin,
+        });
+        return { cardType: "TokenLaunchCard" as const, props };
+      },
+    }),
+  };
+}
+
+export type AnOnLTools = ReturnType<typeof createAnOnLTools>;

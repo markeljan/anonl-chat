@@ -1,0 +1,471 @@
+import {
+  defineCatalog,
+  SPEC_DATA_PART,
+  SPEC_DATA_PART_TYPE,
+  validateSpec,
+  type JsonPatch,
+  type Spec,
+  type SpecDataPart,
+  type SpecValidationIssues,
+} from "@json-render/core";
+import { schema } from "@json-render/react/schema";
+import { z } from "zod";
+import {
+  GEN_UI_CARD_SCHEMAS,
+  type BlinkSwapCardProps,
+  type ChartCardProps,
+  type ConfidentialVaultCardProps,
+  type NewsTweetCardProps,
+  type RawBinDropCardProps,
+  type RwaBreakdownCardProps,
+  type TokenLaunchCardProps,
+  type TradeRecapCardProps,
+} from "@/contracts/cards";
+
+export { SPEC_DATA_PART, SPEC_DATA_PART_TYPE };
+
+export const CardStackPropsSchema = z.object({
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  gap: z.enum(["sm", "md"]).default("md"),
+});
+
+export type CardStackProps = z.infer<typeof CardStackPropsSchema>;
+
+export const ALL_CARD_TYPES = [
+  "ChartCard",
+  "BlinkSwapCard",
+  "TradeRecapCard",
+  "NewsTweetCard",
+  "RwaBreakdownCard",
+  "ConfidentialVaultCard",
+  "RawBinDropCard",
+  "TokenLaunchCard",
+] as const;
+
+export type CardType = (typeof ALL_CARD_TYPES)[number];
+
+export interface CardPropsMap {
+  ChartCard: ChartCardProps;
+  BlinkSwapCard: BlinkSwapCardProps;
+  TradeRecapCard: TradeRecapCardProps;
+  NewsTweetCard: NewsTweetCardProps;
+  RwaBreakdownCard: RwaBreakdownCardProps;
+  ConfidentialVaultCard: ConfidentialVaultCardProps;
+  RawBinDropCard: RawBinDropCardProps;
+  TokenLaunchCard: TokenLaunchCardProps;
+}
+
+export type AnyCardPayload = {
+  [K in CardType]: { type: K; props: CardPropsMap[K] };
+}[CardType];
+
+export const anonlCatalog = defineCatalog(schema, {
+  components: {
+    CardStack: {
+      props: CardStackPropsSchema,
+      slots: ["default"],
+      description:
+        "Vertical stack container grouping multiple inline AnOnL.chat generative cards with optional heading.",
+      example: {
+        title: "Solana Alpha Bundle",
+        subtitle: "Live market chart + executable Blink",
+        gap: "md",
+      },
+    },
+    ChartCard: {
+      props: GEN_UI_CARD_SCHEMAS.ChartCard,
+      slots: [],
+      description:
+        "Interactive SVG price chart with timeframe tabs (24h/7d/30d/90d), USD price/delta, and CoinGecko attribution.",
+      example: {
+        title: "Solana (SOL)",
+        symbol: "SOL",
+        coinId: "solana",
+        solanaMint: "So11111111111111111111111111111111111111112",
+        timeframe: "7d",
+        currentPriceUsd: 194.82,
+        changePct: 8.42,
+        points: [
+          { ts: 1733011200000, price: 179.6 },
+          { ts: 1733097600000, price: 184.1 },
+          { ts: 1733184000000, price: 194.82 },
+        ],
+        attribution: "Data by CoinGecko API",
+      },
+    },
+    BlinkSwapCard: {
+      props: GEN_UI_CARD_SCHEMAS.BlinkSwapCard,
+      slots: [],
+      description:
+        "Live Jupiter Solana Blink swap card with configurable 2.0% fee split (1.0% Protocol / 0.5% Creator / 0.5% Alpha Context), referral discount badge, and cited alpha sources.",
+      example: {
+        cardId: "blink-sol-usdc-demo",
+        title: "Swap SOL -> USDC via Jupiter Blink",
+        inputMint: "So11111111111111111111111111111111111111112",
+        outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        inputSymbol: "SOL",
+        outputSymbol: "USDC",
+        suggestedAmount: 0.5,
+        estimatedOutUi: "95.46 USDC",
+        priceImpactPct: 0.08,
+        feeBps: 200,
+        protocolBps: 100,
+        creatorBps: 50,
+        alphaBps: 50,
+        creatorHandle: "anon#7F2A",
+        contextSources: [],
+        blinkUrl: "http://localhost:3000/blink/blink-sol-usdc-demo",
+        referralApplied: false,
+      },
+    },
+    TradeRecapCard: {
+      props: GEN_UI_CARD_SCHEMAS.TradeRecapCard,
+      slots: [],
+      description:
+        "Executed Solana swap receipt showing explorer link, realized PnL delta, and exact fee distribution breakdown.",
+      example: {
+        txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+        traderHandle: "anon#4C19",
+        pair: "SOL/USDC",
+        inAmountUi: "2.50 SOL",
+        outAmountUi: "477.30 USDC",
+        realizedPnlUsd: 64.25,
+        feePaidUsd: 9.55,
+        protocolEarnedUsd: 4.78,
+        creatorEarnedUsd: 2.39,
+        alphaContributorsEarnedUsd: 2.38,
+        referrerEarnedUsd: 0,
+        explorerUrl: "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+      },
+    },
+    NewsTweetCard: {
+      props: GEN_UI_CARD_SCHEMAS.NewsTweetCard,
+      slots: [],
+      description:
+        "X/News alpha card with relatedCoinIds price delta since publication, app-computed conviction score disclaimer, and Cite as Alpha action.",
+      example: {
+        itemId: "alpha-crcl-solana-1",
+        authorLabel: "Solana RWA Tape",
+        handle: "@solanarwa_desk",
+        headline: "Circle CRCL tokenized equity liquidity surges on Solana DEX pools",
+        body: "Off-hours CRCL Mint volume crossed $14.2M with tight spreads on Meteora & Jupiter routing.",
+        relatedCoinIds: ["circle-internet-group", "solana"],
+        solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+        symbol: "CRCL",
+        priceDeltaSincePostPct: 4.65,
+        convictionScore: 84,
+        publishedAt: "2026-12-04T19:45:00.000Z",
+        disclaimer:
+          "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
+      },
+    },
+    RwaBreakdownCard: {
+      props: GEN_UI_CARD_SCHEMAS.RwaBreakdownCard,
+      slots: [],
+      description:
+        "Tokenized equities and RWA breakdown card (defaulting to Circle CRCL, plus NVDA, TSLA, SPY, QQQ, Gold) with Solana issuer counts and NYSE session split.",
+      example: {
+        assetId: "circle-internet-group",
+        name: "Circle Internet Group",
+        symbol: "CRCL",
+        priceUsd: 86.4,
+        change24hPct: 3.85,
+        totalMarketCapUsd: 184500000,
+        issuerCount: 4,
+        solanaIssuerCount: 2,
+        topIssuers: [
+          {
+            issuer: "Backed Finance",
+            symbol: "bCRCL",
+            marketCapUsd: 98200000,
+            hasSolanaMint: true,
+          },
+        ],
+        nyseRegularPct: 1.42,
+        nyseOffHoursPct: 2.43,
+        attribution: "RWA & Solana data by CoinGecko API",
+      },
+    },
+    ConfidentialVaultCard: {
+      props: GEN_UI_CARD_SCHEMAS.ConfidentialVaultCard,
+      slots: [],
+      description:
+        "Token-2022 Confidential Transfers balance card with encrypted pending/available ciphertexts and shielded reward claims.",
+      example: {
+        mint: "AnonLToken2022ConfidentialMint11111111111111",
+        symbol: "ANONL",
+        publicBalanceUi: 12500,
+        pendingCiphertextPreview: "0x8f3a91c4...e012b7",
+        availableCiphertextPreview: "0x4c19d802...9a77fe",
+        claimableRewardUi: 420.5,
+        note: "Token-2022 Confidential Transfer module",
+      },
+    },
+    RawBinDropCard: {
+      props: GEN_UI_CARD_SCHEMAS.RawBinDropCard,
+      slots: [],
+      description:
+        "Encrypted Raw Bin drop card with CID hash, $0.01 unlock price, quarantine status, 3-Way Pay unlock, and Pass/Fail moderator review.",
+      example: {
+        submissionId: "bin-drop-001",
+        title: "Solana MEV & RWA Orderflow Cluster Snapshot",
+        authorHandle: "anon#9A4E",
+        contentType: "json",
+        cid: "ar://rAwB1nC1d9a4eSolanaMevClusterV2",
+        previewSummary:
+          "Encrypted JSON bundle mapping 14 smart-money wallets accumulating CRCL and SOL ahead of NYSE close.",
+        unlockPriceUsd: 0.01,
+        status: "quarantined",
+        averageRating: 4.5,
+      },
+    },
+    TokenLaunchCard: {
+      props: GEN_UI_CARD_SCHEMAS.TokenLaunchCard,
+      slots: [],
+      description:
+        "StonkFun-inspired Token-2022 bonding curve launch card paired to SOL, USDC, CRCL, or ANONL with instant Blink Buy.",
+      example: {
+        launchId: "launch-crcl-alpha-1",
+        name: "Circle Alpha Agent Index",
+        symbol: "CRCLAI",
+        quoteAsset: "CRCL",
+        mintAddress: "LaUnChToken2022CrclAi11111111111111111111111",
+        bondingCurveProgressPct: 68.4,
+        virtualMarketCapUsd: 47250,
+        creatorHandle: "anon#3E8B",
+        blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
+      },
+    },
+  },
+  actions: {
+    executeBlinkSwap: {
+      params: z.object({
+        cardId: z.string(),
+        amount: z.number().positive(),
+        rail: z.enum(["crypto", "x402", "anonl_credits"]).default("crypto"),
+      }),
+      description: "Execute a Jupiter Blink swap using Crypto, x402, or $ANONL daily credits.",
+    },
+    citeAlphaSource: {
+      params: z.object({
+        itemId: z.string(),
+        headline: z.string(),
+        symbol: z.string().optional(),
+      }),
+      description: "Cite an alpha item to compose an attribution-linked Blink swap card.",
+    },
+    unlockRawBin: {
+      params: z.object({
+        submissionId: z.string(),
+        rail: z.enum(["crypto", "x402", "anonl_credits"]).default("x402"),
+      }),
+      description: "Unlock an encrypted Raw Bin submission using 3-Way Pay.",
+    },
+    verifyRawBin: {
+      params: z.object({
+        submissionId: z.string(),
+        verdict: z.enum(["pass", "fail"]),
+        rating: z.number().int().min(1).max(5),
+        comment: z.string().max(500).optional(),
+      }),
+      description: "Submit a Pass/Fail moderator verdict and rating for a Raw Bin submission.",
+    },
+    confidentialVaultOp: {
+      params: z.object({
+        action: z.enum([
+          "deposit",
+          "apply_pending",
+          "claim_rewards",
+          "confidential_transfer",
+        ]),
+        mint: z.string(),
+        amountUi: z.number().nonnegative().optional(),
+        recipient: z.string().optional(),
+      }),
+      description: "Execute a Token-2022 Confidential Transfer lifecycle operation.",
+    },
+    buyTokenLaunch: {
+      params: z.object({
+        launchId: z.string(),
+        amount: z.number().positive(),
+        quoteAsset: z.string(),
+      }),
+      description: "Buy into a Token-2022 bonding curve launch via Blink.",
+    },
+  },
+});
+
+export type AnonlCatalog = typeof anonlCatalog;
+
+/**
+ * Build a validated flat @json-render Spec from a single card type and props.
+ */
+export function specFromCard<K extends CardType>(
+  type: K,
+  props: CardPropsMap[K],
+  options?: { key?: string; state?: Record<string, unknown> },
+): Spec {
+  const schemaForType = GEN_UI_CARD_SCHEMAS[type] as unknown as z.ZodType<
+    CardPropsMap[K]
+  >;
+  const parsedProps = schemaForType.parse(props);
+  const key = options?.key ?? `card-${type.toLowerCase()}`;
+
+  return {
+    root: key,
+    elements: {
+      [key]: {
+        type,
+        props: parsedProps as unknown as Record<string, unknown>,
+        children: [],
+      },
+    },
+    ...(options?.state ? { state: options.state } : {}),
+  };
+}
+
+/**
+ * Build a validated flat @json-render Spec from one or multiple cards.
+ */
+export function specFromCards(
+  cards: AnyCardPayload[],
+  options?: { title?: string; subtitle?: string; gap?: "sm" | "md" },
+): Spec {
+  if (cards.length === 0) {
+    throw new Error("specFromCards requires at least one card");
+  }
+  if (cards.length === 1) {
+    const [single] = cards;
+    return specFromCard(single.type, single.props as never);
+  }
+
+  const rootKey = "card-stack";
+  const childKeys: string[] = [];
+  const elements: Spec["elements"] = {};
+
+  cards.forEach((card, index) => {
+    const childKey = `card-${index}-${card.type.toLowerCase()}`;
+    const schemaForType = GEN_UI_CARD_SCHEMAS[card.type] as z.ZodType<unknown>;
+    const parsedProps = schemaForType.parse(card.props) as Record<string, unknown>;
+    childKeys.push(childKey);
+    elements[childKey] = {
+      type: card.type,
+      props: parsedProps,
+      children: [],
+    };
+  });
+
+  elements[rootKey] = {
+    type: "CardStack",
+    props: CardStackPropsSchema.parse({
+      title: options?.title,
+      subtitle: options?.subtitle,
+      gap: options?.gap ?? "md",
+    }),
+    children: childKeys,
+  };
+
+  return {
+    root: rootKey,
+    elements,
+  };
+}
+
+/**
+ * Convert a Spec into progressive RFC 6902 JSON Patch operations for streaming.
+ */
+export function patchesFromSpec(spec: Spec): JsonPatch[] {
+  const patches: JsonPatch[] = [
+    { op: "add", path: "/root", value: spec.root },
+  ];
+
+  for (const [key, element] of Object.entries(spec.elements)) {
+    patches.push({
+      op: "add",
+      path: `/elements/${key}`,
+      value: element,
+    });
+  }
+
+  if (spec.state && Object.keys(spec.state).length > 0) {
+    patches.push({
+      op: "add",
+      path: "/state",
+      value: spec.state,
+    });
+  }
+
+  return patches;
+}
+
+export interface SpecStreamPart {
+  type: typeof SPEC_DATA_PART_TYPE;
+  data: SpecDataPart;
+}
+
+/**
+ * Emit AI SDK v7 / useJsonRenderMessage()-compatible `data-spec` patch parts.
+ */
+export function specDataPartsFromSpec(spec: Spec): SpecStreamPart[] {
+  return patchesFromSpec(spec).map((patch) => ({
+    type: SPEC_DATA_PART_TYPE,
+    data: { type: "patch", patch },
+  }));
+}
+
+export function isCardType(type: string): type is CardType {
+  return (ALL_CARD_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Validate structural integrity AND every element's card props against GEN_UI_CARD_SCHEMAS.
+ */
+export function validateAnonlSpec(spec: Spec): {
+  valid: boolean;
+  structural: SpecValidationIssues;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const structural = validateSpec(spec);
+
+  if (!structural.valid) {
+    for (const issue of structural.issues) {
+      if (issue.severity === "error") {
+        errors.push(issue.message);
+      }
+    }
+  }
+
+  const catalogResult = anonlCatalog.validate(spec);
+  if (!catalogResult.success && catalogResult.error) {
+    errors.push(catalogResult.error.message);
+  }
+
+  for (const [key, element] of Object.entries(spec.elements ?? {})) {
+    if (element.type === "CardStack") {
+      const parsed = CardStackPropsSchema.safeParse(element.props);
+      if (!parsed.success) {
+        errors.push(`Element "${key}" (CardStack): ${parsed.error.message}`);
+      }
+      continue;
+    }
+
+    if (!isCardType(element.type)) {
+      errors.push(`Element "${key}" has unknown component type "${element.type}"`);
+      continue;
+    }
+
+    const schemaForType = GEN_UI_CARD_SCHEMAS[element.type];
+    const parsed = schemaForType.safeParse(element.props);
+    if (!parsed.success) {
+      errors.push(`Element "${key}" (${element.type}): ${parsed.error.message}`);
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    structural,
+    errors,
+  };
+}
