@@ -12,6 +12,8 @@ export const LIVE_TRADE_RETRY_MS = [15_000, 30_000, 60_000] as const;
 export const LIVE_TRADE_TAPE_ROWS = 6;
 /** Hung cg-live fetches abort into the retry path so "Live" cannot stick on stale rows. */
 export const LIVE_TRADE_FETCH_TIMEOUT_MS = 8_000;
+/** Unique newest-first rows kept after merging polls. Matches the cg-live page size. */
+export const LIVE_TRADE_BUFFER = 25;
 
 export type RwaLiveTrade = {
   txHash: string;
@@ -71,6 +73,8 @@ type Slot = {
   intervalId: ReturnType<typeof setInterval> | null;
   retryTimeoutId: ReturnType<typeof setTimeout> | null;
   retryIndex: number;
+  /** Epoch ms when the current error backoff is due. Kept across pause/resume. */
+  retryDueAt: number | null;
   inFlight: boolean;
   stoppedEmpty: boolean;
   state: RwaLiveTradeState;
@@ -80,6 +84,7 @@ const slots = new Map<string, Slot>();
 let tabHidden = false;
 let lastActivityMs = Date.now();
 let browserListenersInstalled = false;
+let idleTimerId: ReturnType<typeof setTimeout> | null = null;
 
 function now(): number {
   return Date.now();
@@ -178,6 +183,33 @@ function parseTrades(raw: unknown): RwaLiveTrade[] {
   return trades;
 }
 
+function tradeTimestampMs(timestamp: string): number {
+  const parsed = Date.parse(timestamp);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Newest timestamp first; equal times break ties by transaction signature. */
+export function compareRwaLiveTradesNewestFirst(a: RwaLiveTrade, b: RwaLiveTrade): number {
+  const delta = tradeTimestampMs(b.timestamp) - tradeTimestampMs(a.timestamp);
+  if (delta !== 0) return delta;
+  return a.txHash.localeCompare(b.txHash);
+}
+
+/** Dedupe by signature across polls, newest-first, capped to the live buffer. */
+export function mergeRwaLiveTrades(
+  previous: readonly RwaLiveTrade[],
+  incoming: readonly RwaLiveTrade[],
+): RwaLiveTrade[] {
+  const byHash = new Map<string, RwaLiveTrade>();
+  for (const trade of previous) {
+    if (trade.txHash) byHash.set(trade.txHash, trade);
+  }
+  for (const trade of incoming) {
+    if (trade.txHash) byHash.set(trade.txHash, trade);
+  }
+  return [...byHash.values()].sort(compareRwaLiveTradesNewestFirst).slice(0, LIVE_TRADE_BUFFER);
+}
+
 function parseFreshness(value: unknown): RwaLiveTradeState["dataFreshness"] {
   if (value === "live" || value === "partly_saved" || value === "saved_sample") return value;
   return "saved_sample";
@@ -188,16 +220,41 @@ function parseTokenListFreshness(value: unknown): "live" | "partly_saved" | "sav
   return null;
 }
 
+function armRetryTimer(slot: Slot, delayMs: number) {
+  slot.retryTimeoutId = setTimeout(() => {
+    slot.retryTimeoutId = null;
+    slot.retryDueAt = null;
+    void poll(slot);
+  }, delayMs);
+}
+
 function scheduleRetry(slot: Slot) {
   if (slot.stoppedEmpty || slot.listeners.size === 0) return;
   stopInterval(slot);
   if (slot.retryTimeoutId !== null) return;
   const delay = LIVE_TRADE_RETRY_MS[Math.min(slot.retryIndex, LIVE_TRADE_RETRY_MS.length - 1)]!;
   slot.retryIndex = Math.min(slot.retryIndex + 1, LIVE_TRADE_RETRY_MS.length - 1);
-  slot.retryTimeoutId = setTimeout(() => {
-    slot.retryTimeoutId = null;
-    void poll(slot);
-  }, delay);
+  slot.retryDueAt = now() + delay;
+  armRetryTimer(slot, delay);
+}
+
+function resumeRetryBackoff(slot: Slot): boolean {
+  if (slot.retryDueAt === null) return false;
+  if (slot.retryTimeoutId !== null || slot.inFlight) return true;
+  const remaining = slot.retryDueAt - now();
+  if (remaining <= 0) {
+    slot.retryDueAt = null;
+    return false;
+  }
+  emit(slot, {
+    ...slot.state,
+    status: "retrying",
+    pauseReason: null,
+    lastPollLive: false,
+  });
+  stopInterval(slot);
+  armRetryTimer(slot, remaining);
+  return true;
 }
 
 function emitRetrying(slot: Slot, patch: Partial<RwaLiveTradeState> = {}) {
@@ -221,6 +278,7 @@ function ensureLiveInterval(slot: Slot) {
 
 function markPollSuccess(slot: Slot) {
   slot.retryIndex = 0;
+  slot.retryDueAt = null;
   stopRetry(slot);
   const pause = pauseReasonNow();
   if (pause) {
@@ -301,7 +359,7 @@ async function poll(slot: Slot): Promise<void> {
       });
       return;
     }
-    const trades = parseTrades(json.trades);
+    const trades = mergeRwaLiveTrades(slot.state.trades, parseTrades(json.trades));
     if (freshness !== "live") {
       emitRetrying(slot, {
         trades,
@@ -355,6 +413,7 @@ function syncSlot(slot: Slot) {
     emitPaused(slot, pause);
     return;
   }
+  if (resumeRetryBackoff(slot)) return;
   if (slot.state.status === "retrying") {
     if (slot.retryTimeoutId !== null || slot.inFlight) return;
     scheduleRetry(slot);
@@ -372,6 +431,27 @@ function syncSlot(slot: Slot) {
   }
   emit(slot, { ...slot.state, status: "polling", pauseReason: null });
   startPolling(slot);
+}
+
+function clearIdleTimer() {
+  if (idleTimerId !== null) {
+    clearTimeout(idleTimerId);
+    idleTimerId = null;
+  }
+}
+
+function scheduleIdleTimer() {
+  clearIdleTimer();
+  if (slots.size === 0 || tabHidden) return;
+  const remaining = LIVE_TRADE_IDLE_MS - (now() - lastActivityMs);
+  if (remaining <= 0) {
+    syncAll();
+    return;
+  }
+  idleTimerId = setTimeout(() => {
+    idleTimerId = null;
+    syncAll();
+  }, remaining);
 }
 
 function syncAll() {
@@ -393,18 +473,21 @@ function ensureBrowserListeners() {
 
 export function notifyRwaLiveTradeActivity() {
   lastActivityMs = now();
+  scheduleIdleTimer();
   if (pauseReasonNow() === null) syncAll();
 }
 
 export function setRwaLiveTradeTabHidden(hidden: boolean) {
   tabHidden = hidden;
   if (!hidden) lastActivityMs = now();
+  scheduleIdleTimer();
   syncAll();
 }
 
 export function resetRwaLiveTradePoller() {
   for (const slot of slots.values()) stopTimers(slot);
   slots.clear();
+  clearIdleTimer();
   tabHidden = false;
   lastActivityMs = now();
 }
@@ -422,6 +505,7 @@ export function subscribeRwaLiveTrades(
       intervalId: null,
       retryTimeoutId: null,
       retryIndex: 0,
+      retryDueAt: null,
       inFlight: false,
       stoppedEmpty: false,
       state: {
@@ -441,6 +525,7 @@ export function subscribeRwaLiveTrades(
   slot.listeners.add(listener);
   // Do not call `listener` synchronously: useSyncExternalStore forbids
   // notifying React during subscribe. getSnapshot / later emit() cover it.
+  scheduleIdleTimer();
   syncSlot(slot);
   return () => {
     slot.listeners.delete(listener);

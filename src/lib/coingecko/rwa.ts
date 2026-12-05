@@ -26,7 +26,7 @@ import {
   buildSampleRwaTickers,
   buildSampleRwaTokenMarkets,
 } from "./sample-fallback";
-import { pickTopSolanaIssuerToken } from "@/lib/ai/swap-assets";
+import { pickTopSolanaIssuerToken } from "./rwa-mint";
 import { getSolanaTokenPools, getSolanaTokenTrades } from "./solana";
 
 export const MAX_RWA_QUOTE_COIN_LOGOS = 40;

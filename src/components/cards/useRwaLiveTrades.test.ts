@@ -9,10 +9,12 @@ import {
   LIVE_TRADE_RETRY_MS,
   LIVE_TRADE_TAPE_ROWS,
   MAX_LIVE_TRADE_ASSETS,
+  mergeRwaLiveTrades,
   notifyRwaLiveTradeActivity,
   resetRwaLiveTradePoller,
   setRwaLiveTradeTabHidden,
   subscribeRwaLiveTrades,
+  type RwaLiveTrade,
   type RwaLiveTradeState,
 } from "./useRwaLiveTrades";
 
@@ -51,6 +53,31 @@ function jsonResponse(body: unknown, status = 200) {
   };
 }
 
+function trade(partial: Partial<RwaLiveTrade> & Pick<RwaLiveTrade, "txHash" | "timestamp">): RwaLiveTrade {
+  return {
+    kind: "buy",
+    amountUsd: 100,
+    priceUsd: 82,
+    poolDex: "raydium-clmm",
+    ...partial,
+  };
+}
+
+const circleCardProps = {
+  assetId: "circle-internet-group",
+  name: "Circle",
+  symbol: "CRCL",
+  priceUsd: 142.85,
+  change24hPct: 1.2,
+  totalMarketCapUsd: 1,
+  issuerCount: 1,
+  solanaIssuerCount: 1,
+  topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+  nyseRegularPct: 0,
+  nyseOffHoursPct: 0,
+  attribution: "Data by CoinGecko API",
+};
+
 beforeEach(() => {
   fetchCount = 0;
   fetchImpl = async () => jsonResponse(livePayload);
@@ -73,6 +100,20 @@ async function flush() {
 }
 
 describe("useRwaLiveTrades / shared 5s poller", () => {
+  test("mergeRwaLiveTrades sorts newest-first with a signature tie-break and drops duplicate signatures", () => {
+    const older = trade({ txHash: "sig-older", timestamp: "2026-12-05T12:00:01Z" });
+    const newer = trade({ txHash: "sig-newer", timestamp: "2026-12-05T12:00:09Z" });
+    const tiedA = trade({ txHash: "sig-a", timestamp: "2026-12-05T12:00:05Z", amountUsd: 1 });
+    const tiedB = trade({ txHash: "sig-b", timestamp: "2026-12-05T12:00:05Z", amountUsd: 2 });
+    const dupNewer = trade({ txHash: "sig-newer", timestamp: "2026-12-05T12:00:09Z", amountUsd: 999 });
+    const merged = mergeRwaLiveTrades(
+      [older, tiedB],
+      [newer, tiedA, older, dupNewer],
+    );
+    expect(merged.map((row) => row.txHash)).toEqual(["sig-newer", "sig-a", "sig-b", "sig-older"]);
+    expect(merged.find((row) => row.txHash === "sig-newer")?.amountUsd).toBe(999);
+  });
+
   test("polls immediately and again on the 5s interval", async () => {
     const states: RwaLiveTradeState[] = [];
     const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
@@ -117,6 +158,106 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     notifyRwaLiveTradeActivity();
     expect(states.at(-1)?.status).toBe("polling");
     expect(fetchCount).toBe(atPause + 1);
+    unsub();
+  });
+
+  test("idle pause is applied when the idle timer fires, not on the next retry tick", async () => {
+    fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.status).toBe("retrying");
+    jest.advanceTimersByTime(LIVE_TRADE_IDLE_MS - 1);
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.pauseReason).toBeNull();
+    const htmlRetrying = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(htmlRetrying).toContain("Retrying · last updated");
+    const atAlmostIdle = fetchCount;
+    jest.advanceTimersByTime(1);
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("idle");
+    expect(fetchCount).toBe(atAlmostIdle);
+    const htmlIdle = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(htmlIdle).toContain("Paused · last updated");
+    expect(htmlIdle).toContain("Paused · idle 3 min");
+    expect(htmlIdle).toContain("paused · idle 3 min");
+    expect(htmlIdle).not.toContain("Retrying · last updated");
+    notifyRwaLiveTradeActivity();
+    expect(states.at(-1)?.status).toBe("retrying");
+    const htmlResumed = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(htmlResumed).toContain("Retrying · last updated");
+    expect(htmlResumed).not.toContain("Paused · idle 3 min");
+    expect(fetchCount).toBe(atAlmostIdle);
+    unsub();
+  });
+
+  test("resuming after a hidden tab keeps the remaining error backoff", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(states.at(-1)?.status).toBe("retrying");
+    const afterFail = fetchCount;
+    jest.advanceTimersByTime(5_000);
+    expect(fetchCount).toBe(afterFail);
+    setRwaLiveTradeTabHidden(true);
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("hidden");
+    const htmlPaused = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(htmlPaused).toContain("Paused · last updated");
+    expect(htmlPaused).toContain("Paused · tab hidden");
+    setRwaLiveTradeTabHidden(false);
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.pauseReason).toBeNull();
+    expect(fetchCount).toBe(afterFail);
+    const htmlRetrying = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(htmlRetrying).toContain("Retrying · last updated");
+    expect(htmlRetrying).not.toContain("Paused · tab hidden");
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] - 5_000 - 1);
+    await flush();
+    expect(fetchCount).toBe(afterFail);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(fetchCount).toBe(afterFail + 1);
+    unsub();
+  });
+
+  test("out-of-order polls are stored newest-first and duplicate signatures collapse", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ...livePayload,
+        trades: [
+          { ...livePayload.trades[0], txHash: "sig-mid", timestamp: "2026-12-05T12:00:04Z" },
+          { ...livePayload.trades[0], txHash: "sig-new", timestamp: "2026-12-05T12:00:09Z" },
+          { ...livePayload.trades[0], txHash: "sig-old", timestamp: "2026-12-05T12:00:01Z" },
+          { ...livePayload.trades[0], txHash: "sig-mid", timestamp: "2026-12-05T12:00:04Z" },
+        ],
+      });
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.trades.map((row) => row.txHash)).toEqual(["sig-new", "sig-mid", "sig-old"]);
+    const html = renderToStaticMarkup(createElement(RwaBreakdownCard, circleCardProps));
+    expect(html.match(/<li /g)?.length).toBe(3);
+
+    fetchImpl = async () =>
+      jsonResponse({
+        ...livePayload,
+        trades: [
+          { ...livePayload.trades[0], txHash: "sig-mid", timestamp: "2026-12-05T12:00:04Z" },
+          { ...livePayload.trades[0], txHash: "sig-newest", timestamp: "2026-12-05T12:00:11Z" },
+        ],
+      });
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(states.at(-1)?.trades.map((row) => row.txHash)).toEqual([
+      "sig-newest",
+      "sig-new",
+      "sig-mid",
+      "sig-old",
+    ]);
     unsub();
   });
 
