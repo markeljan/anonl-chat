@@ -2,7 +2,7 @@ import "server-only";
 
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { liveJupiterEstimate } from "./data-sources";
-import { SEED_SWAP_AMOUNT, type SeedQuoteResponse } from "./seed-swap";
+import { SEED_QUOTE_SERVER_BUDGET_MS, SEED_SWAP_AMOUNT, type SeedQuoteResponse } from "./seed-swap";
 import { SWAP_ASSETS } from "./swap-assets";
 
 /** One Jupiter call per fee tier per 30 s at most, however many visitors load the page. */
@@ -32,7 +32,7 @@ export function fetchSeedSwapQuote(
     feeBps,
     outDecimals: usdc.decimals,
     outUnit: "USDC",
-    timeoutMs: 2_500,
+    timeoutMs: SEED_QUOTE_SERVER_BUDGET_MS,
   })
     .then((live): SeedQuoteResponse => (live ? { live: true, ...live } : { live: false }))
     .catch((): SeedQuoteResponse => ({ live: false }));

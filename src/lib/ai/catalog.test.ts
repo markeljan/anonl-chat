@@ -64,7 +64,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     pair: "SOL/USDC",
     inAmountUi: "2.50 SOL",
     outAmountUi: "139.00 USDC",
-    realizedPnlUsd: 64.25,
+    realizedPnlUsd: 4.97,
     feePaidUsd: 2.78,
     protocolEarnedUsd: 1.39,
     creatorEarnedUsd: 0.70,

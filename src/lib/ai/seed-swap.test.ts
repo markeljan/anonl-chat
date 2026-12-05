@@ -7,7 +7,7 @@ import type { BlinkSwapCardProps } from "@/contracts/cards";
 mock.module("server-only", () => ({}));
 
 const { markBlinkOutput, readBlinkOutput } = await import("./blink-quote");
-const { SEED_SWAP_CARD_ID, acceptSeedQuote, seedSampleEstimate, wantsSeedLiveQuote } = await import("./seed-swap");
+const { SEED_QUOTE_CLIENT_TIMEOUT_MS, SEED_QUOTE_SERVER_BUDGET_MS, SEED_SWAP_CARD_ID, acceptSeedQuote, requestSeedQuote, seedSampleEstimate, wantsSeedLiveQuote } = await import("./seed-swap");
 const { SEED_QUOTE_TTL_MS, fetchSeedSwapQuote, resetSeedQuoteCache } = await import("./seed-swap-quote");
 const { SOL_SAMPLE_USD, SWAP_ASSETS } = await import("./swap-assets");
 const { BlinkSwapCard } = await import("@/components/cards/BlinkSwapCard");
@@ -182,6 +182,103 @@ describe("seed quote route with Jupiter out of reach (real liveJupiterEstimate, 
     expect(ms).toBeGreaterThanOrEqual(2_400);
     expect(ms).toBeLessThan(3_000);
   }, 10_000);
+});
+
+describe("seed quote request from the browser", () => {
+  // A server that accepts the request and never answers: only the abort signal ends it.
+  const stalled = Object.assign(
+    (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+    }),
+    { preconnect: globalThis.fetch.preconnect },
+  ) as typeof fetch;
+
+  it("waits longer than the server's 2.5 s Jupiter budget, so a late server quote is not thrown away", () => {
+    expect(SEED_QUOTE_SERVER_BUDGET_MS).toBe(2_500);
+    expect(SEED_QUOTE_CLIENT_TIMEOUT_MS).toBe(4_000);
+    expect(SEED_QUOTE_CLIENT_TIMEOUT_MS).toBeGreaterThan(SEED_QUOTE_SERVER_BUDGET_MS + 1_000);
+  });
+
+  it("gives up after 4 s by default and resolves null, so the card keeps its sample", async () => {
+    const started = performance.now();
+    expect(await requestSeedQuote(200, new AbortController().signal, stalled)).toBeNull();
+    const ms = performance.now() - started;
+    expect(ms).toBeGreaterThanOrEqual(3_900);
+    expect(ms).toBeLessThan(4_500);
+  }, 10_000);
+
+  it("a server answer at 3 s (inside the client wait) still arrives", async () => {
+    const late = Object.assign(
+      (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+        const t = setTimeout(() => resolve(Response.json({ live: false, late: true })), 3_000);
+        init?.signal?.addEventListener("abort", () => { clearTimeout(t); reject(init.signal!.reason); }, { once: true });
+      }),
+      { preconnect: globalThis.fetch.preconnect },
+    ) as typeof fetch;
+    expect(await requestSeedQuote(200, new AbortController().signal, late)).toEqual({ live: false, late: true });
+  }, 10_000);
+
+  it("works without AbortSignal.any or AbortSignal.timeout (Safari before 17.4)", async () => {
+    const any = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+    const timeout = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
+    Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true, writable: true });
+    try {
+      const ok = Object.assign(async () => Response.json({ live: false }), { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+      expect(await requestSeedQuote(200, new AbortController().signal, ok)).toEqual({ live: false });
+      expect(await requestSeedQuote(200, new AbortController().signal, stalled, 50)).toBeNull();
+    } finally {
+      if (any) Object.defineProperty(AbortSignal, "any", any);
+      if (timeout) Object.defineProperty(AbortSignal, "timeout", timeout);
+    }
+  });
+
+  it("a caller abort ends the request and clears its timer", async () => {
+    const setSpy = spyOn(globalThis, "setTimeout");
+    const clearSpy = spyOn(globalThis, "clearTimeout");
+    try {
+      const controller = new AbortController();
+      const pending = requestSeedQuote(200, controller.signal, stalled);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      const timer = setSpy.mock.results[0].value;
+      controller.abort();
+      expect(await pending).toBeNull();
+      expect(clearSpy).toHaveBeenCalledWith(timer);
+    } finally {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
+  });
+
+  it("an already-aborted caller signal returns null without a request", async () => {
+    let calls = 0;
+    const counted = Object.assign(async () => { calls += 1; return Response.json({}); }, { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    const controller = new AbortController();
+    controller.abort();
+    expect(await requestSeedQuote(200, controller.signal, counted)).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it("stops at once when the card unmounts (caller abort)", async () => {
+    const controller = new AbortController();
+    const pending = requestSeedQuote(200, controller.signal, stalled);
+    controller.abort();
+    expect(await pending).toBeNull();
+  });
+
+  it("returns the body on success and null on an error status or network failure", async () => {
+    const urls: string[] = [];
+    const ok = Object.assign(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return Response.json({ live: false });
+    }, { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(180, new AbortController().signal, ok)).toEqual({ live: false });
+    expect(urls).toEqual(["/api/quote/seed?feeBps=180"]);
+    const err = Object.assign(async () => Response.json({}, { status: 500 }), { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(200, new AbortController().signal, err)).toBeNull();
+    const down = Object.assign(async () => { throw new TypeError("fetch failed"); }, { preconnect: globalThis.fetch.preconnect }) as typeof fetch;
+    expect(await requestSeedQuote(200, new AbortController().signal, down)).toBeNull();
+  });
 });
 
 describe("RWA tape times", () => {

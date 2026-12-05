@@ -24,6 +24,12 @@ describe("deep links", () => {
     expect(deepLinkHref("scout")).toBe(`/?q=${DEEP_LINK_PROMPTS.scout}`);
     expect(deepLinkHref("rwa")).toBe(`/?q=${DEEP_LINK_PROMPTS.rwa}`);
     expect(DEEP_LINK_NAMES).toEqual(["board", "scan", "scout", "rwa"]);
+    for (const name of DEEP_LINK_NAMES) {
+      const href = deepLinkHref(name);
+      expect(href.startsWith("/?")).toBe(true);
+      expect(href).not.toContain("//");
+      expect(href).not.toMatch(/^[a-z]+:/i);
+    }
   });
 
   test("only the three chip prompts are accepted as initial composer text", () => {

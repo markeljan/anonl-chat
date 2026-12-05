@@ -28,6 +28,7 @@ import {
 } from "@/lib/solana/anonl-token";
 import type { CitedMessageInput } from "./intent";
 import {
+  ILLUSTRATIVE_RECAP_FIGURES,
   CHART_LIVE_ATTRIBUTION,
   CHART_SAMPLE_ATTRIBUTION,
   ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
@@ -790,7 +791,7 @@ export async function fetchTradeRecapProps(params: {
     pair,
     inAmountUi,
     outAmountUi: "139.00 USDC",
-    realizedPnlUsd: 64.25,
+    realizedPnlUsd: ILLUSTRATIVE_RECAP_FIGURES.realizedPnlUsd,
     feePaidUsd,
     protocolEarnedUsd,
     creatorEarnedUsd,

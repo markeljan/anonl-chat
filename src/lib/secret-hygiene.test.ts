@@ -77,4 +77,30 @@ describe("secret hygiene (AGENTS.md §4)", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  /**
+   * Runtime secrets that are not in AGENTS.md §4 (that list is the CoinGecko / CDP / Privy /
+   * keeper / database set). Files that read these must still start with `import "server-only"`.
+   */
+  const RUNTIME_SECRET_ENV_NAMES = [
+    "CRON_SECRET",
+    "BIN_MODERATOR_KEY",
+    "FEE_ADMIN_KEY",
+    "RAW_BIN_VAULT_KEY",
+  ] as const;
+
+  test("every file reading process.env of runtime secrets starts with import \"server-only\"", async () => {
+    const violations: string[] = [];
+    for (const file of await listedSourceFiles()) {
+      if (isTestFile(file)) continue;
+      const source = await readFile(file, "utf8");
+      for (const envName of RUNTIME_SECRET_ENV_NAMES) {
+        if (!source.includes(`process.env.${envName}`)) continue;
+        if (!startsWithServerOnlyImport(source)) {
+          violations.push(`${file} reads ${envName} without import "server-only"`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });

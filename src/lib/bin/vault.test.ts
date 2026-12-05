@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from "bun:test";
-import {
+import { beforeEach, describe, expect, it, mock } from "bun:test";
+
+mock.module("server-only", () => ({}));
+
+const {
   __resetVaultForTests,
   decryptPayload,
   encryptPayload,
@@ -8,9 +11,9 @@ import {
   submitRawBin,
   unlockRawBin,
   verifyRawBin,
-} from "./vault";
-import { listBoardPosts } from "@/lib/board/posts";
-import { SAMPLE_BIN_CARD } from "./sample-card";
+} = await import("./vault");
+const { listBoardPosts } = await import("@/lib/board/posts");
+const { SAMPLE_BIN_CARD } = await import("./sample-card");
 
 beforeEach(() => {
   __resetVaultForTests();
