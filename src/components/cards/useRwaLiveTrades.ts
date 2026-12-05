@@ -274,7 +274,11 @@ async function poll(slot: Slot): Promise<void> {
       return;
     }
     if (!mint) {
-      if (tokenListFreshness === "live") {
+      const hadTape = Boolean(slot.state.solanaMint) || slot.state.trades.length > 0;
+      // Live list with no mint: idle empty. Keyless/sample 200 with no mint and
+      // no prior tape: idle empty (do not look like a hung live retry). A later
+      // saved_sample blip after a live mint still retries and keeps those trades.
+      if (!hadTape || tokenListFreshness === "live") {
         slot.stoppedEmpty = true;
         stopTimers(slot);
         emit(slot, {
