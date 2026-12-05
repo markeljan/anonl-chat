@@ -32,6 +32,7 @@ import VercelBoardView from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
 import { AgentOnboardModal } from "@/components/onboarding/AgentOnboardModal";
+import { onAgentOnboardingRequest } from "@/components/onboarding/agent-session";
 import { ReferralModal } from "@/components/payments/ReferralModal";
 import { UniversalPayModal } from "@/components/payments/UniversalPayModal";
 
@@ -212,6 +213,8 @@ function AnOnLAppInner({
     (UniversalPayIntent & { cardId?: string; initialRail?: PaymentRail; onGrant?: (grant: string) => void }) | null
   >(null);
   const [onboardOpen, setOnboardOpen] = useState(false);
+  // "Register an agent" buttons in Board panels and Raw Bin cards open the onboarding modal.
+  useEffect(() => onAgentOnboardingRequest(() => setOnboardOpen(true)), []);
   const [referralOpen, setReferralOpen] = useState(false);
   const [launchpadState, setLaunchpadState] = useState<{
     open: boolean;

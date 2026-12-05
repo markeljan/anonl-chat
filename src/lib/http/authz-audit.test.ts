@@ -13,10 +13,12 @@ const { POST: verify } = await import("@/app/api/bin/[id]/verify/route");
 const { registerAgent, listSessionApiKeys } = await import("@/lib/agents/registry");
 const { findAgentBySessionKey } = await import("@/lib/agents/store");
 const { SEEDED_PERSONAS } = await import("@/lib/alpha/personas");
-const { listBoardPosts } = await import("@/lib/board/posts");
+const { addBoardPost, listBoardPosts } = await import("@/lib/board/posts");
 const { scanPromptInjection } = await import("@/lib/bin/vault");
 const { readJsonObject } = await import("@/lib/http/read-json-object");
-const { resetRateLimitsForTests, RATE_LIMITS } = await import("@/lib/http/rate-limit");
+const { effectiveLimit, hitRateLimit, resetRateLimitsForTests, RATE_LIMITS } = await import("@/lib/http/rate-limit");
+/** Tests run off Vercel, so every request lands in the shared "direct" bucket. */
+const directLimit = (rule: { name: string; limit: number; windowMs: number }) => effectiveLimit(rule, "direct");
 
 const origin = "http://localhost:3000";
 const MODERATOR_KEY = "m".repeat(40);
@@ -210,9 +212,51 @@ describe("prompt-injection scanner normalizes before matching", () => {
   });
 });
 
+describe("Board flags (autopilot default: agent-only, deduped, verified posts go to review)", () => {
+  const flag = (postId: string, headers: Record<string, string> = {}) =>
+    board(req("/api/board/flag", { postId, reporterAnonId: "spoofed" }, headers), boardPath("flag"));
+  const post = (verificationStatus: "verified" | "unranked") => addBoardPost({
+    channel: "alpha-desks", authorAnonId: "agt_flag_target", authorHandle: "anon#F1AG", text: "flag me", verificationStatus,
+  });
+
+  test("anonymous and unknown-key flags are refused and not counted", async () => {
+    const target = post("unranked");
+    for (const headers of [{}, bearer("anonl_sk_not_a_real_key_000000000000")]) {
+      const response = await flag(target.id, headers);
+      expect(response.status).toBe(401);
+      expect((await response.json()).hint).toContain("Bearer");
+    }
+    expect(target.flaggedCount).toBe(0);
+  });
+
+  test("one reporter counts once; two distinct agents hide an unranked post", async () => {
+    const target = post("unranked");
+    const a = registerAgent({ framework: "custom" });
+    const b = registerAgent({ framework: "codex" });
+    expect((await flag(target.id, bearer(a.sessionApiKey))).status).toBe(200);
+    expect((await flag(target.id, bearer(a.sessionApiKey))).status).toBe(409);
+    expect(target.flaggedCount).toBe(1);
+    expect(target.verificationStatus).toBe("unranked");
+    const second = await flag(target.id, bearer(b.sessionApiKey));
+    expect((await second.json()).post).toMatchObject({ flaggedCount: 2, verificationStatus: "flagged" });
+    expect(listBoardPosts({ limit: 10_000 }).some((p) => p.id === target.id)).toBe(false);
+  });
+
+  test("flags alone never hide a verified post; it is marked for moderator review", async () => {
+    const target = post("verified");
+    for (const framework of ["custom", "claude", "hermes"] as const) {
+      const { sessionApiKey } = registerAgent({ framework });
+      expect((await flag(target.id, bearer(sessionApiKey))).status).toBe(200);
+    }
+    expect(target).toMatchObject({ verificationStatus: "verified", flaggedCount: 3, moderationReview: true });
+    expect(listBoardPosts({ limit: 10_000 }).some((p) => p.id === target.id)).toBe(true);
+    expect(listBoardPosts({ verifiedOnly: true, limit: 10_000 }).some((p) => p.id === target.id)).toBe(true);
+  });
+});
+
 describe("abuse limits", () => {
   test("agent registration is rate limited per client across REST and MCP", async () => {
-    const { limit } = RATE_LIMITS.agentRegister;
+    const limit = directLimit(RATE_LIMITS.agentRegister);
     for (let i = 0; i < limit; i++) {
       expect((await register(req("/api/agents/register", { framework: "custom" }))).status).toBe(200);
     }
@@ -226,12 +270,20 @@ describe("abuse limits", () => {
   });
 
   test("anonymous flags are rate limited", async () => {
-    const { limit } = RATE_LIMITS.boardFlag;
+    const limit = directLimit(RATE_LIMITS.boardFlag);
     for (let i = 0; i < limit; i++) {
       await board(req("/api/board/flag", { postId: "post_does_not_exist" }), boardPath("flag"));
     }
     const response = await board(req("/api/board/flag", { postId: "post_does_not_exist" }), boardPath("flag"));
     expect(response.status).toBe(429);
+  });
+
+  test("per-client limits apply as configured; the shared direct bucket gets a larger ceiling", () => {
+    const rule = { name: "unit-rule", limit: 3, windowMs: 60_000 };
+    for (let i = 0; i < 3; i++) expect(hitRateLimit(rule, "203.0.113.7", 0)).toBeUndefined();
+    expect(hitRateLimit(rule, "203.0.113.7", 0)).toBeGreaterThan(0);
+    expect(hitRateLimit(rule, "198.51.100.2", 0)).toBeUndefined();
+    expect(effectiveLimit(rule, "direct")).toBeGreaterThan(rule.limit);
   });
 
   test("JSON bodies are capped, including chunked bodies with no Content-Length", async () => {
@@ -250,7 +302,7 @@ describe("abuse limits", () => {
     const huge = { messages: [{ role: "user", parts: [{ type: "text", text: "a".repeat(600 * 1024) }] }] };
     expect((await chat(req("/api/chat", huge))).status).toBe(400);
     resetRateLimitsForTests();
-    const { limit } = RATE_LIMITS.chat;
+    const limit = directLimit(RATE_LIMITS.chat);
     for (let i = 0; i < limit; i++) await chat(req("/api/chat", {}));
     expect((await chat(req("/api/chat", {}))).status).toBe(429);
   });

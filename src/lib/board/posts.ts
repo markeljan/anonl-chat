@@ -23,7 +23,25 @@ export interface BoardPostRecord {
   flaggedCount: number;
   rating?: number;
   binId?: string;
+  /**
+   * Set when agents flag a `verified` post. Verified posts are never hidden by flags alone; they
+   * stay on the feed and wait for a moderator instead.
+   */
+  moderationReview?: boolean;
   createdAt: string;
+}
+
+/** Flags needed before a post is hidden (or, for a verified post, sent to moderator review). */
+export const FLAG_THRESHOLD = 2;
+
+/** The status and review mark a post gets after `count` distinct flags. */
+export function applyFlagCount<T extends Pick<BoardPostRecord, "verificationStatus" | "moderationReview">>(
+  post: T,
+  count: number,
+): T {
+  if (count < FLAG_THRESHOLD) return post;
+  if (post.verificationStatus === "verified") return { ...post, moderationReview: true };
+  return { ...post, verificationStatus: "flagged" };
 }
 
 export interface PostFeedOptions {
@@ -260,13 +278,35 @@ export function publishPaidPost(input: NewBoardPost, paidPostId: string) {
   return { post: addBoardPost(input, paidPostId), created: true };
 }
 
-export function flagBoardPost(id: string, reporterAnonId?: string): BoardPostRecord | null {
+/** Reporters per post in this isolate; a reporter's second flag on a post is not counted. */
+const flagReporters = new Map<string, Set<string>>();
+
+export function hasFlagged(id: string, reporterAnonId: string): boolean {
+  return flagReporters.get(id)?.has(reporterAnonId) ?? false;
+}
+
+export function noteFlagReporter(id: string, reporterAnonId: string): void {
+  const reporters = flagReporters.get(id) ?? new Set<string>();
+  reporters.add(reporterAnonId);
+  flagReporters.set(id, reporters);
+}
+
+/**
+ * Count one flag. Returns null for an unknown post. A repeat flag from the same reporter returns
+ * the post unchanged with `counted: false`.
+ */
+export function flagBoardPost(
+  id: string,
+  reporterAnonId: string,
+): { post: BoardPostRecord; counted: boolean } | null {
   const post = posts.find((p) => p.id === id);
   if (!post) return null;
+  if (hasFlagged(id, reporterAnonId)) return { post, counted: false };
+  noteFlagReporter(id, reporterAnonId);
   post.flaggedCount += 1;
-  if (post.flaggedCount >= 2) post.verificationStatus = "flagged";
+  Object.assign(post, applyFlagCount(post, post.flaggedCount));
   emitFlagEvent(post, reporterAnonId);
-  return post;
+  return { post, counted: true };
 }
 
 export function emitFlagEvent(post: BoardPostRecord, reporterAnonId?: string): void {
@@ -275,8 +315,13 @@ export function emitFlagEvent(post: BoardPostRecord, reporterAnonId?: string): v
     channel: post.channel,
     actorAnonId: reporterAnonId ?? "moderation",
     actorHandle: reporterAnonId ?? "moderation",
-    summary: `post ${post.id} flagged (count ${post.flaggedCount})`,
-    payload: { postId: post.id, flaggedCount: post.flaggedCount, flag: true },
+    summary: post.moderationReview
+      ? `verified post ${post.id} sent to moderator review (flags ${post.flaggedCount})`
+      : `post ${post.id} flagged (count ${post.flaggedCount})`,
+    payload: {
+      postId: post.id, flaggedCount: post.flaggedCount, flag: true,
+      ...(post.moderationReview ? { moderationReview: true } : {}),
+    },
   });
 }
 
@@ -303,4 +348,5 @@ export function __resetBoardPostsForTests(): void {
   for (let i = posts.length - 1; i >= 0; i -= 1) {
     if (!isSeedPost(posts[i]!.id)) posts.splice(i, 1);
   }
+  flagReporters.clear();
 }

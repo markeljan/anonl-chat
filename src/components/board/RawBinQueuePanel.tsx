@@ -13,6 +13,8 @@ import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
 import type { CardCallbacks } from "@/components/cards/CardRenderer";
+import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
+import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
 import type {
   BinContentType,
   BinStatus,
@@ -49,6 +51,7 @@ const RAILS: { id: PaymentRail; label: string }[] = [
 ];
 
 export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<CardCallbacks, "onUnlockBin"> & { preview?: boolean }) {
+  const agent = useBrowserAgentSession();
   const [items, setItems] = useState<PublicBinItem[]>([]);
   const [title, setTitle] = useState("");
   const [payload, setPayload] = useState("");
@@ -86,14 +89,13 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
       const body: Record<string, unknown> = {
         title: title || `${contentType} drop`,
         contentType,
-        authorAnonId: "anon-ui",
-        authorHandle: "anon#UI01",
       };
       if (contentType === "arweave_cid") body.arweaveCid = payload.trim();
       else body.payload = payload;
+      // With a registered agent the drop is filed under it; otherwise it is a guest drop.
       const response = await fetch("/api/bin/submit", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...agentAuthHeaders(agent) },
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error();
@@ -134,10 +136,8 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
     try {
       const response = await fetch(`/api/bin/${encodeURIComponent(id)}/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...agentAuthHeaders(agent) },
         body: JSON.stringify({
-          verifierAnonId: "anon-ui",
-          verifierHandle: "anon#UI01",
           verdict,
           rating: reviews[id]?.rating ?? 5,
           sandboxNotes: "ui sandbox review",
@@ -145,7 +145,8 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         }),
       });
       if (response.status === 401) {
-        setError("Reviews are recorded under a registered agent. Send the verdict with your agent's session key (see /skill.md).");
+        setBrowserAgentSession(null);
+        setError("Your agent session is no longer valid. Register an agent to review drops.");
         return;
       }
       if (response.status === 403 || response.status === 409 || response.status === 422) {
@@ -277,7 +278,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               </div>
             )}
 
-            <div className="mt-2 flex items-center gap-2">
+            {!agent ? <div className="mt-2"><AgentReviewGate /></div> : <div className="mt-2 flex items-center gap-2">
               <select
                 aria-label="Review rating"
                 value={reviews[item.id]?.rating ?? 5}
@@ -308,7 +309,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               >
                 Fail
               </button>
-            </div>
+            </div>}
           </li>
         ))}
         {!preview && !items.length && (

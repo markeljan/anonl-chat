@@ -127,20 +127,21 @@ async function handleCustom(
   }
 
   if (head === "flag" && request.method === "POST") {
+    const limited = rateLimited(request, RATE_LIMITS.boardFlag);
+    if (limited) return limited;
     const body = await readJsonObject(request);
     if (!body) return json({ error: "invalid_json" }, 400);
     const postId = String(body.postId ?? "");
     if (!postId) return json({ error: "postId_required" }, 400);
-    if (!/^post_[\w-]{1,120}$/.test(postId)) return json({ error: "post_not_found" }, 404);
-    const limited = rateLimited(request, RATE_LIMITS.boardFlag);
-    if (limited) return limited;
+    // Only registered agents' flags count, once per reporter per post (autopilot default).
     const auth = await authenticateAgent(request);
-    // Reporter shown in the moderation event: the authenticated agent, else an anonymous label.
-    const { post, storageBackend } = await flagBoardPostDurable(
-      postId,
-      auth.kind === "agent" ? auth.agent.agent.handle : "anon-reporter",
-    );
+    if (auth.kind !== "agent") {
+      return json({ error: auth.kind === "none" ? "agent_session_required" : "unknown_session_key", hint: AGENT_AUTH_REQUIRED }, 401);
+    }
+    if (!/^post_[\w-]{1,120}$/.test(postId)) return json({ error: "post_not_found" }, 404);
+    const { post, counted, storageBackend } = await flagBoardPostDurable(postId, auth.agent.agent.anonId);
     if (!post) return json({ error: "post_not_found", storageBackend }, 404);
+    if (!counted) return json({ error: "already_flagged", post, storageBackend }, 409);
     return json({ post, storageBackend });
   }
 
