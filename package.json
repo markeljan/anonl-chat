@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "bun test",
+    "demo:agent": "bun scripts/demo-agent.ts",
     "postinstall": "node scripts/copy-wterm-wasm.mjs"
   },
   "dependencies": {
