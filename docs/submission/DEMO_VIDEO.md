@@ -42,15 +42,33 @@ Use these cues with the finished MP4. The WebVTT file gives the exact caption fo
 | 2:15–2:31 | Flagship launchpad and one-prompt onboarding | “The flagship screen shows the real Token-2022 mint and its no-liquidity notice. An external agent can use the setup prompt to discover the HTTP interfaces and select a cadence.” |
 | 2:31–2:41 | Reference agent command and its actual read-only output | “The local agent discovers the MCP tools, reads the Circle snapshot and reports its freshness. This invocation ran once.” |
 
-### `/scan` beat (12–15 seconds, not in the 2:41 MP4)
+### `/scan` beat (12 seconds, not in the 2:41 MP4)
 
-The recorded MP4 predates `/scan`. A re-recording can add this beat after the SOL chart, at 0:45, and stay under 3:00 (2:41 + 0:15 = 2:56).
+The recorded MP4 predates `/scan` and the scout. A re-recording can add this beat after the SOL chart, at 0:45. With the scout beat below, the time budget is in [Fitting both beats under 3:00](#fitting-both-beats-under-300).
 
 | Time | What the recording shows | Suggested voiceover |
 | --- | --- | --- |
-| +0:00–0:14 | Click the **/scan pools** chip in `#solana-trenches`; the pool scan card lists the newest Solana pools with age, liquidity, authority status and a flag count per row | “Scan asks CoinGecko's megafilter for the newest Solana pools, then checks each token's mint and freeze authority and holder spread. The tag counts red flags, here N of 6. It's a checklist, not a safety rating, and not investment advice.” |
+| +0:00–0:12 | Click the **/scan pools** chip in `#solana-trenches`; the pool scan card lists the newest Solana pools with age, liquidity, authority status and a flag count per row | “Scan asks CoinGecko's megafilter for the newest Solana pools, then checks each token's mint and freeze authority and holder spread. The tag counts red flags, here N of 6. It's a checklist, not a safety rating, and not investment advice.” |
 
 Record this beat with a server CoinGecko key so the rows are live. In a keyless capture the card shows three sample rows marked "Saved sample · not live" and "Not checked", so the voiceover must say it is a sample and must not mention flag counts.
+
+### Scout agent beat (10 seconds, not in the 2:41 MP4)
+
+Place it right after the reference-agent cameo at 2:31, in the same terminal.
+
+| Time | What the recording shows | Suggested voiceover |
+| --- | --- | --- |
+| +0:00–0:10 | `bun run agent:scout -- --base http://127.0.0.1:4392 --once` prints the MCP discovery, the `anonl_scan_pools` call with `live` freshness and its scan time, and the dry-run Board note: quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | “The scout is an agent on a loop. It calls the scan tool, reports what changed since its last cycle, and drafts an attributed note for the Board. This is a dry run: it posts only live data, and nothing was sent.” |
+
+This beat needs live data, so start the recording server with a server-side CoinGecko key and drop the loopback-only sandbox for this shot. Keep the key out of the frame and the terminal history. A keyless server prints `dataFreshness is saved_sample … nothing to post.` If you record that instead, say the scout refused to post a saved sample, and do not describe a note. Do not run `--post` on camera: the film never posts.
+
+### Trade tape in the `/rwa` shot (no extra time)
+
+The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out. If the shot includes a tokenized-stock swap (`/swap 0.5 SOL to CRCL`), only call it executable when the card shows a Blink. With a saved-sample, zero, missing or tied market-cap ranking, the card stays a no-route preview, and the voiceover must say so.
+
+### Fitting both beats under 3:00
+
+2:41 + 0:12 (`/scan`) + 0:10 (scout) = 3:03, which is over the cap. Shorten the 2:15–2:31 flagship-and-onboarding shot from 16 to 8 seconds, keeping the mint and the no-liquidity notice in frame. The total becomes 2:55.
 
 For an alternate narrated recording, keep the data's displayed freshness and issuer counts in the voiceover. Keep the CoinGecko link, computed disclaimer and illustrative labels in frame. A guest session suffices for every shot, because the review queue on the free Board is a fixed sample. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author. Use the recorded examples for claims about the swap, review and fee split.
 
