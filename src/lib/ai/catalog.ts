@@ -328,6 +328,8 @@ export const anonlCatalog = defineCatalog(schema, {
         asOf: null,
         watchingSince: null,
         scansCompared: 0,
+        lastScanAt: null,
+        staleNote: null,
         status: "not_live",
         events: [],
         watched: [],

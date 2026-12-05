@@ -5,48 +5,82 @@ import { getCoinGeckoCache } from "@/lib/coingecko/cache";
 import type { PoolScanMode } from "./pool-scan-card";
 import { fetchPoolScanProps } from "./pool-scan-props";
 import {
-  advanceScoutFeed,
-  buildScoutLogProps,
-  createScoutFeed,
-  type ScoutFeed,
-  type ScoutLogCardProps,
-} from "./scout-log-card";
+  readScoutFeed,
+  rememberFeedInMemory,
+  resetMemoryFeeds,
+  writeScoutFeed,
+  type ScoutStorageBackend,
+} from "./scout-feed-store";
+import { advanceScoutFeed, buildScoutLogProps, type ScoutLogCardProps } from "./scout-log-card";
 
 /**
- * One Scout log result per mode is shared by every viewer for this long. The scan underneath
- * uses the pool scanner's own caches (60s list, 60s token info, 15s failure marker), so viewers
- * never multiply CoinGecko calls.
+ * One Scout log result per mode is shared by every viewer of an instance for this long. The scan
+ * underneath uses the pool scanner's own caches (60s list, 60s token info, 15s failure marker),
+ * so viewers never multiply CoinGecko calls.
  */
 export const SCOUT_LOG_TTL_MS = 60_000;
 
-const globalFeeds = globalThis as unknown as { __anonlScoutFeeds?: Record<PoolScanMode, ScoutFeed> };
-
-function feeds(): Record<PoolScanMode, ScoutFeed> {
-  globalFeeds.__anonlScoutFeeds ??= { new: createScoutFeed("new"), trending: createScoutFeed("trending") };
-  return globalFeeds.__anonlScoutFeeds;
+export interface ScoutLogResult {
+  props: ScoutLogCardProps;
+  /** Where the feed lives: Postgres (shared by the deployment) or this instance's memory. */
+  storageBackend: ScoutStorageBackend;
+  /** Findings this call added (0 when it lost the race or nothing changed). */
+  added: number;
 }
 
-/** Test hook: forget what this server has watched. */
+/** Test hook: forget what this instance has watched and the shared result cache. */
 export function resetScoutFeeds(): void {
-  delete globalFeeds.__anonlScoutFeeds;
+  resetMemoryFeeds();
   getCoinGeckoCache().invalidate("anonl:scout-log:");
 }
 
 /**
- * Latest Scout log for `mode`. Runs server-side from the /scan scanner, needs no wallet and
- * posts nothing. Without a CoinGecko key the scan is the labelled saved sample and nothing is
- * compared. The feed lives in this server's memory, so a restart starts a new baseline.
+ * Advance the Scout log for `mode` once (at most once per SCOUT_LOG_TTL_MS per instance) and
+ * return it. Runs server-side from the /scan scanner, needs no wallet and posts nothing. Without a
+ * CoinGecko key the scan is the labelled saved sample and nothing is compared.
+ *
+ * With DATABASE_URL the feed is read from and written to `anonl_scout_feed` with a
+ * compare-and-set, so instances share one baseline; an instance that loses the race serves the
+ * stored feed. Any database error falls back to this instance's memory.
  */
-export async function fetchScoutLogProps(
+export async function fetchScoutLog(
   opts: { mode?: PoolScanMode; now?: () => number; /** Tests only. */ client?: Coingecko | null } = {},
-): Promise<ScoutLogCardProps> {
+): Promise<ScoutLogResult> {
   const mode = opts.mode ?? "new";
-  const { value } = await getCoinGeckoCache().getOrLoad(`anonl:scout-log:${mode}`, SCOUT_LOG_TTL_MS, async () => {
+  const { value } = await getCoinGeckoCache().getOrLoad(`anonl:scout-log:${mode}`, SCOUT_LOG_TTL_MS, async (): Promise<ScoutLogResult> => {
+    const stored = await readScoutFeed(mode);
     const scan = await fetchPoolScanProps({ mode, ...(opts.client !== undefined ? { client: opts.client } : {}), now: opts.now });
-    const all = feeds();
-    const { feed, status, added } = advanceScoutFeed(all[mode], scan, opts.now?.() ?? Date.now());
-    all[mode] = feed;
-    return buildScoutLogProps(feed, scan, status, added);
+    const now = opts.now?.() ?? Date.now();
+    const step = advanceScoutFeed(stored.feed, scan, now);
+    let { feed, status, added } = step;
+    let backend = stored.backend;
+
+    if (step.feed !== stored.feed) {
+      if (backend === "postgres") {
+        const write = await writeScoutFeed(step.feed, stored.version);
+        if (write === "lost_race") {
+          // Another instance advanced the feed between our read and write: serve what it stored.
+          const again = await readScoutFeed(mode);
+          backend = again.backend;
+          feed = again.feed;
+          status = "from_store";
+          added = 0;
+        } else if (write === "error") {
+          backend = "memory";
+        }
+      }
+      rememberFeedInMemory(feed);
+    }
+
+    const scope = backend === "postgres" ? "deployment" : "server";
+    return { props: buildScoutLogProps(feed, scan, status, added, { scope, now }), storageBackend: backend, added };
   });
   return value;
+}
+
+/** The card props only (chat and tests). */
+export async function fetchScoutLogProps(
+  opts: { mode?: PoolScanMode; now?: () => number; client?: Coingecko | null } = {},
+): Promise<ScoutLogCardProps> {
+  return (await fetchScoutLog(opts)).props;
 }
