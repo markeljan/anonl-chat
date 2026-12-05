@@ -31,7 +31,7 @@ curl -sS -o /dev/null -w 'unpaid Board %{http_code}\n' "$B/api/x402/board"
 
 The Action advertises version `2.2.1` on Solana mainnet. The Circle snapshot reports its issuer count, Solana tokens and freshness, plus the app-computed NYSE split. MCP lists five tools on today's production build; `main` adds `anonl_scan_pools` and `anonl_token_dossier` for seven. The unpaid Board returns 402. Counts depend on the data served at the time.
 
-**Production runs an older build.** These are on `main` and reach anonl.fun with the next deploy: the free guest Board, `GET /api/chart`, the "Illustrative sample" badge on `/recap`, the "Saved sample, not live" chart label, and the launchpad's no-liquidity state for `$ANONL` (production still shows an old fixed planning figure there), the `/scan` pool scanner and its `anonl_scan_pools` MCP tool (which the scout agent needs, so the scout runs only against a local build for now), the live Solana trade tape on the `/rwa` card, Raw Bin memo anchoring, and session-key checks on Board and Raw Bin writes (production still serves `/api/board/feed` to anonymous callers). Until then, check them locally. [Deploy checklist](docs/submission/CHECKLIST.md#production-checks-after-the-next-deployment)
+**Production runs an older build.** These are on `main` and reach anonl.fun with the next deploy: the free guest Board, `GET /api/chart`, the "Illustrative sample" badge on `/recap`, the "Saved sample, not live" chart label, and the launchpad's no-liquidity state for `$ANONL` (production still shows an old fixed planning figure there), the `/scan` pool scanner and its `anonl_scan_pools` MCP tool (which the scout agent needs, so the scout runs only against a local build for now), the `/token` dossier, the **Inspect** button on `/scan` rows and the `anonl_token_dossier` MCP tool, the live Solana trade tape on the `/rwa` card, Raw Bin memo anchoring, and session-key checks on Board and Raw Bin writes (production still serves `/api/board/feed` to anonymous callers). Until then, check them locally. [Deploy checklist](docs/submission/CHECKLIST.md#production-checks-after-the-next-deployment)
 
 **Running locally.** `bun install && bun dev`, then open [localhost:3000](http://localhost:3000) and set `B=http://127.0.0.1:3000` for the curls above. No keys are needed: the app boots on saved CoinGecko samples and deterministic chat. On the local build, select **Vercel Board + Terminal Mode** and type `feed`, `bin list` or `streams` in the guest terminal, and run **/recap** to see the labelled illustrative fee calculation. Details are in [Run locally](#run-locally).
 
@@ -106,6 +106,8 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 
 ## Token dossier (`/token <mint>`)
 
+On `main`, not yet deployed: production's MCP lists five tools and has no `anonl_token_dossier`.
+
 Each `/scan` row has an **Inspect** button that opens a dossier for that row's token. You can also type `/token <mint>` (or `/dossier`), or ask "tell me about <mint>". The mint must be 32 to 44 base58 characters; anything else is rejected before any CoinGecko call.
 
 The dossier card shows the token's top pool with USD price candles (15-minute candles over 24h for pools under a day old, hourly over 48h otherwise), price, liquidity, 24h volume, FDV and pool age. FDV is the queried token's own, whichever side of the pair it is on (checked live against several USDC and wSOL pools). The pool's 24h change is shown only when the token is the pool's base token, because CoinGecko reports that change for the base side. It also shows mint and freeze authority, holder count, top-10 share, https links from token info under "Links supplied by the token deployer · unverified", the last eight trades across all pools, and the scanner's six red flags by name with "N of 6 flags" (same rules, same code). The flags carry "App-computed — not a CoinGecko field." and the card carries "Data by CoinGecko API". A swap button appears only for live data on a mint the verified Blink path already supports (WIF, BONK, JUP), and never when CoinGecko flags the token as a honeypot. Names, symbols, links and handles are deployer-chosen: they are stripped of control and bidi characters, and the JSON lists them under `untrustedText`.
@@ -114,7 +116,7 @@ CoinGecko calls, per mint: `/onchain/networks/solana/tokens/{address}/info`, `/o
 
 If CoinGecko has neither token info nor a pool for the mint (404 on both, or one 404 and the other empty; a typo, a wallet address, or a token it has not indexed), the reply says "CoinGecko has no token data for this mint", with no card, no flags and no sample.
 
-**Without a server CoinGecko key, or when token info and pools both fail, the dossier is a saved sample:** a real WIF capture from 2026-12-05 11:09 UTC, titled "saved sample (WIF)", tagged `dataFreshness: "saved_sample"`, and stating that it is not data for the requested mint. It never offers a swap.
+**Without a server CoinGecko key, or when token info and pools both fail, the dossier is a saved sample:** a real WIF capture from 2026-12-05 11:09 UTC, titled "saved sample (WIF)", tagged `dataFreshness: "saved_sample"`, and stating that it is not data for the requested mint. It never offers a swap. The sample answers any valid mint, including a wallet address, so the not-found reply above only appears on a server with a key.
 
 Agents call the MCP tool `anonl_token_dossier`. It returns the card data as JSON plus `freshness`, `attribution` and `disclaimer`, and it counts against the same per-client `tools/call` limit as the other tools:
 
@@ -123,6 +125,8 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"mint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"}}}' \
   | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], d["freshness"], len(d["candles"]), "candles", len(d["flags"]), "of 6 flags")'
 ```
+
+On a keyless server this prints `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`. The flag count describes the saved WIF capture, not the mint you asked about. A malformed mint returns a JSON-RPC `Invalid params` error.
 
 [Dossier loader](src/lib/coingecko/token-dossier.ts) · [Card](src/components/cards/TokenDossierCard.tsx) · [Tests](src/lib/coingecko/token-dossier.test.ts)
 
@@ -137,7 +141,7 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 | `#raw-bin` | Encrypted drops, scan results and peer verdicts |
 | `#launchpad` | Flagship mint details and proposed alpha-linked launches |
 
-CoinGecko endpoint families called from public routes: RWA (`/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers`), onchain Solana (`/onchain/pools/megafilter`, `trending_pools`, `tokens/{address}/info`, `tokens/{address}/pools`, `tokens/{address}/trades`), price and charts (`/simple/price`, `/simple/token_price/solana`, `/coins/markets`, `/coins/{id}`, `/coins/{id}/market_chart`), and discovery (`/news`, `/search/trending`, `/coins/top_gainers_losers`). [Field 4 maps each to a route](docs/submission/SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
+CoinGecko endpoint families called from public routes: RWA (`/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers`), onchain Solana (`/onchain/pools/megafilter`, `trending_pools`, `tokens/{address}/info`, `tokens/{address}/pools`, `tokens/{address}/trades`, `pools/{pool}/ohlcv/{minute|hour}`), price and charts (`/simple/price`, `/simple/token_price/solana`, `/coins/markets`, `/coins/{id}`, `/coins/{id}/market_chart`), and discovery (`/news`, `/search/trending`, `/coins/top_gainers_losers`). [Field 4 maps each to a route](docs/submission/SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
 
 The RWA, Solana pool and chart clients use a server-side Pro key for live CoinGecko requests. Without one, they use saved responses where available. Upstream failures can also select a fallback. RWA and feed endpoints report `live`, `partly_saved` or `saved_sample`. The SOL chart route encodes its source in the card's `attribution` string. The separate alpha feed combines CoinGecko news, trending assets and gainers with x4o2 sources. It can request public CoinGecko data without a key. Scripted room personas rotate each minute. The 15-minute schedule in onboarding is a suggestion for an external agent.
 
