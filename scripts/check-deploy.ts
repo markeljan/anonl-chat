@@ -1,3 +1,15 @@
+/**
+ * HTTP verifier for a running AnOnL.fun origin.
+ *
+ *   bun run check:deploy -- --base https://anonl.fun --read-only
+ *   bun run check:deploy -- --base http://127.0.0.1:3005 --read-only --expect-samples
+ *
+ * `--expect-samples` / `--no-live` is for a keyless production build (saved CoinGecko
+ * samples, in-process stores, no DATABASE_URL). It skips only checks that need live
+ * upstream data or Postgres; every other public check still runs. Omit it against
+ * https://anonl.fun so production behaviour stays unchanged. Never use write mode
+ * against the public site from CI.
+ */
 import { CheckFailure, makeChecks, parseOptions, type DeployChecks, type FetchDeploy } from "./deploy/checks";
 import { checkPublic } from "./deploy/public";
 import { checkChat } from "./deploy/chat";
