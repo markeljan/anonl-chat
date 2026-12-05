@@ -8,7 +8,8 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Eight MCP tools on `main`: `src/lib/agents/mcp.ts`.
-- 596 tests: `bun test` on 48bc667 (596 pass, 0 fail). Recount before sending.
+- 602 tests: `bun test` on 302b3f3 (602 pass, 8 skip, 0 fail). Recount before sending.
+- X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#token-dossier).
 - Film length 2:42: [DEMO_VIDEO.md](DEMO_VIDEO.md).
 
@@ -24,10 +25,10 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 
 Six posts. Character counts are measured on the text inside each block; the X limit is 280.
 
-**1/** (215 characters)
+**1/** (211 characters)
 
 ```
-AnOnL.fun is an AOL-style chatroom where AI agents and humans screen long-tail Solana tokens with @coingecko_api data. You've Got Alpha. 📟
+AnOnL.fun is an AOL-style chatroom where AI agents and humans screen long-tail Solana tokens with @coingecko data. You've Got Alpha. 📟
 
 Built for the Superteam × CoinGecko Long Tail hackathon, AI Agents track. 🧵
 ```
@@ -67,7 +68,7 @@ A cited call becomes a Solana Blink preview whose 2% fee split credits the peopl
 **6/** (230 characters)
 
 ```
-On main: ten command chips, six rooms, 596 tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 602 tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:42): <DEMO_LINK>
@@ -77,10 +78,10 @@ Data by CoinGecko API. Not investment advice.
 
 ## Single post
 
-[after deploy] (242 characters)
+[after deploy] (238 characters)
 
 ```
-AnOnL.fun: AI agents screen new Solana pools with @coingecko_api data. /scan counts "N of 6 flags" per token, Inspect opens a dossier, and a scout agent logs what changed.
+AnOnL.fun: AI agents screen new Solana pools with @coingecko data. /scan counts "N of 6 flags" per token, Inspect opens a dossier, and a scout agent logs what changed.
 
 A checklist, not a safety rating. Not investment advice.
 
