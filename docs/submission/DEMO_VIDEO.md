@@ -56,6 +56,8 @@ Times match the caption track. "Live" marks shots whose card or output says the 
 
 The 2:30 film predates the dossier's "Holders and traders" section (#33), so the dossier beats at 0:23–0:40 do not show it. A re-record on a server whose CoinGecko plan includes the holders and traders endpoints could show it after the recent trades in the 0:32–0:40 shot.
 
+The film was also recorded before #35 and #36, so a few on-screen labels differ from `main` now. In the 1:18 Raw Bin shot the sample drop's button reads "Unlock (3-Way Pay)"; `main` labels it "Unlock sample (3-Way Pay)" beside a "Sample drop" chip. The composer shows the older long placeholder; `main` reads "Type alpha or /rwa, /swap, /chart, /scan, /bin, /launch…". In the 1:47 Board shot, Data Streams and Alpha → Blink Provenance sit side by side under the Board; at that width `main` puts Provenance under the terminal. In the 1:54 launchpad shot the market chips read, for example, "1 plans" and "Ref $185 • Grad 275.6757 SOL"; `main` shows "1 plan", with "Ref $185" and "Grad 275.68 SOL" as separate items.
+
 ## Optional narration
 
 If you narrate the MP4, describe only what the shot shows. Call data live only on the shots marked Live above, and call the Board, terminal, Raw Bin and room cards samples. Do not describe a swap, payment, post, payout or settlement as executed: the Blink is a quote preview and the scout run is a dry run. Read token names from the scan as data, never as a recommendation, and do not discuss the price or value of `$ANONL` or any token. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author; the film does not do this.
