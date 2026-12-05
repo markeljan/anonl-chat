@@ -1,10 +1,12 @@
 import {
   AccountRole, address, appendTransactionMessageInstructions, assertIsTransactionWithinSizeLimit, blockhash, compileTransaction,
-  compressTransactionMessageUsingAddressLookupTables, createSolanaRpc, createTransactionMessage,
+  compressTransactionMessageUsingAddressLookupTables, createNoopSigner, createSolanaRpc, createTransactionMessage,
   getBase58Decoder, getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer,
-  setTransactionMessageLifetimeUsingBlockhash, type Instruction,
+  setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction,
 } from "@solana/kit";
-import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
+import {
+  findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, TOKEN_PROGRAM_ADDRESS,
+} from "@solana-program/token";
 import { TOKEN_2022_PROGRAM_ADDRESS } from "@solana-program/token-2022";
 import { z } from "zod";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT, type JupiterQuotePreview } from "@/contracts/solana";
@@ -129,6 +131,7 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
   });
   const taker = input.account || treasury;
   let feeAccount: string | undefined;
+  let feeMintProgram: Address | undefined;
   // Exact-in uses a treasury account in the input mint so accounting stays in input units.
   if (apiKey && taker && (!bps || treasury)) {
     try {
@@ -137,6 +140,7 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
         const [ata] = await findAssociatedTokenPda({
           owner: address(treasury), mint: address(input.inputMint), tokenProgram: mint.program,
         });
+        feeMintProgram = mint.program;
         feeAccount = ata;
         search.set("platformFeeBps", String(bps));
       }
@@ -145,11 +149,25 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
       if (feeAccount) params.set("feeAccount", feeAccount);
       const result = buildSchema.parse(await jupiterFetch(`https://api.jup.ag/swap/v2/build?${params}`, { headers }));
       verifyQuote(input, result);
-      const ixs = [
-        ...result.computeBudgetInstructions, ...result.setupInstructions, result.swapInstruction,
-        ...(result.cleanupInstruction ? [result.cleanupInstruction] : []), ...result.otherInstructions,
-        ...(result.tipInstruction ? [result.tipInstruction] : []),
-      ].map(toInstruction);
+      // Create the treasury's fee ATA idempotently so fresh fee mints do not fail SharedAccountsRouteV2 (0x1789).
+      const createFeeAtaIx = feeAccount && treasury && feeMintProgram
+        ? [getCreateAssociatedTokenIdempotentInstruction({
+            payer: createNoopSigner(address(taker)),
+            ata: address(feeAccount),
+            owner: address(treasury),
+            mint: address(input.inputMint),
+            tokenProgram: feeMintProgram,
+          })]
+        : [];
+      const ixs: Instruction[] = [
+        ...result.computeBudgetInstructions.map(toInstruction),
+        ...createFeeAtaIx,
+        ...result.setupInstructions.map(toInstruction),
+        toInstruction(result.swapInstruction),
+        ...(result.cleanupInstruction ? [toInstruction(result.cleanupInstruction)] : []),
+        ...result.otherInstructions.map(toInstruction),
+        ...(result.tipInstruction ? [toInstruction(result.tipInstruction)] : []),
+      ];
       const alts = Object.fromEntries(Object.entries(result.addressesByLookupTableAddress ?? {})
         .map(([key, keys]) => [address(key), keys.map(address)]));
       const lifetime = {
@@ -179,11 +197,19 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
           return [{ programAddress: budget, data }, ...route];
         };
         transaction = wire(withLimit(1_400_000));
-        const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com");
+        const primaryRpcUrl = process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+        const simulateOn = (url: string) =>
+          createSolanaRpc(url).simulateTransaction(transaction as Parameters<ReturnType<typeof createSolanaRpc>["simulateTransaction"]>[0], {
+            encoding: "base64", replaceRecentBlockhash: true, sigVerify: false, commitment: "confirmed",
+          }).send({ abortSignal: AbortSignal.timeout(6_000) });
         // Budget is estimated on the actual Jupiter route, including account setup.
-        const simulation = await rpc.simulateTransaction(transaction as Parameters<typeof rpc.simulateTransaction>[0], {
-          encoding: "base64", replaceRecentBlockhash: true, sigVerify: false, commitment: "confirmed",
-        }).send({ abortSignal: AbortSignal.timeout(6_000) });
+        let simulation;
+        try {
+          simulation = await simulateOn(primaryRpcUrl);
+        } catch (err) {
+          if (primaryRpcUrl === "https://api.mainnet-beta.solana.com") throw err;
+          simulation = await simulateOn("https://api.mainnet-beta.solana.com");
+        }
         if (simulation.value.err) throw new Error("Jupiter simulation failed");
         if (simulation.value.unitsConsumed) {
           transaction = wire(withLimit(Math.min(1_400_000, Math.ceil(Number(simulation.value.unitsConsumed) * 1.2))));
