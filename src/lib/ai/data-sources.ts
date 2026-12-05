@@ -16,6 +16,7 @@ import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { SWAP_ASSETS, supportsSwapPair } from "./swap-assets";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
+import { markBlinkOutput } from "./blink-quote";
 import { cgFetchJson } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
 import {
@@ -486,8 +487,8 @@ function formatBaseUnitsToUi(baseUnits: bigint, decimals: number): string {
   const divisor = BigInt(10) ** BigInt(decimals);
   const whole = baseUnits / divisor;
   const rem = baseUnits % divisor;
-  const frac = rem.toString().padStart(decimals, "0").slice(0, decimals >= 6 ? 4 : 2);
-  return `${whole.toString()}.${frac}`;
+  const frac = rem.toString().padStart(decimals, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole.toString();
 }
 
 export async function fetchBlinkSwapProps(params: {
@@ -557,29 +558,35 @@ export async function fetchBlinkSwapProps(params: {
   let estimatedOutUi = "";
   let priceImpactPct = 0.08;
 
-  // Attempt live Jupiter Quote v2
+  // This endpoint returns a quote for one specific input amount.
   const jupUrl = `https://lite-api.jup.ag/swap/v1/quote?inputMint=${encodeURIComponent(
     inputMint,
   )}&outputMint=${encodeURIComponent(outputMint)}&amount=${inBaseUnits.toString()}&slippageBps=50&platformFeeBps=${feeBps}`;
 
   const jupQuote = await fetchJsonWithTimeout<{
+    inputMint?: string;
+    outputMint?: string;
+    inAmount?: string;
     outAmount?: string;
     priceImpactPct?: string | number;
   }>(jupUrl, undefined, 3000);
 
-  if (jupQuote?.outAmount && /^\d+$/.test(jupQuote.outAmount)) {
+  const impact = jupQuote?.priceImpactPct;
+  if (jupQuote?.inputMint === inputMint && jupQuote.outputMint === outputMint &&
+      jupQuote.inAmount === inBaseUnits.toString() && typeof jupQuote.outAmount === "string" &&
+      /^[1-9]\d{0,19}$/.test(jupQuote.outAmount)) {
     const outUnits = BigInt(jupQuote.outAmount);
-    estimatedOutUi = `${formatBaseUnitsToUi(outUnits, outInfo.decimals)} ${outputSymbol}`;
-    priceImpactPct = Number(
-      Math.min(5, Math.max(0.01, Number(jupQuote.priceImpactPct ?? 0.08))).toFixed(3),
-    );
+    const hasImpact = (typeof impact === "number" || (typeof impact === "string" && impact.trim() !== "")) &&
+      Number.isFinite(Number(impact));
+    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(outUnits, outInfo.decimals)} ${outputSymbol}`, hasImpact ? "jupiter" : "jupiterWithoutImpact");
+    priceImpactPct = hasImpact ? Number(impact) : 0;
   } else {
     // Compute deterministic BigInt quote from spot prices minus feeBps
     const ratioScaled = BigInt(Math.max(1, Math.round((inInfo.fallbackUsd / outInfo.fallbackUsd) * 1_000_000)));
     const outScale = BigInt(10) ** BigInt(outInfo.decimals);
     const grossOut = (inBaseUnits * ratioScaled * outScale) / (scaleIn * BigInt(1_000_000));
     const netOut = (grossOut * BigInt(10_000 - feeBps)) / BigInt(10_000);
-    estimatedOutUi = `${formatBaseUnitsToUi(netOut, outInfo.decimals)} ${outputSymbol}`;
+    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(netOut, outInfo.decimals)} ${outputSymbol}`, "sample");
   }
 
   blinkProps.blinkUrl = blinkUrl;

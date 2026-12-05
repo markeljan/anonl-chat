@@ -1,6 +1,6 @@
 # Rooms, chat and cards
 
-Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844**. The run used the app’s standard chat transport and actual local API routes. It stopped at review or an unpaid challenge for every payment flow.
+Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844**. The run used the app’s standard chat transport and local API routes, with specific failure and provider fixtures identified below. It stopped at review or an unpaid challenge for every payment flow.
 
 | Surface | Actions and observed results at both widths |
 | --- | --- |
@@ -12,7 +12,7 @@ Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844*
 | Raw Bin | Copied the CID, selected ratings 1–5, entered a moderation note, and submitted Fail and Pass against the local sample. A simulated 503 preserved the last saved verdict. All three unlock rails reached payment review with the payload still locked. |
 | Vault | Entered an amount and recipient, then opened deposit, pending balance, claim and private tip for review. The drawer reflected the operation and its input. Closing it did not change the card’s balances. |
 | Launch | The launch chip returned the requested CRCLGAP sample. Copied its launch-specific Action URL, selected each CRCL preset, and opened the purchase preview for the selected token. |
-| Recap | Verified the featured and streamed SOL/USDC receipt, four fee allocations, attribution and available signature-copy and explorer controls. |
+| Recap | Verified the illustrative badge and example fee distribution on the featured and streamed SOL/USDC recap. The fixed example has no transaction signature or explorer link. |
 | Layout and attribution | No page-wide horizontal overflow or uncaught page error in either run. Checked linked CoinGecko attribution and the computed disclaimer on RWA, chart, news, Blink and launch cards. |
 
 ## Fixed findings
@@ -31,4 +31,4 @@ Chromium passed the local interaction sweep at **1280 × 844** and **390 × 844*
 | Medium | The launch chip could display the first launch in storage regardless of which symbol was requested. Some generated cards lost their selections after subsequent messages. | The launch lookup matches the requested symbol. Sending another message preserves mounted card state. |
 | Low | News and RWA cards used noncanonical attribution and the Raw Bin rating lacked the computed disclaimer. | Cards use the contract wording and link. The featured room snapshot and saved or partly saved RWA values carry a freshness label. |
 
-Reproduce with a local server running and `node scripts/qa/chat.mjs`. Failure checks deliberately intercept the chart, RWA and moderation requests. All other interaction checks use the local service. Successful paid decryption, wallet signatures and transaction settlement were outside the run.
+Reproduce with a local server running and `node scripts/qa/chat.mjs`. Failure checks deliberately intercept the chart, RWA and moderation requests. The separate quote-provenance suite drives the real chat route with a controlled Jupiter HTTP response and an unavailable response. It also checks a changed input amount and the unsigned swap review. Successful paid decryption, wallet signatures and transaction settlement were outside the run.

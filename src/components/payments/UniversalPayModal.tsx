@@ -123,7 +123,7 @@ const PURPOSE_META: Record<
   },
   swap_ticket: {
     badge: "Solana Blink / Swap",
-    defaultTitle: "Execute Alpha-Backed Swap",
+    defaultTitle: "Prepare a Blink swap",
     defaultEndpoint: "/api/x402/swap",
     defaultUsd: 2.5,
   },
@@ -338,7 +338,9 @@ export function UniversalPayModal({
   const paymentsPaused = challenge?.paymentAvailable === false;
   const x402Available = !paymentsPaused && challenge?.source === "live_402" && challenge.accepts.length > 0;
   const chargeUsd = challenge?.priceUsd ?? (swap ? null : effectiveAmountUsd);
-  const cryptoOffer = challenge?.crypto?.find(offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT);
+  const cryptoOffer = cryptoAsset === "SPL_ATOMIC" ? undefined : challenge?.crypto?.find(
+    offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT,
+  );
   const cryptoQuote = useMemo(() => {
     const solPrice = QUOTE_ASSET_CONFIGS.SOL.referencePriceUsd;
     const feeUsd = Number(((effectiveAmountUsd * cryptoFeeBps) / 10_000).toFixed(4));
@@ -466,12 +468,12 @@ export function UniversalPayModal({
             </p>
 
           </div>
-          <div className="text-right">
+          {purpose !== "swap_ticket" && <div className="text-right">
             <span className="block font-mono text-xs text-zinc-400">{swap ? "Estimated trade value" : "Total due"}</span>
             <span className="font-mono text-lg font-bold text-emerald-300">
               ${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}
             </span>
-          </div>
+          </div>}
         </div>
 
         {paymentsPaused && <p role="alert" className="text-sm text-amber-200">{challenge?.errorNote}</p>}
@@ -510,7 +512,7 @@ export function UniversalPayModal({
                     : "text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent"
                 }`}
               >
-                <span className="hidden sm:inline">{tab.label}</span>
+                <span className="hidden sm:inline">{purpose === "swap_ticket" && tab.id === "crypto" ? "Crypto (SOL / USDC)" : tab.label}</span>
                 <span className="sm:hidden">{tab.shortLabel}</span>
               </button>
             );
@@ -554,7 +556,7 @@ export function UniversalPayModal({
                 <legend className="text-xs font-medium text-zinc-300">
                   Select Settlement Asset
                 </legend>
-                <div className="grid grid-cols-3 gap-2">
+                <div className={`grid gap-2 ${purpose === "swap_ticket" ? "grid-cols-2" : "grid-cols-3"}`}>
                   {(
                     [
                       { id: "SOL", title: "SOL", sub: "Native Solana" },
@@ -565,7 +567,7 @@ export function UniversalPayModal({
                         sub: "Atomic Swap",
                       },
                     ] as const
-                  ).map((opt) => {
+                  ).filter(opt => opt.id !== "SPL_ATOMIC" || purpose !== "swap_ticket").map((opt) => {
                     const active = cryptoAsset === opt.id;
                     return (
                       <button
@@ -589,7 +591,7 @@ export function UniversalPayModal({
                 </div>
               </fieldset>
 
-              {cryptoAsset === "SPL_ATOMIC" ? (
+              {purpose !== "swap_ticket" && cryptoAsset === "SPL_ATOMIC" ? (
                 <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
                   <label
                     htmlFor="atomic-spl-select"
@@ -617,7 +619,7 @@ export function UniversalPayModal({
                 </div>
               ) : null}
 
-              <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs space-y-1.5">
+              {purpose !== "swap_ticket" && <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs space-y-1.5">
                 <div className="flex justify-between text-zinc-400">
                   <span>Reference estimate</span>
                   <span className="font-mono font-semibold text-zinc-100">
@@ -636,7 +638,7 @@ export function UniversalPayModal({
                     ~${cryptoQuote.feeUsd.toFixed(4)}
                   </span>
                 </div>}
-              </div>
+              </div>}
 
               {cryptoOffer && <div className="space-y-1 break-all text-xs">
                 <p>Transfer {cryptoOffer.amount} base units of {cryptoOffer.asset} to {cryptoOffer.payTo}.</p>
@@ -774,14 +776,14 @@ export function UniversalPayModal({
 
               <button
                 type="button"
-                disabled={submitting || previewOnly || !onSignX402 || !x402Available}
+                disabled={submitting || previewOnly || !onSignX402 || !x402Available || chargeUsd === null}
                 onClick={() => void submitPayment("x402")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:opacity-60"
               >
                 <Key className="h-4 w-4" aria-hidden="true" />
                 {submitting
                   ? "Verifying x402 Settlement..."
-                  : !onSignX402 ? "Use a signed header below" : `Sign x402 (${x402NetworkChoice.toUpperCase()}) & Pay $${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}`}
+                  : !onSignX402 ? "Use a signed header below" : chargeUsd === null ? "Awaiting payment quote" : `Sign x402 (${x402NetworkChoice.toUpperCase()}) & Pay $${chargeUsd.toFixed(chargeUsd < 1 ? 4 : 2)}`}
               </button>
 
               <div className="space-y-1.5 pt-1">
@@ -883,8 +885,7 @@ export function UniversalPayModal({
                   })}
                 </div>
                 <p className="text-[11px] text-zinc-400">
-                  Use-it-or-lose-it UTC daily allowance. Protocol Keeper settles
-                  eligible x402 calls after you authorize your wallet.
+                  Daily credits reset at midnight UTC. Authorize your wallet to apply available credit to the fee.
                 </p>
               </div>
 
@@ -896,7 +897,7 @@ export function UniversalPayModal({
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 {submitting
-                  ? "Protocol Keeper Settling..."
+                  ? "Applying credit…"
                   : !walletAddress ? "Connect a wallet to use credits" : `Pay with Sponsored Credit • $${chargeUsd?.toFixed(3) ?? "—"}`}
               </button>
             </>
