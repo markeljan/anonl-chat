@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { ArrowRightLeft, ExternalLink, Sparkles, Zap } from "lucide-react";
+import { ArrowRightLeft, Sparkles, Zap } from "lucide-react";
+import { supportsSwapPair } from "@/lib/ai/swap-assets";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
 import {
@@ -28,11 +29,15 @@ export function BlinkSwapCard({
   ...props
 }: BlinkSwapCardInteractiveProps) {
   const amountInputId = useId();
-  const [amount, setAmount] = useState<number>(props.suggestedAmount || 0.5);
+  const [amountText, setAmountText] = useState(String(props.suggestedAmount));
+  const amount = Number(amountText);
+  const validAmount = Number.isFinite(amount) && amount >= 0.001;
   const [rail, setRail] = useState<PaymentRail>("crypto");
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [txLink, setTxLink] = useState<string | null>(null);
+  const shareable = Boolean(props.blinkUrl) && supportsSwapPair(
+    props.inputSymbol, props.inputMint, props.outputSymbol, props.outputMint,
+  );
 
   const scaledOutUi = useMemo(() => {
     const match = props.estimatedOutUi.match(/^([\d,.]+)\s*(.*)$/);
@@ -47,58 +52,13 @@ export function BlinkSwapCard({
   }, [amount, props.estimatedOutUi, props.outputSymbol, props.suggestedAmount]);
 
   const handleExecute = async () => {
+    if (!onExecuteSwap || !shareable || !validAmount) return;
     setSubmitting(true);
-    setStatusMessage(null);
-    setTxLink(null);
-
     try {
-      if (onExecuteSwap) {
-        await onExecuteSwap(props, amount, rail);
-        setStatusMessage(
-          `Dispatched ${amount} ${props.inputSymbol} -> ${props.outputSymbol} via ${rail.replace("_", " ")}.`,
-        );
-        return;
-      }
-
-      const endpoint = `/api/actions/blink/${encodeURIComponent(props.cardId)}?amount=${encodeURIComponent(
-        String(amount),
-      )}&rail=${encodeURIComponent(rail)}`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          account: "AnonPrivySolanaWallet11111111111111111111111",
-          amount,
-          rail,
-        }),
-      });
-
-      const payload = (await res.json().catch(() => ({}))) as {
-        message?: string;
-        transaction?: string;
-        signature?: string;
-        explorerUrl?: string;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        setStatusMessage(
-          payload.error ||
-            `Blink endpoint returned ${res.status}. Ready for Privy wallet signing.`,
-        );
-      } else {
-        setStatusMessage(
-          payload.message ||
-            `Solana Blink transaction built (${amount} ${props.inputSymbol} -> ~${scaledOutUi}).`,
-        );
-        if (payload.explorerUrl) {
-          setTxLink(payload.explorerUrl);
-        }
-      }
+      await onExecuteSwap(props, amount, rail);
+      setStatusMessage(`Opened payment options for ${amount} ${props.inputSymbol} via ${rail.replace("_", " ")}.`);
     } catch {
-      setStatusMessage(
-        `Staged local Blink preview for ${amount} ${props.inputSymbol} -> ~${scaledOutUi}.`,
-      );
+      setStatusMessage("Could not open payment options. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -134,7 +94,8 @@ export function BlinkSwapCard({
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => setAmount(preset)}
+                  aria-pressed={amount === preset}
+                  onClick={() => setAmountText(String(preset))}
                   className={`min-h-6 rounded px-1.5 text-[11px] font-medium tabular-nums transition ${
                     amount === preset
                       ? "bg-cyan-500/25 text-cyan-200"
@@ -151,8 +112,9 @@ export function BlinkSwapCard({
             type="number"
             min="0.001"
             step="any"
-            value={amount}
-            onChange={(e) => setAmount(Math.max(0.001, Number(e.target.value) || 0.01))}
+            value={amountText}
+            aria-invalid={!validAmount}
+            onChange={(e) => setAmountText(e.target.value)}
             className="mt-1.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm font-semibold tabular-nums text-white focus:border-cyan-400 focus:outline-none"
           />
         </div>
@@ -161,12 +123,12 @@ export function BlinkSwapCard({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Estimated Out ({props.outputSymbol})</span>
             <span className="tabular-nums text-slate-300">
-              Impact {props.priceImpactPct.toFixed(2)}%
+              Impact {shareable ? `${props.priceImpactPct.toFixed(2)}%` : "—"}
             </span>
           </div>
           <div className="mt-1.5 flex items-center gap-2 font-mono text-base font-bold tabular-nums text-emerald-300">
             <ArrowRightLeft className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-            <span>{scaledOutUi}</span>
+            <span>{validAmount ? scaledOutUi : "—"}</span>
           </div>
         </div>
       </div>
@@ -235,14 +197,15 @@ export function BlinkSwapCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <CopyPillButton
+          {shareable ? <CopyPillButton
             value={props.blinkUrl}
+            absoluteUrl
             label="Copy Blink URL"
             onCopy={() => onCopyBlink?.(props.blinkUrl)}
-          />
+          /> : <span className="text-xs text-slate-400">Preview · share link unavailable</span>}
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || !validAmount || !shareable || !onExecuteSwap}
             onClick={handleExecute}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow transition hover:brightness-110 disabled:opacity-60"
           >
@@ -260,17 +223,6 @@ export function BlinkSwapCard({
           className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-200"
         >
           <span>{statusMessage}</span>
-          {txLink ? (
-            <a
-              href={txLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 underline"
-            >
-              <span>Solana Explorer</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </a>
-          ) : null}
         </div>
       ) : null}
 

@@ -56,6 +56,27 @@ describe("terminal commands", () => {
     expect(text).toContain("Data by CoinGecko API");
   });
 
+  it("displays a USD price and its freshness for a SOL ticker lookup", async () => {
+    const { lines } = await executeTerminalCommand("cg SOL", {
+      api: async (path) => path === "/api/coingecko/simple/price?ids=solana&vs_currencies=usd"
+        ? Response.json({ data: { solana: { usd: 198.75 } }, dataFreshness: "saved_sample" })
+        : new Response(null, { status: 404 }),
+    });
+    expect(strip(lines)).toContain("$198.75");
+    expect(strip(lines)).toContain("saved_sample");
+  });
+
+  for (const [command, source] of [["fomo", "fomo"], ["pump", "pump"], ["stonk", "stonkfun"]]) {
+    it(`prints ${source} entries from the unified feed`, async () => {
+      const { lines } = await executeTerminalCommand(command, {
+        api: async (path) => path === `/api/feeds/unified?source=${source}&limit=8`
+          ? Response.json({ items: [{ symbol: "SOL", title: "Fresh entry" }] })
+          : new Response(null, { status: 404 }),
+      });
+      expect(strip(lines)).toContain("SOL Fresh entry");
+    });
+  }
+
   it("bin list renders queue entries", async () => {
     const api = fakeApi({
       items: [

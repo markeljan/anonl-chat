@@ -23,7 +23,9 @@ import {
   type CardPropsMap,
   type CardType,
 } from "@/lib/ai/catalog";
-import { detectChatIntent, type CitedMessageInput } from "@/lib/ai/intent";
+import { z } from "zod";
+import { SourceTypeSchema } from "@/contracts/rewards";
+import { detectChatIntent } from "@/lib/ai/intent";
 
 export const maxDuration = 60;
 
@@ -34,23 +36,34 @@ export type AnOnLUIMessage = UIMessage<
   }
 >;
 
-interface IncomingChatMessage {
-  id?: string;
-  role?: "user" | "assistant" | "system";
-  parts?: Array<Record<string, unknown>>;
-  content?: string;
-}
+const messageSchema = z.object({
+  id: z.string().optional(),
+  role: z.enum(["user", "assistant", "system"]),
+  parts: z.array(z.looseObject({ type: z.string() })).optional(),
+  content: z.string().optional(),
+});
 
-interface ChatRequestBody {
-  messages?: IncomingChatMessage[];
-  room?: string;
-  activeWallet?: string;
-  referralCode?: string;
-  citedMessages?: CitedMessageInput[];
-}
+const chatRequestSchema = z.object({
+  messages: z.array(messageSchema).min(1),
+  room: z.string().optional(),
+  activeWallet: z.string().optional(),
+  referralCode: z.string().optional(),
+  citedMessages: z.array(z.object({
+    id: z.string().optional(),
+    messageId: z.string().optional(),
+    authorAnonId: z.string().optional(),
+    authorHandle: z.string().optional(),
+    authorWallet: z.string().optional(),
+    sourceType: SourceTypeSchema.optional(),
+    text: z.string().optional(),
+    headline: z.string().optional(),
+    snippet: z.string().optional(),
+    symbol: z.string().optional(),
+  })).optional(),
+});
 
 function normalizeIncomingMessages(
-  rawMessages: IncomingChatMessage[],
+  rawMessages: z.infer<typeof messageSchema>[],
 ): AnOnLUIMessage[] {
   return rawMessages
     .filter(
@@ -258,10 +271,12 @@ async function prepareVerifiedGatewayStream(
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as ChatRequestBody;
-  const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-  const uiMessages = normalizeIncomingMessages(rawMessages);
+  const parsed = chatRequestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "Expected a chat message list" }, { status: 400 });
+  const body = parsed.data;
+  const uiMessages = normalizeIncomingMessages(body.messages);
   const promptText = extractLatestUserText(uiMessages);
+  if (!promptText) return Response.json({ error: "A user message with text is required" }, { status: 400 });
   const origin = new URL(request.url).origin;
   const intent = detectChatIntent(promptText, body.room, body.citedMessages);
 

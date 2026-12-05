@@ -127,10 +127,10 @@ export async function generateDeterministicFallback(params: {
     ];
 
     return {
-      summaryText: `Pulled ${chartProps.title} (${chartProps.timeframe}: $${chartProps.currentPriceUsd}, ${chartProps.changePct >= 0 ? "+" : ""}${chartProps.changePct}%) and staged an executable ${swapProps.inputSymbol} -> ${swapProps.outputSymbol} Jupiter Blink (${(swapProps.feeBps / 100).toFixed(1)}% split fee).`,
+      summaryText: `Pulled ${chartProps.title} (${chartProps.timeframe}: $${chartProps.currentPriceUsd}, ${chartProps.changePct >= 0 ? "+" : ""}${chartProps.changePct}%) and prepared a ${swapProps.inputSymbol} -> ${swapProps.outputSymbol} Jupiter Blink (${(swapProps.feeBps / 100).toFixed(1)}% split fee).`,
       spec: specFromCards(cards, {
         title: `${chartProps.symbol} Signal + Blink`,
-        subtitle: `#${room} live desk bundle`,
+        subtitle: `#${room} desk bundle`,
       }),
       cards,
     };
@@ -164,7 +164,7 @@ export async function generateDeterministicFallback(params: {
           ? ` Crediting ${props.contextSources.length} cited alpha contributor(s) pro-rata (${(props.alphaBps / 100).toFixed(2)}%).`
           : "";
       return {
-        summaryText: `Prepared Jupiter v2 Blink for ${props.suggestedAmount} ${props.inputSymbol} -> ~${props.estimatedOutUi} (${(props.feeBps / 100).toFixed(2)}% total fee${props.referralApplied ? " w/ 10% referral discount" : ""}).${citedSuffix}`,
+        summaryText: !props.blinkUrl ? `Swap preview for ${props.inputSymbol} → ${props.outputSymbol}. A registered Action is unavailable for this pair.` : `Prepared Jupiter v2 Blink for ${props.suggestedAmount} ${props.inputSymbol} -> ~${props.estimatedOutUi} (${(props.feeBps / 100).toFixed(2)}% total fee${props.referralApplied ? " w/ 10% referral discount" : ""}).${citedSuffix}`,
         spec: specFromCard("BlinkSwapCard", props),
         cards: [{ type: "BlinkSwapCard", props }],
       };
@@ -201,7 +201,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Loaded Token-2022 Confidential Transfers vault for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`,
+        summaryText: `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`,
         spec: specFromCard("ConfidentialVaultCard", props),
         cards: [{ type: "ConfidentialVaultCard", props }],
       };
@@ -210,11 +210,11 @@ export async function generateDeterministicFallback(params: {
     case "launch": {
       const props = await fetchTokenLaunchProps({
         symbol:
-          intent.symbol && intent.symbol !== "SOL" ? `${intent.symbol}AI` : "CRCLAI",
+          params.promptText.match(/^\s*\/launch\s+\$?([A-Z0-9]{1,10})\b/i)?.[1].toUpperCase() ?? "CRCLAI",
         origin: params.origin,
       });
       return {
-        summaryText: `Staged StonkFun Token-2022 launch $${props.symbol} paired to ${props.quoteAsset} — bonding curve at ${props.bondingCurveProgressPct}% ($${props.virtualMarketCapUsd.toLocaleString()} virtual mcap).`,
+        summaryText: `Previewing Token-2022 launch $${props.symbol} paired to ${props.quoteAsset} — bonding curve at ${props.bondingCurveProgressPct}% ($${props.virtualMarketCapUsd.toLocaleString()} virtual mcap).`,
         spec: specFromCard("TokenLaunchCard", props),
         cards: [{ type: "TokenLaunchCard", props }],
       };
@@ -225,7 +225,7 @@ export async function generateDeterministicFallback(params: {
         referralCode: params.referralCode,
       });
       return {
-        summaryText: `Fetched Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with exact protocol, creator, alpha contributor, and referrer fee receipts.`,
+        summaryText: `Sample Solana trade recap for ${props.pair} (${props.inAmountUi} -> ${props.outAmountUi}) with an illustrative fee breakdown.`,
         spec: specFromCard("TradeRecapCard", props),
         cards: [{ type: "TradeRecapCard", props }],
       };

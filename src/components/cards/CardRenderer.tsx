@@ -58,6 +58,8 @@ export interface CardCallbacks {
   onUnlockBin?: (
     submissionId: string,
     rail: PaymentRail,
+    price?: number,
+    onGrant?: (grantId: string) => void,
   ) => Promise<unknown> | void;
   onVerifyBin?: (
     submissionId: string,

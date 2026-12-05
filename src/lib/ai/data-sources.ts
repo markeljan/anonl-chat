@@ -10,24 +10,17 @@ import type {
   TokenLaunchCardProps,
   TradeRecapCardProps,
 } from "@/contracts/cards";
-import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { rwaSnapshotCard } from "./rwa-card";
+import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
-import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { SWAP_ASSETS, supportsSwapPair } from "./swap-assets";
+import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { blinkStore } from "@/lib/solana/blinks";
 import type { CitedMessageInput } from "./intent";
 
 const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
 
-const SYMBOL_MINTS: Record<string, { mint: string; decimals: number; fallbackUsd: number }> = {
-  SOL: { mint: WRAPPED_SOL_MINT, decimals: 9, fallbackUsd: 194.82 },
-  USDC: { mint: USDC_SOLANA_MINT, decimals: 6, fallbackUsd: 1.0 },
-  BONK: { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", decimals: 5, fallbackUsd: 0.000038 },
-  JUP: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6, fallbackUsd: 1.18 },
-  WIF: { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6, fallbackUsd: 2.86 },
-  CRCL: { mint: "CrCLxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 86.4 },
-  NVDA: { mint: "NvDAxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 138.9 },
-  ANONL: { mint: "AnonLToken2022ConfidentialMint11111111111111", decimals: 6, fallbackUsd: 0.42 },
-};
 
 const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "24h": 1,
@@ -326,27 +319,6 @@ export async function fetchChartCardProps(params: {
   const symbol = (params.symbol || sample.symbol).toUpperCase();
   const days = TIMEFRAME_DAYS[timeframe];
 
-  // 1. Try internal CoinGecko route if running inside Next server
-  if (params.origin) {
-    const internal = await fetchJsonWithTimeout<Partial<ChartCardProps>>(
-      `${params.origin}/api/coingecko?coinId=${encodeURIComponent(coinId)}&timeframe=${timeframe}`,
-    );
-    if (internal && Array.isArray(internal.points) && internal.points.length >= 2) {
-      return {
-        title: internal.title || `${sample.name} (${symbol})`,
-        symbol,
-        coinId,
-        solanaMint: internal.solanaMint ?? params.solanaMint ?? sample.solanaMint,
-        timeframe,
-        currentPriceUsd: internal.currentPriceUsd ?? sample.price,
-        changePct: internal.changePct ?? sample.change24h,
-        points: internal.points,
-        attribution: "Data by CoinGecko API",
-      };
-    }
-  }
-
-  // 2. Direct CoinGecko Pro API when COINGECKO_API_KEY is available
   const chartData = await fetchCoinGeckoPro<{
     prices?: Array<[number, number]>;
   }>(`/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}`);
@@ -388,7 +360,7 @@ export async function fetchChartCardProps(params: {
     currentPriceUsd: sample.price,
     changePct,
     points: buildDeterministicSeries(sample.price, changePct, timeframe, `${coinId}-${timeframe}`),
-    attribution: "Data by CoinGecko API",
+    attribution: "Data by CoinGecko API · saved sample",
   };
 }
 
@@ -433,43 +405,11 @@ export async function fetchRwaBreakdownProps(params: {
 
   // 1. Try internal /api/rwa endpoint if available
   if (params.origin) {
-    const internal = await fetchJsonWithTimeout<{
-      assetId?: string;
-      name?: string;
-      symbol?: string;
-      priceUsd?: number | null;
-      change24hPct?: number | null;
-      totalMarketCapUsd?: number;
-      issuerCount?: number;
-      tokens?: Array<{ issuer: string; symbol: string; marketCapUsd: number; solanaMint?: string | null }>;
-      solTokens?: Array<unknown>;
-      nyseSplit?: { regularSessionReturnPct?: number; offHoursReturnPct?: number } | null;
-    }>(`${params.origin}/api/rwa/${encodeURIComponent(matched.id)}`);
-
-    if (internal && Array.isArray(internal.tokens) && internal.tokens.length > 0) {
-      const sorted = [...internal.tokens].sort((a, b) => b.marketCapUsd - a.marketCapUsd);
-      return {
-        assetId: internal.assetId || matched.id,
-        name: internal.name || matched.name,
-        symbol: internal.symbol || matched.ticker,
-        priceUsd: internal.priceUsd ?? fallback.priceUsd,
-        change24hPct: internal.change24hPct ?? fallback.change24hPct,
-        totalMarketCapUsd: internal.totalMarketCapUsd ?? fallback.totalMarketCapUsd,
-        issuerCount: internal.issuerCount ?? sorted.length,
-        solanaIssuerCount:
-          internal.solTokens?.length ?? sorted.filter((t) => Boolean(t.solanaMint)).length,
-        topIssuers: sorted.slice(0, 5).map((t) => ({
-          issuer: t.issuer,
-          symbol: t.symbol,
-          marketCapUsd: t.marketCapUsd,
-          hasSolanaMint: Boolean(t.solanaMint),
-        })),
-        nyseRegularPct:
-          internal.nyseSplit?.regularSessionReturnPct ?? fallback.nyseRegularPct,
-        nyseOffHoursPct:
-          internal.nyseSplit?.offHoursReturnPct ?? fallback.nyseOffHoursPct,
-        attribution: "RWA & Solana data by CoinGecko API",
-      };
+    const internal = await fetchJsonWithTimeout<RwaAnalyticsSnapshot>(
+      `${params.origin}/api/rwa/${encodeURIComponent(matched.id)}`,
+    );
+    if (internal && Array.isArray(internal.tokens) && Array.isArray(internal.solTokens)) {
+      return rwaSnapshotCard(internal);
     }
   }
 
@@ -501,14 +441,15 @@ export async function fetchRwaBreakdownProps(params: {
         : fallback.change24hPct,
     nyseRegularPct: nyse?.regularPct ?? fallback.nyseRegularPct,
     nyseOffHoursPct: nyse?.offHoursPct ?? fallback.nyseOffHoursPct,
-    attribution: "RWA & Solana data by CoinGecko API",
+    attribution: coinInfo || chart ? "Data by CoinGecko API · partly saved" : "Data by CoinGecko API · saved sample",
   };
 }
 
 function toContextSources(citedMessages?: CitedMessageInput[]): ContextSourceRef[] {
   if (!citedMessages || citedMessages.length === 0) return [];
-  const weight = Number((1 / citedMessages.length).toFixed(4));
-  return citedMessages.slice(0, 4).map((msg, idx) => ({
+  const selected = citedMessages.slice(0, 4);
+  const weight = 1 / selected.length;
+  return selected.map((msg, idx) => ({
     messageId: msg.messageId || msg.id || `cited-${idx + 1}`,
     authorAnonId: msg.authorAnonId || `anon_src_${idx + 1}`,
     authorHandle: msg.authorHandle || `anon#${(1000 + idx * 137).toString(16).toUpperCase()}`,
@@ -540,10 +481,10 @@ export async function fetchBlinkSwapProps(params: {
 }): Promise<BlinkSwapCardProps> {
   const inputSymbol = (params.inputSymbol || "SOL").toUpperCase();
   const outputSymbol = (params.outputSymbol || (inputSymbol === "USDC" ? "SOL" : "USDC")).toUpperCase();
-  const inInfo = SYMBOL_MINTS[inputSymbol] ?? SYMBOL_MINTS.SOL;
-  const outInfo = SYMBOL_MINTS[outputSymbol] ?? SYMBOL_MINTS.USDC;
-  const inputMint = params.inputMint || inInfo.mint;
-  const outputMint = params.outputMint || outInfo.mint;
+  const inInfo = SWAP_ASSETS[inputSymbol];
+  const outInfo = SWAP_ASSETS[outputSymbol];
+  const inputMint = params.inputMint || inInfo?.mint || "";
+  const outputMint = params.outputMint || outInfo?.mint || "";
   const suggestedAmount = Math.max(0.01, params.suggestedAmount ?? 0.5);
 
   const referralApplied = Boolean(params.referralCode && params.referralCode.trim().length >= 3);
@@ -554,6 +495,36 @@ export async function fetchBlinkSwapProps(params: {
   const protocolBps = Math.floor((feeBps * DEFAULT_FEE_CONFIG.protocolShareBps) / baseFeeBps);
   const creatorBps = Math.floor((feeBps * DEFAULT_FEE_CONFIG.creatorShareBps) / baseFeeBps);
   const alphaBps = feeBps - protocolBps - creatorBps;
+
+  const cardId = `blink-${inputSymbol.toLowerCase()}-${outputSymbol.toLowerCase()}-${crypto.randomUUID()}`;
+  const appBase = getAppBaseUrl(params.origin);
+  const blinkUrl = `${appBase}/blink/${cardId}${
+    referralApplied && params.referralCode ? `?ref=${encodeURIComponent(params.referralCode.trim())}` : ""
+  }`;
+
+  const contextSources = toContextSources(params.citedMessages);
+
+  const blinkProps: BlinkSwapCardProps = {
+    cardId,
+    title: `Swap ${inputSymbol} -> ${outputSymbol} via Jupiter Blink`,
+    inputMint,
+    outputMint,
+    inputSymbol,
+    outputSymbol,
+    suggestedAmount,
+    estimatedOutUi: "Unavailable",
+    priceImpactPct: 0,
+    feeBps,
+    protocolBps,
+    creatorBps,
+    alphaBps,
+    creatorHandle: params.creatorHandle || "anon#7F2A",
+    contextSources,
+    blinkUrl: "",
+    referralApplied,
+  };
+
+  if (!supportsSwapPair(inputSymbol, inputMint, outputSymbol, outputMint)) return blinkProps;
 
   const scaleIn = BigInt(10) ** BigInt(inInfo.decimals);
   const inBaseUnits = BigInt(Math.round(suggestedAmount * Number(scaleIn)));
@@ -586,34 +557,9 @@ export async function fetchBlinkSwapProps(params: {
     estimatedOutUi = `${formatBaseUnitsToUi(netOut, outInfo.decimals)} ${outputSymbol}`;
   }
 
-  const cardId = `blink-${inputSymbol.toLowerCase()}-${outputSymbol.toLowerCase()}-${Date.now().toString(36).slice(-5)}`;
-  const appBase = getAppBaseUrl(params.origin);
-  const blinkUrl = `${appBase}/blink/${cardId}${
-    referralApplied && params.referralCode ? `?ref=${encodeURIComponent(params.referralCode.trim())}` : ""
-  }`;
-
-  const contextSources = toContextSources(params.citedMessages);
-
-  const blinkProps: BlinkSwapCardProps = {
-    cardId,
-    title: `Swap ${inputSymbol} -> ${outputSymbol} via Jupiter Blink`,
-    inputMint,
-    outputMint,
-    inputSymbol,
-    outputSymbol,
-    suggestedAmount,
-    estimatedOutUi,
-    priceImpactPct,
-    feeBps,
-    protocolBps,
-    creatorBps,
-    alphaBps,
-    creatorHandle: params.creatorHandle || "anon#7F2A",
-    contextSources,
-    blinkUrl,
-    referralApplied,
-  };
-
+  blinkProps.blinkUrl = blinkUrl;
+  blinkProps.estimatedOutUi = estimatedOutUi;
+  blinkProps.priceImpactPct = priceImpactPct;
   try {
     await blinkStore.register({
       cardId: blinkProps.cardId,
@@ -635,7 +581,7 @@ export async function fetchBlinkSwapProps(params: {
       createdAt: new Date().toISOString(),
     });
   } catch {
-    // Non-fatal if blink registration fails (e.g., non-base58 symbolic mint in test)
+    blinkProps.blinkUrl = ""; // A preview without a registered action cannot be shared.
   }
 
   return blinkProps;
@@ -716,7 +662,7 @@ export async function fetchAlphaNewsProps(params: {
       : "Autonomous desks flagged sustained spot accumulation, rising DEX depth, and low-slippage Jupiter routing across Solana pools.",
     relatedCoinIds: topCoin?.id ? [topCoin.id, "solana"] : ["circle-internet-group", "solana"],
     solanaMint:
-      SYMBOL_MINTS[activeSymbol]?.mint ?? "CrCLxRwaSolanaMintDemo1111111111111111111111",
+      SWAP_ASSETS[activeSymbol]?.mint,
     symbol: activeSymbol,
     priceDeltaSincePostPct: Number(delta.toFixed(2)),
     convictionScore: 84,
@@ -730,11 +676,9 @@ export async function fetchConfidentialVaultProps(params: {
   mint?: string;
   origin?: string;
 }): Promise<ConfidentialVaultCardProps> {
-  const mint = params.mint || SYMBOL_MINTS.ANONL.mint;
-  if (params.origin) {
-    const query = params.walletAddress
-      ? `?wallet=${encodeURIComponent(params.walletAddress)}`
-      : "";
+  const mint = params.mint || "AnonLToken2022ConfidentialMint11111111111111";
+  if (params.origin && params.walletAddress) {
+    const query = `?wallet=${encodeURIComponent(params.walletAddress)}`;
     const internal = await fetchJsonWithTimeout<Partial<ConfidentialVaultCardProps> & {
       pendingEncryptedCiphertext?: string;
       availableEncryptedCiphertext?: string;
@@ -767,7 +711,7 @@ export async function fetchConfidentialVaultProps(params: {
     pendingCiphertextPreview: "0x8f3a91c47d22a1b0...e012b7",
     availableCiphertextPreview: "0x4c19d802bb54e901...9a77fe",
     claimableRewardUi: 420.5,
-    note: "Token-2022 Confidential Transfer module (shielded reward claims & anon tips)",
+    note: "Saved sample balances",
   };
 }
 
@@ -797,18 +741,7 @@ export async function fetchRawBinDropProps(params: {
     }
   }
 
-  return {
-    submissionId: params.submissionId || "bin-drop-001",
-    title: "Solana MEV & Circle CRCL Orderflow Cluster Snapshot",
-    authorHandle: "anon#9A4E",
-    contentType: "json",
-    cid: "ar://rAwB1nC1d9a4eSolanaMevClusterV2",
-    previewSummary:
-      "AES-256-GCM encrypted alpha packet indexing 14 high-conviction Solana wallets rotating into CRCL & JUP.",
-    unlockPriceUsd: 0.01,
-    status: "quarantined",
-    averageRating: 4.6,
-  };
+  return SAMPLE_BIN_CARD;
 }
 
 export async function fetchTokenLaunchProps(params: {
@@ -817,12 +750,13 @@ export async function fetchTokenLaunchProps(params: {
   launchId?: string;
   origin?: string;
 }): Promise<TokenLaunchCardProps> {
-  const appBase = getAppBaseUrl(params.origin);
   if (params.origin) {
     const internal = await fetchJsonWithTimeout<{
       launches?: Array<TokenLaunchCardProps>;
     }>(`${params.origin}/api/launchpad`);
-    const found = internal?.launches?.[0];
+    const found = internal?.launches?.find((launch) =>
+      params.launchId ? launch.launchId === params.launchId : launch.symbol === params.symbol?.toUpperCase(),
+    );
     if (found) {
       return found;
     }
@@ -843,7 +777,7 @@ export async function fetchTokenLaunchProps(params: {
     bondingCurveProgressPct: 68.4,
     virtualMarketCapUsd: 47_250,
     creatorHandle: "anon#3E8B",
-    blinkUrl: `${appBase}/blink/${launchId}`,
+    blinkUrl: "",
   };
 }
 

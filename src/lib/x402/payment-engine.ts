@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { BoardAccessGrant } from "@/contracts/board";
 import { SOLANA_MAINNET_CHAIN_ID, USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { debitCredits, usdToMicroUnits } from "@/lib/rewards/credits";
-import { updateRewards, type PaymentReceipt } from "@/lib/rewards/store";
+import { readPaymentReceipt, updateRewards, type PaymentReceipt } from "@/lib/rewards/store";
 import { readAnonlHolding } from "@/lib/solana/holdings";
 import { mainnetRpc, transactionMessageHash } from "@/lib/solana/tx-bridge";
 import { authorizeWallet } from "@/lib/solana/wallet-proof";
@@ -172,8 +172,8 @@ function responseFor(id: string, receipt: PaymentReceipt, remainingCreditUsd = 0
 
 export async function readPaymentGrant(grantId: string, scope: string) {
   if (!/^[a-f0-9-]{36}$/.test(grantId)) return;
-  const receipt = await updateRewards((state) => state.payments["grant:" + grantId]);
-  if (receipt?.scope === scope && receipt.expiresAt > new Date().toISOString()) return responseFor(grantId, receipt).grant;
+  const receipt = await readPaymentReceipt("grant:" + grantId);
+  if (receipt?.scope === scope && Date.parse(receipt.expiresAt) > Date.now()) return responseFor(grantId, receipt).grant;
 }
 
 async function saveReceipt(key: string, spec: PaymentRequest, receipt: Omit<PaymentReceipt, "scope" | "expiresAt">, proofKey?: string) {
@@ -373,6 +373,6 @@ export function boardPaymentSpec(): PaymentRequest {
   return { scope: "board", description: "Verified Board access", usd: 0.01 };
 }
 
-export function unlockPaymentSpec(id: string): PaymentRequest {
-  return { scope: "unlock:" + id, description: "Unlock encrypted board entry", usd: 0.01 };
+export function unlockPaymentSpec(id: string, usd: number): PaymentRequest {
+  return { scope: "unlock:" + id, description: "Unlock encrypted board entry", usd };
 }

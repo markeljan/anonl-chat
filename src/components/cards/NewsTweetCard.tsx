@@ -22,10 +22,6 @@ export function NewsTweetCard({
 
   const delta = props.priceDeltaSincePostPct;
   const deltaPositive = (delta ?? 0) >= 0;
-  const computedDisclaimer =
-    props.disclaimer ||
-    "Sentiment/conviction scores are app-computed, not CoinGecko fields.";
-
   const handleCite = () => {
     setCitedAck(true);
     if (onCiteAlpha) {
@@ -44,7 +40,7 @@ export function NewsTweetCard({
       badge="ALPHA WIRE"
       badgeTone="violet"
       title={props.authorLabel}
-      subtitle={`${props.handle} · ${new Date(props.publishedAt).toLocaleString()}`}
+      subtitle={`${props.handle} · ${new Date(props.publishedAt).toLocaleString("en-US", { timeZone: "UTC" })} UTC`}
       rightSlot={
         <div className="flex flex-wrap items-center gap-1.5">
           {delta !== null && delta !== undefined ? (
@@ -108,7 +104,7 @@ export function NewsTweetCard({
 
         <div className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
           <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{computedDisclaimer}</span>
+          <span>App-computed — not a CoinGecko field.</span>
         </div>
       </div>
 

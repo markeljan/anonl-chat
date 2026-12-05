@@ -162,6 +162,10 @@ export function listBoardPosts(options: PostFeedOptions = {}): BoardPostRecord[]
     .slice(0, Math.max(1, limit));
 }
 
+export function countRecentPosts(authorAnonId: string, since: number): number {
+  return posts.filter(post => post.authorAnonId === authorAnonId && Date.parse(post.createdAt) >= since).length;
+}
+
 export function getBoardPost(id: string): BoardPostRecord | undefined {
   return posts.find((p) => p.id === id);
 }

@@ -3,7 +3,7 @@ import { board, type Board, type Backend } from "@vercel/board";
 import { postgres, type BlobStore } from "@vercel/board/backend-postgres";
 import { local } from "@vercel/board/backend-local";
 import { DEFAULT_FEE_CONFIG, type FeeConfig } from "@/contracts";
-import { BOARD_CHANNELS } from "./posts";
+import { BOARD_CHANNELS, countRecentPosts } from "./posts";
 
 /**
  * In-process BlobStore adapter for the Postgres board backend. Attachments
@@ -116,7 +116,7 @@ export interface PostGateResult {
  * Rate-limit gate: each anon gets `promoFreePostLimit` free posts, then pays
  * `dynamicSpamBaseFeeUsd` (scaled up as they post more in the window).
  */
-export function checkPostGate(anonId: string, postsLastHour = 0): PostGateResult {
+export function checkPostGate(anonId: string): PostGateResult {
   const used = freePostUsage.get(anonId) ?? 0;
   const remaining = Math.max(0, feeConfig.promoFreePostLimit - used);
   if (remaining > 0) {
@@ -124,7 +124,7 @@ export function checkPostGate(anonId: string, postsLastHour = 0): PostGateResult
   }
   const feeUsd =
     Math.round(
-      feeConfig.dynamicSpamBaseFeeUsd * Math.max(1, postsLastHour + 1) * 10_000,
+      feeConfig.dynamicSpamBaseFeeUsd * (1 + countRecentPosts(anonId, Date.now() - 3_600_000)) * 10_000,
     ) / 10_000;
   return {
     allowed: true,

@@ -1,3 +1,4 @@
+import { getRawBin } from "@/lib/bin/vault";
 import { z } from "zod";
 import { paidResponse, requirePayment, unlockPaymentSpec } from "@/lib/x402/payment-engine";
 
@@ -7,7 +8,9 @@ async function handle(request: Request, value: unknown) {
   const parsed = input.safeParse(value);
   if (!parsed.success) return Response.json({ error: "An entry id is required" }, { status: 400 });
   try {
-    const payment = await requirePayment(request, unlockPaymentSpec(parsed.data.id));
+    const item = getRawBin(parsed.data.id);
+    if (!item) return Response.json({ error: "Bin not found" }, { status: 404 });
+    const payment = await requirePayment(request, unlockPaymentSpec(item.id, item.unlockPriceUsd));
     return payment instanceof Response ? payment : paidResponse(payment, { id: parsed.data.id });
   } catch {
     return Response.json({ error: "Payment service unavailable" }, { status: 503 });

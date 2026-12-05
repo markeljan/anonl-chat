@@ -19,9 +19,9 @@ export function ConfidentialVaultCard({
 }: ConfidentialVaultCardInteractiveProps) {
   const amountId = useId();
   const recipientId = useId();
-  const [vault, setVault] = useState<ConfidentialVaultCardProps>(initialProps);
-  const [amountUi, setAmountUi] = useState("25");
-  const [recipient, setRecipient] = useState("anon#7F2A");
+  const vault = initialProps;
+  const [amountUi, setAmountUi] = useState("25000000");
+  const [recipient, setRecipient] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -30,62 +30,21 @@ export function ConfidentialVaultCard({
   ) => {
     setBusyAction(action);
     setFeedback(null);
-    const parsedAmount = Math.max(0.1, Number(amountUi) || 10);
+
 
     try {
       if (onVaultAction) {
         await onVaultAction(action, {
           mint: vault.mint,
-          amountUi: parsedAmount,
+          amountBaseUnits: amountUi,
           recipient,
         });
+        setFeedback("Review the operation in the confidential vault.");
       } else {
-        const res = await fetch("/api/confidential", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action,
-            mint: vault.mint,
-            amountUi: parsedAmount,
-            recipient,
-          }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          message?: string;
-          mode?: string;
-          state?: Partial<ConfidentialVaultCardProps>;
-        };
-        if (data.state) {
-          setVault((prev) => ({ ...prev, ...data.state }));
-        }
-        if (res.ok && data.message) {
-          setFeedback(`${data.message}${data.mode ? ` (${data.mode})` : ""}`);
-          setBusyAction(null);
-          return;
-        }
-      }
-
-      if (action === "deposit") {
-        setVault((prev) => ({
-          ...prev,
-          publicBalanceUi: Math.max(0, prev.publicBalanceUi - parsedAmount),
-        }));
-        setFeedback(`Shielded ${parsedAmount} $${vault.symbol} into confidential pending balance.`);
-      } else if (action === "apply_pending") {
-        setFeedback("Applied Token-2022 pending ElGamal ciphertext into available shielded balance.");
-      } else if (action === "claim_rewards") {
-        const claimed = vault.claimableRewardUi;
-        setVault((prev) => ({
-          ...prev,
-          claimableRewardUi: 0,
-          publicBalanceUi: prev.publicBalanceUi + claimed,
-        }));
-        setFeedback(`Claimed ${claimed} $${vault.symbol} shielded rewards.`);
-      } else {
-        setFeedback(`Queued confidential transfer of ${parsedAmount} $${vault.symbol} to ${recipient}.`);
+        setFeedback("Open Shielded Vault to review this operation.");
       }
     } catch {
-      setFeedback(`Prepared Token-2022 ${action} plan preview for $${vault.symbol}.`);
+      setFeedback("Could not open the vault. Try again.");
     } finally {
       setBusyAction(null);
     }
@@ -110,7 +69,7 @@ export function ConfidentialVaultCard({
             Public Balance
           </p>
           <p className="mt-1 font-mono text-base font-bold tabular-nums text-white">
-            {vault.publicBalanceUi.toLocaleString()} ${vault.symbol}
+            {vault.publicBalanceUi.toLocaleString("en-US")} ${vault.symbol}
           </p>
         </div>
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5">
@@ -118,7 +77,7 @@ export function ConfidentialVaultCard({
             Claimable Shielded Rewards
           </p>
           <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-200">
-            {vault.claimableRewardUi.toLocaleString()} ${vault.symbol}
+            {vault.claimableRewardUi.toLocaleString("en-US")} ${vault.symbol}
           </p>
         </div>
       </div>
@@ -147,13 +106,13 @@ export function ConfidentialVaultCard({
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         <div>
           <label htmlFor={amountId} className="block text-[11px] text-slate-400">
-            Amount (${vault.symbol})
+            Amount (base units)
           </label>
           <input
             id={amountId}
             type="number"
-            min="0.1"
-            step="any"
+            min="1"
+            step="1"
             value={amountUi}
             onChange={(e) => setAmountUi(e.target.value)}
             className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-violet-400 focus:outline-none"
@@ -161,7 +120,7 @@ export function ConfidentialVaultCard({
         </div>
         <div>
           <label htmlFor={recipientId} className="block text-[11px] text-slate-400">
-            Anon Tip Recipient
+            Recipient wallet
           </label>
           <input
             id={recipientId}

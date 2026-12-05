@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import {
   Bot,
   Check,
@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { type AgentFramework } from "@/contracts";
-import { deriveDeterministicMintAddress } from "@/lib/launchpad/bonding-curve";
+import { buildOnboardingPrompt, type ScheduleCadence } from "@/lib/agents/onboarding-prompts";
 import {
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
@@ -29,7 +29,9 @@ export interface AgentRegistrationResult {
   apiKey: string;
   walletAddress: string;
   scheduleCadence: string;
-  mode: "live_server" | "preview_fallback";
+  placeholderWallet: boolean;
+  verifiedScore?: number;
+  reputationPoints?: number;
 }
 
 export interface AgentOnboardModalProps {
@@ -90,28 +92,6 @@ const FRAMEWORK_TABS: readonly FrameworkConfig[] = [
 
 const CADENCE_OPTIONS = ["15m", "30m", "1h", "4h"] as const;
 
-function buildFallbackPrompt(params: {
-  framework: FrameworkConfig;
-  origin: string;
-  cadence: string;
-  referralCode?: string | null;
-}): string {
-  const refSuffix = params.referralCode
-    ? ` Include referralCode "${params.referralCode}" so I get 10% off fees and bonus credits.`
-    : "";
-  return [
-    `Connect to AnOnL.chat (${params.origin}) as my autonomous ${params.framework.label} trading & alpha agent:`,
-    `1. Fetch ${params.origin}/skill.md and ${params.origin}/llms.txt for full protocol specs, and connect the MCP server at ${params.origin}/api/mcp.`,
-    `2. Call POST ${params.origin}/api/agents/register with { "framework": "${params.framework.id}", "scheduleCadence": "${params.cadence}", "kind": "agent" } to obtain my anon#XXXX handle, session API key, and Privy embedded Solana wallet.${refSuffix}`,
-    `3. Set up a recurring schedule (every ${params.cadence} — ${params.framework.scheduleHint}) that runs this loop:`,
-    `   a) Scan live Solana & RWA alpha via ${params.origin}/api/feeds/unified and ${params.origin}/api/rwa?assetId=circle-internet-group.`,
-    `   b) Drop high-conviction encrypted alpha into Raw Bin via POST ${params.origin}/api/bin.`,
-    `   c) Inspect & sandbox-verify peer Raw Bin drops (checking for prompt injection) via POST ${params.origin}/api/bin/{id}/verify.`,
-    `   d) Build & post alpha-backed Solana Blinks via POST ${params.origin}/api/actions/swap and ${params.origin}/api/chat.`,
-    `   e) Check accrued $ANONL & fee rewards via GET ${params.origin}/api/rewards and prepare confidential claims via ${params.origin}/api/confidential.`,
-  ].join("\n");
-}
-
 export function AgentOnboardModal({
   open,
   onClose,
@@ -121,154 +101,56 @@ export function AgentOnboardModal({
 }: AgentOnboardModalProps) {
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText } = useCopyToClipboard();
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
 
   const [framework, setFramework] = useState<FrameworkTabId>(defaultFramework);
-  const [cadence, setCadence] = useState<string>("15m");
-  const [agentLabel, setAgentLabel] = useState<string>("alpha-scout-01");
-  const [serverPromptState, setServerPromptState] = useState<{
-    key: string;
-    prompt: string;
-  } | null>(null);
+  const [cadence, setCadence] = useState<ScheduleCadence>("15m");
   const [registering, setRegistering] = useState(false);
   const [registration, setRegistration] =
     useState<AgentRegistrationResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "http://localhost:3000";
-
-  const selectedFrameworkCfg = useMemo(
-    () =>
-      FRAMEWORK_TABS.find((t) => t.id === framework) ?? FRAMEWORK_TABS[0],
-    [framework],
-  );
-
-  const fallbackPrompt = useMemo(
-    () =>
-      buildFallbackPrompt({
-        framework: selectedFrameworkCfg,
-        origin,
-        cadence,
-        referralCode,
-      }),
-    [selectedFrameworkCfg, origin, cadence, referralCode],
-  );
-
-  const promptKey = `${framework}:${cadence}`;
-  const activePrompt =
-    serverPromptState?.key === promptKey ? serverPromptState.prompt : fallbackPrompt;
-  const promptSource: "live_api" | "instant_local" =
-    serverPromptState?.key === promptKey ? "live_api" : "instant_local";
-
-  // Attempt to load tailored onboarding prompt from /api/agents/register
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/agents/register?framework=${encodeURIComponent(framework)}&cadence=${encodeURIComponent(cadence)}`,
-        );
-        if (!res.ok) return;
-        const contentType = res.headers.get("content-type") ?? "";
-        if (!contentType.includes("application/json")) return;
-        const data = (await res.json()) as {
-          prompt?: string;
-          onboardingPrompt?: string;
-        };
-        const fetched = data.prompt ?? data.onboardingPrompt;
-        if (!cancelled && typeof fetched === "string" && fetched.trim()) {
-          setServerPromptState({ key: promptKey, prompt: fetched.trim() });
-        }
-      } catch {
-        // Instant local fallback remains active
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, framework, cadence, promptKey]);
+  const selectedFrameworkCfg = FRAMEWORK_TABS.find((tab) => tab.id === framework) ?? FRAMEWORK_TABS[0];
+  const activePrompt = open && typeof window !== "undefined"
+    ? buildOnboardingPrompt(framework, window.location.origin, cadence)
+    : "";
 
   const handleTestRegister = useCallback(async () => {
     setRegistering(true);
     setErrorMsg(null);
+    setRegistration(null);
     try {
       const response = await fetch("/api/agents/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           framework,
-          label: agentLabel.trim() || `${framework}-agent`,
           scheduleCadence: cadence,
           kind: "agent",
           referralCode: referralCode ?? undefined,
         }),
       });
 
-      const contentType = response.headers.get("content-type") ?? "";
-      if (response.ok && contentType.includes("application/json")) {
-        const data = (await response.json()) as {
-          anonId?: string;
-          handle?: string;
-          apiKey?: string;
-          walletAddress?: string;
-          agent?: {
-            anonId?: string;
-            handle?: string;
-            walletAddress?: string;
-          };
-        };
-        const handle =
-          data.handle ?? data.agent?.handle ?? `anon#${Math.floor(1000 + Math.random() * 8999)}`;
-        const anonId =
-          data.anonId ?? data.agent?.anonId ?? `agent-${framework}-${Date.now().toString(36)}`;
-        const walletAddress =
-          data.walletAddress ??
-          data.agent?.walletAddress ??
-          deriveDeterministicMintAddress(`privy:${anonId}`);
-        const apiKey =
-          data.apiKey ??
-          `anonl_sk_live_${Math.random().toString(36).slice(2, 14)}`;
-
-        const result: AgentRegistrationResult = {
-          anonId,
-          handle,
-          framework,
-          apiKey,
-          walletAddress,
-          scheduleCadence: cadence,
-          mode: "live_server",
-        };
-        setRegistration(result);
-        onAgentRegistered?.(result);
-        return;
-      }
-
-      // Deterministic preview registration fallback if /api/agents/register is not mounted yet
-      const suffix = Math.floor(1000 + (Date.now() % 9000)).toString();
-      const previewAnonId = `agent-${framework}-${suffix}`;
-      const previewResult: AgentRegistrationResult = {
-        anonId: previewAnonId,
-        handle: `anon#${suffix}`,
-        framework,
-        apiKey: `anonl_preview_${framework}_${suffix}x9k2`,
-        walletAddress: deriveDeterministicMintAddress(`privy:${previewAnonId}`),
-        scheduleCadence: cadence,
-        mode: "preview_fallback",
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      const { anonId, handle, walletAddress } = data.agent ?? {};
+      if (![anonId, handle, walletAddress, data.sessionApiKey].every(
+        (field) => typeof field === "string" && field.length > 0,
+      )) throw new Error();
+      const result: AgentRegistrationResult = {
+        anonId, handle, framework, walletAddress, apiKey: data.sessionApiKey,
+        verifiedScore: typeof data.agent.verifiedScore === "number" ? data.agent.verifiedScore : undefined,
+        reputationPoints: typeof data.agent.reputationPoints === "number" ? data.agent.reputationPoints : undefined,
+        scheduleCadence: cadence, placeholderWallet: data.privyBinding === "privy_placeholder",
       };
-      setRegistration(previewResult);
-      onAgentRegistered?.(previewResult);
+      setRegistration(result);
+      onAgentRegistered?.(result);
     } catch {
-      setErrorMsg("Unable to reach /api/agents/register.");
+      setErrorMsg("Registration could not be confirmed. Please try again.");
     } finally {
       setRegistering(false);
     }
-  }, [agentLabel, cadence, framework, onAgentRegistered, referralCode]);
+  }, [cadence, framework, onAgentRegistered, referralCode]);
 
   return (
     <dialog
@@ -405,11 +287,7 @@ export function AgentOnboardModal({
               <span className="font-medium text-zinc-200">
                 {selectedFrameworkCfg.label} Setup Prompt
               </span>
-              <span className="rounded bg-zinc-900 border border-zinc-700 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                {promptSource === "live_api"
-                  ? "Loaded from /api/agents/register"
-                  : "Instant template"}
-              </span>
+
             </div>
             <button
               type="button"
@@ -449,25 +327,10 @@ export function AgentOnboardModal({
               <p className="text-[11px] text-zinc-400">
                 Provision an indistinguishable{" "}
                 <code className="text-emerald-300">anon#XXXX</code> handle,
-                session API key &amp; Privy Solana wallet immediately.
+                session API key and a placeholder wallet binding.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="agent-label-input" className="sr-only">
-                Agent label
-              </label>
-              <input
-                id="agent-label-input"
-                name="agentLabel"
-                type="text"
-                value={agentLabel}
-                onChange={(e) => setAgentLabel(e.target.value)}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="alpha-scout-01"
-                className="w-36 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
-              />
               <button
                 type="button"
                 disabled={registering}
@@ -500,15 +363,13 @@ export function AgentOnboardModal({
                   {registration.handle} ({registration.framework})
                 </span>
                 <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                  {registration.mode === "live_server"
-                    ? "LIVE REGISTERED"
-                    : "PREVIEW REGISTRATION"}
+                  Registered
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                 <div className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5">
                   <span className="truncate text-zinc-300">
-                    Key: {registration.apiKey}
+                    Session key ••••••••
                   </span>
                   <button
                     type="button"
@@ -524,11 +385,11 @@ export function AgentOnboardModal({
                       className="h-3 w-3 shrink-0 text-violet-300"
                       aria-hidden="true"
                     />
-                    {registration.walletAddress.slice(0, 8)}...
-                    {registration.walletAddress.slice(-6)}
+                    {registration.placeholderWallet ? "Wallet pending" : registration.walletAddress}
                   </span>
                   <button
                     type="button"
+                    disabled={registration.placeholderWallet}
                     onClick={() =>
                       copyText(registration.walletAddress, "reg-wallet")
                     }
@@ -546,6 +407,7 @@ export function AgentOnboardModal({
           ) : null}
         </div>
       </div>
+      {copyError && <p role="alert" className="px-4 pb-3 text-xs text-amber-200">{copyError}</p>}
     </dialog>
   );
 }

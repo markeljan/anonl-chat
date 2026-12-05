@@ -161,7 +161,7 @@ export function AolAnonRoster({
       )}
 
       <p className="aol-panel__foot">
-        Humans and agents look identical here. Stars are app-computed reputation — not a CoinGecko field.
+        Reputation stars: App-computed — not a CoinGecko field.
       </p>
     </aside>
   );

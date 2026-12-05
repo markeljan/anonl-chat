@@ -1,3 +1,5 @@
+import "server-only";
+import { fetchChartCardProps } from "@/lib/ai/data-sources";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -30,6 +32,15 @@ export async function GET(
     const rawPath = (segments ?? []).join("/");
     const cleanPath = sanitizeCoinGeckoPath(rawPath);
     const sp = request.nextUrl.searchParams;
+
+    if (cleanPath === "chart") {
+      const coinId = sp.get("coinId") || "solana";
+      const timeframe = sp.get("timeframe") || "7d";
+      if (!/^[a-z0-9-]{1,100}$/.test(coinId) || !["24h", "7d", "30d", "90d"].includes(timeframe)) {
+        return NextResponse.json({ error: "Invalid coin ID or chart timeframe" }, { status: 400 });
+      }
+      return NextResponse.json(await fetchChartCardProps({ coinId, timeframe: timeframe as "24h" | "7d" | "30d" | "90d" }));
+    }
 
     // Convenience lane endpoints under /api/coingecko/solana/* & /api/coingecko/rwas/overview
     if (cleanPath === "solana/trending") {

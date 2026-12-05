@@ -49,25 +49,33 @@ export function CopyPillButton({
   copiedLabel = "Copied",
   className = "",
   onCopy,
+  absoluteUrl,
 }: {
   value: string;
   label: string;
   copiedLabel?: string;
   className?: string;
   onCopy?: () => void;
+  absoluteUrl?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
+  const [manualValue, setManualValue] = useState("");
   const handleCopy = async () => {
+    const text = absoluteUrl ? new URL(value, window.location.origin).href : value;
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(text);
+      setManualValue("");
       setCopied(true);
       onCopy?.();
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
+      setManualValue(text);
       setCopied(false);
     }
   };
+
+  if (manualValue) return <label className="grid text-xs">Copy manually<input readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
 
   return (
     <button
@@ -95,9 +103,7 @@ export function CoinGeckoAttributionFooter({
   attribution?: string;
   disclaimer?: string;
 }) {
-  const label = attribution.toLowerCase().includes("coingecko")
-    ? attribution
-    : "Data by CoinGecko API";
+  const label = attribution.startsWith("Powered by CoinGecko API") ? "Powered by CoinGecko API" : "Data by CoinGecko API";
 
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-[11px] text-slate-400">
@@ -110,6 +116,8 @@ export function CoinGeckoAttributionFooter({
         <span>{label}</span>
         <ExternalLink className="h-3 w-3" aria-hidden="true" />
       </a>
+      {attribution.includes("saved sample") && <span>Saved sample</span>}
+      {attribution.includes("partly saved") && <span>Partly saved</span>}
       {disclaimer ? (
         <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
           {disclaimer}
@@ -148,14 +156,14 @@ export function CardShell({
       className="w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-[#0e1c40] via-[#132654] to-[#0d1730] px-3.5 py-2.5">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-auto sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${toneClasses[badgeTone]}`}
             >
               {badge}
             </span>
-            <h3 className="truncate text-sm font-semibold text-white">{title}</h3>
+            <h3 className="break-words text-sm font-semibold text-white">{title}</h3>
           </div>
           {subtitle ? (
             <p className="mt-0.5 truncate text-xs text-slate-300">{subtitle}</p>

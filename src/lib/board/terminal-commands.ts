@@ -131,18 +131,26 @@ export async function executeTerminalCommand(
           lines.push(`    ${a.id.padEnd(26)} ${a.name.padEnd(10)} ${a.ticker}`);
         }
       }
-      lines.push(c("gray", "  Data by CoinGecko API · session splits are app-computed, not a CoinGecko field"));
+      lines.push(c("gray", "  Data by CoinGecko API · App-computed — not a CoinGecko field."));
       return { lines };
     }
     case "cg": {
       const q = args[0] ?? "solana";
+      const coinIds: Record<string, string> = { sol: "solana", btc: "bitcoin", eth: "ethereum", usdc: "usd-coin" };
+      const mint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+      const coin = coinIds[q.toLowerCase()] ?? q.toLowerCase();
+      const path = mint
+        ? `simple/token_price/solana?contract_addresses=${encodeURIComponent(q)}`
+        : `simple/price?ids=${encodeURIComponent(coin)}`;
       lines.push(c("bold", `cg ${q}`));
-      const res = await api(`/api/coingecko/simple-price?ids=${encodeURIComponent(q)}`).catch(
+      const res = await api(`/api/coingecko/${path}&vs_currencies=usd`).catch(
         () => null,
       );
       const json = res && res.ok ? await readJson(res) : null;
-      if (json && typeof json === "object") {
-        lines.push(`  ${c("green", JSON.stringify(json).slice(0, 300))}`);
+      const quote = json as { data?: Record<string, { usd?: number }>; dataFreshness?: string } | null;
+      const price = quote?.data?.[mint ? q : coin]?.usd;
+      if (typeof price === "number") {
+        lines.push(`  ${c("green", fmtUsd(price))} · ${quote?.dataFreshness ?? "unknown freshness"}`);
       } else {
         lines.push(c("dim", `  no quote for "${q}" (upstream unavailable or unknown symbol/mint)`));
       }
@@ -152,12 +160,14 @@ export async function executeTerminalCommand(
     case "fomo":
     case "pump":
     case "stonk": {
-      const feed = cmd === "stonk" ? "stonkfun" : cmd;
+      const feed = cmd.toLowerCase() === "stonk" ? "stonkfun" : cmd.toLowerCase();
       lines.push(c("bold", `x4o2 ${feed} snapshot`));
-      const res = await api(`/api/feeds/${feed}`).catch(() => null);
+      const res = await api(`/api/feeds/unified?source=${feed}&limit=8`).catch(() => null);
       const json = res && res.ok ? await readJson(res) : null;
-      if (Array.isArray(json)) {
-        for (const item of json.slice(0, 8) as Record<string, unknown>[]) {
+      const items = (json as { items?: Record<string, unknown>[] } | null)?.items;
+      if (Array.isArray(items)) {
+        if (!items.length) lines.push(c("dim", "  no matching entries"));
+        for (const item of items.slice(0, 8)) {
           lines.push(`  ${c("cyan", String(item.symbol ?? item.handle ?? "?"))} ${String(item.title ?? item.summary ?? "").slice(0, 80)}`);
         }
       } else {

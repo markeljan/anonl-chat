@@ -27,6 +27,7 @@ export function ChartCard({
 }: ChartCardInteractiveProps) {
   const gradientId = useId();
   const [chartState, setChartState] = useState<ChartCardProps>(initialProps);
+  const [failure, setFailure] = useState("");
   const [loadingTf, setLoadingTf] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -83,51 +84,19 @@ export function ChartCard({
   const handleSelectTimeframe = async (tf: ChartCardProps["timeframe"]) => {
     if (tf === chartState.timeframe) return;
     setLoadingTf(tf);
+    setFailure("");
     try {
-      const res = await fetch(
-        `/api/coingecko?coinId=${encodeURIComponent(chartState.coinId)}&timeframe=${tf}`,
-      );
-      if (res.ok) {
-        const data = (await res.json()) as Partial<ChartCardProps>;
-        if (Array.isArray(data.points) && data.points.length >= 2) {
-          setChartState((prev) => ({
-            ...prev,
-            timeframe: tf,
-            currentPriceUsd: data.currentPriceUsd ?? prev.currentPriceUsd,
-            changePct: data.changePct ?? prev.changePct,
-            points: data.points as ChartCardProps["points"],
-          }));
-          setLoadingTf(null);
-          return;
-        }
-      }
+      const res = await fetch(`/api/coingecko/chart?coinId=${encodeURIComponent(chartState.coinId)}&timeframe=${tf}`);
+      if (!res.ok) throw new Error();
+      const next: ChartCardProps = await res.json();
+      if (!Array.isArray(next.points) || next.points.length < 2) throw new Error();
+      setChartState(next);
+      setHoverIdx(null);
     } catch {
-      // Fall back cleanly to local timeframe transform
+      setFailure(`Could not load the ${tf} chart. Try again.`);
+    } finally {
+      setLoadingTf(null);
     }
-
-    const scale =
-      tf === "24h" ? 0.45 : tf === "7d" ? 1 : tf === "30d" ? 1.85 : 2.9;
-    const baseChange = initialProps.changePct || 3.2;
-    const nextChange = Number((baseChange * scale).toFixed(2));
-    const endPrice = chartState.currentPriceUsd;
-    const startPrice = endPrice / (1 + nextChange / 100);
-    const derived = points.map((pt, i) => {
-      const ratio = i / Math.max(1, points.length - 1);
-      const jitter = Math.sin(i * 0.9 + scale) * 0.012;
-      const price =
-        i === points.length - 1
-          ? endPrice
-          : Math.max(0.0000001, startPrice + (endPrice - startPrice) * ratio * (1 + jitter));
-      return { ts: pt.ts, price: Number(price.toPrecision(6)) };
-    });
-
-    setChartState((prev) => ({
-      ...prev,
-      timeframe: tf,
-      changePct: nextChange,
-      points: derived,
-    }));
-    setLoadingTf(null);
   };
 
   return (
@@ -176,6 +145,7 @@ export function ChartCard({
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                disabled={loadingTf !== null}
                 onClick={() => handleSelectTimeframe(tf)}
                 className={`relative min-h-7 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 ${
                   selected
@@ -192,7 +162,7 @@ export function ChartCard({
         <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
           <span>L: {formatUsd(minPrice)}</span>
           <span>H: {formatUsd(maxPrice)}</span>
-          {onBuildBlink ? (
+          {onBuildBlink && chartState.solanaMint ? (
             <button
               type="button"
               onClick={() =>
@@ -280,6 +250,7 @@ export function ChartCard({
         ) : null}
       </div>
 
+      {failure && <p role="status">{failure}</p>}
       <CoinGeckoAttributionFooter
         attribution={chartState.attribution}
         disclaimer="App-computed — not a CoinGecko field."

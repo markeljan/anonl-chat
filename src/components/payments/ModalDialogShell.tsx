@@ -80,25 +80,28 @@ export function useModalDialog(open: boolean, onClose: () => void) {
 export function useCopyToClipboard(resetDelayMs = 2000) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [copyError, setCopyError] = useState("");
+
   const copyText = useCallback(
     async (text: string, key = "default") => {
       try {
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(text);
-        }
+        setCopyError("");
+        await navigator.clipboard.writeText(text);
         setCopiedKey(key);
         setTimeout(() => {
           setCopiedKey((current) => (current === key ? null : current));
         }, resetDelayMs);
         return true;
       } catch {
+        setCopiedKey(null);
+        setCopyError("Clipboard unavailable. Select and copy the displayed text manually.");
         return false;
       }
     },
     [resetDelayMs],
   );
 
-  return { copiedKey, copyText };
+  return { copiedKey, copyText, copyError };
 }
 
 export const DIALOG_CLOSEDBY_ANY = {

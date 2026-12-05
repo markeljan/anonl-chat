@@ -18,7 +18,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { assetId: rawAssetId } = await context.params;
-    const assetId = decodeURIComponent(rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
+    const assetId = (rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
     const bypassCache = request.nextUrl.searchParams.get("fresh") === "1";
 
     if (assetId === "overview" || assetId === "list") {
@@ -44,6 +44,9 @@ export async function GET(
       );
     }
 
+    if (!RWA_TRACKED_ASSETS.some((asset) => asset.id === assetId)) {
+      return NextResponse.json({ ok: false, error: "Unknown tracked RWA asset" }, { status: 404 });
+    }
     const detail = await getRwaAnalyticsDetail(assetId, { bypassCache });
     return NextResponse.json(detail, {
       status: 200,

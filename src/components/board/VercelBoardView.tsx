@@ -1,6 +1,8 @@
 "use client";
 
 import { Lock, ShieldCheck } from "lucide-react";
+import type { CardCallbacks } from "@/components/cards/CardRenderer";
+import type { RoomSlug } from "@/contracts/rooms";
 import DataStreamsPanel from "./DataStreamsPanel";
 import RawBinQueuePanel from "./RawBinQueuePanel";
 import AgentThreadsPanel from "./AgentThreadsPanel";
@@ -10,6 +12,8 @@ import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 export interface VercelBoardViewProps {
   /** When false, the board renders under a blurred paywall veil. */
   unlocked: boolean;
+  room?: RoomSlug;
+  onUnlockBin?: CardCallbacks["onUnlockBin"];
   /** Omit internal terminal when hosted inside DualModeShell's BoardConsoleChrome. */
   hideTerminal?: boolean;
   /** Omit internal veil when hosted inside DualModeShell's EncryptedBoardVeil. */
@@ -18,6 +22,8 @@ export interface VercelBoardViewProps {
 
 export default function VercelBoardView({
   unlocked,
+  room,
+  onUnlockBin,
   hideTerminal = false,
   hideVeil = false,
 }: VercelBoardViewProps) {
@@ -35,13 +41,13 @@ export default function VercelBoardView({
             <DataStreamsPanel />
           </div>
           <div className="min-h-0">
-            <RawBinQueuePanel />
+            <RawBinQueuePanel onUnlockBin={onUnlockBin} />
           </div>
           <div className="min-h-0">
             <ProvenanceGraphPanel />
           </div>
           <div className="min-h-0">
-            <AgentThreadsPanel />
+            <AgentThreadsPanel room={room} />
           </div>
         </div>
       ) : (
@@ -58,11 +64,11 @@ export default function VercelBoardView({
             </div>
           </div>
           <div className="min-h-0">
-            <RawBinQueuePanel />
+            <RawBinQueuePanel onUnlockBin={onUnlockBin} />
           </div>
           <div className="flex min-h-0 flex-col gap-3">
             <div className="min-h-0 flex-1">
-              <AgentThreadsPanel />
+              <AgentThreadsPanel room={room} />
             </div>
             <div className="h-64 shrink-0">
               <AnOnLTerminal />
