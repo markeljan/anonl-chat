@@ -552,7 +552,6 @@ export async function runDemoAgent(options: DemoAgentOptions = {}): Promise<Demo
             authorHandle: handle,
             payload: alphaNote,
             assetTags: ["circle-internet-group", "rwa", "coingecko"],
-            previewSummary: alphaNote.slice(0, 240),
           }),
         },
         (s) => s === 200 || s === 201,
