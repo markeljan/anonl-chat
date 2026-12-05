@@ -56,12 +56,22 @@ export function acceptSeedQuote(
   return { estimatedOutUi, priceImpactPct: impact };
 }
 
-/** The browser stops waiting for GET /api/quote/seed after this long; the card keeps its sample. */
-export const SEED_QUOTE_CLIENT_TIMEOUT_MS = 2_500;
+/** The server's budget for one seed quote across every Jupiter host (see `fetchSeedSwapQuote`). */
+export const SEED_QUOTE_SERVER_BUDGET_MS = 2_500;
+
+/**
+ * How long the browser waits for GET /api/quote/seed before keeping the sample. Longer than the
+ * server's 2.5 s Jupiter budget, so a quote the server gets late in its budget still arrives
+ * after network time instead of being thrown away; short enough that a stalled request ends.
+ */
+export const SEED_QUOTE_CLIENT_TIMEOUT_MS = 4_000;
 
 /**
  * Ask the server for the seed quote. Resolves to the JSON body, or null on an error status, a
  * network failure, the caller's abort, or no answer within `timeoutMs`. Never rejects.
+ *
+ * The timeout uses a plain AbortController and setTimeout rather than AbortSignal.any or
+ * AbortSignal.timeout, which older browsers (Safari before 17.4) lack.
  */
 export async function requestSeedQuote(
   feeBps: number,
@@ -69,13 +79,18 @@ export async function requestSeedQuote(
   fetchImpl: typeof fetch = fetch,
   timeoutMs: number = SEED_QUOTE_CLIENT_TIMEOUT_MS,
 ): Promise<unknown> {
+  if (signal.aborted) return null;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, timeoutMs);
+  signal.addEventListener("abort", stop, { once: true });
   try {
-    const res = await fetchImpl(`/api/quote/seed?feeBps=${feeBps}`, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-      cache: "no-store",
-    });
+    const res = await fetchImpl(`/api/quote/seed?feeBps=${feeBps}`, { signal: controller.signal, cache: "no-store" });
     return res.ok ? await res.json() : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
   }
 }
