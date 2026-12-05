@@ -29,6 +29,7 @@ import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
+import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
@@ -42,6 +43,7 @@ export type AnOnLUIMessage = UIMessage<
   {
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
+    "pool-scan": PoolScanCardProps;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -161,6 +163,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
   const chunks: AnOnLChunk[] = [];
   for (const card of cards) {
     if (card.type === "BlinkSwapCard") chunks.push({ type: "data-blink-quote", data: card.props });
+    // Server-attested scan: the client renders a PoolScanCard only from this or the scan tool output.
+    if (card.type === "PoolScanCard") chunks.push({ type: "data-pool-scan", data: card.props });
   }
   return [...chunks, ...specDataPartsFromSpec(spec)];
 }

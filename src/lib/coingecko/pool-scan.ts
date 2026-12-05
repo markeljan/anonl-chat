@@ -11,10 +11,10 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import {
   POOL_SCAN_MAX_ROWS,
   computePoolRisk,
-  type AuthorityStatus,
   type PoolScanMode,
   type PoolScanRow,
 } from "@/lib/ai/pool-scan-card";
+import { parseAuthorityStatus } from "./authority";
 import { getCoinGeckoCache } from "./cache";
 import { type DataFreshness, getCoinGeckoClient, redactErrorMessage, sanitizeMegafilterChecksForNetworks } from "./client";
 import { normalizeSolanaPools, type SolanaPoolSummary } from "./solana";
@@ -27,7 +27,8 @@ export interface SolanaPoolScanResult {
   checksUsed: string;
   rows: ScannedPoolRow[];
   dataFreshness: DataFreshness;
-  asOf: string;
+  /** null for the saved sample. */
+  asOf: string | null;
   /** Number of rows whose token info call failed (safety facts shown as unknown). */
   missingSafetyFacts: number;
   error?: string;
@@ -54,19 +55,7 @@ const QUOTE_MINTS = new Set<string>([
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
 ]);
 
-/**
- * CoinGecko reports Solana authorities as "no" when revoked (see the Token Info changelog),
- * an address/"yes" when one is still set, and null when it has no data.
- */
-export function parseAuthorityStatus(raw: string | null | undefined): AuthorityStatus {
-  if (raw === null || raw === undefined) return "unknown";
-  const value = raw.trim().toLowerCase();
-  if (!value) return "unknown";
-  if (value === "no" || value === "none" || value === "revoked" || value === "false" || value === "null") {
-    return "revoked";
-  }
-  return "active";
-}
+export { parseAuthorityStatus };
 
 function parsePct(raw: string | number | null | undefined): number | null {
   if (raw === null || raw === undefined || raw === "") return null;
@@ -83,13 +72,16 @@ export function pickScannedToken(pool: SolanaPoolSummary): { mint: string | null
 }
 
 export interface TokenSafetyFacts {
-  mintAuthority: AuthorityStatus;
-  freezeAuthority: AuthorityStatus;
+  /** false when no token info came back at all. */
+  safetyChecked: boolean;
+  mintAuthority: PoolScanRow["mintAuthority"];
+  freezeAuthority: PoolScanRow["freezeAuthority"];
   top10HoldersPct: number | null;
   holdersCount: number | null;
 }
 
 export const UNKNOWN_SAFETY_FACTS: TokenSafetyFacts = {
+  safetyChecked: false,
   mintAuthority: "unknown",
   freezeAuthority: "unknown",
   top10HoldersPct: null,
@@ -101,6 +93,7 @@ export function extractSafetyFacts(info: InfoGetResponse): TokenSafetyFacts {
   if (!a) return UNKNOWN_SAFETY_FACTS;
   const count = a.holders?.count;
   return {
+    safetyChecked: true,
     mintAuthority: parseAuthorityStatus(a.mint_authority),
     freezeAuthority: parseAuthorityStatus(a.freeze_authority),
     top10HoldersPct: parsePct(a.holders?.distribution_percentage?.top_10),
@@ -108,11 +101,35 @@ export function extractSafetyFacts(info: InfoGetResponse): TokenSafetyFacts {
   };
 }
 
-export function shapeScanRow(pool: SolanaPoolSummary, facts: TokenSafetyFacts): ScannedPoolRow {
+/** USD amount from the raw payload; missing or malformed stays null instead of becoming $0. */
+export function parseUsdOrNull(raw: unknown): number | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+/**
+ * normalizeSolanaPools coerces missing reserve/volume to 0, so the scanner reads them from the
+ * raw megafilter payload by pool id.
+ */
+export function rawPoolAmounts(response: MegafilterGetResponse): Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }> {
+  const map = new Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }>();
+  for (const item of response.data ?? []) {
+    const attr = (item.attributes ?? {}) as { reserve_in_usd?: unknown; volume_usd?: { h24?: unknown } | null };
+    map.set(item.id, { liquidityUsd: parseUsdOrNull(attr.reserve_in_usd), volume24hUsd: parseUsdOrNull(attr.volume_usd?.h24) });
+  }
+  return map;
+}
+
+export function shapeScanRow(
+  pool: SolanaPoolSummary,
+  facts: TokenSafetyFacts,
+  amounts: { liquidityUsd: number | null; volume24hUsd: number | null },
+): ScannedPoolRow {
   const token = pickScannedToken(pool);
-  const liquidityUsd = Number.isFinite(pool.reserveUsd) && pool.reserveUsd >= 0 ? pool.reserveUsd : null;
-  const volume24hUsd = Number.isFinite(pool.volume24hUsd) && pool.volume24hUsd >= 0 ? pool.volume24hUsd : null;
-  const { riskTag, flags } = computePoolRisk({ ...facts, liquidityUsd });
+  const { liquidityUsd, volume24hUsd } = amounts;
+  const { riskTag, flags } = computePoolRisk({ ...facts, liquidityUsd, volume24hUsd });
   return {
     pair: (pool.name || `${pool.baseSymbol} / ${pool.quoteSymbol}`).slice(0, 64),
     dexName: pool.dexName.slice(0, 48),
@@ -122,7 +139,10 @@ export function shapeScanRow(pool: SolanaPoolSummary, facts: TokenSafetyFacts): 
     poolCreatedAt: pool.poolCreatedAt || null,
     liquidityUsd,
     volume24hUsd,
-    ...facts,
+    mintAuthority: facts.mintAuthority,
+    freezeAuthority: facts.freezeAuthority,
+    top10HoldersPct: facts.top10HoldersPct,
+    holdersCount: facts.holdersCount,
     riskTag,
     flags,
   };
@@ -147,54 +167,25 @@ async function loadTokenSafetyFacts(
   }
 }
 
+const SAMPLE_SAFETY = {
+  mintAuthority: "unknown",
+  freezeAuthority: "unknown",
+  top10HoldersPct: null,
+  holdersCount: null,
+  riskTag: "unchecked",
+  flags: [],
+} as const;
+
 /**
- * Saved sample for no key / rate limits. Only real, widely known Solana mints that the app
- * already lists; no pool addresses (none are invented) and no safety facts (not checked).
- * Liquidity and volume figures are an illustrative saved snapshot, not live values.
+ * Saved sample for no key / rate limits. It carries only facts the app already lists: the
+ * real mints in SWAP_ASSETS and their symbols. No venue, pool address, creation date,
+ * liquidity, volume, capture time or safety fact is claimed; the card shows "sample" there.
  */
 export const SAMPLE_POOL_SCAN_ROWS: readonly ScannedPoolRow[] = [
-  {
-    pair: "WIF / SOL",
-    dexName: "Raydium",
-    poolAddress: null,
-    tokenSymbol: "WIF",
-    tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
-    poolCreatedAt: "2023-11-20T00:00:00Z",
-    liquidityUsd: 12_400_000,
-    volume24hUsd: 38_900_000,
-    ...UNKNOWN_SAFETY_FACTS,
-    riskTag: "unchecked",
-    flags: [],
-  },
-  {
-    pair: "BONK / SOL",
-    dexName: "Raydium",
-    poolAddress: null,
-    tokenSymbol: "BONK",
-    tokenMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-    poolCreatedAt: "2022-12-25T00:00:00Z",
-    liquidityUsd: 9_800_000,
-    volume24hUsd: 21_300_000,
-    ...UNKNOWN_SAFETY_FACTS,
-    riskTag: "unchecked",
-    flags: [],
-  },
-  {
-    pair: "JUP / SOL",
-    dexName: "Meteora",
-    poolAddress: null,
-    tokenSymbol: "JUP",
-    tokenMint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-    poolCreatedAt: "2024-01-31T00:00:00Z",
-    liquidityUsd: 6_100_000,
-    volume24hUsd: 14_700_000,
-    ...UNKNOWN_SAFETY_FACTS,
-    riskTag: "unchecked",
-    flags: [],
-  },
+  { pair: "WIF / SOL", dexName: "", poolAddress: null, tokenSymbol: "WIF", tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
+  { pair: "BONK / SOL", dexName: "", poolAddress: null, tokenSymbol: "BONK", tokenMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
+  { pair: "JUP / SOL", dexName: "", poolAddress: null, tokenSymbol: "JUP", tokenMint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, ...SAMPLE_SAFETY, flags: [] },
 ];
-
-export const SAMPLE_POOL_SCAN_AS_OF = "2026-12-04T20:00:00.000Z";
 
 function sampleResult(mode: PoolScanMode, checksUsed: string, limit: number, error?: string): SolanaPoolScanResult {
   return {
@@ -202,7 +193,7 @@ function sampleResult(mode: PoolScanMode, checksUsed: string, limit: number, err
     checksUsed,
     rows: SAMPLE_POOL_SCAN_ROWS.slice(0, limit).map((row) => ({ ...row, flags: [...row.flags] })),
     dataFreshness: "saved_sample",
-    asOf: SAMPLE_POOL_SCAN_AS_OF,
+    asOf: null,
     missingSafetyFacts: 0,
     ...(error ? { error } : {}),
   };
@@ -230,6 +221,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
   };
 
   let pools: SolanaPoolSummary[];
+  let amounts: ReturnType<typeof rawPoolAmounts>;
   try {
     const { value } = await getCoinGeckoCache().getOrLoad<MegafilterGetResponse>(
       `cg:sol:scan:${sort}:${checksUsed}:${MIN_RESERVE_USD}`,
@@ -238,6 +230,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
       { bypassCache: opts.bypassCache },
     );
     pools = normalizeSolanaPools(value);
+    amounts = rawPoolAmounts(value);
   } catch (err) {
     return sampleResult(mode, checksUsed, limit, redactErrorMessage(err));
   }
@@ -250,7 +243,9 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
     }),
   );
 
-  const rows = picked.map((pool, i) => shapeScanRow(pool, facts[i] ?? UNKNOWN_SAFETY_FACTS));
+  const rows = picked.map((pool, i) =>
+    shapeScanRow(pool, facts[i] ?? UNKNOWN_SAFETY_FACTS, amounts.get(pool.id) ?? { liquidityUsd: null, volume24hUsd: null }),
+  );
   return {
     mode,
     checksUsed,

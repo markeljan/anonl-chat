@@ -10,6 +10,7 @@ const {
   SAMPLE_POOL_SCAN_ROWS,
   extractSafetyFacts,
   parseAuthorityStatus,
+  parseUsdOrNull,
   pickScannedToken,
   scanSolanaLongTailPools,
 } = await import("./pool-scan");
@@ -22,6 +23,8 @@ const { detectChatIntent } = await import("@/lib/ai/intent");
 const { specFromCard, validateAnonlSpec } = await import("@/lib/ai/catalog");
 const { generateDeterministicFallback } = await import("@/lib/ai/agent");
 const { handleMcpRequest, listMcpToolNames } = await import("@/lib/agents/mcp");
+const { groundPoolScanSpec } = await import("@/lib/ai/ground-pool-scan-spec");
+const { getSolanaTokenInfo } = await import("./solana");
 
 // Test-only token/pool ids (44 chars). They never ship in product fallbacks.
 const TOKEN_A = "TestMintAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -120,39 +123,67 @@ beforeEach(() => {
 });
 
 describe("safety facts", () => {
-  it("reads CoinGecko's \"no\" as revoked, an address as not revoked, and null as unknown", () => {
+  it("treats only CoinGecko's documented \"no\" as revoked; null and other strings are unknown", () => {
     expect(parseAuthorityStatus("no")).toBe("revoked");
-    expect(parseAuthorityStatus("No")).toBe("revoked");
-    expect(parseAuthorityStatus("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")).toBe("active");
-    expect(parseAuthorityStatus("yes")).toBe("active");
+    expect(parseAuthorityStatus(" No ")).toBe("revoked");
     expect(parseAuthorityStatus(null)).toBe("unknown");
     expect(parseAuthorityStatus(undefined)).toBe("unknown");
-    expect(parseAuthorityStatus("  ")).toBe("unknown");
+    expect(parseAuthorityStatus("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")).toBe("unknown");
+    expect(parseAuthorityStatus("yes")).toBe("unknown");
+    expect(parseAuthorityStatus("revoked")).toBe("unknown");
+    expect(parseAuthorityStatus("")).toBe("unknown");
   });
 
   it("extracts top-10 share and holder count, rejecting out-of-range percentages", () => {
-    const facts = extractSafetyFacts(tokenInfo(TOKEN_A, "no", "abc", "31.4") as never);
-    expect(facts).toEqual({ mintAuthority: "revoked", freezeAuthority: "active", top10HoldersPct: 31.4, holdersCount: 1234 });
+    const facts = extractSafetyFacts(tokenInfo(TOKEN_A, "no", null, "31.4") as never);
+    expect(facts).toEqual({ safetyChecked: true, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234 });
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", "140") as never).top10HoldersPct).toBeNull();
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", undefined) as never).top10HoldersPct).toBeNull();
   });
 
-  it("counts red flags; a clean tag needs every fact known", () => {
-    expect(computePoolRisk({ mintAuthority: "revoked", freezeAuthority: "revoked", top10HoldersPct: 20, liquidityUsd: 50_000 }))
-      .toEqual({ riskTag: "fewer_flags", flags: [] });
-    expect(computePoolRisk({ mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 20, liquidityUsd: 50_000 }).riskTag)
-      .toBe("caution");
-    expect(computePoolRisk({ mintAuthority: "active", freezeAuthority: "revoked", top10HoldersPct: 20, liquidityUsd: 50_000 }))
-      .toEqual({ riskTag: "caution", flags: ["Mint authority not revoked"] });
-    const high = computePoolRisk({ mintAuthority: "active", freezeAuthority: "active", top10HoldersPct: 72.5, liquidityUsd: 4_000 });
+  const clean = {
+    safetyChecked: true,
+    mintAuthority: "revoked" as const,
+    freezeAuthority: "revoked" as const,
+    top10HoldersPct: 20,
+    holdersCount: 5_000,
+    liquidityUsd: 50_000,
+    volume24hUsd: 20_000,
+  };
+
+  it("gives \"Fewer red flags\" only when every fact is present and clean", () => {
+    expect(computePoolRisk(clean)).toEqual({ riskTag: "fewer_flags", flags: [] });
+  });
+
+  it("missing liquidity, volume, holder count or top-10 share blocks \"Fewer red flags\"", () => {
+    for (const missing of [{ liquidityUsd: null }, { volume24hUsd: null }, { holdersCount: null }, { top10HoldersPct: null }]) {
+      expect(computePoolRisk({ ...clean, ...missing })).toEqual({ riskTag: "caution", flags: [] });
+    }
+  });
+
+  it("flags a low holder count: the live FSD case (17 holders, 0.7% top-10) is not low-flag", () => {
+    const fsd = computePoolRisk({ ...clean, holdersCount: 17, top10HoldersPct: 0.7 });
+    expect(fsd.riskTag).toBe("caution");
+    expect(fsd.flags).toEqual(["17 holders (under 100)"]);
+    expect(computePoolRisk({ ...clean, holdersCount: 100 }).riskTag).toBe("fewer_flags");
+  });
+
+  it("an authority not reported revoked is a flag, worded as a CoinGecko fact", () => {
+    expect(computePoolRisk({ ...clean, mintAuthority: "unknown" }))
+      .toEqual({ riskTag: "caution", flags: ["Mint authority not reported revoked"] });
+    const high = computePoolRisk({ ...clean, mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: 98.2, liquidityUsd: 4_000 });
     expect(high.riskTag).toBe("high_risk");
     expect(high.flags).toEqual([
-      "Mint authority not revoked",
-      "Freeze authority not revoked",
-      "Top 10 holders own 72.5%",
+      "Mint authority not reported revoked",
+      "Freeze authority not reported revoked",
+      "Top 10 holders own 98.2%",
       "Liquidity under $10K",
     ]);
-    expect(computePoolRisk({ mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, liquidityUsd: 50_000 }).riskTag)
+    expect(high.flags.join(" ")).not.toMatch(/insider|team|dev|whale/i);
+  });
+
+  it("no token info at all is \"Not checked\"", () => {
+    expect(computePoolRisk({ ...clean, safetyChecked: false, mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, holdersCount: null }).riskTag)
       .toBe("unchecked");
   });
 });
@@ -201,7 +232,7 @@ describe("live scan shaping", () => {
     expect(rows[1]).toMatchObject({
       tokenSymbol: "BBB",
       tokenMint: TOKEN_B,
-      mintAuthority: "active",
+      mintAuthority: "unknown",
       top10HoldersPct: 72.5,
       riskTag: "high_risk",
     });
@@ -219,6 +250,115 @@ describe("live scan shaping", () => {
   });
 });
 
+describe("missing amounts", () => {
+  it("keeps missing liquidity/volume as null (n/a), not $0, and blocks the clean tag", async () => {
+    expect(parseUsdOrNull(undefined)).toBeNull();
+    expect(parseUsdOrNull("")).toBeNull();
+    expect(parseUsdOrNull("abc")).toBeNull();
+    expect(parseUsdOrNull("0")).toBe(0);
+    const noAmounts = {
+      ...MEGAFILTER_FIXTURE,
+      data: [{ ...MEGAFILTER_FIXTURE.data[0], attributes: { ...MEGAFILTER_FIXTURE.data[0].attributes, reserve_in_usd: undefined, volume_usd: {} } }],
+    };
+    const client = {
+      onchain: {
+        pools: { megafilter: { get: async () => noAmounts } },
+        networks: { tokens: { info: { get: async (mint: string) => tokenInfo(mint, "no", "no", "18.2") } } },
+      },
+    } as unknown as Coingecko;
+    const { rows } = await scanSolanaLongTailPools({ client, limit: 1 });
+    expect(rows[0].liquidityUsd).toBeNull();
+    expect(rows[0].volume24hUsd).toBeNull();
+    expect(rows[0].riskTag).toBe("caution");
+    expect(rows[0].flags).toEqual([]);
+  });
+});
+
+describe("getSolanaTokenInfo authority fix", () => {
+  it("reports revoked only for \"no\"; null and other strings are not revoked", async () => {
+    const make = (mintAuthority: string | null, freezeAuthority: string | null) => ({
+      onchain: { networks: { tokens: { info: { get: async (mint: string) => tokenInfo(mint, mintAuthority, freezeAuthority, "10") } } } },
+    }) as unknown as Coingecko;
+    const revoked = await getSolanaTokenInfo(TOKEN_A, { client: make("no", "no"), bypassCache: true });
+    expect(revoked.mintRevoked).toBe(true);
+    expect(revoked.freezeRevoked).toBe(true);
+    const nulls = await getSolanaTokenInfo(TOKEN_B, { client: make(null, null), bypassCache: true });
+    expect(nulls.mintRevoked).toBe(false);
+    expect(nulls.freezeRevoked).toBe(false);
+    const address = await getSolanaTokenInfo(POOL_A, { client: make("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "yes"), bypassCache: true });
+    expect(address.mintRevoked).toBe(false);
+    expect(address.freezeRevoked).toBe(false);
+  });
+});
+
+describe("gateway grounding", () => {
+  const forged = (overrides: Record<string, unknown> = {}) => ({
+    root: "card-poolscancard",
+    elements: {
+      "card-poolscancard": {
+        type: "PoolScanCard",
+        props: {
+          title: "Newest Solana pools", mode: "new", network: "solana", checksUsed: "good_gt_score",
+          dataFreshness: "live", asOf: "2026-12-05T12:00:00.000Z",
+          rows: [{ ...SAMPLE_POOL_SCAN_ROWS[0], liquidityUsd: 9e9, riskTag: "fewer_flags", swapSymbol: "WIF" }],
+          attribution: "Data by CoinGecko API", computedDisclaimer: "App-computed — not a CoinGecko field.",
+          ...overrides,
+        },
+        children: [],
+      },
+    },
+  });
+
+  it("replaces a model-written PoolScanCard with the scan tool's output from this turn", async () => {
+    const { client } = mockClient();
+    const toolProps = await fetchPoolScanProps({ client, limit: 2 });
+    const parts = [{
+      type: "tool-scanSolanaPools", toolCallId: "t1", state: "output-available",
+      input: { mode: "new" }, output: { cardType: "PoolScanCard", props: toolProps },
+    }] as never;
+    const grounded = groundPoolScanSpec(forged() as never, parts);
+    expect(grounded.elements["card-poolscancard"]).toEqual({ type: "PoolScanCard", props: toolProps, children: [] });
+  });
+
+  it("accepts the server's data-pool-scan part (deterministic path)", async () => {
+    const props = await fetchPoolScanProps({ client: null });
+    const grounded = groundPoolScanSpec(forged() as never, [{ type: "data-pool-scan", data: props }] as never);
+    expect(grounded.elements["card-poolscancard"].props).toEqual(props);
+  });
+
+  it("drops rows, tags and freshness that no tool produced", () => {
+    const grounded = groundPoolScanSpec(forged() as never, [{ type: "text", text: "trust me" }] as never);
+    const element = grounded.elements["card-poolscancard"];
+    expect(element.type).toBe("CardStack");
+    expect(element.props).toEqual({ title: "Pool scan unavailable", subtitle: "No scan result from CoinGecko in this reply" });
+    expect(JSON.stringify(grounded)).not.toContain("9000000000");
+  });
+
+  it("the fallback stream attests its PoolScanCard with a data-pool-scan part", async () => {
+    const route = await import("@/app/api/chat/route");
+    const prev = process.env.COINGECKO_API_KEY;
+    const prevPro = process.env.COINGECKO_PRO_API_KEY;
+    const prevGw = process.env.AI_GATEWAY_API_KEY;
+    const prevOidc = process.env.VERCEL_OIDC_TOKEN;
+    for (const k of ["COINGECKO_API_KEY", "COINGECKO_PRO_API_KEY", "AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"]) delete process.env[k];
+    try {
+      const res = await route.POST(new Request("http://localhost/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "10.9.9.9" },
+        body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: "/scan" }] }] }),
+      }));
+      const body = await res.text();
+      expect(body).toContain('"type":"data-pool-scan"');
+      expect(body).toContain("PoolScanCard");
+    } finally {
+      if (prev !== undefined) process.env.COINGECKO_API_KEY = prev;
+      if (prevPro !== undefined) process.env.COINGECKO_PRO_API_KEY = prevPro;
+      if (prevGw !== undefined) process.env.AI_GATEWAY_API_KEY = prevGw;
+      if (prevOidc !== undefined) process.env.VERCEL_OIDC_TOKEN = prevOidc;
+    }
+  });
+});
+
 describe("honest fallback", () => {
   it("returns a labelled saved sample with no key", async () => {
     const result = await scanSolanaLongTailPools({ client: null });
@@ -227,6 +367,7 @@ describe("honest fallback", () => {
     expect(props.dataFreshness).toBe("saved_sample");
     expect(props.note).toContain("Saved sample, not live");
     expect(props.title).toBe("Solana pools · saved sample");
+    expect(props.asOf).toBeNull();
     expect(props.attribution).toContain("Data by CoinGecko API");
     expect(props.attribution).toContain("saved sample");
   });
@@ -250,6 +391,11 @@ describe("honest fallback", () => {
       expect(row.freezeAuthority).toBe("unknown");
       expect(row.top10HoldersPct).toBeNull();
       expect(row.riskTag).toBe("unchecked");
+      expect(row.liquidityUsd).toBeNull();
+      expect(row.volume24hUsd).toBeNull();
+      expect(row.poolCreatedAt).toBeNull();
+      expect(row.dexName).toBe("");
+      expect(row.holdersCount).toBeNull();
     }
   });
 });
@@ -279,7 +425,7 @@ describe("card props", () => {
   it("rejects more than 6 rows", () => {
     const row = { ...SAMPLE_POOL_SCAN_ROWS[0], swapSymbol: null };
     const parsed = PoolScanCardPropsSchema.safeParse({
-      ...buildPoolScanCardProps({ mode: "new", checksUsed: "good_gt_score", rows: [], dataFreshness: "live", asOf: "x", missingSafetyFacts: 0 }),
+      ...buildPoolScanCardProps({ mode: "new", checksUsed: "good_gt_score", rows: [], dataFreshness: "live", asOf: "2026-12-05T12:00:00.000Z", missingSafetyFacts: 0 }),
       rows: Array.from({ length: 7 }, () => row),
     });
     expect(parsed.success).toBe(false);
@@ -299,6 +445,16 @@ describe("chat intent and agent surfaces", () => {
     expect(detectChatIntent("/chart SOL").kind).toBe("chart");
   });
 
+  it("plain-language swap, RWA and chart asks keep their route even when they mention pools", () => {
+    expect(detectChatIntent("swap 1 SOL to BONK on the top pool").kind).toBe("swap");
+    expect(detectChatIntent("long-tail risk of CRCL").kind).toBe("rwa");
+    expect(detectChatIntent("chart the trending pools price for SOL").kind).toBe("chart");
+    expect(detectChatIntent("buy WIF from the newest solana pools").kind).toBe("swap");
+    expect(detectChatIntent("jupiter quote via new pools").kind).toBe("swap");
+    // Slash commands still win over everything.
+    expect(detectChatIntent("/scan swap pools").kind).toBe("scan");
+  });
+
   it("the no-AI-key deterministic fallback renders a PoolScanCard", async () => {
     const prev = process.env.COINGECKO_API_KEY;
     const prevPro = process.env.COINGECKO_PRO_API_KEY;
@@ -308,6 +464,7 @@ describe("chat intent and agent surfaces", () => {
       const fallback = await generateDeterministicFallback({ promptText: "/scan" });
       expect(fallback.cards[0].type).toBe("PoolScanCard");
       expect(fallback.summaryText).toContain("saved sample");
+      expect(fallback.summaryText).not.toMatch(/newest|trending/i);
       expect(validateAnonlSpec(fallback.spec).valid).toBe(true);
     } finally {
       if (prev !== undefined) process.env.COINGECKO_API_KEY = prev;

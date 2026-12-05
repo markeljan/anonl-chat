@@ -8,8 +8,8 @@ import { SWAP_ASSETS } from "./swap-assets";
 const baseRow: PoolScanRow = {
   pair: "BONK / SOL", dexName: "Raydium", poolAddress: null, tokenSymbol: "BONK",
   tokenMint: SWAP_ASSETS.BONK.mint, poolCreatedAt: "2026-12-05T09:00:00Z",
-  liquidityUsd: 84_210, volume24hUsd: 412_890, mintAuthority: "revoked", freezeAuthority: "active",
-  top10HoldersPct: 31.4, holdersCount: 100, riskTag: "caution", flags: ["Freeze authority not revoked"], swapSymbol: "BONK",
+  liquidityUsd: 84_210, volume24hUsd: 412_890, mintAuthority: "revoked", freezeAuthority: "unknown",
+  top10HoldersPct: 31.4, holdersCount: 1250, riskTag: "caution", flags: ["Freeze authority not reported revoked"], swapSymbol: "BONK",
 };
 
 const card = (rows: PoolScanRow[], dataFreshness: PoolScanCardProps["dataFreshness"] = "live"): PoolScanCardProps => ({
@@ -25,8 +25,12 @@ test("renders safety facts, CoinGecko attribution link and the app-computed disc
   expect(html).toContain('href="https://www.coingecko.com"');
   expect(html).toContain("App-computed — not a CoinGecko field.");
   expect(html).toContain("Revoked");
-  expect(html).toContain("Not revoked");
+  expect(html).toContain("Not reported");
   expect(html).toContain("31.4%");
+  expect(html).toContain("1,250");
+  // The per-row tag disclaimer is visible text (not only a tooltip), starting with the asterisk.
+  expect(html).toContain("* Risk tags: App-computed — not a CoinGecko field.");
+  expect(html).toContain("under 100 holders");
   expect(html).toContain("age 3h");
   expect(html).toContain("Build BONK Blink");
 });
@@ -37,9 +41,23 @@ test("hides the swap button when the mint is not on the verified Blink path", ()
   expect(html).not.toContain("Blink</button>");
 });
 
-test("labels a saved sample as not live", () => {
-  const html = renderToStaticMarkup(createElement(PoolScanCard, card([baseRow], "saved_sample")));
+test("missing live amounts read n/a, never $0", () => {
+  const html = renderToStaticMarkup(createElement(PoolScanCard, card([{ ...baseRow, liquidityUsd: null, volume24hUsd: null }])));
+  expect(html).toContain("n/a");
+  expect(html).not.toContain("$0");
+});
+
+test("labels a saved sample as not live and shows 'sample' instead of figures", () => {
+  const sampleRow: PoolScanRow = {
+    ...baseRow, dexName: "", poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null,
+    mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, holdersCount: null, riskTag: "unchecked", flags: [],
+  };
+  const html = renderToStaticMarkup(createElement(PoolScanCard, { ...card([sampleRow], "saved_sample"), asOf: null }));
   expect(html).toContain("Saved sample · not live");
+  expect(html).toContain(">sample<");
+  expect(html).not.toContain("as of");
+  expect(html).not.toMatch(/<dd[^>]*>\$/);
+  expect(html).not.toContain("Not reported");
 });
 
 test("formats pool age relative to the scan time", () => {

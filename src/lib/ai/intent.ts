@@ -292,10 +292,6 @@ export function detectChatIntent(
     }
   }
 
-  if (!kind && isPoolScanRequest(lower)) {
-    kind = "scan";
-  }
-
   if (!kind) {
     if (
       /\b(confidential|shield|shielded|vault|token-2022 ct|pending balance|anon tip)\b/i.test(
@@ -332,6 +328,9 @@ export function detectChatIntent(
       kind = "alpha";
     } else if (/\b(chart|price|sparkline|graph|trend|market cap)\b/i.test(lower)) {
       kind = "chart";
+    } else if (isPoolScanRequest(lower)) {
+      // Last plain-language route: a swap, RWA or chart ask that mentions pools keeps its route.
+      kind = "scan";
     }
   }
 

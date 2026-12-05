@@ -4,6 +4,8 @@ import React from "react";
 import { ArrowLeftRight, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
+  LOW_HOLDER_COUNT,
+  POOL_RISK_RULES,
   POOL_RISK_TAG_LABELS,
   type AuthorityStatus,
   type PoolRiskTag,
@@ -17,8 +19,8 @@ export interface PoolScanCardInteractiveProps extends PoolScanCardProps {
 }
 
 /** Age relative to the scan time (not the viewer's clock) so SSR and hydration agree. */
-export function formatPoolAge(createdAt: string | null, asOf: string): string {
-  if (!createdAt) return "—";
+export function formatPoolAge(createdAt: string | null, asOf: string | null): string {
+  if (!createdAt || !asOf) return "—";
   const ms = Date.parse(asOf) - Date.parse(createdAt);
   if (!Number.isFinite(ms) || ms < 0) return "—";
   const minutes = Math.floor(ms / 60_000);
@@ -34,15 +36,26 @@ export function formatPoolAge(createdAt: string | null, asOf: string): string {
 
 const AUTHORITY_LABEL: Record<AuthorityStatus, string> = {
   revoked: "Revoked",
-  active: "Not revoked",
-  unknown: "Not checked",
+  unknown: "Not reported",
 };
 
 const AUTHORITY_TONE: Record<AuthorityStatus, string> = {
   revoked: "text-emerald-300",
-  active: "text-rose-300",
-  unknown: "text-slate-400",
+  unknown: "text-amber-300",
 };
+
+/** "Not checked" when no token info came back (or a saved sample); otherwise the reported status. */
+function authorityFact(status: AuthorityStatus, checked: boolean): { value: string; tone: string } {
+  return checked
+    ? { value: AUTHORITY_LABEL[status], tone: AUTHORITY_TONE[status] }
+    : { value: "Not checked", tone: "text-slate-400" };
+}
+
+/** Missing live values read "n/a" (never "$0"); saved-sample rows read "sample". */
+export function formatScanUsd(value: number | null, saved: boolean): string {
+  if (value === null) return saved ? "sample" : "n/a";
+  return formatUsd(value, true);
+}
 
 const RISK_TONE: Record<PoolRiskTag, string> = {
   fewer_flags: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200",
@@ -70,12 +83,15 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
 function PoolRow({
   row,
   asOf,
+  saved,
   onBuildBlink,
 }: {
   row: PoolScanRow;
-  asOf: string;
+  asOf: string | null;
+  saved: boolean;
   onBuildBlink?: PoolScanCardInteractiveProps["onBuildBlink"];
 }) {
+  const checked = row.riskTag !== "unchecked";
   // Re-check on the client: only mints the verified Blink path already supports get a button.
   const canSwap = Boolean(
     onBuildBlink && row.swapSymbol && row.tokenMint && SWAP_ASSETS[row.swapSymbol]?.mint === row.tokenMint,
@@ -86,7 +102,12 @@ function PoolRow({
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-white">{row.pair}</p>
           <p className="text-[11px] text-slate-400">
-            {row.dexName} · age {formatPoolAge(row.poolCreatedAt, asOf)}
+            {[
+              row.dexName || null,
+              row.poolCreatedAt ? `age ${formatPoolAge(row.poolCreatedAt, asOf)}` : saved ? "age: sample" : "age n/a",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             {row.tokenMint ? (
               <span className="font-mono" title={row.tokenMint}>
                 {" "}· {truncateMiddle(row.tokenMint, 4, 4)}
@@ -102,15 +123,26 @@ function PoolRow({
           {POOL_RISK_TAG_LABELS[row.riskTag]}*
         </span>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-5">
-        <Fact label="Liquidity" value={formatUsd(row.liquidityUsd, true)} />
-        <Fact label="24h volume" value={formatUsd(row.volume24hUsd, true)} />
-        <Fact label="Mint auth" value={AUTHORITY_LABEL[row.mintAuthority]} tone={AUTHORITY_TONE[row.mintAuthority]} />
-        <Fact label="Freeze auth" value={AUTHORITY_LABEL[row.freezeAuthority]} tone={AUTHORITY_TONE[row.freezeAuthority]} />
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-6">
+        <Fact label="Liquidity" value={formatScanUsd(row.liquidityUsd, saved)} tone={row.liquidityUsd === null ? "text-slate-400" : undefined} />
+        <Fact label="24h volume" value={formatScanUsd(row.volume24hUsd, saved)} tone={row.volume24hUsd === null ? "text-slate-400" : undefined} />
+        <Fact label="Mint auth" {...authorityFact(row.mintAuthority, checked)} />
+        <Fact label="Freeze auth" {...authorityFact(row.freezeAuthority, checked)} />
         <Fact
           label="Top 10 hold"
           value={row.top10HoldersPct === null ? "Not checked" : `${row.top10HoldersPct.toFixed(1)}%`}
           tone={row.top10HoldersPct === null ? "text-slate-400" : "text-slate-100"}
+        />
+        <Fact
+          label="Holders"
+          value={row.holdersCount === null ? "Not checked" : row.holdersCount.toLocaleString("en-US")}
+          tone={
+            row.holdersCount === null
+              ? "text-slate-400"
+              : row.holdersCount < LOW_HOLDER_COUNT
+                ? "text-rose-300"
+                : "text-slate-100"
+          }
         />
       </dl>
       {row.flags.length > 0 ? (
@@ -144,7 +176,11 @@ export function PoolScanCard({ onBuildBlink, ...props }: PoolScanCardInteractive
       badge="Long tail"
       badgeTone="violet"
       title={props.title}
-      subtitle={`CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC`}
+      subtitle={
+        props.asOf
+          ? `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC`
+          : "Saved sample · no live CoinGecko pool data"
+      }
       rightSlot={
         <span
           className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
@@ -160,12 +196,14 @@ export function PoolScanCard({ onBuildBlink, ...props }: PoolScanCardInteractive
       ) : (
         <ul className="flex flex-col gap-2">
           {props.rows.map((row, i) => (
-            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} onBuildBlink={onBuildBlink} />
+            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} saved={saved} onBuildBlink={onBuildBlink} />
           ))}
         </ul>
       )}
       {props.note ? <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.note}</p> : null}
-      <p className="mt-1 text-[11px] text-slate-500">* Risk tags count red flags from the facts above.</p>
+      <p className="mt-1 text-[11px] leading-snug text-slate-300">
+        * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}
+      </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
     </CardShell>
   );
