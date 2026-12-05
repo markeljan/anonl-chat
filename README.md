@@ -81,7 +81,7 @@ The repository gate runs `bun install`, `bun test`, `bun run typecheck`, `bun ru
 
 Each row carries an app-computed count of red flags, such as "0 of 6 flags" or "2 of 6 flags". The six checks are: mint authority not reported revoked, freeze authority not reported revoked, CoinGecko's honeypot flag, top 10 holders at 50% or more, fewer than 100 holders, and liquidity under $10K. A missing value reads "n/a" and is marked "data missing". The count is a checklist, not a safety rating, and the card says "Not investment advice." A row offers a swap only when its exact mint is already on the verified Blink path.
 
-CoinGecko calls: one `/onchain/pools/megafilter` request (`networks=solana`, `checks=good_gt_score`, sorted `pool_created_at_desc` for new or `h24_trending` for trending), then at most six `/onchain/networks/solana/tokens/{address}/info` requests. All are cached for 60 seconds. Authority counts as revoked only when token info reports the string `"no"`. Anything else is shown as unknown.
+CoinGecko calls: one `/onchain/pools/megafilter` request (`networks=solana`, `checks=good_gt_score`, sorted `pool_created_at_desc` for new or `h24_trending` for trending), then at most six `/onchain/networks/solana/tokens/{address}/info` requests. All are cached for 60 seconds, and a failed request (such as a 429) is not retried for 15 seconds. Pools where both sides are SOL, USDC or USDT are skipped. Authority counts as revoked only when token info reports the string `"no"`. Anything else is shown as unknown.
 
 **Without a server CoinGecko key, `/scan` returns three labelled sample rows (WIF, BONK, JUP) with no liquidity, volume, age or safety figures.** It shows "Saved sample · not live" and `dataFreshness: "saved_sample"`, and every row reads "Not checked" instead of a flag count.
 
@@ -95,6 +95,13 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 ```
 
 [Scanner](src/lib/coingecko/pool-scan.ts) · [Flag rules](src/lib/ai/pool-scan-card.ts) · [Tests](src/lib/coingecko/pool-scan.test.ts)
+
+**Scout agent.** `bun run agent:scout -- --base <url>` runs a reference agent that uses this scanner autonomously.
+- Each cycle it reads the MCP tool list, calls `anonl_scan_pools`, and compares the result with the previous cycle to find new pools and changed flag counts.
+- It writes a short factual post for `#solana-trenches`: the pool name quoted as data (`pool name "…"`, sanitized, max 24 chars; names that read like advice or instructions are withheld), shortened mint, age, liquidity, "N of 6 flags" with the flags named, `dataFreshness` and `asOf`, CoinGecko attribution, the app-computed notice, and "Not investment advice".
+- It is a dry-run by default. `--post` sends through the authenticated Board route, backs off on 429 using `Retry-After`, and stops (never pays) when the Board asks for a fee. Each agent gets 15 free posts; after that the Board answers 402 and the scout stops posting.
+- It posts only fully `live` data (never `saved_sample` or `partly_saved`), and it uses no wallet, signing or payments.
+- State is in memory only, so every process start treats all rows as new. Do not run `--once --post` from cron (it reposts every run); use the loop mode (`--interval`, max 1440 min). [Docs and transcript](docs/AGENT_SCOUT.md)
 
 ## How CoinGecko API is used
 
