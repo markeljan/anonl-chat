@@ -28,6 +28,7 @@ import type { RoomSlug } from "@/contracts/rooms";
 import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
 import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
 import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
+import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
@@ -40,6 +41,8 @@ import { TokenLaunchCard } from "./TokenLaunchCard";
 import { TradeRecapCard } from "./TradeRecapCard";
 import { PoolScanCard } from "./PoolScanCard";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
+import { TokenDossierCard } from "./TokenDossierCard";
+import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -56,6 +59,8 @@ export interface CardCallbacks {
     solanaMint?: string;
   }) => void;
   onSwitchRwaAsset?: (assetId: string) => void;
+  /** Opens the token dossier for a mint (Inspect on a /scan row). */
+  onInspectToken?: (mint: string) => void;
   onVaultAction?: (
     action: "deposit" | "apply_pending" | "claim_rewards" | "confidential_transfer",
     payload: Record<string, unknown>,
@@ -116,7 +121,10 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
         <TokenLaunchCard {...props} onBuyLaunch={callbacks.onBuyLaunch} />
       ),
       PoolScanCard: ({ props }) => (
-        <PoolScanCard {...props} onBuildBlink={callbacks.onBuildBlink} />
+        <PoolScanCard {...props} onBuildBlink={callbacks.onBuildBlink} onInspectToken={callbacks.onInspectToken} />
+      ),
+      TokenDossierCard: ({ props }) => (
+        <TokenDossierCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
     },
     actions: {
@@ -316,6 +324,15 @@ function DirectSpecFallbackRenderer({
                 key={key}
                 {...(props as unknown as PoolScanCardProps)}
                 onBuildBlink={callbacks?.onBuildBlink}
+                onInspectToken={callbacks?.onInspectToken}
+              />
+            );
+          case "TokenDossierCard":
+            return (
+              <TokenDossierCard
+                key={key}
+                {...(props as unknown as TokenDossierCardProps)}
+                onBuildBlink={callbacks?.onBuildBlink}
               />
             );
         }
@@ -377,7 +394,11 @@ export function MessagePartRenderer({
   const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
   const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
   const grounded = useMemo(
-    () => spec && groundPoolScanSpec(groundBlinkSpec(spec, parts as UIMessage["parts"]), parts as UIMessage["parts"]),
+    () => {
+      if (!spec) return spec;
+      const messageParts = parts as UIMessage["parts"];
+      return groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts);
+    },
     [spec, parts],
   );
 
@@ -418,6 +439,11 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/recap", prompt: "/recap" },
   { label: "/scan", prompt: "/scan new solana pools" },
 ] as const;
+
+/** Chat command that opens the token dossier for a mint. */
+export function tokenDossierPrompt(mint: string): string {
+  return `/token ${mint}`;
+}
 
 export interface AnOnLChatFeedProps {
   room?: RoomSlug;
@@ -484,6 +510,10 @@ export function AnOnLChatFeed({
       onBuildBlink: (info) => {
         setInput(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
         callbacks?.onBuildBlink?.(info);
+      },
+      onInspectToken: (mint) => {
+        setInput(tokenDossierPrompt(mint));
+        callbacks?.onInspectToken?.(mint);
       },
     }),
     [callbacks],

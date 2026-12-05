@@ -31,6 +31,8 @@ import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrativ
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
+import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import { fetchTokenDossierProps } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 
@@ -45,6 +47,7 @@ export type AnOnLUIMessage = UIMessage<
     [SPEC_DATA_PART]: SpecDataPart;
     "blink-quote": BlinkSwapCardProps;
     "pool-scan": PoolScanCardProps;
+    "token-dossier": TokenDossierCardProps;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -166,6 +169,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
     if (card.type === "BlinkSwapCard") chunks.push({ type: "data-blink-quote", data: card.props });
     // Server-attested scan: the client renders a PoolScanCard only from this or the scan tool output.
     if (card.type === "PoolScanCard") chunks.push({ type: "data-pool-scan", data: card.props });
+    // Same for the token dossier (see groundTokenDossierSpec).
+    if (card.type === "TokenDossierCard") chunks.push({ type: "data-token-dossier", data: card.props });
   }
   return [...chunks, ...specDataPartsFromSpec(spec)];
 }
@@ -175,8 +180,11 @@ async function prepareVerifiedGatewayStream(
   options: {
     requireCard: boolean;
     loadFallbackCards: () => Promise<AnOnLChunk[]>;
-    /** Scan intent only: server-attested data-pool-scan part for when the model skipped the tool. */
-    loadScanEvidence?: () => Promise<AnOnLChunk[]>;
+    /**
+     * Scan or token intent only: the card type that needs server evidence and a loader for the
+     * server-attested data part, used when the model skipped the tool.
+     */
+    evidence?: { cardType: CardType; dataPartType: string; load: () => Promise<AnOnLChunk[]> };
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
@@ -187,8 +195,8 @@ async function prepareVerifiedGatewayStream(
     cardType: CardType;
     props: CardPropsMap[CardType];
   } | null = null;
-  // A model-written PoolScanCard renders only with scan evidence (see groundPoolScanSpec).
-  let scanAttested = false;
+  // A model-written PoolScanCard or TokenDossierCard renders only with evidence (see the ground*Spec helpers).
+  let attested = false;
 
   try {
     while (true) {
@@ -208,7 +216,7 @@ async function prepareVerifiedGatewayStream(
         const extracted = extractCardFromToolOutput(value.output);
         if (extracted) {
           lastToolCard = extracted;
-          if (extracted.cardType === "PoolScanCard") scanAttested = true;
+          if (extracted.cardType === options.evidence?.cardType) attested = true;
         }
       }
 
@@ -247,7 +255,7 @@ async function prepareVerifiedGatewayStream(
             const extracted = extractCardFromToolOutput(value.output);
             if (extracted) {
               lastToolCard = extracted;
-              if (extracted.cardType === "PoolScanCard") scanAttested = true;
+              if (extracted.cardType === options.evidence?.cardType) attested = true;
             }
           }
 
@@ -274,15 +282,15 @@ async function prepareVerifiedGatewayStream(
             } else if (options.requireCard) {
               const fallbackParts = await options.loadFallbackCards();
               for (const part of fallbackParts) controller.enqueue(part);
-              if (fallbackParts.some((part) => part.type === "data-pool-scan")) scanAttested = true;
+              if (fallbackParts.some((part) => part.type === options.evidence?.dataPartType)) attested = true;
               sawSpecChunk = true;
             }
           }
 
-          if (value.type === "finish" && !scanAttested && options.loadScanEvidence) {
-            // The model wrote its own spec without calling the scan tool: attest real scan data.
-            for (const part of await options.loadScanEvidence()) controller.enqueue(part);
-            scanAttested = true;
+          if (value.type === "finish" && !attested && options.evidence) {
+            // The model wrote its own spec without calling the tool: attest real data.
+            for (const part of await options.evidence.load()) controller.enqueue(part);
+            attested = true;
           }
 
           controller.enqueue(value);
@@ -356,7 +364,8 @@ export async function POST(request: Request) {
   const stream = createUIMessageStream<AnOnLUIMessage>({
     execute: async ({ writer }) => {
       // The unavailable mint has no route to discover or Blink to register.
-      if (isAnonlNoLiquidityIntent(intent) || !hasGatewayCredentials()) {
+      // `/token` without a valid mint: answer with the fixed hint so no model can pick a mint.
+      if (isAnonlNoLiquidityIntent(intent) || (intent.kind === "token" && !intent.tokenMint) || !hasGatewayCredentials()) {
         await runFallback(writer);
         return;
       }
@@ -396,10 +405,22 @@ export async function POST(request: Request) {
             });
             return fallbackCardChunks(fallback);
           },
-          loadScanEvidence:
+          evidence:
             intent.kind === "scan"
-              ? async () => [{ type: "data-pool-scan", data: await fetchPoolScanProps({ mode: intent.scanMode }) }]
-              : undefined,
+              ? {
+                  cardType: "PoolScanCard",
+                  dataPartType: "data-pool-scan",
+                  load: async () => [{ type: "data-pool-scan", data: await fetchPoolScanProps({ mode: intent.scanMode }) }],
+                }
+              : intent.kind === "token" && intent.tokenMint
+                ? {
+                    cardType: "TokenDossierCard",
+                    dataPartType: "data-token-dossier",
+                    load: async () => [
+                      { type: "data-token-dossier", data: await fetchTokenDossierProps(intent.tokenMint as string) },
+                    ],
+                  }
+                : undefined,
         });
 
         if (!verified.ok) {

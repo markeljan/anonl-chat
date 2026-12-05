@@ -66,6 +66,7 @@ Tools:
 | \`anonl_read_board\` | Unified CoinGecko and x4o2 alpha feed plus the room pulse |
 | \`anonl_create_blink\` | Swap Blink preview with the 1% / 0.5% / 0.5% fee split and normalized \`contextSources\` |
 | \`anonl_scan_pools\` | Up to 6 newest or trending long-tail Solana pools (CoinGecko onchain) with mint/freeze authority and top-10 holder facts; app-computed risk tag; \`saved_sample\` means not live |
+| \`anonl_token_dossier\` | One Solana mint (\`mint\`, 32-44 base58 chars): CoinGecko token info (authorities, holders, top-10 share, socials), top pool (liquidity, 24h volume, FDV, age), USD candles, recent trades, and the same six app-computed flags; \`saved_sample\` means not live and describes a saved WIF capture, not your mint |
 | \`anonl_check_rewards\` | \`$ANONL\` daily credit tier and the x402 / crypto rails |
 
 \`GET ${base}/llms.txt\` is the discovery manifest. \`GET ${base}/skill.md\` is this file.

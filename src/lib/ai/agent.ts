@@ -24,6 +24,7 @@ import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-to
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
+import { fetchTokenDossierProps, tokenDossierSummary } from "./token-dossier-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -60,6 +61,7 @@ export function buildAnOnLInstructions(params: {
       "Whenever displaying CoinGecko market or RWA data, preserve attribution ('Data by CoinGecko API' or 'RWA & Solana data by CoinGecko API').",
       "Whenever displaying sentiment/conviction scores or NYSE session splits, preserve the app-computed disclaimer.",
       "For new, trending or long-tail Solana pools call scanSolanaPools. Never add pools, mint addresses, price predictions or buy/sell advice; risk tags are app-computed red-flag counts.",
+      "For one Solana token mint (/token <mint>, 'tell me about <mint>', Inspect on a scan row) call getTokenDossier with that exact mint. Never invent a mint or add figures; a saved sample is not live data.",
     ]
       .filter(Boolean)
       .join(" "),
@@ -87,6 +89,20 @@ export function createAnOnLAgent(
       console.warn(`[AnOnL AI] Gateway stream fallback triggered: ${msg}`);
     },
   });
+}
+
+/** No mint to look up: a card-free stub so the reply never shows invented token data. */
+export function tokenDossierUnavailableSpec(): Spec {
+  return {
+    root: "card-token-dossier-unavailable",
+    elements: {
+      "card-token-dossier-unavailable": {
+        type: "CardStack",
+        props: { title: "Token dossier unavailable", subtitle: "No valid Solana mint address in this message" },
+        children: [],
+      },
+    },
+  };
 }
 
 function chartSummary(chart: ChartCardProps): string {
@@ -187,6 +203,22 @@ export async function generateDeterministicFallback(params: {
         summaryText: poolScanSummary(props),
         spec: specFromCard("PoolScanCard", props),
         cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
+    case "token": {
+      if (!intent.tokenMint) {
+        return {
+          summaryText: "Send /token followed by a Solana mint address (32 to 44 base58 characters).",
+          spec: tokenDossierUnavailableSpec(),
+          cards: [],
+        };
+      }
+      const props = await fetchTokenDossierProps(intent.tokenMint);
+      return {
+        summaryText: tokenDossierSummary(props),
+        spec: specFromCard("TokenDossierCard", props),
+        cards: [{ type: "TokenDossierCard", props }],
       };
     }
 

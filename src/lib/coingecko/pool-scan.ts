@@ -125,7 +125,7 @@ export function parseUsdOrNull(raw: unknown): number | null {
  * normalizeSolanaPools coerces missing reserve/volume to 0, so the scanner reads them from the
  * raw megafilter payload by pool id.
  */
-export function rawPoolAmounts(response: MegafilterGetResponse): Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }> {
+export function rawPoolAmounts(response: { data?: ReadonlyArray<{ id: string; attributes?: unknown }> | null }): Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }> {
   const map = new Map<string, { liquidityUsd: number | null; volume24hUsd: number | null }>();
   for (const item of response.data ?? []) {
     const attr = (item.attributes ?? {}) as { reserve_in_usd?: unknown; volume_usd?: { h24?: unknown } | null };

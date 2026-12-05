@@ -10,6 +10,9 @@ import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
+import { fetchTokenDossierProps } from "../ai/token-dossier-props";
+import { isValidSolanaMint } from "../ai/token-dossier-card";
+import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
 import { AgentRegistrationError, type RegisterAgentInput } from "./registry";
 import { logInternalError } from "@/lib/http/safe-error";
@@ -107,6 +110,18 @@ const TOOLS: ToolSpec[] = [
       properties: {
         mode: { type: "string", enum: ["new", "trending"], description: "Defaults to new" },
       },
+    },
+  },
+  {
+    name: "anonl_token_dossier",
+    description:
+      "Dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), that pool's USD price candles and recent trades, plus the same six red-flag checks as anonl_scan_pools. flags/riskTag are app-computed. dataFreshness saved_sample means not live and describes a saved token, not the one requested. Not investment advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mint: { type: "string", description: "Solana token mint address (32 to 44 base58 characters)" },
+      },
+      required: ["mint"],
     },
   },
   {
@@ -359,6 +374,21 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         ...card,
         chatCommand: "/scan",
         swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
+      });
+    }
+    case "anonl_token_dossier": {
+      const mint = typeof args.mint === "string" ? args.mint.trim() : "";
+      if (!isValidSolanaMint(mint)) {
+        throw new ToolInputError([{ path: "mint", message: "Expected a Solana mint address (32 to 44 base58 characters)" }]);
+      }
+      const card = await fetchTokenDossierProps(mint);
+      return toolText({
+        ...card,
+        freshness: card.dataFreshness,
+        attribution: { label: card.attribution, url: COINGECKO_ATTRIBUTION.url },
+        disclaimer: card.computedDisclaimer,
+        chatCommand: `/token ${mint}`,
+        swapNote: "swapSymbol is set only for live data on a mint the verified Blink path supports. Use anonl_create_blink for those.",
       });
     }
     case "anonl_check_rewards": {

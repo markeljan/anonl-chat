@@ -16,6 +16,8 @@ import {
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
 import { isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { fetchPoolScanProps } from "./pool-scan-props";
+import { fetchTokenDossierProps } from "./token-dossier-props";
+import { SOLANA_MINT_PATTERN } from "./token-dossier-card";
 
 export interface AnOnLToolContext {
   origin?: string;
@@ -61,6 +63,18 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
       execute: async ({ mode }) => {
         const props = await fetchPoolScanProps({ mode });
         return { cardType: "PoolScanCard" as const, props };
+      },
+    }),
+
+    getTokenDossier: tool({
+      description:
+        "Drill into one Solana token mint with CoinGecko onchain data: token info (mint/freeze authority, holders, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), price candles and recent trades, plus the six app-computed red-flag checks. A saved sample is not live data and describes a different token.",
+      inputSchema: z.object({
+        mint: z.string().regex(SOLANA_MINT_PATTERN).describe("Solana token mint address, copied exactly from the user or a scan row"),
+      }),
+      execute: async ({ mint }) => {
+        const props = await fetchTokenDossierProps(mint);
+        return { cardType: "TokenDossierCard" as const, props };
       },
     }),
 
