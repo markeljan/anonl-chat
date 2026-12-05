@@ -333,6 +333,8 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
 
 export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
+  // The saved sample stands in for a different mint than the one asked about.
+  const substitute = saved && props.requestedMint !== props.mint;
   const live = props.dataFreshness === "live";
   const checked = props.riskTag !== "unchecked";
   const pool = props.pool;
@@ -355,7 +357,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
       subtitleWrap
       subtitle={
         saved
-          ? `Saved ${props.symbol} capture from ${props.asOf?.slice(0, 16).replace("T", " ") ?? "—"} UTC${props.requestedMint === props.mint ? "" : " · not the requested mint"}`
+          ? `Saved ${props.symbol} capture from ${props.asOf?.slice(0, 16).replace("T", " ") ?? "—"} UTC${substitute ? ` · not data for the requested mint` : ""}`
           : `${props.name ? `${props.name} · ` : ""}CoinGecko onchain${props.asOf ? ` · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC` : ""}`
       }
       rightSlot={
@@ -368,15 +370,23 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
         </span>
       }
     >
+      {substitute ? (
+        // Keyless or CoinGecko down: say first, before any figure, that the asked-for mint was not looked up.
+        <div role="note" aria-label="Requested mint not looked up" className="mb-2 rounded-md border border-amber-400/50 bg-amber-500/10 p-2 text-[11px] text-amber-100">
+          <p className="font-semibold">Requested mint not looked up</p>
+          <p className="mt-0.5 break-all font-mono text-amber-50">{props.requestedMint}</p>
+          <p className="mt-1 leading-snug">
+            Live CoinGecko data is unavailable, so nothing was fetched for this address. Everything below is a saved {props.symbol} sample
+            {props.asOf ? ` from ${props.asOf.slice(0, 16).replace("T", " ")} UTC` : ""}, not data for this mint.
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
         <span className="font-mono text-slate-300" title={props.mint}>
-          Mint {truncateMiddle(props.mint, 6, 6)}
+          {substitute ? `Sample mint (${props.symbol})` : "Mint"} {truncateMiddle(props.mint, 6, 6)}
         </span>
-        <CopyPillButton value={props.mint} label="Copy mint" className="min-h-10" />
+        <CopyPillButton value={props.mint} label={substitute ? `Copy ${props.symbol} sample mint` : "Copy mint"} className="min-h-10" />
       </div>
-      {saved && props.requestedMint !== props.mint ? (
-        <p className="mt-1 break-all text-[11px] text-amber-200">Not data for the requested mint {props.requestedMint}.</p>
-      ) : null}
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
         <p className="min-w-0 break-words text-sm font-semibold text-white">
@@ -394,6 +404,14 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
           </p>
         ) : null}
       </div>
+
+      {pool && props.poolPick.skipped > 0 ? (
+        <p className="mt-1 text-[10px] leading-snug text-slate-400">
+          {props.poolPick.skipped === 1 ? "Skipped 1 earlier pool" : `Skipped ${props.poolPick.skipped} earlier pools`} in CoinGecko&apos;s order that state over
+          $10M liquidity but traded under 1% of it in 24h.{" "}
+          <span className="whitespace-nowrap rounded border border-amber-500/30 bg-amber-500/10 px-1 text-amber-200">{props.computedDisclaimer}</span>
+        </p>
+      ) : null}
 
       <div className="mt-2">
         {props.candles.length > 0 ? (

@@ -201,6 +201,8 @@ export const TokenDossierCardPropsSchema = z.object({
   flagChecks: z.literal(POOL_FLAG_CHECKS),
   /** Live sections CoinGecko did not return this time (shown as unavailable, never filled in). */
   missing: z.array(DossierSectionSchema).max(7),
+  /** App-computed top pool choice: how many of CoinGecko's earlier pools were skipped, and the rule. */
+  poolPick: z.object({ skipped: z.number().int().nonnegative(), rule: z.string().max(240) }),
   /** Live holders and traders from CoinGecko; null for the saved sample. */
   holdersTraders: DossierHoldersTradersSchema.nullable(),
   /** true when live data is missing sections (the card reads "Partly live"); false otherwise. */

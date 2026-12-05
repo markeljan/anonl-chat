@@ -301,6 +301,7 @@ export const anonlCatalog = defineCatalog(schema, {
         flagChecks: 6,
         missing: [],
         holdersTraders: null,
+        poolPick: { skipped: 0, rule: "Top pool: CoinGecko's first pool for this token." },
         partial: false,
         untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
         swapSymbol: null,

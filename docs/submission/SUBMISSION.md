@@ -93,7 +93,7 @@ Long-tail pool scanner. /scan (chat) and the MCP tool anonl_scan_pools make one 
 
 Token dossier. /token <mint>, Inspect on a /scan row, or MCP tools/call anonl_token_dossier with {"mint":"<address>"} makes these calls per mint:
 • /onchain/networks/solana/tokens/{address}/info for authority, honeypot flag, holders, top-10 share and socials;
-• /onchain/networks/solana/tokens/{address}/pools, using the first pool in CoinGecko's order;
+• /onchain/networks/solana/tokens/{address}/pools, using the first pool in CoinGecko's order whose stated liquidity is backed by trading (a pool stating over $10M reserve with under 1% of it traded in 24h is skipped);
 • /onchain/networks/solana/pools/{pool}/ohlcv/minute or /hour, with currency=usd and token=<mint>, for 15-minute candles over 24h on pools under a day old, otherwise hourly over 48h;
 • /onchain/networks/solana/tokens/{address}/trades?per_page=8;
 • /onchain/networks/solana/tokens/{address}/top_holders?holders=10&include_pnl_details=true for rank, share of total supply, USD value and CoinGecko's label;
