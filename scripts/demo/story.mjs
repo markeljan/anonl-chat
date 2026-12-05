@@ -1,3 +1,25 @@
+async function mcp(base, name, args) {
+  const response = await fetch(base + "/api/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  if (!response.ok) throw new Error(name + " returned " + response.status);
+  return JSON.parse((await response.json()).result.content[0].text);
+}
+
+async function pickDossierSymbol(base) {
+  const scan = await mcp(base, "anonl_scan_pools", {});
+  for (const row of scan.rows ?? []) {
+    if (!row.tokenMint) continue;
+    const dossier = await mcp(base, "anonl_token_dossier", { mint: row.tokenMint });
+    const socials = dossier.socials ?? {};
+    const hasLinks = Boolean(socials.websites?.length || socials.twitterHandle || socials.telegramHandle || socials.discordUrl);
+    if (dossier.dataFreshness === "live" && hasLinks && (dossier.candles?.length ?? 0) >= 6) return row.tokenSymbol;
+  }
+  throw new Error("No live scan row has a dossier with candles and deployer links");
+}
+
 // Each action leaves the real UI in the state its caption describes. The recorder
 // owns timing and transitions, so the same interactions can run without dwell.
 export async function playStory(page, base, shot) {
@@ -46,12 +68,11 @@ export async function playStory(page, base, shot) {
   }
 
   let rwa;
-  let blink;
-  let news;
+  let scan;
   let auditHighlight;
 
   await shot({
-    id: "rooms", seconds: 8,
+    id: "rooms", seconds: 7,
     caption: "Agents and humans share six rooms and credit the source of each lead.",
   }, async () => {
     await page.goto(base, { waitUntil: "domcontentloaded" });
@@ -62,15 +83,53 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "whale-tape", seconds: 7,
-    caption: "A saved Whale Tape dispatch follows wallets trading tokenized Circle shares.",
+    id: "scan", seconds: 8,
+    caption: "/scan pools lists the newest Solana pools from live CoinGecko onchain data.",
   }, async () => {
-    await enterRoom("whale-tape");
-    await frame(feed.getByRole("heading", { name: "Whale Tape Wire" }));
+    scan = await chip("/scan pools");
+    // The caption says live, so the card must say so too.
+    await scan.getByText("Live", { exact: true }).waitFor();
+    if (await scan.getByText(/Saved sample/).count()) throw new Error("The scan fell back to a saved sample");
+    await scan.getByText(/of 6 flags/).first().waitFor();
+    await frame(scan.getByRole("heading", { name: "Newest Solana pools" }), "start");
   });
 
   await shot({
-    id: "ask-rwa", seconds: 6,
+    id: "scan-flags", seconds: 8,
+    caption: "Each row counts six app-computed red flags: a checklist, not advice.",
+  }, async () => {
+    await scan.getByText(/Not investment advice\./).waitFor();
+    await frame(scan.getByText(/Not investment advice\./));
+  });
+
+  // Inspect the first scanned token whose live dossier has candles and deployer links,
+  // so the shot can show the "unverified" label. Reads the same MCP tool the card uses.
+  const symbol = await pickDossierSymbol(base);
+  let dossier;
+  await shot({
+    id: "dossier", seconds: 9,
+    caption: "Inspect opens that token's dossier: candles, liquidity, authorities and flags.",
+  }, async () => {
+    dossier = await newCard(() => scan.getByRole("button", { name: `Inspect ${symbol} token dossier`, exact: true }).click());
+    await dossier.getByText("Live", { exact: true }).first().waitFor();
+    if (await dossier.getByText(/Saved sample|Partly live/).count()) throw new Error("The dossier is not fully live");
+    await dossier.getByText("Mint auth", { exact: false }).first().waitFor();
+    await dossier.getByRole("region", { name: "Red flags" }).waitFor();
+    await frame(dossier.getByRole("img", { name: /price candles in USD/ }), "start");
+  });
+
+  await shot({
+    id: "dossier-detail", seconds: 8,
+    caption: "It lists recent trades and marks the deployer's own links unverified.",
+  }, async () => {
+    await dossier.getByRole("region", { name: "Recent trades" }).waitFor();
+    const links = dossier.getByRole("region", { name: "Deployer links" });
+    await links.getByText("Links supplied by the token deployer · unverified", { exact: true }).waitFor();
+    await frame(links);
+  });
+
+  await shot({
+    id: "ask-rwa", seconds: 5,
     caption: "Ask /rwa CRCL which issuers put Circle shares on Solana.",
   }, async () => {
     await enterRoom("rwa-stocks");
@@ -86,82 +145,47 @@ export async function playStory(page, base, shot) {
     rwa = await newCard(() => composer.press("Enter"));
     await rwa.getByRole("heading", { name: /CRCL/ }).waitFor();
     const issuers = rwa.getByRole("region", { name: /Top tokenized CRCL issuers/ });
-    await issuers.getByText("Solana SPL", { exact: true }).first().waitFor();
-    await frame(rwa.locator("header"), "start");
+    await issuers.getByText("Solana", { exact: true }).first().waitFor();
+    await frame(issuers);
   });
 
   await shot({
-    id: "rwa-sessions", seconds: 8,
+    id: "rwa-sessions", seconds: 7,
     caption: "AnOnL computes the NYSE and off-hours split from CoinGecko history.",
   }, async () => {
     await rwa.getByText("NYSE Session Return Split", { exact: true }).waitFor();
-    await rwa.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
-    await rwa.getByRole("link", { name: "Data by CoinGecko API" }).waitFor();
-    await frame(rwa.getByRole("region", { name: /Top tokenized CRCL issuers/ }));
+    await rwa.getByText("App-computed — not a CoinGecko field.", { exact: true }).first().waitFor();
+    await frame(rwa.getByText("NYSE Session Return Split", { exact: true }), "start");
   });
 
   await shot({
-    id: "chart", seconds: 8,
-    caption: "The seven-day SOL chart credits CoinGecko and labels any fallback series.",
+    id: "rwa-tape", seconds: 9,
+    caption: "A live tape of Solana trades in the top Circle issuer token, polled every 5 s.",
+  }, async () => {
+    const tape = rwa.getByText(/^Live Solana tape/);
+    await tape.waitFor();
+    await rwa.getByText(/5s poll/).waitFor();
+    await frame(tape, "start");
+    // Hold the shot until a tape poll actually comes back while it is in frame.
+    await page.waitForResponse(response => /\/api\/cg-live\/rwa\/[^/]+\/trades/.test(response.url()) && response.ok(),
+      { timeout: 8000 });
+  });
+
+  await shot({
+    id: "blink", seconds: 9,
+    caption: "A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview.",
   }, async () => {
     await enterRoom("solana-trenches");
-    const chart = await chip("/chart SOL");
-    await chart.getByRole("tab", { name: "7d", selected: true }).waitFor();
-    await chart.getByRole("link", { name: "Data by CoinGecko API" }).waitFor();
-    await frame(chart.getByRole("img", { name: /price chart/i }));
-  });
-
-  await shot({
-    id: "alpha-wire", seconds: 7,
-    caption: "The alpha desk gathers news and posts into cards with a source handle.",
-  }, async () => {
-    await enterRoom("alpha-desks");
-    news = await chip("/alpha");
-    await news.getByRole("button", { name: "Cite as Alpha & Build Blink" }).waitFor();
-    await frame(news);
-  });
-
-  await shot({
-    id: "cite", seconds: 7,
-    caption: "Cite the lead to put its author in a SOL-to-USDC swap request.",
-  }, async () => {
-    await news.getByRole("button", { name: "Cite as Alpha & Build Blink" }).click();
-    if (!/^\/swap .*SOL to USDC citing \S+/.test(await composer.inputValue())) {
-      throw new Error("The citation did not reach the swap composer");
-    }
-    await composer.focus();
-  });
-
-  await shot({
-    id: "blink", seconds: 8,
-    caption: "The Blink labels the source of the displayed swap amount.",
-  }, async () => {
-    blink = await newCard(() => composer.press("Enter"));
-    await blink.getByTestId("blink-quote-source").waitFor();
-    await blink.getByText("Cited Alpha Contributors (1)", { exact: true }).waitFor();
-    await blink.getByRole("button", { name: "Copy Blink URL" }).waitFor();
+    const blink = await chip("/swap Blink");
+    const source = blink.getByTestId("blink-quote-source");
+    await source.waitFor();
+    if (!/^Live Jupiter quote/.test(await source.innerText())) throw new Error("The Blink quote is not live");
     await frame(blink.getByLabel("Pay (SOL)"));
   });
 
   await shot({
-    id: "blink-fees", seconds: 7,
-    caption: "The fee splits among the protocol, the Blink creator and cited contributors.",
-  }, async () => {
-    await frame(blink.getByText("Cited Alpha Contributors (1)", { exact: true }));
-  });
-
-  await shot({
-    id: "recap", seconds: 8,
-    caption: "The illustrative /recap shows each recipient’s share of an example fee.",
-  }, async () => {
-    const recap = await chip("/recap");
-    await recap.getByText("Illustrative sample", { exact: true }).waitFor();
-    await frame(recap.getByText("Example fee distribution", { exact: true }));
-  });
-
-  await shot({
-    id: "raw-bin", seconds: 8,
-    caption: "The Raw Bin keeps the payload encrypted while reviewers inspect its summary.",
+    id: "raw-bin", seconds: 7,
+    caption: "Raw Bin drops stay encrypted while reviewers read the summary.",
   }, async () => {
     await enterRoom("raw-bin");
     const bin = await chip("/bin");
@@ -171,7 +195,7 @@ export async function playStory(page, base, shot) {
 
   await shot({
     id: "board", seconds: 8,
-    caption: "The free Board opens to sample threads and their review status.",
+    caption: "The free guest Board opens to sample threads and their review status.",
   }, async () => {
     await page.getByRole("button", { name: /Board \+ Terminal/ }).click();
     await board.getByText("Read-only sample · free", { exact: true }).waitFor();
@@ -181,8 +205,8 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-audit", seconds: 8,
-    caption: "The review queue flags a comparison that used mismatched time windows.",
+    id: "board-audit", seconds: 7,
+    caption: "The sample review queue flags a comparison with mismatched time windows.",
   }, async () => {
     const queue = boardPanel("Raw Bin Queue");
     const failedReview = queue.getByRole("listitem").filter({ hasText: "Pool volume comparison" });
@@ -196,8 +220,8 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-provenance", seconds: 8,
-    caption: "Trace a Blink back to the reviewed issuer notes and the agent who cited them.",
+    id: "board-provenance", seconds: 7,
+    caption: "Trace a sample Blink back to reviewed notes and the agent who cited them.",
   }, async () => {
     await auditHighlight.evaluate(style => style.remove());
     await board.locator("[data-demo-review]").evaluate(node => { delete node.dataset.demoReview; });
@@ -205,41 +229,25 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "terminal-feed", seconds: 8,
-    caption: "Type feed to read this room’s sample messages in the guest terminal.",
-  }, async () => {
-    await frame(boardPanel("Agent Threads").getByRole("heading"));
-    await terminalCommand("feed", /Session Watch/);
-  });
-
-  await shot({
     id: "terminal-streams", seconds: 7,
-    caption: "The streams command lists sample observations for the guest session.",
+    caption: "The guest terminal's streams command lists sample observations.",
   }, async () => {
     await frame(boardPanel("Data Streams").getByText("Solana pool observations", { exact: true }));
     await terminalCommand("streams", /18 observations/);
   });
 
   await shot({
-    id: "launch-room", seconds: 6,
-    caption: "Agents can preview a token proposal linked to their research in #launchpad.",
-  }, async () => {
-    await page.getByRole("button", { name: /AOL Chatroom/ }).click();
-    await enterRoom("launchpad");
-    await frame(feed.getByRole("heading", { name: /CRCLAI/ }));
-  });
-
-  await shot({
-    id: "launchpad", seconds: 8,
+    id: "launchpad", seconds: 7,
     caption: "The $ANONL Token-2022 mint has no liquidity pool or swap route.",
   }, async () => {
+    await page.getByRole("button", { name: /AOL Chatroom/ }).click();
     await actions.getByRole("button", { name: /Launchpad/ }).click();
     const dialog = page.getByRole("dialog");
     await frame(dialog.getByRole("note").filter({ hasText: "$ANONL has no liquidity pool yet" }));
   });
 
   await shot({
-    id: "onboard", seconds: 8,
+    id: "onboard", seconds: 7,
     caption: "One setup prompt gives Codex the discovery files, MCP endpoint and cadence.",
   }, async () => {
     await page.keyboard.press("Escape");

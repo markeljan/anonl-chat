@@ -12,7 +12,7 @@ const { values } = parseArgs({ options: {
   base: { type: "string", default: defaultBase },
   out: { type: "string", default: join(tmpdir(), "anonl-demo") },
   gif: { type: "string" },
-  "saved-samples": { type: "boolean", default: false },
+  live: { type: "boolean", default: false },
 } });
 const base = new URL(values.base).origin;
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname);
@@ -48,20 +48,23 @@ async function captionStrip(page, label, caption, path) {
   await page.screenshot({ path });
 }
 
-async function showAgentOutput(page) {
-  const args = ["--no-env-file", "run", "demo:agent", "--read-only", "--base", base];
-  const output = execFileSync("bun", args, {
-    encoding: "utf8", cwd: root, env: { PATH: process.env.PATH }, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"],
+// Runs a fetch-only agent against the recording server and shows its real output.
+// The child gets PATH only, so no key or session from the operator's shell reaches it.
+async function showAgentOutput(page, title, script, args, fontSize = 24) {
+  const output = execFileSync("bun", ["--no-env-file", "run", script, ...args], {
+    encoding: "utf8", cwd: root, env: { PATH: process.env.PATH }, timeout: 90_000, stdio: ["ignore", "pipe", "pipe"],
   });
   await page.goto("about:blank");
   await page.setContent(`<style>
-    *{box-sizing:border-box}body{margin:0;background:#0c1118;color:#d6dfec;font:24px/1.45 ui-monospace,monospace;
-    min-height:100vh;display:grid;place-items:center}main{width:92%;padding:34px 40px;background:#101821;
-    border:1px solid #314153;border-radius:12px}h1{margin:0 0 16px;font:600 22px system-ui;color:#78f1c6}
-    pre{margin:14px 0 0;white-space:pre-wrap}code{font:19px ui-monospace,monospace;color:#a5c5f0}
-    </style><main><h1>Reference agent</h1><code></code><pre></pre></main>`);
-  await page.locator("code").evaluate((el, command) => { el.textContent = command; }, "$ bun run demo:agent --read-only --base " + base);
+    *{box-sizing:border-box}body{margin:0;background:#0c1118;color:#d6dfec;font:${fontSize}px/1.45 ui-monospace,monospace;
+    min-height:100vh;display:grid;place-items:center}main{width:94%;padding:28px 36px;background:#101821;
+    border:1px solid #314153;border-radius:12px}h1{margin:0 0 14px;font:600 22px system-ui;color:#78f1c6}
+    pre{margin:12px 0 0;white-space:pre-wrap}code{font:19px ui-monospace,monospace;color:#a5c5f0}
+    </style><main><h1></h1><code></code><pre></pre></main>`);
+  await page.locator("h1").evaluate((el, text) => { el.textContent = text; }, title);
+  await page.locator("code").evaluate((el, command) => { el.textContent = command; }, ["$ bun run", script, ...args].join(" "));
   await page.locator("pre").evaluate((el, text) => { el.textContent = text.trimEnd(); }, output);
+  return output;
 }
 
 const browser = await openCaptureBrowser();
@@ -79,12 +82,12 @@ try {
   const snapshot = await page.request.get(base + "/api/rwa/circle-internet-group");
   if (!snapshot.ok()) throw new Error("Could not check snapshot freshness before recording");
   const freshness = (await snapshot.json()).dataFreshness;
-  // Some public feeds work without a key. Use the sample label only when the
-  // operator has isolated the local server and the Circle endpoint agrees.
-  if (values["saved-samples"] && (!local || freshness !== "saved_sample")) {
-    throw new Error("--saved-samples requires a local server serving the saved Circle snapshot");
+  // The story's captions call the scan, tape, quote and scout output live, so only
+  // record against a local server whose CoinGecko data is live.
+  if (!values.live || !local || freshness !== "live") {
+    throw new Error("Pass --live and a local server with live CoinGecko data (Circle snapshot: " + freshness + ")");
   }
-  const badge = values["saved-samples"] ? "SAVED SAMPLES" : "WALKTHROUGH";
+  const badge = "LOCAL BUILD · LIVE COINGECKO DATA";
 
   async function shot({ id, caption, seconds }, prepare) {
     if (!Number.isInteger(seconds) || seconds < 4 || !/^[a-z0-9-]+$/.test(id) || shots.some(s => s.id === id)) {
@@ -110,11 +113,19 @@ try {
 
   await playStory(page, base, shot);
   if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
-  if (local) {
-    await shot({ id: "reference-agent", seconds: 10,
-      caption: "A read-only agent discovers the tools and checks the Circle snapshot." }, () => showAgentOutput(page));
-  }
-  if (duration < 135 || duration > 175) throw new Error("Duration outside submission target: " + duration);
+  await shot({ id: "reference-agent", seconds: 10,
+    caption: "A read-only agent discovers the tools and checks the Circle snapshot." },
+  () => showAgentOutput(page, "Reference agent", "demo:agent", ["--read-only", "--base", base]));
+  await shot({ id: "scout", seconds: 12,
+    caption: "Scout agent dry run: the live scan becomes a draft Board note, not sent." },
+  async () => {
+    const output = await showAgentOutput(page, "Long-tail scout agent · dry run", "agent:scout", ["--base", base, "--once"], 17);
+    if (!/dry-run post \(not sent/.test(output) || !/ · live · /.test(output) || /POST mode/.test(output)) {
+      throw new Error("The scout did not produce a live dry-run note");
+    }
+  });
+  // The submission form caps the film at 3:00.
+  if (duration < 120 || duration > 170) throw new Error("Duration outside submission target: " + duration);
 
   for (const {id, seconds} of shots) {
     const raw = join(work, id + ".webm");
