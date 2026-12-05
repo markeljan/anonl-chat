@@ -3,9 +3,39 @@ import { launch, baseURL } from "./browser.mjs";
 
 const browser = await launch();
 try {
-  for (const width of [1280, 390]) {
+  const resizePage = await browser.newPage({ viewport: { width: 1024, height: 844 } });
+  await resizePage.goto(baseURL);
+  for (const chooser of ["Chat room panes", "Console panes"]) {
+    if (chooser === "Console panes") {
+      await resizePage.getByRole("button", { name: /Board \+ Terminal/ }).click();
+    }
+    const tablist = resizePage.locator(`[role="tablist"][aria-label="${chooser}"]`);
+    const tabs = await tablist.getByRole("tab", { includeHidden: true }).all();
+    assert.equal(tabs.length, chooser === "Console panes" ? 2 : 3);
+    for (const width of [1024, 1023, 1024]) {
+      await resizePage.setViewportSize({ width, height: 844 });
+      const tabbed = width < 1024;
+      await tablist.waitFor({ state: tabbed ? "visible" : "hidden" });
+      for (const tab of tabs) {
+        const panelId = await tab.getAttribute("aria-controls");
+        const panel = resizePage.locator(`[id="${panelId}"]`);
+        const semantics = panel.and(resizePage.locator('[role="tabpanel"][aria-labelledby]'));
+        await semantics.waitFor({ state: tabbed ? "attached" : "detached", timeout: 3000 });
+        if (tabbed) {
+          assert.equal(await panel.getAttribute("aria-labelledby"), await tab.getAttribute("id"));
+        } else {
+          assert.ok(await panel.isVisible());
+          assert.equal(await panel.getAttribute("role"), null);
+          assert.equal(await panel.getAttribute("aria-labelledby"), null);
+        }
+      }
+    }
+  }
+  await resizePage.close();
+
+  for (const [width, height] of [[390, 844], [768, 1024], [1280, 720]]) {
     const context = await browser.newContext({
-      viewport: { width, height: 844 },
+      viewport: { width, height },
       locale: "fr-FR", timezoneId: "Asia/Tokyo",
       permissions: ["clipboard-read", "clipboard-write"],
     });
@@ -22,8 +52,34 @@ try {
     );
     const response = await page.goto(baseURL + "/?ref=first&ref=second");
     assert.equal(response.status(), 200);
+    const actions = page.getByRole("navigation", { name: "Quick actions" }).getByRole("button");
+    assert.equal(await actions.count(), 5);
+    await page.evaluate(() => document.fonts.ready);
+    const modes = page.getByRole("group", { name: "Interface mode" }).getByRole("button");
+    const credit = page.getByRole("contentinfo").getByRole("link", { name: "Data by CoinGecko API" });
+    const chips = page.locator(".aol-toolbar").getByRole("button");
+    assert.equal(await chips.count(), 9);
+    const composer = page.locator(".aol-composer");
+    const visibleTargets = [
+      ...await actions.all(), ...await modes.all(), ...await chips.all(),
+      composer.getByRole("textbox"), composer.getByRole("button", { name: "Send" }), credit,
+    ];
+    for (const control of visibleTargets) {
+      const box = await control.boundingBox();
+      assert.ok(box && box.width >= 40 && box.height >= 40, "Shell control has a 40px hit area");
+      assert.ok(box.x >= 0 && box.x + box.width <= width + 1, "Shell control is reachable without panning");
+      assert.ok(box.y >= 0 && box.y + box.height <= height + 1, "Shell control fits the viewport");
+    }
     assert.equal(await page.getByText("10% Referral Discount").count(), 0);
-    if (width === 390) await page.getByRole("tab", { name: /People/ }).click();
+    if (width < 1024) {
+      const chatPane = page.getByRole("tab", { name: "Chat", exact: true });
+      await chatPane.focus();
+      for (const [key, name] of [["Home", /Rooms/], ["ArrowRight", /^Chat$/], ["End", /People/]]) {
+        await page.keyboard.press(key);
+        await page.getByRole("tabpanel", { name }).waitFor();
+        assert.ok(await page.getByRole("tab", { name, selected: true }).evaluate(el => el === document.activeElement));
+      }
+    }
     const roster = page.getByRole("complementary", { name: "People here" });
     const members = roster.locator("li");
     await members.first().waitFor();
@@ -40,14 +96,14 @@ try {
       assert.deepEqual(await names(), expected);
     }
     const rooms = page.getByRole("tab", { name: /Rooms/ });
-    if (width === 390) await rooms.click();
+    if (width < 1024) await rooms.click();
     const ping = page.getByRole("switch");
     assert.equal(await ping.getAttribute("aria-checked"), "false");
     await ping.click();
     await page.reload();
-    if (width === 390) await rooms.click();
+    if (width < 1024) await rooms.click();
     await page.locator('[role="switch"][aria-checked="true"]').waitFor();
-    if (width === 390) await page.getByRole("tab", { name: "Chat", exact: true }).click();
+    if (width < 1024) await page.getByRole("tab", { name: "Chat", exact: true }).click();
     let releaseChat;
     const holdChat = new Promise((resolve) => { releaseChat = resolve; });
     await page.route("**/api/chat", async (route) => {
@@ -61,7 +117,7 @@ try {
     assert.equal(await flash.count(), 0);
     releaseChat();
     await flash.waitFor();
-    if (width === 390) await rooms.click();
+    if (width < 1024) await rooms.click();
     await ping.click();
     assert.equal(await ping.getAttribute("aria-checked"), "false");
 
@@ -92,7 +148,7 @@ try {
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "fixture-only");
     assert.equal(await result.getByRole("button").last().isDisabled(), true);
     await page.keyboard.press("Escape");
-    if (width === 390) await page.getByRole("tab", { name: /People/ }).click();
+    if (width < 1024) await page.getByRole("tab", { name: /People/ }).click();
     await roster.getByText("anon#QA", { exact: true }).waitFor();
     await roster.getByRole("button", { name: "Verified Only" }).click();
     assert.equal(await roster.getByText("anon#QA", { exact: true }).count(), 0);

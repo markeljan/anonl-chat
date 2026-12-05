@@ -440,7 +440,7 @@ function AnOnLAppInner({
             <button
               type="button"
               onClick={() => citePulseMessage(msg)}
-              className="ui-chip shrink-0 text-[10px] hover:border-cyan-400/60"
+              className="ui-chip min-h-10 shrink-0 text-[10px] hover:border-cyan-400/60"
               title="Cite this alpha for 0.5% pro-rata Blink rewards"
             >
               Cite alpha

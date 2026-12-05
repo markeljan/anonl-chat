@@ -37,7 +37,7 @@
 }
 
 .board-crumb > i {
-  color: var(--void-500);
+  color: var(--void-300);
   font-style: normal;
 }
 
@@ -91,13 +91,18 @@
   display: none;
 }
 
+.board-channels {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
 .board-tab {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  min-height: 40px;
   padding: 0 9px;
   color: var(--void-300);
   font-family: var(--ff-mono);
@@ -147,7 +152,7 @@
   background: var(--void-700); /* shows through the 1px gap as a hairline */
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .board-panes {
     grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr);
   }
@@ -184,7 +189,7 @@
 
 .board-pane__head > span:last-child {
   margin-left: auto;
-  color: var(--void-400);
+  color: var(--void-300);
   letter-spacing: 0.04em;
   text-transform: none;
 }
@@ -215,12 +220,17 @@
 
 .board-preview-icon { color: var(--sol-green); }
 
+.board-preview-banner summary {
+  min-height: 40px;
+  align-content: center;
+}
+
 .board-unlock {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 40px;
   margin-left: auto;
   padding: 0 12px;
   border: 1px solid #427466;
@@ -234,11 +244,11 @@
 .board-unlock:hover { background: #234938; }
 .board-unlock:disabled { opacity: 0.65; }
 
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .board-pane[data-selected="false"] { display: none; }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .board-pane-chooser { display: none; }
 }
 
@@ -271,6 +281,8 @@
   --term-color-13: #cfa9ff;
   --term-color-14: #8af5e6;
   --term-color-15: #ffffff;
+  /* No block padding, so the terminal height is a whole number of rows. */
+  padding-block: 0;
   border-radius: 0;
   box-shadow: none;
 }

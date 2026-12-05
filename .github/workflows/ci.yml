@@ -7,7 +7,7 @@ on:
 
 jobs:
   check:
-    name: test-typecheck-lint-build
+    name: test-typecheck-lint-build-smoke
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -30,3 +30,5 @@ jobs:
         run: bun run lint
       - name: Build
         run: bun run build
+      - name: Smoke keyless production server
+        run: bun run smoke

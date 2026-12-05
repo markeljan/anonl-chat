@@ -5,8 +5,8 @@ import { baseURL, launch } from "./browser.mjs";
 const capture = process.argv.includes("--screenshots");
 const browser = await launch();
 try {
-  for (const width of [1280, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 844 } });
+  for (const [width, height] of [[1280, 720], [768, 1024], [390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(8000);
     const problems = [];
     page.on("console", message => {
@@ -34,6 +34,12 @@ try {
     const trail = panel("Alpha → Blink Provenance");
     const roomTabs = board.getByRole("navigation", { name: "Board channels" });
     const room = name => roomTabs.getByRole("button", { name: "#" + name, exact: true });
+    const navBounds = await roomTabs.boundingBox();
+    const lastRoomBounds = await room("launchpad").boundingBox();
+    assert.ok(navBounds && lastRoomBounds &&
+      lastRoomBounds.x >= navBounds.x && lastRoomBounds.x + lastRoomBounds.width <= navBounds.x + navBounds.width &&
+      lastRoomBounds.y + lastRoomBounds.height <= navBounds.y + navBounds.height,
+    "The last channel is fully visible without scrolling the room list");
 
     for (const current of [threads, queue, metrics, trail]) {
       await current.getByText("Sample", { exact: true }).first().waitFor();
@@ -41,6 +47,16 @@ try {
       for (const row of await current.locator("li").all()) {
         assert.ok(await row.getByText("Sample", { exact: true }).isVisible());
       }
+    }
+    for (const target of [
+      banner.getByText("Live Board payment options", { exact: true }),
+      banner.getByRole("button", { name: /Unlock Board Access/ }),
+      room("solana-trenches"),
+      threads.getByRole("button", { name: "Verified Only" }),
+      threads.getByRole("link", { name: "Data by CoinGecko API" }),
+    ]) {
+      const box = await target.boundingBox();
+      assert.ok(box && box.width >= 40 && box.height >= 40, "Board controls are reachable touch targets");
     }
     const beforeScroll = await banner.boundingBox();
     await trail.getByRole("heading").scrollIntoViewIfNeeded();
@@ -74,9 +90,19 @@ try {
     const screenshot = async name => {
       if (capture) await page.screenshot({ path: fileURLToPath(new URL("../../public/screenshots/" + name, import.meta.url)) });
     };
-    if (width === 390) {
-      await screenshot("board-preview-mobile.png");
-      await board.getByRole("tab", {name:"terminal", exact:true}).click();
+    if (width < 1024) {
+      if (width === 390) await screenshot("board-preview-mobile.png");
+      const boardTab = board.getByRole("tab", { name: "board", exact: true });
+      const terminalTab = board.getByRole("tab", { name: "terminal", exact: true });
+      await boardTab.click();
+      for (const [key, tab, name] of [
+        ["ArrowRight", terminalTab, "terminal"], ["Home", boardTab, "board"], ["End", terminalTab, "terminal"],
+      ]) {
+        await page.keyboard.press(key);
+        await board.getByRole("tabpanel", { name, exact: true }).waitFor();
+        assert.equal(await tab.getAttribute("aria-selected"), "true");
+        assert.ok(await tab.evaluate(element => element === document.activeElement));
+      }
     }
 
     const previousRequests = reads.length;
@@ -88,7 +114,17 @@ try {
     };
     await board.getByRole("button", {name:"streams", exact:true}).click();
     await term.getByText(/18 observations/).first().waitFor();
-    await screenshot(width === 390 ? "board-preview-terminal-mobile.png" : "board-preview.png");
+    if (width === 390) {
+      const greeting = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox();
+      const prompt = await term.getByText("guest@board:~$", { exact: true }).last().boundingBox();
+      const viewport = await term.boundingBox();
+      assert.ok(viewport && greeting && prompt &&
+        greeting.y >= viewport.y && prompt.y + prompt.height <= viewport.y + viewport.height,
+      "The first streams result fits from the full greeting through the latest prompt on a phone");
+    }
+    const commandTarget = await board.getByRole("button", { name: "help", exact: true }).boundingBox();
+    assert.ok(commandTarget && commandTarget.width >= 40 && commandTarget.height >= 40);
+    if (width !== 768) await screenshot(width === 390 ? "board-preview-terminal-mobile.png" : "board-preview.png");
     await command("clear");
     await term.click();
     await page.keyboard.type("helx");

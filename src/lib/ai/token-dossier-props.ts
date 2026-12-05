@@ -27,8 +27,11 @@ const MISSING_LABEL: Record<TokenDossierCardProps["missing"][number], string> = 
 
 export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDossierCardProps {
   const saved = result.dataFreshness === "saved_sample";
+  const capture = `a saved ${result.symbol} capture from ${result.asOf?.slice(0, 16).replace("T", " ")} UTC`;
   const note = saved
-    ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows a saved ${result.symbol} capture from ${result.asOf?.slice(0, 16).replace("T", " ")} UTC, not data for the mint you asked about. No swap is offered. Not investment advice.`
+    ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows ${capture}${
+        result.requestedMint === result.mint ? "" : ", not data for the mint you asked about"
+      }. No swap is offered. Not investment advice.`
     : result.missing.length > 0
       ? `Live CoinGecko onchain data. Unavailable this time: ${result.missing.map((m) => MISSING_LABEL[m]).join(", ")}. Not investment advice.`
       : "Live CoinGecko onchain data for the token's top pool. Not investment advice.";
@@ -68,7 +71,9 @@ export async function fetchTokenDossierProps(mint: string, opts: SolanaTokenDoss
 
 export function tokenDossierSummary(props: TokenDossierCardProps): string {
   if (props.dataFreshness === "saved_sample") {
-    return `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not a dossier for ${props.requestedMint}.`;
+    return props.requestedMint === props.mint
+      ? `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not live data.`
+      : `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not a dossier for ${props.requestedMint}.`;
   }
   return `Dossier for ${props.symbol} from CoinGecko onchain data: ${formatPoolRiskTag(props)} (app-computed red-flag count, not advice).`;
 }

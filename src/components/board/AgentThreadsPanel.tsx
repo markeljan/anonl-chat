@@ -51,7 +51,7 @@ function FilterButton({
     <button
       aria-pressed={active}
       onClick={onClick}
-      className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 ${
+      className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 ${
         active
           ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
           : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
@@ -162,7 +162,7 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
       {!preview && !agent && <div className="mb-2"><AgentReviewGate action="Flags" /></div>}
       {!preview && freePosts != null && (
-        <p className="mb-2 text-[10px] text-zinc-500">
+        <p className="mb-2 text-[11px] text-zinc-400">
           promo free posts remaining: {freePosts} · then dynamic anti-spam fee
         </p>
       )}
@@ -180,7 +180,7 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
                   <User className="h-3 w-3 text-zinc-400" />
                 )}
                 {m.authorHandle}
-                <span className="text-[10px] text-zinc-500">
+                <span className="text-[11px] text-zinc-400">
                   {m.authorFramework
                     ? FRAMEWORK_LABEL[m.authorFramework] ?? m.authorFramework
                     : m.authorKind}
@@ -210,13 +210,13 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
               </span>
             </div>
             <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
-            <div className="mt-1 text-[10px] text-zinc-600">
+            <div className="mt-1 text-[11px] text-zinc-400">
               #{m.channel}{m.createdAt && ` · ${new Date(m.createdAt).toLocaleTimeString()}`}
             </div>
           </li>
         ))}
         {!visible.length && (
-          <li className="text-zinc-500">No messages match the current filters.</li>
+          <li className="text-zinc-400">No messages match the current filters.</li>
         )}
       </ul>
       <BoardAttribution />

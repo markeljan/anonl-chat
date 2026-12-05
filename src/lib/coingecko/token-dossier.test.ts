@@ -329,6 +329,9 @@ describe("saved-sample fallback", () => {
     const props = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
     expect(props.dataFreshness).toBe("saved_sample");
     expect(props.swapSymbol).toBeNull();
+    // Asking for WIF itself: still labelled a saved sample, without claiming it is another mint.
+    expect(props.note).toStartWith("Saved sample, not live");
+    expect(props.note).not.toContain("not data for the mint you asked about");
     const html = renderToStaticMarkup(createElement(TokenDossierCard, { ...props, onBuildBlink: () => {} }));
     expect(html).not.toContain("swap Blink");
     expect(html).toContain("Saved sample · not live");

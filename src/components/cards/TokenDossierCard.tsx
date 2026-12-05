@@ -168,7 +168,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
       subtitleWrap
       subtitle={
         saved
-          ? `Saved ${props.symbol} capture from ${props.asOf?.slice(0, 16).replace("T", " ") ?? "—"} UTC · not the requested mint`
+          ? `Saved ${props.symbol} capture from ${props.asOf?.slice(0, 16).replace("T", " ") ?? "—"} UTC${props.requestedMint === props.mint ? "" : " · not the requested mint"}`
           : `${props.name ? `${props.name} · ` : ""}CoinGecko onchain${props.asOf ? ` · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC` : ""}`
       }
       rightSlot={
@@ -188,7 +188,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
         <CopyPillButton value={props.mint} label="Copy mint" className="min-h-10" />
       </div>
       {saved && props.requestedMint !== props.mint ? (
-        <p className="mt-1 break-all text-[11px] text-amber-200">Requested mint {props.requestedMint} was not looked up.</p>
+        <p className="mt-1 break-all text-[11px] text-amber-200">Not data for the requested mint {props.requestedMint}.</p>
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
