@@ -61,7 +61,7 @@ export function BlinkSwapCard({
     setSubmitting(true);
     try {
       await onExecuteSwap(props, amount, rail);
-      setStatusMessage(`Opened payment options for ${amount} ${props.inputSymbol} via ${rail.replace("_", " ")}.`);
+      setStatusMessage(`Opened payment options for ${amount} ${paySymbol} via ${rail.replace("_", " ")}.`);
     } catch {
       setStatusMessage("Could not open payment options. Try again.");
     } finally {

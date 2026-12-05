@@ -18,6 +18,13 @@ export function scheduleShowModal(dialog: { open: boolean; showModal: () => void
   return () => clearTimeout(id);
 }
 
+/** Give focus back to the control that opened a dialog, if that control is still on the page. */
+export function returnFocusToOpener(opener: Pick<HTMLElement, "focus" | "isConnected"> | null): boolean {
+  if (!opener?.isConnected) return false;
+  opener.focus();
+  return true;
+}
+
 export function useModalDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -51,9 +58,7 @@ export function useModalDialog(open: boolean, onClose: () => void) {
       const opener = openerRef.current;
       openerRef.current = null;
       onCloseRef.current();
-      if (opener && document.contains(opener)) {
-        opener.focus();
-      }
+      returnFocusToOpener(opener);
     };
 
     dialog.addEventListener("close", handleClose);
@@ -91,6 +96,11 @@ export function useModalDialog(open: boolean, onClose: () => void) {
     return () => {
       dialog.removeEventListener("close", handleClose);
       cleanupOutside?.();
+      // Unmounted while open (a parent that re-keys or drops the modal when it closes): no
+      // "close" event fires, so focus would fall to <body>. Return it to the opener here.
+      const opener = openerRef.current;
+      openerRef.current = null;
+      returnFocusToOpener(opener);
     };
   }, []);
 

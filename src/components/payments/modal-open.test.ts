@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { scheduleShowModal } from "./ModalDialogShell";
+import { returnFocusToOpener, scheduleShowModal } from "./ModalDialogShell";
 import { CHAT_QUICK_PROMPTS } from "@/components/AnOnLApp";
 import { TAGLINE } from "@/components/shell/copy";
 
@@ -36,6 +36,21 @@ describe("scheduleShowModal", () => {
     cancel();
     jest.runAllTimers();
     expect(calls).toBe(0);
+  });
+});
+
+describe("returnFocusToOpener", () => {
+  test("focuses an opener that is still on the page", () => {
+    let focused = 0;
+    expect(returnFocusToOpener({ isConnected: true, focus: () => { focused += 1; } })).toBe(true);
+    expect(focused).toBe(1);
+  });
+
+  test("leaves focus alone when the opener is gone or unknown", () => {
+    let focused = 0;
+    expect(returnFocusToOpener({ isConnected: false, focus: () => { focused += 1; } })).toBe(false);
+    expect(returnFocusToOpener(null)).toBe(false);
+    expect(focused).toBe(0);
   });
 });
 
