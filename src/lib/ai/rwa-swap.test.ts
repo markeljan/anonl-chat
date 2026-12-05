@@ -21,34 +21,23 @@ mock.module("@/lib/coingecko/rwa", () => ({
   getRwaAnalyticsSnapshot: async () => holder.snapshot,
 }));
 
-mock.module("@/lib/coingecko/client", () => ({
-  cgFetchJson: async (path: string) => {
-    if (tokenDecimals.freshness !== "live") {
-      return { data: null, dataFreshness: "saved_sample", status: 200, cacheHit: false, rateLimited: false };
-    }
-    const mint = path.split("/").pop() ?? "";
-    if (!(mint in tokenDecimals.byMint)) {
-      return { data: null, dataFreshness: "live", status: 200, cacheHit: false, rateLimited: false };
-    }
-    return {
-      data: { data: { attributes: { decimals: tokenDecimals.byMint[mint] } } },
-      dataFreshness: "live",
-      status: 200,
-      cacheHit: false,
-      rateLimited: false,
-    };
-  },
-}));
-
+const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { fetchBlinkSwapProps } = await import("./data-sources");
 
 const realFetch = globalThis.fetch;
+const savedKey = process.env.COINGECKO_API_KEY;
+const savedProKey = process.env.COINGECKO_PRO_API_KEY;
 
 afterEach(() => {
   holder.snapshot = null;
   tokenDecimals.freshness = "live";
   tokenDecimals.byMint = {};
   globalThis.fetch = realFetch;
+  getCoinGeckoCache().invalidate();
+  if (savedKey === undefined) delete process.env.COINGECKO_API_KEY;
+  else process.env.COINGECKO_API_KEY = savedKey;
+  if (savedProKey === undefined) delete process.env.COINGECKO_PRO_API_KEY;
+  else process.env.COINGECKO_PRO_API_KEY = savedProKey;
 });
 
 function solToken(partial: Partial<RwaIssuerToken> & Pick<RwaIssuerToken, "id" | "symbol" | "issuer" | "solanaMint">): RwaIssuerToken {
@@ -95,9 +84,27 @@ function liveCircleSnapshot(solTokens?: RwaIssuerToken[]): RwaAnalyticsSnapshot 
 }
 
 function mockJupiter(outAmount = "1234567890") {
+  process.env.COINGECKO_API_KEY = "test-key-not-real";
   const calls: string[] = [];
   globalThis.fetch = mock(async (input: RequestInfo | URL) => {
     const url = String(input);
+    const tokenMatch = /onchain\/networks\/solana\/tokens\/([^?/]+)/.exec(url);
+    if (tokenMatch) {
+      if (tokenDecimals.freshness !== "live") {
+        return new Response("{}", { status: 503 });
+      }
+      const mint = decodeURIComponent(tokenMatch[1]);
+      if (!(mint in tokenDecimals.byMint)) {
+        return new Response(JSON.stringify({ data: { attributes: {} } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({ data: { attributes: { decimals: tokenDecimals.byMint[mint] } } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     if (url.includes("jup.ag")) {
       calls.push(url);
       const parsed = new URL(url);
@@ -247,8 +254,7 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
 
   test("unresolved live decimals keep the honest no-route card", async () => {
     holder.snapshot = liveCircleSnapshot();
-    const jup = mock(async () => new Response("{}", { status: 500 }));
-    globalThis.fetch = jup as unknown as typeof fetch;
+    const jupCalls = mockJupiter();
 
     const asOutput = await fetchBlinkSwapProps({ inputSymbol: "SOL", outputSymbol: "CRCL" });
     expect(asOutput.outputMint).toBe("");
@@ -259,12 +265,13 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
     const asInput = await fetchBlinkSwapProps({ inputSymbol: "CRCL", outputSymbol: "SOL" });
     expect(asInput.inputMint).toBe("");
     expect(asInput.blinkUrl).toBe("");
-    expect(jup).not.toHaveBeenCalled();
+    expect(jupCalls).toHaveLength(0);
 
     tokenDecimals.freshness = "saved_sample";
     tokenDecimals.byMint[LIVE_CRCLX_MINT] = 8;
+    getCoinGeckoCache().invalidate();
     const sampleDecimals = await fetchBlinkSwapProps({ inputSymbol: "SOL", outputSymbol: "CRCL" });
     expect(sampleDecimals.outputMint).toBe("");
-    expect(jup).not.toHaveBeenCalled();
+    expect(jupCalls).toHaveLength(0);
   });
 });

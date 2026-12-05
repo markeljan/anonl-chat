@@ -19,6 +19,7 @@ const { generateDeterministicFallback } = await import("./agent");
 const { AnonlNoLiquidityError } = await import("@/lib/solana/anonl-token");
 const { TradeRecapCard } = await import("@/components/cards/TradeRecapCard");
 const { GET: chartGet } = await import("@/app/api/chart/route");
+const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 
 // A real, finalized mainnet signature ($ANONL mint tx) used only as a well-formed example.
 const REAL_SIGNATURE =
@@ -92,6 +93,7 @@ describe("/recap illustrative sample", () => {
 
 describe("/chart data path", () => {
   test("live: calls CoinGecko Pro market_chart directly (no internal /api/coingecko hop)", async () => {
+    getCoinGeckoCache().invalidate();
     process.env.COINGECKO_API_KEY = "test-key-not-real";
     const calls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
