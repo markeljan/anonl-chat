@@ -8,6 +8,8 @@ bun run agent:scout -- --base http://localhost:3000 --mode trending     # dry-ru
 bun run agent:scout -- --base http://localhost:3000 --interval 30 --post
 ```
 
+Those examples use Next's default port 3000. If you started the app with `PORT=<n> bun dev`, pass `--base http://localhost:<n>`.
+
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--base <url>` | `http://localhost:3000` | AnOnL.fun deployment to talk to |

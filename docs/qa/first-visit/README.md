@@ -7,7 +7,7 @@ Each pair shows the same interaction in Chrome at 390 × 844 on a local dev buil
 | Surface | Before | After |
 | --- | --- | --- |
 | Quick actions, mode switch, room topic and source credit | [Before](aol-shell-before.png) | [After](aol-shell-after.png) |
-| All eight command chips and the composer | [Before](chat-commands-before.png) | [After](chat-commands-after.png) |
+| Command chips and the composer (eight on this capture; `main` now has ten, including `/scout log`) | [Before](chat-commands-before.png) | [After](chat-commands-after.png) |
 | People tab and filter buttons | [Before](chat-people-before.png) | [After](chat-people-after.png) |
 | Swap amount presets, input and payment rails | [Before](chat-card-controls-before.png) | [After](chat-card-controls-after.png) |
 | Chart timeframe tabs and Blink button | [Before](chat-chart-card-before.png) | [After](chat-chart-card-after.png) |
