@@ -86,8 +86,8 @@ export function DossierCandles({ candles, timeframe }: { candles: DossierCandle[
         role="img"
         aria-label={`${candles.length} ${timeframe} price candles in USD, low ${formatUsd(shapes.lo)}, high ${formatUsd(shapes.hi)}`}
       >
-        {shapes.items.map((s) => (
-          <g key={s.key} className={s.up ? "text-emerald-400" : "text-rose-400"}>
+        {shapes.items.map((s, i) => (
+          <g key={`${s.key}-${i}`} className={s.up ? "text-emerald-400" : "text-rose-400"}>
             <line x1={s.x} x2={s.x} y1={s.wickTop} y2={s.wickBottom} stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke" />
             <rect x={s.x - s.body / 2} y={s.top} width={s.body} height={s.height} fill="currentColor" />
           </g>
