@@ -4,7 +4,7 @@ import { isStepCount, ToolLoopAgent } from "ai";
 import type { Spec } from "@json-render/core";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
 import {
-  fetchAlphaNewsProps,
+  fetchAlphaNews,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   fetchChartCardProps,
@@ -22,6 +22,7 @@ import {
 } from "./intent";
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
+import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
@@ -123,6 +124,13 @@ export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
       isAnonlSymbol(intent.inputSymbol) || isAnonlSymbol(intent.outputSymbol));
 }
 
+/** Reply for text that matched no command, keyword or symbol. It carries no card. */
+const COMMAND_LIST = "/scan pools, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
+export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
+export const HELP_REPLY = `Commands you can run: ${COMMAND_LIST}.`;
+
+export const TEXT_ONLY_SPEC: Spec = { root: "", elements: {} };
+
 export async function generateDeterministicFallback(params: {
   promptText: string;
   room?: string;
@@ -134,6 +142,7 @@ export async function generateDeterministicFallback(params: {
   callerKey?: string;
 }): Promise<{
   summaryText: string;
+  /** A spec with an empty root means a text-only reply (an unrecognised request). */
   spec: Spec;
   cards: AnyCardPayload[];
 }> {
@@ -199,6 +208,9 @@ export async function generateDeterministicFallback(params: {
   }
 
   switch (intent.kind) {
+    case "unknown":
+      return { summaryText: intent.slashCommand === "/help" ? HELP_REPLY : UNKNOWN_INTENT_REPLY, spec: TEXT_ONLY_SPEC, cards: [] };
+
     case "scan": {
       const props = await fetchPoolScanProps({ mode: intent.scanMode });
       return {
@@ -271,13 +283,13 @@ export async function generateDeterministicFallback(params: {
     }
 
     case "alpha": {
-      const props = await fetchAlphaNewsProps({
+      const { props, dataFreshness } = await fetchAlphaNews({
         topic: intent.query,
         symbol: intent.symbol,
         origin: params.origin,
       });
       return {
-        summaryText: `Surfaced latest alpha signal from ${props.handle} (${props.symbol ?? "SOL"}): ${props.headline}. Click "Cite as Alpha & Build Blink" to route trade fees back to this source.`,
+        summaryText: alphaDeskLine(props, dataFreshness),
         spec: specFromCard("NewsTweetCard", props),
         cards: [{ type: "NewsTweetCard", props }],
       };
@@ -289,7 +301,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Retrieved Raw Bin drop "${props.title}" (${props.cid}) — status: ${props.status.toUpperCase()}, unlock $${props.unlockPriceUsd.toFixed(2)} via 3-Way Pay or submit a sandboxed Pass/Fail verdict.`,
+        summaryText: binDeskLine(props),
         spec: specFromCard("RawBinDropCard", props),
         cards: [{ type: "RawBinDropCard", props }],
       };
@@ -314,7 +326,7 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       });
       return {
-        summaryText: `Previewing Token-2022 launch $${props.symbol} paired to ${props.quoteAsset} — bonding curve at ${props.bondingCurveProgressPct}% ($${props.virtualMarketCapUsd.toLocaleString()} virtual mcap).`,
+        summaryText: launchDeskLine(props),
         spec: specFromCard("TokenLaunchCard", props),
         cards: [{ type: "TokenLaunchCard", props }],
       };
@@ -333,8 +345,7 @@ export async function generateDeterministicFallback(params: {
       };
     }
 
-    case "chart":
-    default: {
+    case "chart": {
       const props = await fetchChartCardProps({
         coinId: intent.coinId,
         symbol: intent.symbol,

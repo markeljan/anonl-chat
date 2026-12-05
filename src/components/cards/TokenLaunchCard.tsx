@@ -33,7 +33,7 @@ export function TokenLaunchCard({
     try {
       if (onBuyLaunch) {
         await onBuyLaunch(props, buyAmount);
-        setFeedback(`Opened payment options for ${buyAmount} ${props.quoteAsset} of $${props.symbol}.`);
+        setFeedback(`Opened the payment preview for ${buyAmount} ${props.quoteAsset} of $${props.symbol}. Nothing was bought.`);
         return;
       }
       const res = await fetch(
@@ -51,7 +51,7 @@ export function TokenLaunchCard({
         },
       );
       if (res.ok) {
-        setFeedback(`Solana Blink Buy staged: ${buyAmount} ${props.quoteAsset} -> $${props.symbol}.`);
+        setFeedback(`Blink buy preview staged: ${buyAmount} ${props.quoteAsset} -> $${props.symbol}. Nothing was bought.`);
       } else {
         setFeedback(`Staged Token-2022 launch buy preview (${buyAmount} ${props.quoteAsset} -> $${props.symbol}).`);
       }
@@ -73,8 +73,12 @@ export function TokenLaunchCard({
           <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-xs font-semibold text-cyan-200">
             Paired: {props.quoteAsset}
           </span>
-          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-emerald-200">
-            {formatUsd(props.virtualMarketCapUsd, true)}
+          {/* Launches do not trade: the curve figure is an illustrative example, not a market cap. */}
+          <span
+            className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-emerald-200"
+            title="Illustrative bonding-curve virtual market cap, not a market value"
+          >
+            Curve example {formatUsd(props.virtualMarketCapUsd, true)}
           </span>
         </div>
       }
@@ -124,6 +128,9 @@ export function TokenLaunchCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+            Sample launch · preview
+          </span>
           {props.blinkUrl && <CopyPillButton absoluteUrl value={props.blinkUrl} label="Copy Blink" />}
           <button
             type="button"
@@ -133,7 +140,7 @@ export function TokenLaunchCard({
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {!props.blinkUrl ? "Unlisted launch preview" : buying ? "Opening…" : `Blink Buy ${buyAmount} ${props.quoteAsset}`}
+              {!props.blinkUrl ? "Unlisted launch preview" : buying ? "Opening…" : `Preview buy flow · ${buyAmount} ${props.quoteAsset}`}
             </span>
           </button>
         </div>

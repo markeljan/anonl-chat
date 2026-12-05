@@ -105,6 +105,7 @@ try {
         }), "Onboarding close is reachable at the end of the dialog");
       } else if (action === "Referrals") {
         assert.ok(await dialog.getByRole("button", { name: "Copy Link" }).isDisabled());
+        assert.ok(await dialog.getByRole("button", { name: "Apply Code" }).isDisabled());
         await dialog.locator("#apply-ref-code").fill("qaunknowncode");
         await dialog.getByRole("button", { name: "Apply Code" }).click();
         await dialog.getByRole("alert").filter({ hasText: /invalid/i }).waitFor();
@@ -135,11 +136,12 @@ try {
         await page.keyboard.press("Escape");
         await preview.waitFor();
       } else if (action === "Shielded Vault") {
+        await dialog.getByTestId("vault-preview-notice").filter({ hasText: "no wallet or proof keys attached" }).waitFor();
         for (const value of ["deposit","apply_pending_balance","confidential_transfer","withdraw","claim"]) {
           await dialog.getByLabel("Operation").selectOption(value);
           await dialog.getByRole("button", { name: "Review plan" }).click();
           if (value === "claim") await dialog.getByRole("status").filter({hasText:"Connect a wallet"}).waitFor();
-          else await dialog.getByText("Transaction plan preview", { exact: true }).waitFor();
+          else await dialog.getByText("Plan preview · steps only, nothing was signed", { exact: true }).waitFor();
         }
       } else {
         for (const name of [/^USDC/, /^SOLNative|^SOL Native/, /Any SPL/]) await dialog.getByRole("button", { name }).click();
