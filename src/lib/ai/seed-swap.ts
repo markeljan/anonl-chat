@@ -55,3 +55,27 @@ export function acceptSeedQuote(
   const impact = typeof priceImpactPct === "number" && priceImpactPct >= 0 && priceImpactPct <= 1 ? priceImpactPct : 0;
   return { estimatedOutUi, priceImpactPct: impact };
 }
+
+/** The browser stops waiting for GET /api/quote/seed after this long; the card keeps its sample. */
+export const SEED_QUOTE_CLIENT_TIMEOUT_MS = 2_500;
+
+/**
+ * Ask the server for the seed quote. Resolves to the JSON body, or null on an error status, a
+ * network failure, the caller's abort, or no answer within `timeoutMs`. Never rejects.
+ */
+export async function requestSeedQuote(
+  feeBps: number,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = SEED_QUOTE_CLIENT_TIMEOUT_MS,
+): Promise<unknown> {
+  try {
+    const res = await fetchImpl(`/api/quote/seed?feeBps=${feeBps}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      cache: "no-store",
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
