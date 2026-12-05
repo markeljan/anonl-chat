@@ -6,8 +6,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { RoomDefinition } from "@/contracts/rooms";
 import { cx } from "@/design/cx";
 
+import { handleTablistKeyDown } from "../payments/ModalDialogShell";
 import { BrandMark } from "./BrandMark";
 import { WINDOW_TITLE, YOUVE_GOT_ALPHA } from "./copy";
+import { useTabPanelProps } from "./useTabPanelProps";
 
 export type AolMobilePane = "rooms" | "chat" | "people";
 
@@ -122,6 +124,7 @@ export function AolChatChrome({
   const [internalPane, setInternalPane] = useState<AolMobilePane>("chat");
   const [mountPingKey] = useState(alphaPingKey);
   const { viewportRef, contentRef } = useStickToBottom();
+  const tabPanelProps = useTabPanelProps();
 
   const pane = mobilePane ?? internalPane;
   const selectPane = (next: AolMobilePane) => {
@@ -166,7 +169,7 @@ export function AolChatChrome({
 
       <div className="aol-topicbar">
         <span className="aol-roomchip">{room.label}</span>
-        <p className="min-w-0 flex-1 truncate" title={room.topic}>
+        <p className="min-w-0 flex-1">
           {room.topic}
         </p>
         {room.isEncryptedByDefault ? (
@@ -177,15 +180,22 @@ export function AolChatChrome({
         ) : null}
       </div>
 
-      <div className="aol-tabs lg:hidden" role="tablist" aria-label="Chat room panes">
+      <div
+        className="aol-tabs lg:hidden"
+        role="tablist"
+        aria-label="Chat room panes"
+        onKeyDown={(event) => handleTablistKeyDown(event, tabs.map((tab) => tab.id), pane, (next) => selectPane(next as AolMobilePane))}
+      >
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             role="tab"
+            id={`${paneId(tab.id)}-tab`}
             className="aol-tab"
             aria-selected={pane === tab.id}
             aria-controls={paneId(tab.id)}
+            tabIndex={pane === tab.id ? 0 : -1}
             onClick={() => selectPane(tab.id)}
           >
             {tab.icon}
@@ -196,11 +206,11 @@ export function AolChatChrome({
       </div>
 
       <div className="aol-body">
-        <div id={paneId("rooms")} className={cx(paneClass("rooms"), "min-h-0 flex-col")}>
+        <div {...tabPanelProps(paneId("rooms"))} className={cx(paneClass("rooms"), "min-h-0 flex-col")}>
           {sidebarSlot}
         </div>
 
-        <div id={paneId("chat")} className={cx(paneClass("chat"), "aol-chatcol")}>
+        <div {...tabPanelProps(paneId("chat"))} className={cx(paneClass("chat"), "aol-chatcol")}>
           <div ref={viewportRef} className="aol-well aol-chat" tabIndex={0} role="region" aria-label="Chat messages">
             <div ref={contentRef}>
               <p className="aol-sysline">
@@ -243,7 +253,7 @@ export function AolChatChrome({
           </div>
         </div>
 
-        <div id={paneId("people")} className={cx(paneClass("people"), "min-h-0 flex-col")}>
+        <div {...tabPanelProps(paneId("people"))} className={cx(paneClass("people"), "min-h-0 flex-col")}>
           {rosterSlot}
         </div>
       </div>

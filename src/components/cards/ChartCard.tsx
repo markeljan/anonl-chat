@@ -167,7 +167,7 @@ export function ChartCard({
                 aria-selected={selected}
                 disabled={loadingTf !== null}
                 onClick={() => handleSelectTimeframe(tf)}
-                className={`relative min-h-7 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 ${
+                className={`relative min-h-10 min-w-10 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 ${
                   selected
                     ? "border-b-2 border-cyan-400 bg-slate-800 text-cyan-200"
                     : "text-slate-400 hover:text-slate-200"
@@ -192,7 +192,7 @@ export function ChartCard({
                   solanaMint: chartState.solanaMint,
                 })
               }
-              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/25"
+              className="inline-flex min-h-10 items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/25"
             >
               <span>Swap Blink</span>
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />

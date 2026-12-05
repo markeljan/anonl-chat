@@ -112,7 +112,7 @@ export function TokenLaunchCard({
               type="button"
               aria-pressed={buyAmount === preset}
               onClick={() => setBuyAmount(preset)}
-              className={`min-h-7 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition ${
+              className={`min-h-10 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition ${
                 buyAmount === preset
                   ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
                   : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
@@ -129,7 +129,7 @@ export function TokenLaunchCard({
             type="button"
             disabled={buying || !props.blinkUrl}
             onClick={handleBuy}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>

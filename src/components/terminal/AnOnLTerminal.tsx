@@ -36,18 +36,18 @@ function TerminalSession({ previewRoom }: { previewRoom?: RoomSlug }) {
               disabled={!ready}
               key={cmd}
               onClick={() => sendTerminalCommand(cmd)}
-              className="rounded-full border border-zinc-700 px-2 py-0.5 font-mono text-[10px] text-zinc-400 hover:border-emerald-500 hover:text-emerald-300"
+              className="min-h-10 min-w-10 rounded-full border border-zinc-700 px-2 font-mono text-[11px] text-zinc-400 hover:border-emerald-500 hover:text-emerald-300"
             >
               {cmd}
             </button>
           ))}
         </div>
       </header>
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col justify-center">
         <WtermClientWrapper previewRoom={previewRoom} onReady={() => setReady(true)} />
       </div>
-      <footer className="flex flex-wrap justify-between gap-x-2 px-2 text-[10px] text-zinc-400">
-        <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Data by CoinGecko API</a>
+      <footer className="flex items-center justify-between gap-x-2 px-2 text-[11px] text-zinc-400">
+        <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 shrink-0 items-center underline">Data by CoinGecko API</a>
         <span>App-computed — not a CoinGecko field.</span>
       </footer>
     </section>

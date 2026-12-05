@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { Terminal, useTerminal } from "@wterm/react";
-import "@wterm/react/css";
 import type { RoomSlug } from "@/contracts/rooms";
 import { executeTerminalCommand, previewFeedLines, ANSI } from "@/lib/board/terminal-commands";
 
@@ -98,7 +97,7 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
       const cmd = (e as CustomEvent<string>).detail;
       if (typeof cmd !== "string") return;
       bufferRef.current = "";
-      write(`\r\n${ANSI.dim}$${ANSI.reset} ${cmd}`);
+      write(`\r\n${ANSI.cyan}$${ANSI.reset} ${cmd}`);
       void runCommand(cmd);
     };
     window.addEventListener("anonl-terminal-command", onChip);
@@ -125,7 +124,8 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
         onReady?.();
       }}
       onData={onData}
-      className="h-full w-full bg-black"
+      // Whole rows: wterm pins output to the bottom, so a fractional row would clip the first line.
+      className="h-[round(down,100%,var(--term-row-height))] w-full bg-black"
     />
   );
 }
