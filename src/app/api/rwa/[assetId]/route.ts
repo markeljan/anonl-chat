@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { redactErrorMessage } from "@/lib/coingecko/client";
+import {
+  DEFAULT_RWA_ASSET_ID,
+  getRwaAnalyticsDetail,
+  getRwaIssuersList,
+  getRwaTrackedAssetsOverview,
+} from "@/lib/coingecko/rwa";
+import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ assetId: string }> },
+): Promise<NextResponse> {
+  try {
+    const { assetId: rawAssetId } = await context.params;
+    const assetId = decodeURIComponent(rawAssetId || DEFAULT_RWA_ASSET_ID).trim();
+    const bypassCache = request.nextUrl.searchParams.get("fresh") === "1";
+
+    if (assetId === "overview" || assetId === "list") {
+      const [overview, issuersRes] = await Promise.all([
+        getRwaTrackedAssetsOverview({ bypassCache }),
+        getRwaIssuersList({ bypassCache }),
+      ]);
+      return NextResponse.json(
+        {
+          ok: true,
+          trackedAssets: RWA_TRACKED_ASSETS,
+          ...overview,
+          issuers: issuersRes.issuers,
+          computedDisclaimer: "App-computed — not a CoinGecko field.",
+        },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "s-maxage=30, stale-while-revalidate=60",
+            "X-Data-Freshness": overview.dataFreshness,
+          },
+        },
+      );
+    }
+
+    const detail = await getRwaAnalyticsDetail(assetId, { bypassCache });
+    return NextResponse.json(detail, {
+      status: 200,
+      headers: {
+        "Cache-Control": "s-maxage=30, stale-while-revalidate=60",
+        "X-Data-Freshness": detail.dataFreshness,
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: redactErrorMessage(err),
+        dataFreshness: "saved_sample",
+        attribution: COINGECKO_ATTRIBUTION,
+      },
+      { status: 500 },
+    );
+  }
+}

@@ -1,0 +1,359 @@
+import "server-only";
+
+import { Coingecko } from "@coingecko/coingecko-typescript";
+import type { NewsGetResponse } from "@coingecko/coingecko-typescript/resources/news";
+import type { TrendingGetResponse } from "@coingecko/coingecko-typescript/resources/search/trending";
+
+import type { DataSourceHealth } from "@/contracts/board";
+import type { UnifiedAlphaFeedItem } from "@/contracts/coingecko";
+import { getCoinGeckoCache } from "./cache";
+import {
+  COINGECKO_ATTRIBUTION,
+  SAMPLE_COINGECKO_NEWS,
+  SAMPLE_COINGECKO_TRENDING,
+  SAMPLE_SNAPSHOT_TIMESTAMP,
+  resolveSampleFallbackForPath,
+} from "./sample-fallback";
+
+export const COINGECKO_PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
+
+export type DataFreshness = "live" | "partly_saved" | "saved_sample";
+
+export interface CoinGeckoFetchResult<T> {
+  data: T;
+  dataFreshness: "live" | "saved_sample";
+  status: number;
+  cacheHit: boolean;
+  rateLimited: boolean;
+  error?: string;
+}
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface CoinGeckoClientOptions {
+  apiKey?: string | null;
+  fetchImpl?: FetchLike;
+}
+
+export function resolveCoinGeckoApiKey(overrideKey?: string | null): string | null {
+  const candidate =
+    overrideKey !== undefined
+      ? overrideKey
+      : process.env.COINGECKO_API_KEY ?? process.env.COINGECKO_PRO_API_KEY;
+  const trimmed = candidate?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : null;
+}
+
+export function hasCoinGeckoApiKey(overrideKey?: string | null): boolean {
+  return resolveCoinGeckoApiKey(overrideKey) !== null;
+}
+
+/**
+ * Creates an authenticated CoinGecko Pro SDK client when an API key is present.
+ * Returns null without throwing if no key is configured so callers can cleanly
+ * fall back to saved_sample snapshots.
+ */
+export function getCoinGeckoClient(options?: CoinGeckoClientOptions): Coingecko | null {
+  const apiKey = resolveCoinGeckoApiKey(options?.apiKey);
+  if (!apiKey) {
+    return null;
+  }
+
+  return new Coingecko({
+    proAPIKey: apiKey,
+    environment: "pro",
+    maxRetries: 1,
+    timeout: 12_000,
+    ...(options?.fetchImpl ? { fetch: options.fetchImpl as typeof fetch } : {}),
+  });
+}
+
+/**
+ * Strips `no_honeypot` from megafilter checks when targeting Solana because
+ * CoinGecko `/onchain/pools/megafilter` does not support `no_honeypot` on Solana.
+ */
+export function sanitizeMegafilterChecksForNetworks(
+  networks: string | undefined,
+  checks: string | undefined,
+): string {
+  const normalizedNetworks = (networks ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const includesSolana = normalizedNetworks.includes("solana");
+
+  const tokens = (checks ?? "good_gt_score")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const filtered = includesSolana
+    ? tokens.filter((check) => check !== "no_honeypot")
+    : tokens;
+
+  return filtered.length > 0 ? filtered.join(",") : "good_gt_score";
+}
+
+export function sanitizeCoinGeckoPath(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!trimmed || trimmed.includes("..") || /^https?:/i.test(trimmed) || trimmed.includes("\\")) {
+    throw new Error("Invalid CoinGecko API path");
+  }
+  if (!/^[a-zA-Z0-9_./-]+$/.test(trimmed)) {
+    throw new Error("Invalid characters in CoinGecko API path");
+  }
+  return trimmed;
+}
+
+export function sanitizeCoinGeckoQuery(
+  cleanPath: string,
+  params?: Record<string, string | number | boolean | undefined | null>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!params) return out;
+
+  for (const [key, val] of Object.entries(params)) {
+    if (val === undefined || val === null || val === "") continue;
+    const lowerKey = key.toLowerCase();
+    // Never accept caller-supplied API keys or raw redirect params
+    if (
+      lowerKey === "x_cg_pro_api_key" ||
+      lowerKey === "x_cg_demo_api_key" ||
+      lowerKey === "api_key" ||
+      lowerKey === "raw"
+    ) {
+      continue;
+    }
+    out[key] = String(val);
+  }
+
+  if (cleanPath === "onchain/pools/megafilter") {
+    const networks = out.networks ?? "solana";
+    if (networks.toLowerCase().includes("solana")) {
+      out.checks = sanitizeMegafilterChecksForNetworks(networks, out.checks);
+      delete out.include_unknown_honeypot_tokens;
+    }
+  }
+
+  return out;
+}
+
+export function redactErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const apiKey = resolveCoinGeckoApiKey();
+  let safe = raw;
+  if (apiKey) {
+    safe = safe.split(apiKey).join("[REDACTED]");
+  }
+  return safe.replace(/CG-[A-Za-z0-9_-]+/g, "[REDACTED]");
+}
+
+/**
+ * Direct Pro API fetch helper with short-TTL caching and automatic fallback
+ * to saved_sample snapshots when the API key is missing or upstream fails/rate-limits.
+ */
+export async function cgFetchJson<T>(
+  rawPath: string,
+  query?: Record<string, string | number | boolean | undefined | null>,
+  options?: {
+    ttlMs?: number;
+    bypassCache?: boolean;
+    apiKey?: string | null;
+    fetchImpl?: FetchLike;
+    fallback?: () => T;
+  },
+): Promise<CoinGeckoFetchResult<T | null>> {
+  const cleanPath = sanitizeCoinGeckoPath(rawPath);
+  const cleanQuery = sanitizeCoinGeckoQuery(cleanPath, query);
+  const qs = new URLSearchParams(cleanQuery).toString();
+  const cacheKey = `cg:${cleanPath}?${qs}`;
+  const ttlMs = options?.ttlMs ?? 15_000;
+  const apiKey = resolveCoinGeckoApiKey(options?.apiKey);
+
+  const fallbackValue = (): T | null => {
+    if (options?.fallback) return options.fallback();
+    return resolveSampleFallbackForPath(cleanPath, cleanQuery) as T | null;
+  };
+
+  if (!apiKey) {
+    return {
+      data: fallbackValue(),
+      dataFreshness: "saved_sample",
+      status: 200,
+      cacheHit: false,
+      rateLimited: false,
+      error: "COINGECKO_API_KEY not configured",
+    };
+  }
+
+  const cache = getCoinGeckoCache();
+  const fetchFn = options?.fetchImpl ?? fetch;
+
+  try {
+    const { value, cacheHit } = await cache.getOrLoad(
+      cacheKey,
+      ttlMs,
+      async () => {
+        const url = `${COINGECKO_PRO_BASE_URL}/${cleanPath}${qs ? `?${qs}` : ""}`;
+        const res = await fetchFn(url, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            "x-cg-pro-api-key": apiKey,
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+
+        if (!res.ok) {
+          const err = new Error(`CoinGecko Pro upstream returned HTTP ${res.status}`);
+          (err as Error & { status?: number }).status = res.status;
+          throw err;
+        }
+
+        const json = (await res.json()) as T;
+        return json;
+      },
+      {
+        bypassCache: options?.bypassCache,
+        shouldCache: (v) => v !== null && v !== undefined,
+      },
+    );
+
+    return {
+      data: value,
+      dataFreshness: "live",
+      status: 200,
+      cacheHit,
+      rateLimited: false,
+    };
+  } catch (err) {
+    const status = (err as Error & { status?: number }).status ?? 502;
+    return {
+      data: fallbackValue(),
+      dataFreshness: "saved_sample",
+      status,
+      cacheHit: false,
+      rateLimited: status === 429,
+      error: redactErrorMessage(err),
+    };
+  }
+}
+
+export async function runWithFallback<T>(
+  cacheKey: string,
+  ttlMs: number,
+  liveLoader: (client: Coingecko) => Promise<T>,
+  fallbackLoader: () => T,
+  options?: {
+    bypassCache?: boolean;
+    client?: Coingecko | null;
+    apiKey?: string | null;
+  },
+): Promise<{ data: T; dataFreshness: "live" | "saved_sample"; cacheHit: boolean; error?: string }> {
+  const client = options?.client !== undefined ? options.client : getCoinGeckoClient({ apiKey: options?.apiKey });
+  if (!client) {
+    return {
+      data: fallbackLoader(),
+      dataFreshness: "saved_sample",
+      cacheHit: false,
+      error: "COINGECKO_API_KEY not configured",
+    };
+  }
+
+  const cache = getCoinGeckoCache();
+  try {
+    const { value, cacheHit } = await cache.getOrLoad(
+      cacheKey,
+      ttlMs,
+      () => liveLoader(client),
+      { bypassCache: options?.bypassCache },
+    );
+    return {
+      data: value,
+      dataFreshness: "live",
+      cacheHit,
+    };
+  } catch (err) {
+    return {
+      data: fallbackLoader(),
+      dataFreshness: "saved_sample",
+      cacheHit: false,
+      error: redactErrorMessage(err),
+    };
+  }
+}
+
+export async function fetchCoinGeckoAlphaFeeds(options?: {
+  client?: Coingecko | null;
+  apiKey?: string | null;
+  bypassCache?: boolean;
+}): Promise<{
+  items: UnifiedAlphaFeedItem[];
+  dataFreshness: DataFreshness;
+  health: DataSourceHealth;
+}> {
+  const [newsRes, trendingRes] = await Promise.all([
+    runWithFallback<NewsGetResponse>(
+      "cg:news:en:10",
+      60_000,
+      (cg) => cg.news.get({ language: "en", per_page: 10 }),
+      () => SAMPLE_COINGECKO_NEWS,
+      options,
+    ),
+    runWithFallback<TrendingGetResponse>(
+      "cg:search:trending",
+      45_000,
+      (cg) => cg.search.trending.get(),
+      () => SAMPLE_COINGECKO_TRENDING,
+      options,
+    ),
+  ]);
+
+  const items: UnifiedAlphaFeedItem[] = [];
+
+  for (const article of newsRes.data.slice(0, 8)) {
+    items.push({
+      id: `cg-news-${Buffer.from(article.url || article.title).toString("base64url").slice(0, 16)}`,
+      source: "coingecko_news",
+      title: article.title,
+      summary: `${article.source_name || "CoinGecko"} (${article.type}) — ${article.related_coin_ids.slice(0, 3).join(", ") || "Market Update"}`,
+      handle: article.author || article.source_name || "CoinGecko",
+      relatedCoinIds: article.related_coin_ids ?? [],
+      url: article.url,
+      publishedAt: article.posted_at || SAMPLE_SNAPSHOT_TIMESTAMP,
+      attributionLabel: COINGECKO_ATTRIBUTION.sourceLabel,
+    });
+  }
+
+  for (const entry of trendingRes.data.coins.slice(0, 6)) {
+    const c = entry.item;
+    const change24h = c.data?.price_change_percentage_24h?.usd ?? null;
+    items.push({
+      id: `cg-trending-${c.id}`,
+      source: "coingecko_trending",
+      title: `${c.name} (${c.symbol.toUpperCase()}) Trending #${(c.score ?? 0) + 1}`,
+      summary: c.data?.content?.description ?? `Market Cap ${c.data?.market_cap ?? "N/A"} • 24h Vol ${c.data?.total_volume ?? "N/A"}`,
+      relatedCoinIds: [c.id],
+      symbol: c.symbol.toUpperCase(),
+      priceDeltaSincePostPct: typeof change24h === "number" ? Number(change24h.toFixed(2)) : null,
+      url: `https://www.coingecko.com/en/coins/${encodeURIComponent(c.slug || c.id)}`,
+      publishedAt: new Date().toISOString(),
+      attributionLabel: COINGECKO_ATTRIBUTION.sourceLabel,
+    });
+  }
+
+  const bothLive = newsRes.dataFreshness === "live" && trendingRes.dataFreshness === "live";
+  const bothSaved = newsRes.dataFreshness === "saved_sample" && trendingRes.dataFreshness === "saved_sample";
+  const dataFreshness: DataFreshness = bothLive ? "live" : bothSaved ? "saved_sample" : "partly_saved";
+
+  const health: DataSourceHealth = {
+    id: "coingecko_pro",
+    label: "CoinGecko Pro",
+    status: bothLive ? "live" : bothSaved ? "cached" : "degraded",
+    ticksPerMin: bothLive ? 24 : 6,
+    lastEventAt: items[0]?.publishedAt ?? SAMPLE_SNAPSHOT_TIMESTAMP,
+    endpoint: "/api/coingecko",
+  };
+
+  return { items, dataFreshness, health };
+}
