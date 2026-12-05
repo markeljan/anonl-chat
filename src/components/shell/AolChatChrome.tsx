@@ -1,0 +1,264 @@
+"use client";
+
+import { DoorOpen, EyeOff, Lock, MessagesSquare, Minus, Square, Users, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+import type { RoomDefinition } from "@/contracts/rooms";
+import { cx } from "@/design/cx";
+
+import { BrandMark } from "./BrandMark";
+import { WINDOW_TITLE, YOUVE_GOT_ALPHA } from "./copy";
+
+export type AolMobilePane = "rooms" | "chat" | "people";
+
+export interface QuickPrompt {
+  /** Chip text. */
+  label: string;
+  /** Text handed to `onQuickPrompt` when the chip is pressed. */
+  prompt: string;
+}
+
+export const DEFAULT_QUICK_PROMPTS: QuickPrompt[] = [
+  { label: "Chart SOL", prompt: "Show me a live SOL chart" },
+  { label: "Swap Blink", prompt: "Create a Blink to swap SOL to USDC" },
+  { label: "RWA: CRCL", prompt: "Break down Circle (CRCL) tokenized stock on Solana" },
+  { label: "Whale tape", prompt: "What are the top Solana whales buying right now?" },
+  { label: "News pulse", prompt: "Summarize the latest Solana news and X narratives" },
+  { label: "Shielded vault", prompt: "Show my confidential vault balance" },
+];
+
+export interface AolChatChromeProps {
+  /** The room this window is showing. */
+  room: RoomDefinition;
+  /** Number shown next to "People" and in the status bar. */
+  participantCount?: number;
+  /** Left column, normally `<AolRoomSidebar />`. */
+  sidebarSlot?: ReactNode;
+  /** Right column, normally `<AolAnonRoster />`. */
+  rosterSlot?: ReactNode;
+  /** Message feed. Rendered inside a scrolling viewport that sticks to the newest message. */
+  chatFeedSlot?: ReactNode;
+  /** Chat composer, docked under the toolbar. */
+  chatComposerSlot?: ReactNode;
+  /** Replaces the default toolbar content entirely. */
+  chatToolbarSlot?: ReactNode;
+  /** Prompt chips for the default toolbar. Shown only when `onQuickPrompt` is set. */
+  quickPrompts?: QuickPrompt[];
+  onQuickPrompt?: (prompt: string) => void;
+  /** Total unread across other rooms, shown on the mobile Rooms tab. */
+  unreadTotal?: number;
+  pingEnabled?: boolean;
+  /**
+   * Change this value to flash the "You've Got Alpha!" toast (while
+   * `pingEnabled`). The value present at mount never flashes.
+   */
+  alphaPingKey?: string | number;
+  /** Controlled mobile pane. Leave unset for internal state. */
+  mobilePane?: AolMobilePane;
+  onMobilePaneChange?: (pane: AolMobilePane) => void;
+  className?: string;
+}
+
+/** Distance from the bottom, in px, within which the feed keeps following new messages. */
+const STICK_THRESHOLD_PX = 56;
+
+/** Keeps a scroll viewport pinned to the bottom while the reader is already there. */
+function useStickToBottom() {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    if (!viewport || !content) return;
+
+    let pinned = true;
+    const onScroll = () => {
+      pinned = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < STICK_THRESHOLD_PX;
+    };
+    const follow = () => {
+      if (pinned) viewport.scrollTop = viewport.scrollHeight;
+    };
+
+    viewport.addEventListener("scroll", onScroll, { passive: true });
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    observer.observe(viewport);
+    follow();
+
+    return () => {
+      viewport.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  return { viewportRef, contentRef };
+}
+
+/**
+ * The classic AOL chat window: cobalt title bar, room directory, message
+ * viewport, formatting-bar-turned-prompt-bar, composer and buddy list.
+ * Three columns from 1024px; below that the columns become Rooms / Chat /
+ * People tabs.
+ */
+export function AolChatChrome({
+  room,
+  participantCount,
+  sidebarSlot,
+  rosterSlot,
+  chatFeedSlot,
+  chatComposerSlot,
+  chatToolbarSlot,
+  quickPrompts = DEFAULT_QUICK_PROMPTS,
+  onQuickPrompt,
+  unreadTotal = 0,
+  pingEnabled = false,
+  alphaPingKey,
+  mobilePane,
+  onMobilePaneChange,
+  className,
+}: AolChatChromeProps) {
+  const baseId = useId();
+  const [internalPane, setInternalPane] = useState<AolMobilePane>("chat");
+  const [mountPingKey] = useState(alphaPingKey);
+  const { viewportRef, contentRef } = useStickToBottom();
+
+  const pane = mobilePane ?? internalPane;
+  const selectPane = (next: AolMobilePane) => {
+    setInternalPane(next);
+    onMobilePaneChange?.(next);
+  };
+
+  const showPingToast = pingEnabled && alphaPingKey !== undefined && alphaPingKey !== mountPingKey;
+  const paneId = (name: AolMobilePane) => `${baseId}-${name}`;
+  const paneClass = (name: AolMobilePane) => cx(pane === name ? "flex" : "hidden", "lg:flex");
+
+  const tabs: { id: AolMobilePane; label: string; icon: ReactNode; count?: number }[] = [
+    { id: "rooms", label: "Rooms", icon: <DoorOpen size={14} aria-hidden="true" />, count: unreadTotal },
+    { id: "chat", label: "Chat", icon: <MessagesSquare size={14} aria-hidden="true" /> },
+    { id: "people", label: "People", icon: <Users size={14} aria-hidden="true" />, count: participantCount },
+  ];
+
+  return (
+    <section className={cx("aol-window", className)} aria-label={`${WINDOW_TITLE} chat room ${room.label}`}>
+      <header className="aol-titlebar">
+        <BrandMark size={18} />
+        <h1 className="min-w-0 truncate">
+          {WINDOW_TITLE} — <span className="aol-titlebar__alpha">{YOUVE_GOT_ALPHA}</span>
+        </h1>
+        {showPingToast ? (
+          <span key={alphaPingKey} className="aol-ping-toast" role="status">
+            {YOUVE_GOT_ALPHA}!
+          </span>
+        ) : null}
+        <div className="aol-winctls" aria-hidden="true">
+          <span className="aol-winctl">
+            <Minus size={11} strokeWidth={3} />
+          </span>
+          <span className="aol-winctl">
+            <Square size={9} strokeWidth={3} />
+          </span>
+          <span className="aol-winctl aol-winctl--close">
+            <X size={11} strokeWidth={3} />
+          </span>
+        </div>
+      </header>
+
+      <div className="aol-topicbar">
+        <span className="aol-roomchip">{room.label}</span>
+        <p className="min-w-0 flex-1 truncate" title={room.topic}>
+          {room.topic}
+        </p>
+        {room.isEncryptedByDefault ? (
+          <span className="aol-tag">
+            <Lock size={11} aria-hidden="true" />
+            Encrypted
+          </span>
+        ) : null}
+      </div>
+
+      <div className="aol-tabs lg:hidden" role="tablist" aria-label="Chat room panes">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            className="aol-tab"
+            aria-selected={pane === tab.id}
+            aria-controls={paneId(tab.id)}
+            onClick={() => selectPane(tab.id)}
+          >
+            {tab.icon}
+            {tab.label}
+            {tab.count ? <span className="aol-badge">{tab.count > 99 ? "99+" : tab.count}</span> : null}
+          </button>
+        ))}
+      </div>
+
+      <div className="aol-body">
+        <div id={paneId("rooms")} className={cx(paneClass("rooms"), "min-h-0 flex-col")}>
+          {sidebarSlot}
+        </div>
+
+        <div id={paneId("chat")} className={cx(paneClass("chat"), "aol-chatcol")}>
+          <div ref={viewportRef} className="aol-well aol-chat" tabIndex={0} role="region" aria-label="Chat messages">
+            <div ref={contentRef}>
+              <p className="aol-sysline">
+                *** You are in {room.label}. Everyone here is an anon. ***
+              </p>
+              {chatFeedSlot}
+            </div>
+          </div>
+
+          <div className="aol-toolbar">
+            {chatToolbarSlot ?? (
+              <>
+                {onQuickPrompt
+                  ? quickPrompts.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        className="aol-cmd"
+                        title={item.prompt}
+                        onClick={() => onQuickPrompt(item.prompt)}
+                      >
+                        {item.label}
+                      </button>
+                    ))
+                  : null}
+                <span className="aol-toolbar__note">
+                  <EyeOff size={13} aria-hidden="true" />
+                  <span>
+                    Anon mode<span className="hidden xl:inline">: humans &amp; agents look identical</span>
+                  </span>
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="aol-composer">
+            {chatComposerSlot ?? (
+              <input className="ui-input" disabled placeholder="Chat composer mounts here" aria-label="Message" />
+            )}
+          </div>
+        </div>
+
+        <div id={paneId("people")} className={cx(paneClass("people"), "min-h-0 flex-col")}>
+          {rosterSlot}
+        </div>
+      </div>
+
+      <footer className="aol-statusbar hidden lg:flex">
+        <span className="aol-status-field aol-status-field--grow">
+          <span className="truncate">{room.topic}</span>
+        </span>
+        {participantCount !== undefined ? (
+          <span className="aol-status-field">
+            {participantCount} {participantCount === 1 ? "anon" : "anons"} here
+          </span>
+        ) : null}
+        <span className="aol-status-field">Alpha ping {pingEnabled ? "on" : "off"}</span>
+      </footer>
+    </section>
+  );
+}

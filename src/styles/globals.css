@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@import "@wterm/react/css" layer(components);
+@import "../design/tokens.css";
+@import "../design/shell.css" layer(components);
+@import "../design/aol.css" layer(components);
+@import "../design/board.css" layer(components);
+
+/*
+ * Tailwind aliases for the semantic tokens. `inline` keeps the var()
+ * reference in each utility, so `bg-surface` resolves against the nearest
+ * [data-mode] ancestor rather than against :root.
+ */
+@theme inline {
+  --font-sans: var(--ff-sans);
+  --font-mono: var(--ff-mono);
+  --font-pixel: var(--ff-pixel);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-signal: var(--accent);
+  --color-signal-ink: var(--accent-ink);
+  --color-pos: var(--pos);
+  --color-neg: var(--neg);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --color-gold: var(--gold-500);
+  --color-cobalt: var(--cobalt-700);
+  --color-sol-purple: var(--sol-purple);
+  --color-sol-green: var(--sol-green);
+
+  /* shadcn-compatible aliases so @json-render/shadcn cards theme themselves */
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-card: var(--panel-bg);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--panel-bg);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--brand);
+  --color-primary-foreground: var(--brand-ink);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--ink-2);
+  --color-accent: var(--surface-3);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--neg);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--focus);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--ff-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  * {
+    scrollbar-color: var(--sb-thumb) var(--sb-track);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--ink);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"] {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

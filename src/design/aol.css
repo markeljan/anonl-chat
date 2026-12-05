@@ -1,0 +1,698 @@
+/*
+ * AOL 9.0 chrome. Everything here reads the raw primitives (cobalt / gold /
+ * chrome), so an .aol-window looks like an AOL window wherever it is mounted.
+ * Wrap it in data-mode="aol" if its children use semantic tokens.
+ */
+
+.aol-desktop {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  max-width: 1720px;
+  margin-inline: auto;
+  padding: 6px;
+}
+
+@media (min-width: 1024px) {
+  .aol-desktop {
+    padding: 12px 14px;
+  }
+}
+
+/* --------------------------------------------------------------- window */
+
+.aol-window {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--cobalt-950);
+  border-radius: 7px 7px 4px 4px;
+  background: var(--chrome-300);
+  box-shadow:
+    inset 1px 1px 0 var(--chrome-0),
+    inset -1px -1px 0 var(--chrome-500),
+    0 18px 48px -14px rgb(2 8 40 / 0.6);
+  color: var(--chrome-900);
+}
+
+.aol-titlebar {
+  --focus: var(--gold-400);
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 5px 3px 8px;
+  background: linear-gradient(180deg, #4a7dff 0%, var(--cobalt-600) 18%, var(--cobalt-700) 58%, var(--cobalt-800) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4);
+  color: #fff;
+  font-family: var(--ff-pixel);
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  text-shadow: 1px 1px 0 rgb(5 15 61 / 0.75);
+}
+
+.aol-titlebar__alpha {
+  color: var(--gold-400);
+}
+
+.aol-titlebar--gold {
+  --focus: var(--cobalt-700);
+  min-height: 24px;
+  padding: 2px 8px;
+  border-bottom: 1px solid #7a4d00;
+  background: linear-gradient(180deg, var(--gold-200) 0%, var(--gold-400) 30%, var(--gold-500) 64%, var(--gold-600) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  color: var(--gold-ink);
+  font-size: 13.5px;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.5);
+}
+
+.aol-winctls {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.aol-winctl {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  border: 1px solid var(--cobalt-950);
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--chrome-100), var(--chrome-400));
+  box-shadow: inset 1px 1px 0 var(--chrome-0);
+  color: var(--chrome-900);
+  text-shadow: none;
+}
+
+.aol-winctl--close {
+  background: linear-gradient(180deg, #ff9d7a, #e0431c 60%, #b02c0b);
+  box-shadow: inset 1px 1px 0 rgb(255 255 255 / 0.55);
+  color: #fff;
+}
+
+/* "You've Got Alpha!" toast — replays whenever its React key changes */
+.aol-ping-toast {
+  position: absolute;
+  top: 50%;
+  right: 76px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid #7a4d00;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--gold-200), var(--gold-500));
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.8),
+    0 0 18px rgb(255 184 28 / 0.8);
+  color: var(--gold-ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  animation: aol-ping 2.8s var(--ease-snap) both;
+}
+
+@keyframes aol-ping {
+  0% {
+    opacity: 0;
+    transform: translateY(-160%);
+  }
+  9%,
+  20%,
+  32%,
+  82% {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+  14%,
+  26% {
+    opacity: 0.25;
+    transform: translateY(-50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-50%);
+  }
+}
+
+/* ------------------------------------------------------------ topic bar */
+
+.aol-topicbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--chrome-400);
+  background: linear-gradient(180deg, var(--chrome-100), var(--chrome-200));
+  box-shadow: inset 0 1px 0 var(--chrome-0);
+  color: var(--chrome-700);
+  font-size: 12.5px;
+}
+
+.aol-roomchip {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--cobalt-900);
+  border-radius: 3px;
+  background: var(--cobalt-700);
+  color: #fff;
+  font-family: var(--ff-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.aol-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid #7a4d00;
+  border-radius: 3px;
+  background: var(--gold-200);
+  color: var(--gold-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------- mobile tabs */
+
+.aol-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 5px 6px 0;
+  border-bottom: 1px solid var(--chrome-600);
+  background: var(--chrome-300);
+}
+
+.aol-tab {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  margin-bottom: -1px;
+  border: 1px solid var(--chrome-600);
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--chrome-200), var(--chrome-400));
+  color: var(--chrome-700);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.aol-tab[aria-selected="true"] {
+  border-bottom-color: var(--chrome-100);
+  background: var(--chrome-100);
+  box-shadow: inset 0 2px 0 var(--gold-500);
+  color: var(--cobalt-800);
+  font-weight: 700;
+}
+
+/* ----------------------------------------------------- panels and wells */
+
+.aol-body {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-height: 0;
+  padding: 6px;
+}
+
+@media (min-width: 1024px) {
+  .aol-body {
+    grid-template-columns: 236px minmax(0, 1fr) 252px;
+  }
+}
+
+.aol-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--chrome-700);
+  background: var(--chrome-0);
+  box-shadow: 1px 1px 0 var(--chrome-0);
+}
+
+.aol-well {
+  border: 1px solid var(--chrome-700);
+  background: var(--chrome-0);
+  box-shadow:
+    inset 1px 1px 0 var(--chrome-400),
+    1px 1px 0 var(--chrome-0);
+}
+
+.aol-panel__meta {
+  flex: none;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--chrome-300);
+  background: var(--chrome-100);
+  color: var(--chrome-600);
+  font-size: 11.5px;
+}
+
+.aol-panel__foot {
+  flex: none;
+  padding: 6px 8px;
+  border-top: 1px solid var(--chrome-300);
+  background: var(--chrome-100);
+  color: var(--chrome-600);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* -------------------------------------------------------- room directory */
+
+.aol-room {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  align-items: start;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--chrome-200);
+  color: var(--chrome-900);
+  text-align: left;
+}
+
+.aol-room:hover {
+  background: var(--cobalt-50);
+}
+
+.aol-room > svg {
+  margin-top: 1px;
+  color: var(--cobalt-700);
+}
+
+.aol-room__label {
+  overflow: hidden;
+  font-family: var(--ff-mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aol-room__topic {
+  display: -webkit-box;
+  grid-column: 2 / -1;
+  overflow: hidden;
+  color: var(--chrome-600);
+  font-size: 11.5px;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.aol-room[aria-current="true"] {
+  --focus: var(--gold-500);
+  border-color: var(--cobalt-900);
+  background: linear-gradient(180deg, var(--cobalt-600), var(--cobalt-700));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
+  color: #fff;
+}
+
+.aol-room[aria-current="true"] > svg {
+  color: var(--gold-400);
+}
+
+.aol-room[aria-current="true"] .aol-room__topic {
+  color: var(--cobalt-100);
+}
+
+.aol-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 17px;
+  padding: 0 5px;
+  border: 1px solid #7a4d00;
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--gold-400), var(--gold-500));
+  color: var(--gold-ink);
+  font-family: var(--ff-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* --------------------------------------------- You've Got Alpha switch */
+
+.aol-ping {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px;
+  border-top: 1px solid var(--chrome-500);
+  background: linear-gradient(180deg, var(--chrome-100), var(--chrome-300));
+  box-shadow: inset 0 1px 0 var(--chrome-0);
+  color: var(--chrome-900);
+  text-align: left;
+}
+
+.aol-ping__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--chrome-700);
+  border-radius: 3px;
+  background: var(--chrome-200);
+  box-shadow: var(--bevel-out);
+  color: var(--chrome-600);
+}
+
+.aol-ping[aria-checked="true"] .aol-ping__icon {
+  border-color: #7a4d00;
+  background: linear-gradient(180deg, var(--gold-200), var(--gold-500));
+  color: var(--gold-ink);
+}
+
+.aol-ping__title {
+  display: block;
+  font-family: var(--ff-pixel);
+  font-size: 14px;
+  line-height: 1.15;
+}
+
+.aol-ping__hint {
+  display: block;
+  color: var(--chrome-600);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.aol-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 18px;
+  margin-left: auto;
+  border: 1px solid var(--chrome-700);
+  border-radius: 3px;
+  background: var(--chrome-400);
+  box-shadow: inset 1px 1px 0 rgb(11 16 38 / 0.3);
+  transition: background var(--dur-fast) linear;
+}
+
+.aol-switch::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--chrome-700);
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--chrome-0), var(--chrome-300));
+  box-shadow: inset 1px 1px 0 var(--chrome-0);
+  transition: transform var(--dur-base) var(--ease-snap);
+}
+
+[aria-checked="true"] > .aol-switch {
+  background: var(--gold-500);
+}
+
+[aria-checked="true"] > .aol-switch::after {
+  transform: translateX(16px);
+}
+
+/* ---------------------------------------------------------------- roster */
+
+.aol-pills {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--chrome-300);
+  background: var(--chrome-100);
+}
+
+.aol-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--chrome-700);
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--chrome-0), var(--chrome-300));
+  box-shadow: inset 1px 1px 0 var(--chrome-0);
+  color: var(--chrome-900);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.aol-pill[aria-pressed="true"] {
+  border-color: var(--cobalt-950);
+  background: linear-gradient(180deg, var(--cobalt-700), var(--cobalt-600));
+  box-shadow: inset 1px 1px 0 rgb(5 15 61 / 0.5);
+  color: #fff;
+}
+
+.aol-anon {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 27px;
+  padding: 3px 8px;
+  color: var(--chrome-900);
+  text-align: left;
+}
+
+button.aol-anon:hover {
+  background: var(--cobalt-50);
+}
+
+.aol-anon[data-offline="true"] {
+  color: var(--chrome-600);
+}
+
+.aol-anon__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #05602f;
+  border-radius: 50%;
+  background: #2bd576;
+}
+
+[data-offline="true"] > .aol-anon__dot {
+  border-color: var(--chrome-500);
+  background: var(--chrome-300);
+}
+
+.aol-anon__handle {
+  overflow: hidden;
+  font-family: var(--ff-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aol-anon[data-self="true"] .aol-anon__handle {
+  color: var(--neg);
+  font-weight: 700;
+}
+
+.aol-anon__mark {
+  flex: none;
+}
+
+.aol-anon__mark[data-status="verified"] {
+  color: var(--cobalt-600);
+}
+
+.aol-anon__mark[data-status="flagged"] {
+  color: var(--neg);
+}
+
+.aol-stars {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  margin-left: auto;
+  color: var(--chrome-400);
+}
+
+.aol-star {
+  position: relative;
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.aol-star > svg {
+  position: absolute;
+  inset: 0;
+}
+
+.aol-star__fill {
+  color: var(--gold-600);
+  fill: var(--gold-500);
+}
+
+.aol-star[data-fill="half"] > .aol-star__fill {
+  clip-path: inset(0 50% 0 0);
+}
+
+.aol-star[data-fill="empty"] > .aol-star__fill {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ chat */
+
+.aol-chatcol {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.aol-chat {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 9px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--chrome-900);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.aol-sysline {
+  color: var(--chrome-600);
+  font-family: var(--ff-pixel);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* message helpers for whoever renders the feed */
+.aol-msg {
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+.aol-handle {
+  color: var(--cobalt-700);
+  font-family: var(--ff-mono);
+  font-size: 0.93em;
+  font-weight: 600;
+}
+
+.aol-handle--self {
+  color: var(--neg);
+}
+
+.aol-time {
+  color: var(--chrome-500);
+  font-family: var(--ff-mono);
+  font-size: 11px;
+}
+
+.aol-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 5px;
+  overflow-x: auto;
+  border: 1px solid var(--chrome-500);
+  background: linear-gradient(180deg, var(--chrome-100), var(--chrome-300));
+  box-shadow: inset 1px 1px 0 var(--chrome-0);
+  scrollbar-width: none;
+}
+
+.aol-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.aol-cmd {
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--chrome-600);
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--chrome-0), var(--chrome-200));
+  box-shadow: var(--bevel-out);
+  color: var(--cobalt-800);
+  font-family: var(--ff-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+button.aol-cmd:active {
+  box-shadow: var(--bevel-in);
+}
+
+.aol-toolbar__note {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--chrome-600);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.aol-composer {
+  flex: none;
+}
+
+/* ------------------------------------------------------------ status bar */
+
+.aol-statusbar {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  padding: 0 6px 5px;
+  color: var(--chrome-700);
+  font-size: 11.5px;
+}
+
+.aol-status-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  overflow: hidden;
+  box-shadow: var(--bevel-in);
+  white-space: nowrap;
+}
+
+.aol-status-field--grow {
+  flex: 1 1 0;
+  min-width: 0;
+}

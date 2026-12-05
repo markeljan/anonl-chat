@@ -1,0 +1,209 @@
+/*
+ * AnOnL.chat design tokens
+ * ------------------------------------------------------------------
+ * Two tiers:
+ *   1. Primitives  — raw palette, fonts, motion. Mode-independent, on :root.
+ *   2. Semantics   — what a colour is FOR. Re-pointed per mode through
+ *                    [data-mode="aol" | "board"] on any ancestor.
+ *
+ * Other lanes should style against the semantic tier (or the Tailwind
+ * aliases declared in src/styles/globals.css: bg-surface, text-ink,
+ * border-line, text-pos …) so a card renders correctly in both modes.
+ *
+ * Naming avoids Tailwind's reserved theme namespaces (--color-*, --font-*,
+ * --radius-*, --shadow-*, --ease-*) so nothing here silently rewrites a
+ * stock utility.
+ */
+
+:root {
+  /* ---- Primitives: AOL cobalt ---- */
+  --cobalt-950: #050f3d;
+  --cobalt-900: #071a66;
+  --cobalt-800: #0a2a9c;
+  --cobalt-700: #1238c4;
+  --cobalt-600: #1f52e6;
+  --cobalt-500: #3b74ff;
+  --cobalt-300: #8fb0ff;
+  --cobalt-100: #dfe8ff;
+  --cobalt-50: #f0f4ff;
+
+  /* ---- Primitives: amber gold ---- */
+  --gold-700: #a86200;
+  --gold-600: #d98a00;
+  --gold-500: #ffb81c;
+  --gold-400: #ffcd4d;
+  --gold-200: #ffe9a8;
+  --gold-50: #fff8e1;
+  --gold-ink: #2b1b00;
+
+  /* ---- Primitives: silver window chrome ---- */
+  --chrome-0: #ffffff;
+  --chrome-100: #f3f5fa;
+  --chrome-200: #e6e9f2;
+  --chrome-300: #d6dbe8;
+  --chrome-400: #b6bdcf;
+  --chrome-500: #8790a8;
+  --chrome-600: #5f6883;
+  --chrome-700: #454e69;
+  --chrome-900: #0b1026;
+
+  /* ---- Primitives: board void ---- */
+  --void-950: #050507;
+  --void-900: #0a0a0d;
+  --void-850: #0f0f13;
+  --void-800: #141419;
+  --void-700: #1c1c22;
+  --void-600: #2a2a33;
+  --void-500: #45454f;
+  --void-400: #6e6e7a;
+  --void-300: #a1a1ac;
+  --void-100: #ededf0;
+
+  /* ---- Primitives: Solana + neon signal ---- */
+  --sol-purple: #9945ff;
+  --sol-green: #14f195;
+  --sol-gradient: linear-gradient(118deg, #9945ff 0%, #5a8bf0 46%, #14f195 100%);
+  --neon-red: #ff4d6a;
+  --neon-amber: #ffb224;
+  --neon-blue: #52a8ff;
+
+  /* ---- Primitives: type ---- */
+  --ff-sans:
+    var(--font-space-grotesk), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Tahoma,
+    sans-serif;
+  --ff-mono:
+    var(--font-plex-mono), ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ff-pixel: var(--font-pixelify), "Lucida Console", var(--ff-mono);
+
+  /* ---- Primitives: motion ---- */
+  --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+}
+
+/* ==================================================================
+ * AOL mode — light chat viewport inside cobalt + silver bevelled chrome
+ * (also the default before any data-mode is set)
+ * ================================================================== */
+:root,
+[data-mode="aol"] {
+  color-scheme: light;
+
+  --bg: var(--cobalt-900);
+  --surface: var(--chrome-0);
+  --surface-2: var(--chrome-100);
+  --surface-3: var(--chrome-200);
+  --ink: var(--chrome-900);
+  --ink-2: var(--chrome-700);
+  --ink-3: var(--chrome-600);
+  --line: #c5cbdb;
+  --line-strong: var(--chrome-500);
+
+  --brand: var(--cobalt-700);
+  --brand-hover: var(--cobalt-800);
+  --brand-ink: #ffffff;
+  --accent: var(--gold-500);
+  --accent-ink: var(--gold-ink);
+
+  --pos: #087f45;
+  --neg: #c62424;
+  --warn: var(--gold-700);
+  --info: var(--cobalt-700);
+  --focus: var(--cobalt-600);
+
+  --r-sm: 2px;
+  --r-md: 3px;
+  --r-lg: 6px;
+  --elev-pop: 0 18px 48px -14px rgb(2 8 40 / 0.6);
+
+  /* bevel recipe — the whole AOL feel hangs off these two shadows */
+  --bevel-out: inset 1px 1px 0 var(--chrome-0), inset -1px -1px 0 var(--chrome-500);
+  --bevel-in: inset 1px 1px 0 var(--chrome-500), inset -1px -1px 0 var(--chrome-0);
+
+  /* mode-adaptive primitives used by .ui-* */
+  --btn-bg: linear-gradient(180deg, var(--chrome-100), var(--chrome-300));
+  --btn-bg-hover: linear-gradient(180deg, var(--chrome-0), var(--chrome-200));
+  --btn-ink: var(--chrome-900);
+  --btn-border: 1px solid var(--chrome-700);
+  --btn-shadow: var(--bevel-out);
+  --btn-shadow-active: var(--bevel-in);
+  --btn-primary-bg: linear-gradient(180deg, var(--gold-400), var(--gold-500) 55%, var(--gold-600));
+  --btn-primary-bg-hover: linear-gradient(180deg, var(--gold-200), var(--gold-400) 55%, var(--gold-500));
+  --btn-primary-ink: var(--gold-ink);
+  --btn-primary-border: 1px solid #7a4d00;
+  --field-bg: var(--chrome-0);
+  --field-border: 1px solid var(--chrome-600);
+  --field-shadow: inset 1px 1px 0 rgb(11 16 38 / 0.18);
+  --panel-bg: var(--chrome-0);
+  --panel-border: 1px solid var(--line);
+  --panel-shadow: 0 1px 0 rgb(11 16 38 / 0.06);
+  --chip-bg: var(--cobalt-50);
+  --chip-ink: var(--cobalt-800);
+  --chip-border: 1px solid var(--cobalt-300);
+  --label-font: var(--ff-sans);
+  --label-case: none;
+  --label-track: 0;
+
+  --sb-thumb: var(--chrome-400);
+  --sb-track: var(--chrome-200);
+}
+
+/* ==================================================================
+ * Board mode — Vercel-style operational console
+ * ================================================================== */
+[data-mode="board"] {
+  color-scheme: dark;
+
+  --bg: var(--void-950);
+  --surface: var(--void-900);
+  --surface-2: var(--void-850);
+  --surface-3: var(--void-700);
+  --ink: var(--void-100);
+  --ink-2: var(--void-300);
+  --ink-3: #85858f;
+  --line: var(--void-700);
+  --line-strong: var(--void-600);
+
+  --brand: #fafafa;
+  --brand-hover: #d9d9de;
+  --brand-ink: var(--void-950);
+  --accent: var(--sol-green);
+  --accent-ink: #00170d;
+
+  --pos: var(--sol-green);
+  --neg: var(--neon-red);
+  --warn: var(--neon-amber);
+  --info: var(--neon-blue);
+  --focus: var(--neon-blue);
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --elev-pop: 0 0 0 1px var(--void-600), 0 24px 60px -20px rgb(0 0 0 / 0.9);
+
+  --btn-bg: var(--void-900);
+  --btn-bg-hover: var(--void-800);
+  --btn-ink: var(--void-100);
+  --btn-border: 1px solid var(--void-600);
+  --btn-shadow: none;
+  --btn-shadow-active: none;
+  --btn-primary-bg: #fafafa;
+  --btn-primary-bg-hover: #d9d9de;
+  --btn-primary-ink: var(--void-950);
+  --btn-primary-border: 1px solid #fafafa;
+  --field-bg: var(--void-950);
+  --field-border: 1px solid var(--void-600);
+  --field-shadow: none;
+  --panel-bg: var(--void-900);
+  --panel-border: 1px solid var(--void-700);
+  --panel-shadow: none;
+  --chip-bg: var(--void-800);
+  --chip-ink: var(--void-300);
+  --chip-border: 1px solid var(--void-600);
+  --label-font: var(--ff-mono);
+  --label-case: uppercase;
+  --label-track: 0.08em;
+
+  --sb-thumb: var(--void-600);
+  --sb-track: transparent;
+}
