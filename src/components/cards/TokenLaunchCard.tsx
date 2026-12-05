@@ -1,0 +1,151 @@
+"use client";
+
+import React, { useState } from "react";
+import { Rocket, Zap } from "lucide-react";
+import type { TokenLaunchCardProps } from "@/contracts/cards";
+import {
+  CardShell,
+  CopyPillButton,
+  formatUsd,
+  truncateMiddle,
+} from "./CardChrome";
+
+export interface TokenLaunchCardInteractiveProps extends TokenLaunchCardProps {
+  onBuyLaunch?: (launch: TokenLaunchCardProps, amount: number) => Promise<unknown> | void;
+}
+
+const BUY_PRESETS = [0.1, 0.5, 1];
+
+export function TokenLaunchCard({
+  onBuyLaunch,
+  ...props
+}: TokenLaunchCardInteractiveProps) {
+  const [buyAmount, setBuyAmount] = useState<number>(0.5);
+  const [buying, setBuying] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const clampedPct = Math.min(100, Math.max(0, props.bondingCurveProgressPct));
+
+  const handleBuy = async () => {
+    setBuying(true);
+    setFeedback(null);
+    try {
+      if (onBuyLaunch) {
+        await onBuyLaunch(props, buyAmount);
+        setFeedback(`Dispatched Blink Buy for ${buyAmount} ${props.quoteAsset} of $${props.symbol}.`);
+        return;
+      }
+      const res = await fetch(
+        `/api/actions/blink/${encodeURIComponent(props.launchId)}?amount=${encodeURIComponent(
+          String(buyAmount),
+        )}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            account: "AnonPrivySolanaWallet11111111111111111111111",
+            amount: buyAmount,
+            quoteAsset: props.quoteAsset,
+          }),
+        },
+      );
+      if (res.ok) {
+        setFeedback(`Solana Blink Buy staged: ${buyAmount} ${props.quoteAsset} -> $${props.symbol}.`);
+      } else {
+        setFeedback(`Staged Token-2022 launch buy preview (${buyAmount} ${props.quoteAsset} -> $${props.symbol}).`);
+      }
+    } catch {
+      setFeedback(`Staged Token-2022 launch buy preview (${buyAmount} ${props.quoteAsset} -> $${props.symbol}).`);
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  return (
+    <CardShell
+      badge="STONKFUN LAUNCH"
+      badgeTone="emerald"
+      title={`${props.name} ($${props.symbol})`}
+      subtitle={`Creator ${props.creatorHandle} · Mint ${truncateMiddle(props.mintAddress)}`}
+      rightSlot={
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-xs font-semibold text-cyan-200">
+            Paired: {props.quoteAsset}
+          </span>
+          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-emerald-200">
+            {formatUsd(props.virtualMarketCapUsd, true)}
+          </span>
+        </div>
+      }
+    >
+      <div className="rounded-lg border border-slate-800 bg-slate-900/75 p-3">
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+            <Rocket className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            <span>Bonding Curve Graduation</span>
+          </span>
+          <span className="font-mono font-bold tabular-nums text-emerald-300">
+            {clampedPct.toFixed(1)}%
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Bonding curve graduation progress"
+          aria-valuenow={Math.round(clampedPct)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800"
+        >
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all"
+            style={{ width: `${clampedPct}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {BUY_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              aria-pressed={buyAmount === preset}
+              onClick={() => setBuyAmount(preset)}
+              className={`min-h-7 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition ${
+                buyAmount === preset
+                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                  : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {preset} {props.quoteAsset}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyPillButton value={props.blinkUrl} label="Copy Blink" />
+          <button
+            type="button"
+            disabled={buying}
+            onClick={handleBuy}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+          >
+            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {buying ? "Buying…" : `Blink Buy ${buyAmount} ${props.quoteAsset}`}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {feedback ? (
+        <p
+          aria-live="polite"
+          className="mt-2.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-200"
+        >
+          {feedback}
+        </p>
+      ) : null}
+    </CardShell>
+  );
+}

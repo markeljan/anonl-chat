@@ -1,0 +1,348 @@
+import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
+
+export type ChatIntentKind =
+  | "chart"
+  | "swap"
+  | "rwa"
+  | "alpha"
+  | "bin"
+  | "vault"
+  | "launch"
+  | "recap";
+
+export interface CitedMessageInput {
+  id?: string;
+  messageId?: string;
+  authorAnonId?: string;
+  authorHandle?: string;
+  authorWallet?: string;
+  sourceType?:
+    | "alpha"
+    | "coingecko"
+    | "fomo"
+    | "pump"
+    | "stonkfun"
+    | "rwa"
+    | "news"
+    | "tweet"
+    | "bin";
+  text?: string;
+  headline?: string;
+  snippet?: string;
+  symbol?: string;
+}
+
+export interface ParsedChatIntent {
+  kind: ChatIntentKind;
+  slashCommand: string | null;
+  symbol: string;
+  coinId: string;
+  rwaAssetId: string;
+  inputSymbol: string;
+  outputSymbol: string;
+  suggestedAmount: number;
+  timeframe: "24h" | "7d" | "30d" | "90d";
+  query: string;
+}
+
+const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
+  SOL: "solana",
+  SOLANA: "solana",
+  BTC: "bitcoin",
+  BITCOIN: "bitcoin",
+  ETH: "ethereum",
+  ETHEREUM: "ethereum",
+  USDC: "usd-coin",
+  BONK: "bonk",
+  JUP: "jupiter-exchange-solana",
+  JUPITER: "jupiter-exchange-solana",
+  WIF: "dogwifcoin",
+  PYTH: "pyth-network",
+  JTO: "jito-governance-token",
+  RENDER: "render-token",
+  CRCL: "circle-internet-group",
+  CIRCLE: "circle-internet-group",
+  NVDA: "nvidia",
+  NVIDIA: "nvidia",
+  TSLA: "tesla",
+  TESLA: "tesla",
+  SPY: "spdr-s-p-500-etf-trust",
+  QQQ: "invesco-qqq-etf",
+  XAU: "gold",
+  GOLD: "gold",
+  ANONL: "anonl",
+};
+
+const RWA_ALIAS_MAP: Record<string, string> = {
+  circle: "circle-internet-group",
+  "circle-internet-group": "circle-internet-group",
+  crcl: "circle-internet-group",
+  bcrcl: "circle-internet-group",
+  nvidia: "nvidia",
+  nvda: "nvidia",
+  tesla: "tesla",
+  tsla: "tesla",
+  spy: "spdr-s-p-500-etf-trust",
+  "s&p": "spdr-s-p-500-etf-trust",
+  sp500: "spdr-s-p-500-etf-trust",
+  "spdr-s-p-500-etf-trust": "spdr-s-p-500-etf-trust",
+  qqq: "invesco-qqq-etf",
+  nasdaq: "invesco-qqq-etf",
+  "invesco-qqq-etf": "invesco-qqq-etf",
+  gold: "gold",
+  xau: "gold",
+  xaut: "gold",
+  paxg: "gold",
+};
+
+export function normalizeRoomSlug(room?: string): RoomSlug {
+  if (room && (ROOM_SLUGS as readonly string[]).includes(room)) {
+    return room as RoomSlug;
+  }
+  return "solana-trenches";
+}
+
+export function resolveCoinGeckoId(raw: string): { coinId: string; symbol: string } {
+  const cleaned = raw.trim().toUpperCase().replace(/^\$/, "");
+  if (cleaned && SYMBOL_TO_COINGECKO_ID[cleaned]) {
+    const symbol =
+      cleaned === "SOLANA"
+        ? "SOL"
+        : cleaned === "CIRCLE"
+          ? "CRCL"
+          : cleaned === "NVIDIA"
+            ? "NVDA"
+            : cleaned === "TESLA"
+              ? "TSLA"
+              : cleaned === "GOLD"
+                ? "XAU"
+                : cleaned;
+    return { coinId: SYMBOL_TO_COINGECKO_ID[cleaned], symbol };
+  }
+  const lower = raw.trim().toLowerCase();
+  const rwaMatch = RWA_TRACKED_ASSETS.find(
+    (item) =>
+      item.id === lower ||
+      item.ticker.toLowerCase() === lower ||
+      item.name.toLowerCase() === lower,
+  );
+  if (rwaMatch) {
+    return { coinId: rwaMatch.id, symbol: rwaMatch.ticker };
+  }
+  return { coinId: "solana", symbol: "SOL" };
+}
+
+export function resolveRwaAssetId(text: string): string {
+  const lower = text.toLowerCase();
+  for (const [alias, assetId] of Object.entries(RWA_ALIAS_MAP)) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+    if (regex.test(lower)) {
+      return assetId;
+    }
+  }
+  return "circle-internet-group";
+}
+
+function extractTimeframe(text: string): "24h" | "7d" | "30d" | "90d" {
+  const lower = text.toLowerCase();
+  if (/\b90d\b|3\s*month|quarter/.test(lower)) return "90d";
+  if (/\b30d\b|1\s*month|monthly/.test(lower)) return "30d";
+  if (/\b24h\b|1d\b|today|intraday/.test(lower)) return "24h";
+  return "7d";
+}
+
+function extractSwapPair(text: string): {
+  inputSymbol: string;
+  outputSymbol: string;
+  suggestedAmount: number;
+} {
+  const amountMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(?:\$?(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL))\b/i);
+  const pairMatch = text.match(
+    /\b(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL)\s*(?:->|to|for|\/|into)\s*(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL)\b/i,
+  );
+
+  const suggestedAmount = amountMatch ? Math.max(0.01, Number(amountMatch[1])) : 0.5;
+  if (pairMatch) {
+    return {
+      inputSymbol: pairMatch[1].toUpperCase(),
+      outputSymbol: pairMatch[2].toUpperCase(),
+      suggestedAmount,
+    };
+  }
+  if (amountMatch) {
+    const inSym = amountMatch[2].toUpperCase();
+    return {
+      inputSymbol: inSym,
+      outputSymbol: inSym === "USDC" ? "SOL" : "USDC",
+      suggestedAmount,
+    };
+  }
+  if (/\bcrcl|circle\b/i.test(text)) {
+    return { inputSymbol: "USDC", outputSymbol: "CRCL", suggestedAmount: 50 };
+  }
+  if (/\banonl\b/i.test(text)) {
+    return { inputSymbol: "SOL", outputSymbol: "ANONL", suggestedAmount: 0.5 };
+  }
+  return { inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: 0.5 };
+}
+
+function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symbol: string } {
+  const tokens = text
+    .replace(/^\s*\/\w+\s*/i, "")
+    .split(/[\s,!?()]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  for (const token of tokens) {
+    const clean = token.replace(/^\$/, "").toUpperCase();
+    if (SYMBOL_TO_COINGECKO_ID[clean]) {
+      return resolveCoinGeckoId(clean);
+    }
+  }
+
+  if (room === "rwa-stocks") {
+    return { coinId: "circle-internet-group", symbol: "CRCL" };
+  }
+  return { coinId: "solana", symbol: "SOL" };
+}
+
+export function detectChatIntent(
+  promptText: string,
+  roomInput?: string,
+  citedMessages?: CitedMessageInput[],
+): ParsedChatIntent {
+  const text = promptText.trim();
+  const lower = text.toLowerCase();
+  const room = normalizeRoomSlug(roomInput);
+  const slashMatch = lower.match(/^\/([a-z0-9_-]+)/);
+  const slashCommand = slashMatch ? `/${slashMatch[1]}` : null;
+
+  let kind: ChatIntentKind | null = null;
+
+  if (slashCommand) {
+    switch (slashCommand) {
+      case "/chart":
+      case "/price":
+        kind = "chart";
+        break;
+      case "/swap":
+      case "/blink":
+      case "/trade":
+        kind = "swap";
+        break;
+      case "/rwa":
+      case "/stocks":
+      case "/crcl":
+        kind = "rwa";
+        break;
+      case "/alpha":
+      case "/news":
+      case "/tweet":
+        kind = "alpha";
+        break;
+      case "/bin":
+      case "/drop":
+      case "/verify":
+        kind = "bin";
+        break;
+      case "/vault":
+      case "/shield":
+      case "/ct":
+      case "/confidential":
+        kind = "vault";
+        break;
+      case "/launch":
+      case "/stonkfun":
+        kind = "launch";
+        break;
+      case "/recap":
+      case "/pnl":
+        kind = "recap";
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (!kind) {
+    if (
+      /\b(confidential|shield|shielded|vault|token-2022 ct|pending balance|anon tip)\b/i.test(
+        lower,
+      )
+    ) {
+      kind = "vault";
+    } else if (
+      /\b(raw bin|quarantine|arweave|cid|encrypted drop|sandbox audit|moderator)\b/i.test(
+        lower,
+      )
+    ) {
+      kind = "bin";
+    } else if (
+      /\b(launch|stonkfun|bonding curve|deploy token|token launch)\b/i.test(lower)
+    ) {
+      kind = "launch";
+    } else if (/\b(recap|realized pnl|tx receipt|explorer|filled)\b/i.test(lower)) {
+      kind = "recap";
+    } else if (
+      /\b(rwa|nyse|tokenized stock|equities|circle|crcl|nvidia|nvda|tesla|tsla|spy|qqq|gold|xau)\b/i.test(
+        lower,
+      )
+    ) {
+      kind = "rwa";
+    } else if (
+      /\b(swap|blink|jupiter|buy|sell|route|quote)\b/i.test(lower) ||
+      (citedMessages && citedMessages.length > 0)
+    ) {
+      kind = "swap";
+    } else if (
+      /\b(news|tweet|alpha|sentiment|conviction|narrative|headline)\b/i.test(lower)
+    ) {
+      kind = "alpha";
+    } else if (/\b(chart|price|sparkline|graph|trend|market cap)\b/i.test(lower)) {
+      kind = "chart";
+    }
+  }
+
+  if (!kind) {
+    switch (room) {
+      case "rwa-stocks":
+        kind = "rwa";
+        break;
+      case "raw-bin":
+        kind = "bin";
+        break;
+      case "launchpad":
+        kind = "launch";
+        break;
+      case "whale-tape":
+        kind = "recap";
+        break;
+      case "alpha-desks":
+        kind = "alpha";
+        break;
+      default:
+        kind = "chart";
+        break;
+    }
+  }
+
+  const { coinId, symbol } = extractSymbolHint(text, room);
+  const rwaAssetId = resolveRwaAssetId(text);
+  const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
+  const timeframe = extractTimeframe(text);
+
+  return {
+    kind,
+    slashCommand,
+    symbol,
+    coinId,
+    rwaAssetId,
+    inputSymbol,
+    outputSymbol,
+    suggestedAmount,
+    timeframe,
+    query: text,
+  };
+}

@@ -1,0 +1,169 @@
+"use client";
+
+import React, { useState } from "react";
+import { Check, Copy, ExternalLink } from "lucide-react";
+
+export function formatUsd(value: number | null | undefined, compact = false): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return "—";
+  }
+  if (compact) {
+    if (Math.abs(value) >= 1_000_000_000) {
+      return `$${(value / 1_000_000_000).toFixed(2)}B`;
+    }
+    if (Math.abs(value) >= 1_000_000) {
+      return `$${(value / 1_000_000).toFixed(2)}M`;
+    }
+    if (Math.abs(value) >= 1_000) {
+      return `$${(value / 1_000).toFixed(1)}K`;
+    }
+  }
+  if (Math.abs(value) > 0 && Math.abs(value) < 0.01) {
+    return `$${value.toPrecision(4)}`;
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2,
+  }).format(value);
+}
+
+export function formatSignedPct(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return "—";
+  }
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)}%`;
+}
+
+export function truncateMiddle(value: string, head = 6, tail = 4): string {
+  if (!value) return "";
+  if (value.length <= head + tail + 3) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
+export function CopyPillButton({
+  value,
+  label,
+  copiedLabel = "Copied",
+  className = "",
+  onCopy,
+}: {
+  value: string;
+  label: string;
+  copiedLabel?: string;
+  className?: string;
+  onCopy?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      onCopy?.();
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className={`inline-flex min-h-7 items-center gap-1.5 rounded-md border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${className}`}
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+      ) : (
+        <Copy className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+      )}
+      <span>{copied ? copiedLabel : label}</span>
+      <span className="sr-only" aria-live="polite">
+        {copied ? `${label} copied to clipboard` : ""}
+      </span>
+    </button>
+  );
+}
+
+export function CoinGeckoAttributionFooter({
+  attribution = "Data by CoinGecko API",
+  disclaimer,
+}: {
+  attribution?: string;
+  disclaimer?: string;
+}) {
+  const label = attribution.toLowerCase().includes("coingecko")
+    ? attribution
+    : "Data by CoinGecko API";
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-[11px] text-slate-400">
+      <a
+        href="https://www.coingecko.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+      >
+        <span>{label}</span>
+        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+      </a>
+      {disclaimer ? (
+        <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+          {disclaimer}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function CardShell({
+  badge,
+  badgeTone = "cyan",
+  title,
+  subtitle,
+  rightSlot,
+  children,
+}: {
+  badge: string;
+  badgeTone?: "cyan" | "emerald" | "amber" | "violet" | "rose";
+  title: string;
+  subtitle?: string;
+  rightSlot?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const toneClasses: Record<typeof badgeTone, string> = {
+    cyan: "border-cyan-400/40 bg-cyan-500/15 text-cyan-200",
+    emerald: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
+    amber: "border-amber-400/40 bg-amber-500/15 text-amber-200",
+    violet: "border-violet-400/40 bg-violet-500/15 text-violet-200",
+    rose: "border-rose-400/40 bg-rose-500/15 text-rose-200",
+  };
+
+  return (
+    <section
+      aria-label={title}
+      className="w-full overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-[#0e1c40] via-[#132654] to-[#0d1730] px-3.5 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${toneClasses[badgeTone]}`}
+            >
+              {badge}
+            </span>
+            <h3 className="truncate text-sm font-semibold text-white">{title}</h3>
+          </div>
+          {subtitle ? (
+            <p className="mt-0.5 truncate text-xs text-slate-300">{subtitle}</p>
+          ) : null}
+        </div>
+        {rightSlot ? <div className="shrink-0">{rightSlot}</div> : null}
+      </header>
+      <div className="p-3.5">{children}</div>
+    </section>
+  );
+}

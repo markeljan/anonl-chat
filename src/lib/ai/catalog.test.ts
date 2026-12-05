@@ -1,0 +1,276 @@
+import { describe, expect, it } from "bun:test";
+import { SPEC_DATA_PART_TYPE } from "@json-render/core";
+import { buildSpecFromParts, getTextFromParts } from "@json-render/react";
+import {
+  ALL_CARD_TYPES,
+  anonlCatalog,
+  patchesFromSpec,
+  specDataPartsFromSpec,
+  specFromCard,
+  specFromCards,
+  validateAnonlSpec,
+  type CardPropsMap,
+} from "./catalog";
+import { detectChatIntent } from "./intent";
+
+const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
+  ChartCard: {
+    title: "Solana (SOL)",
+    symbol: "SOL",
+    coinId: "solana",
+    solanaMint: "So11111111111111111111111111111111111111112",
+    timeframe: "7d",
+    currentPriceUsd: 194.82,
+    changePct: 8.42,
+    points: [
+      { ts: 1733011200000, price: 179.6 },
+      { ts: 1733097600000, price: 186.4 },
+      { ts: 1733184000000, price: 194.82 },
+    ],
+    attribution: "Data by CoinGecko API",
+  },
+  BlinkSwapCard: {
+    cardId: "blink-sol-usdc-test",
+    title: "Swap SOL -> USDC",
+    inputMint: "So11111111111111111111111111111111111111112",
+    outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    inputSymbol: "SOL",
+    outputSymbol: "USDC",
+    suggestedAmount: 0.5,
+    estimatedOutUi: "95.46 USDC",
+    priceImpactPct: 0.08,
+    feeBps: 200,
+    protocolBps: 100,
+    creatorBps: 50,
+    alphaBps: 50,
+    creatorHandle: "anon#7F2A",
+    contextSources: [
+      {
+        messageId: "msg-alpha-1",
+        authorAnonId: "anon_alpha_1",
+        authorHandle: "anon#1B2C",
+        sourceType: "tweet",
+        weight: 1,
+        snippet: "SOL perp funding flipped negative while spot bid deepens.",
+      },
+    ],
+    blinkUrl: "http://localhost:3000/blink/blink-sol-usdc-test",
+    referralApplied: false,
+  },
+  TradeRecapCard: {
+    txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+    traderHandle: "anon#4C19",
+    pair: "SOL/USDC",
+    inAmountUi: "2.50 SOL",
+    outAmountUi: "477.30 USDC",
+    realizedPnlUsd: 64.25,
+    feePaidUsd: 9.55,
+    protocolEarnedUsd: 4.78,
+    creatorEarnedUsd: 2.39,
+    alphaContributorsEarnedUsd: 2.38,
+    referrerEarnedUsd: 0,
+    explorerUrl:
+      "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+  },
+  NewsTweetCard: {
+    itemId: "alpha-crcl-1",
+    authorLabel: "Solana RWA Desk",
+    handle: "@solanarwa",
+    headline: "Circle CRCL Solana pool depth crosses $14M",
+    body: "24/7 tokenized equity routing spreads narrowed below 8 bps on Jupiter.",
+    relatedCoinIds: ["circle-internet-group", "solana"],
+    solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+    symbol: "CRCL",
+    priceDeltaSincePostPct: 4.65,
+    convictionScore: 84,
+    publishedAt: "2026-12-04T19:45:00.000Z",
+    disclaimer:
+      "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
+  },
+  RwaBreakdownCard: {
+    assetId: "circle-internet-group",
+    name: "Circle Internet Group",
+    symbol: "CRCL",
+    priceUsd: 86.4,
+    change24hPct: 3.85,
+    totalMarketCapUsd: 184_500_000,
+    issuerCount: 4,
+    solanaIssuerCount: 2,
+    topIssuers: [
+      {
+        issuer: "Backed Finance",
+        symbol: "bCRCL",
+        marketCapUsd: 98_200_000,
+        hasSolanaMint: true,
+      },
+      {
+        issuer: "Dinari",
+        symbol: "CRCL.d",
+        marketCapUsd: 46_800_000,
+        hasSolanaMint: true,
+      },
+    ],
+    nyseRegularPct: 1.42,
+    nyseOffHoursPct: 2.43,
+    attribution: "RWA & Solana data by CoinGecko API",
+  },
+  ConfidentialVaultCard: {
+    mint: "AnonLToken2022ConfidentialMint11111111111111",
+    symbol: "ANONL",
+    publicBalanceUi: 12_500,
+    pendingCiphertextPreview: "0x8f3a91c4...e012b7",
+    availableCiphertextPreview: "0x4c19d802...9a77fe",
+    claimableRewardUi: 420.5,
+    note: "Token-2022 Confidential Transfer module",
+  },
+  RawBinDropCard: {
+    submissionId: "bin-drop-001",
+    title: "Solana MEV Cluster Snapshot",
+    authorHandle: "anon#9A4E",
+    contentType: "json",
+    cid: "ar://rAwB1nC1d9a4eSolanaMevClusterV2",
+    previewSummary: "Encrypted JSON wallet cluster bundle.",
+    unlockPriceUsd: 0.01,
+    status: "quarantined",
+    averageRating: 4.6,
+  },
+  TokenLaunchCard: {
+    launchId: "launch-crcl-alpha-1",
+    name: "Circle Alpha Index",
+    symbol: "CRCLAI",
+    quoteAsset: "CRCL",
+    mintAddress: "LaUnChToken2022CrclAi11111111111111111111111",
+    bondingCurveProgressPct: 68.4,
+    virtualMarketCapUsd: 47_250,
+    creatorHandle: "anon#3E8B",
+    blinkUrl: "http://localhost:3000/blink/launch-crcl-alpha-1",
+  },
+};
+
+describe("AnOnL json-render catalog", () => {
+  it("registers all 8 card types plus CardStack in anonlCatalog", () => {
+    for (const cardType of ALL_CARD_TYPES) {
+      expect(anonlCatalog.componentNames).toContain(cardType);
+    }
+    expect(anonlCatalog.componentNames).toContain("CardStack");
+  });
+
+  it("builds valid Specs via specFromCard and passes strict schema validation for all 8 card types", () => {
+    for (const cardType of ALL_CARD_TYPES) {
+      const props = SAMPLE_CARDS[cardType];
+      const spec = specFromCard(cardType, props as never);
+      expect(spec.root).toBe(`card-${cardType.toLowerCase()}`);
+      expect(spec.elements[spec.root]?.type).toBe(cardType);
+
+      const validation = validateAnonlSpec(spec);
+      expect(validation.valid).toBe(true);
+      expect(validation.errors).toEqual([]);
+      expect(anonlCatalog.validate(spec).success).toBe(true);
+    }
+  });
+
+  it("rejects out-of-range card props cleanly", () => {
+    expect(() =>
+      specFromCard("BlinkSwapCard", {
+        ...SAMPLE_CARDS.BlinkSwapCard,
+        feeBps: 900, // exceeds 500 bps cap
+      }),
+    ).toThrow();
+
+    const invalidSpec = {
+      root: "bad-card",
+      elements: {
+        "bad-card": {
+          type: "RawBinDropCard",
+          props: {
+            ...SAMPLE_CARDS.RawBinDropCard,
+            averageRating: 9, // exceeds max 5
+          },
+          children: [],
+        },
+      },
+    };
+    const result = validateAnonlSpec(invalidSpec);
+    expect(result.valid).toBe(false);
+    expect(result.errors.length).toBeGreaterThan(0);
+  });
+
+  it("groups multiple cards into a valid CardStack Spec", () => {
+    const multiSpec = specFromCards(
+      [
+        { type: "ChartCard", props: SAMPLE_CARDS.ChartCard },
+        { type: "BlinkSwapCard", props: SAMPLE_CARDS.BlinkSwapCard },
+      ],
+      { title: "SOL Bundle" },
+    );
+
+    expect(multiSpec.root).toBe("card-stack");
+    expect(multiSpec.elements["card-stack"]?.children?.length).toBe(2);
+    const validation = validateAnonlSpec(multiSpec);
+    expect(validation.valid).toBe(true);
+  });
+
+  it("emits useJsonRenderMessage-compatible data-spec patch parts that reconstruct the exact Spec", () => {
+    for (const cardType of ALL_CARD_TYPES) {
+      const spec = specFromCard(cardType, SAMPLE_CARDS[cardType] as never);
+      const patches = patchesFromSpec(spec);
+      expect(patches.length).toBeGreaterThanOrEqual(2);
+
+      const dataParts = specDataPartsFromSpec(spec);
+      for (const part of dataParts) {
+        expect(part.type).toBe(SPEC_DATA_PART_TYPE);
+        expect(part.data.type).toBe("patch");
+      }
+
+      const messageParts = [
+        { type: "text", text: `Streamed ${cardType} telemetry.` },
+        ...dataParts,
+      ];
+
+      const reconstructed = buildSpecFromParts(messageParts);
+      expect(reconstructed).not.toBeNull();
+      expect(reconstructed?.root).toBe(spec.root);
+      expect(reconstructed?.elements[spec.root]).toEqual(
+        spec.elements[spec.root],
+      );
+      expect(getTextFromParts(messageParts)).toBe(
+        `Streamed ${cardType} telemetry.`,
+      );
+    }
+  });
+
+  it("generates inline prompt instructions documenting all 8 card types", () => {
+    const prompt = anonlCatalog.prompt({ mode: "inline" });
+    for (const cardType of ALL_CARD_TYPES) {
+      expect(prompt).toContain(cardType);
+    }
+    expect(prompt).toContain("```spec");
+  });
+});
+
+describe("AnOnL chat intent parser", () => {
+  it("routes all 8 slash commands deterministically", () => {
+    expect(detectChatIntent("/chart SOL 30d").kind).toBe("chart");
+    expect(detectChatIntent("/chart SOL 30d").timeframe).toBe("30d");
+    expect(detectChatIntent("/swap 1.5 SOL to USDC").kind).toBe("swap");
+    expect(detectChatIntent("/swap 1.5 SOL to USDC").suggestedAmount).toBe(1.5);
+    expect(detectChatIntent("/rwa nvidia").kind).toBe("rwa");
+    expect(detectChatIntent("/rwa nvidia").rwaAssetId).toBe("nvidia");
+    expect(detectChatIntent("/alpha CRCL").kind).toBe("alpha");
+    expect(detectChatIntent("/bin").kind).toBe("bin");
+    expect(detectChatIntent("/vault").kind).toBe("vault");
+    expect(detectChatIntent("/launch CRCLAI").kind).toBe("launch");
+    expect(detectChatIntent("/recap").kind).toBe("recap");
+  });
+
+  it("routes natural language RWA queries and cited alpha swaps accurately", () => {
+    const rwaIntent = detectChatIntent("Show me Circle stock on Solana", "rwa-stocks");
+    expect(rwaIntent.kind).toBe("rwa");
+    expect(rwaIntent.rwaAssetId).toBe("circle-internet-group");
+
+    const citedIntent = detectChatIntent("Build trade from this signal", "solana-trenches", [
+      { messageId: "m1", authorHandle: "anon#1234", snippet: "SOL bid" },
+    ]);
+    expect(citedIntent.kind).toBe("swap");
+  });
+});
