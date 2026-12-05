@@ -29,6 +29,7 @@ import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
 import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
 import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
+import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
@@ -43,6 +44,8 @@ import { PoolScanCard } from "./PoolScanCard";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { TokenDossierCard } from "./TokenDossierCard";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import { ScoutLogCard } from "./ScoutLogCard";
+import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -61,6 +64,8 @@ export interface CardCallbacks {
   onSwitchRwaAsset?: (assetId: string) => void;
   /** Opens the token dossier for a mint (Inspect on a /scan row). */
   onInspectToken?: (mint: string) => void;
+  /** Opens the scout log (`/scout`) from a /scan card. */
+  onOpenScoutLog?: (mode: "new" | "trending") => void;
   onVaultAction?: (
     action: "deposit" | "apply_pending" | "claim_rewards" | "confidential_transfer",
     payload: Record<string, unknown>,
@@ -121,11 +126,17 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
         <TokenLaunchCard {...props} onBuyLaunch={callbacks.onBuyLaunch} />
       ),
       PoolScanCard: ({ props }) => (
-        <PoolScanCard {...props} onBuildBlink={callbacks.onBuildBlink} onInspectToken={callbacks.onInspectToken} />
+        <PoolScanCard
+          {...props}
+          onBuildBlink={callbacks.onBuildBlink}
+          onInspectToken={callbacks.onInspectToken}
+          onOpenScoutLog={callbacks.onOpenScoutLog}
+        />
       ),
       TokenDossierCard: ({ props }) => (
         <TokenDossierCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
+      ScoutLogCard: ({ props }) => <ScoutLogCard {...props} onInspectToken={callbacks.onInspectToken} />,
     },
     actions: {
       executeBlinkSwap: async (params) => {
@@ -325,6 +336,7 @@ function DirectSpecFallbackRenderer({
                 {...(props as unknown as PoolScanCardProps)}
                 onBuildBlink={callbacks?.onBuildBlink}
                 onInspectToken={callbacks?.onInspectToken}
+                onOpenScoutLog={callbacks?.onOpenScoutLog}
               />
             );
           case "TokenDossierCard":
@@ -333,6 +345,14 @@ function DirectSpecFallbackRenderer({
                 key={key}
                 {...(props as unknown as TokenDossierCardProps)}
                 onBuildBlink={callbacks?.onBuildBlink}
+              />
+            );
+          case "ScoutLogCard":
+            return (
+              <ScoutLogCard
+                key={key}
+                {...(props as unknown as ScoutLogCardProps)}
+                onInspectToken={callbacks?.onInspectToken}
               />
             );
         }
@@ -397,7 +417,10 @@ export function MessagePartRenderer({
     () => {
       if (!spec) return spec;
       const messageParts = parts as UIMessage["parts"];
-      return groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts);
+      return groundScoutLogSpec(
+        groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+        messageParts,
+      );
     },
     [spec, parts],
   );
@@ -438,6 +461,7 @@ const QUICK_SLASH_PROMPTS = [
   { label: "/vault", prompt: "/vault" },
   { label: "/launch", prompt: "/launch CRCLAI" },
   { label: "/recap", prompt: "/recap" },
+  { label: "/scout", prompt: "/scout" },
 ] as const;
 
 /** Chat command that opens the token dossier for a mint. */

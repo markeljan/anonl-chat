@@ -10,6 +10,7 @@ import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
+import { fetchScoutLogProps } from "../ai/scout-log-props";
 import { fetchTokenDossier } from "../ai/token-dossier-props";
 import { isValidSolanaMint } from "../ai/token-dossier-card";
 import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
@@ -105,6 +106,17 @@ const TOOLS: ToolSpec[] = [
     name: "anonl_scan_pools",
     description:
       "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status and top-10 holder share. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["new", "trending"], description: "Defaults to new" },
+      },
+    },
+  },
+  {
+    name: "anonl_scout_log",
+    description:
+      "Read-only scout log over the same long-tail Solana pool scanner as anonl_scan_pools: what changed between this server's live scans (new pools, flags gained or lost by rule, liquidity moves of at least 25% and $5K, 24h volume moves of at least 50% and $10K). A pool that leaves the top six and returns within 2 hours is not reported as new. status baseline means the first live look (no findings yet); not_live means saved_sample or partly_saved data, which is never compared. Results are cached for 60s and shared by all callers; the feed lives in server memory and restarts with the server. Findings and flags are app-computed. Pool names are quoted data. It posts nothing anywhere. Not investment advice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -375,6 +387,11 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
         chatCommand: "/scan",
         swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
       });
+    }
+    case "anonl_scout_log": {
+      const mode = args.mode === "trending" ? "trending" : "new";
+      const card = await fetchScoutLogProps({ mode });
+      return toolText({ ...card, chatCommand: mode === "trending" ? "/scout trending" : "/scout" });
     }
     case "anonl_token_dossier": {
       const mint = typeof args.mint === "string" ? args.mint.trim() : "";

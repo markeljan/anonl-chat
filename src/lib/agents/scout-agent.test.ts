@@ -179,17 +179,18 @@ describe("diffing", () => {
     expect(post).toContain("(flags 1 → 2)");
   });
 
-  it("treats 'Not checked' as its own state", () => {
+  it("does not report a pool's first token-info check after 'Not checked' as a flag change", () => {
     const before = baselineFrom([row({ riskTag: "unchecked", flags: [] })]);
     const diff = diffScan(before, [row()]);
-    expect(diff.flagChanges[0]).toMatchObject({ before: null, after: 2 });
+    expect(diff.flagChanges).toEqual([]);
+    expect(diff.unchanged).toBe(1);
   });
 });
 
 describe("CLI args", () => {
   it("parses flags and refuses tight intervals", () => {
     expect(parseScoutArgs(["--", "--base", "http://localhost:3000/x", "--mode", "trending", "--interval", "5", "--post", "--once"]))
-      .toEqual({ base: "http://localhost:3000", mode: "trending", intervalMin: 5, post: true, once: true, help: false });
+      .toEqual({ base: "http://localhost:3000", mode: "trending", intervalMin: 5, post: true, once: true, help: false, statePath: ".scout-state.json" });
     expect(parseScoutArgs([]).post).toBe(false);
     expect(() => parseScoutArgs(["--interval", "1"])).toThrow();
     expect(() => parseScoutArgs(["--mode", "hot"])).toThrow();
@@ -419,7 +420,7 @@ describe("cycle runner", () => {
     const recovered = await runScoutCycle(ctx, state);
     expect(recovered.posted?.id).toBe("post_late");
     expect(recovered.post).toContain("AAA / SOL");
-    expect(state.baseline?.size).toBe(1);
+    expect(state.baseline?.current).toHaveLength(1);
 
     const quiet = await runScoutCycle(ctx, state);
     expect(quiet.reason).toBe("no_changes");
