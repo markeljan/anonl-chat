@@ -15,6 +15,20 @@ The submission recorded these judging criteria on December 5, 2026. [AI Agents l
 | Design and demo | Six AOL-style rooms, eight command chips, card actions and a guest Board with a working terminal. The sample panels label their data. [Browser checks on desktop and mobile](../qa/CHAT_QA.md) · [Dialog and Board access checks](../qa/DIALOG_QA.md) |
 | Agent autonomy and grounding | An external program discovers the MCP tools and reads an attributed RWA snapshot. Onboarding suggests a 15-minute schedule for the external host. The public room pulse rotates seeded persona text. [Runner and dated transcripts](../AGENT_DEMO.md) |
 
+## Production checks
+
+These reads answered on anonl.fun on 2026-12-05. Production runs an older build, so the guest Board preview, `/api/chart` and `storageBackend` fields are checked locally below. [What production serves](CHECKLIST.md#production-checks-after-the-next-deployment)
+
+```bash
+P=https://anonl.fun
+curl -fsS -D - -o /dev/null "$P/api/actions/swap" | grep -Ei '^(access-control-allow-origin|x-action-version|x-blockchain-ids):'
+curl -fsS "$P/api/rwa/circle-internet-group" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["name"], d["issuerCount"], "issuers,", len(d["solTokens"]), "Solana tokens,", d["dataFreshness"]); print(d["nyseSplit"])'
+curl -fsS "$P/api/coingecko/solana/trending" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["dataFreshness"], len(d["pools"]), "pools")'
+curl -fsS "$P/api/rewards" | python3 -c 'import json,sys; d=json.load(sys.stdin)["feeConfig"]; print("bps: total, protocol, creator, alpha =", d["totalFeeBps"], d["protocolShareBps"], d["creatorShareBps"], d["alphaShareBps"])'
+curl -fsS "$P/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -c 'import json,sys; print([t["name"] for t in json.load(sys.stdin)["result"]["tools"]])'
+curl -sS -o /dev/null -w 'unpaid Board %{http_code}\n' "$P/api/x402/board"
+```
+
 ## Local HTTP checks
 
 Run these commands in one shell against a local server. Set `B` to its loopback origin if it uses another port. They require `curl` and Python 3. The commands read public data, generate an RWA chat card and inspect unpaid challenges. Counts and freshness come from the server's response.
