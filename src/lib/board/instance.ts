@@ -1,3 +1,4 @@
+import "server-only";
 import { board, type Board, type Backend } from "@vercel/board";
 import { postgres, type BlobStore } from "@vercel/board/backend-postgres";
 import { local } from "@vercel/board/backend-local";

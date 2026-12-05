@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, test } from "bun:test";
-import { checkCredits, debitCredits, getCreditTier } from "./credits";
-import { getReferral, registerReferral } from "./referrals";
+import { describe, expect, mock, test } from "bun:test";
+
+mock.module("server-only", () => ({}));
+const { checkCredits, debitCredits, getCreditTier } = await import("./credits");
+const { getReferral, registerReferral } = await import("./referrals");
 
 const day = new Date("2026-12-04T23:59:59Z");
 const starter = { balanceUi: 0, supplyPct: 0 };

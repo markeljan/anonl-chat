@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createKeyPairSignerFromPrivateKeyBytes, getBase58Decoder } from "@solana/kit";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
-import { GET as board, POST } from "@/app/api/x402/board/route";
-import { readPaymentGrant } from "@/lib/x402/payment-engine";
 import { walletProofMessage } from "@/lib/solana/wallet-message";
+
+mock.module("server-only", () => ({}));
+const { GET: board, POST } = await import("@/app/api/x402/board/route");
+const { readPaymentGrant } = await import("@/lib/x402/payment-engine");
 
 const overrides = ["ANONL_TOKEN_MINT", "X402_PAY_TO_SOLANA", "PROTOCOL_FEE_TREASURY_WALLET", "X402_PAY_TO", "NEXT_PUBLIC_APP_URL"] as const;
 const saved = overrides.map((key) => process.env[key]);

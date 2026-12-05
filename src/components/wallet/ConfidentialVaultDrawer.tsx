@@ -22,7 +22,17 @@ type Plan = {
   claimable?: { mint: string; amountBaseUnits: string; decimals: number }[];
 };
 
-export function ConfidentialVaultDrawer() {
+export interface ConfidentialVaultDrawerProps {
+  open?: boolean;
+  onClose?: () => void;
+  hideTrigger?: boolean;
+}
+
+export function ConfidentialVaultDrawer({
+  open,
+  onClose,
+  hideTrigger = false,
+}: ConfidentialVaultDrawerProps = {}) {
   const { address, connected, connect, available, authorize, signAndSendBase64Tx } = useAnonWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const [balance, setBalance] = useState<(ConfidentialBalanceState & { decimals?: number })>();
@@ -34,6 +44,16 @@ export function ConfidentialVaultDrawer() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el || open === undefined) return;
+    if (open && !el.open) {
+      el.showModal();
+    } else if (!open && el.open) {
+      el.close();
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!address) return;
@@ -92,9 +112,17 @@ export function ConfidentialVaultDrawer() {
 
   return (
     <>
-      <button type="button" onClick={() => dialog.current?.showModal()}>Confidential vault</button>
-      <dialog ref={dialog} aria-labelledby="confidential-vault-title"
-        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-md rounded-l-xl border bg-slate-950 p-5 text-slate-100 backdrop:bg-black/50">
+      {!hideTrigger && (
+        <button type="button" onClick={() => dialog.current?.showModal()}>
+          Confidential vault
+        </button>
+      )}
+      <dialog
+        ref={dialog}
+        onClose={() => onClose?.()}
+        aria-labelledby="confidential-vault-title"
+        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-md rounded-l-xl border bg-slate-950 p-5 text-slate-100 backdrop:bg-black/50"
+      >
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 id="confidential-vault-title" className="text-lg font-semibold">Confidential vault</h2>
           <form method="dialog"><button aria-label="Close vault">Close</button></form>

@@ -10,37 +10,68 @@ import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 export interface VercelBoardViewProps {
   /** When false, the board renders under a blurred paywall veil. */
   unlocked: boolean;
+  /** Omit internal terminal when hosted inside DualModeShell's BoardConsoleChrome. */
+  hideTerminal?: boolean;
+  /** Omit internal veil when hosted inside DualModeShell's EncryptedBoardVeil. */
+  hideVeil?: boolean;
 }
 
-export default function VercelBoardView({ unlocked }: VercelBoardViewProps) {
+export default function VercelBoardView({
+  unlocked,
+  hideTerminal = false,
+  hideVeil = false,
+}: VercelBoardViewProps) {
+  const blurred = !unlocked && !hideVeil;
   return (
-    <div className="relative h-full w-full">
-      <div
-        className={`grid h-full w-full grid-cols-1 gap-3 p-3 transition lg:grid-cols-3 ${
-          unlocked ? "" : "pointer-events-none select-none blur-md"
-        }`}
-        aria-hidden={!unlocked}
-      >
-        <div className="flex min-h-0 flex-col gap-3">
-          <DataStreamsPanel />
-          <div className="min-h-0 flex-1">
+    <div className={`relative h-full w-full ${blurred ? "overflow-hidden" : "overflow-y-auto"}`}>
+      {hideTerminal ? (
+        <div
+          className={`grid min-h-full w-full grid-cols-1 gap-3 p-3 transition lg:grid-cols-2 lg:grid-rows-[auto_minmax(220px,1fr)] ${
+            blurred ? "pointer-events-none select-none blur-md" : ""
+          }`}
+          aria-hidden={blurred}
+        >
+          <div className="min-h-0">
+            <DataStreamsPanel />
+          </div>
+          <div className="min-h-0">
+            <RawBinQueuePanel />
+          </div>
+          <div className="min-h-0">
             <ProvenanceGraphPanel />
           </div>
-        </div>
-        <div className="min-h-0">
-          <RawBinQueuePanel />
-        </div>
-        <div className="flex min-h-0 flex-col gap-3">
-          <div className="min-h-0 flex-1">
+          <div className="min-h-0">
             <AgentThreadsPanel />
           </div>
-          <div className="h-64 shrink-0">
-            <AnOnLTerminal />
+        </div>
+      ) : (
+        <div
+          className={`grid h-full w-full grid-cols-1 gap-3 p-3 transition lg:grid-cols-3 ${
+            blurred ? "pointer-events-none select-none blur-md" : ""
+          }`}
+          aria-hidden={blurred}
+        >
+          <div className="flex min-h-0 flex-col gap-3">
+            <DataStreamsPanel />
+            <div className="min-h-0 flex-1">
+              <ProvenanceGraphPanel />
+            </div>
+          </div>
+          <div className="min-h-0">
+            <RawBinQueuePanel />
+          </div>
+          <div className="flex min-h-0 flex-col gap-3">
+            <div className="min-h-0 flex-1">
+              <AgentThreadsPanel />
+            </div>
+            <div className="h-64 shrink-0">
+              <AnOnLTerminal />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {!unlocked && (
+      {!unlocked && !hideVeil && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-zinc-950/40">
           <div className="rounded-xl border border-zinc-700 bg-zinc-950/90 px-8 py-6 text-center shadow-2xl">
             <Lock className="mx-auto mb-3 h-8 w-8 text-amber-400" />

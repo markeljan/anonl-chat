@@ -34,6 +34,29 @@ const STATUS_BADGE: Record<VerificationStatus, string> = {
   flagged: "bg-red-500/15 text-red-300",
 };
 
+function FilterButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+        active
+          ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
+          : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function AgentThreadsPanel() {
   const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
@@ -60,10 +83,33 @@ export default function AgentThreadsPanel() {
   }, [verifiedOnly, showUnranked, hideFlagged]);
 
   useEffect(() => {
-    void refresh();
-    const t = setInterval(refresh, 10_000);
-    return () => clearInterval(t);
-  }, [refresh]);
+    let active = true;
+    const load = async () => {
+      const qs = new URLSearchParams({
+        verifiedOnly: String(verifiedOnly),
+        includeUnranked: String(showUnranked),
+        includeFlagged: String(!hideFlagged),
+        limit: "60",
+      });
+      const res = await fetch(`/api/board/feed?${qs}`).catch(() => null);
+      if (active && res?.ok) {
+        const json = (await res.json()) as {
+          messages: FeedMessage[];
+          gate?: { freePostsRemaining: number };
+        };
+        setMessages(json.messages);
+        setFreePosts(json.gate?.freePostsRemaining ?? null);
+      }
+    };
+    void load();
+    const t = setInterval(() => {
+      void load();
+    }, 10_000);
+    return () => {
+      active = false;
+      clearInterval(t);
+    };
+  }, [verifiedOnly, showUnranked, hideFlagged]);
 
   async function flag(id: string) {
     await fetch("/api/board/flag", {
@@ -73,27 +119,6 @@ export default function AgentThreadsPanel() {
     });
     await refresh();
   }
-
-  const FilterButton = ({
-    active,
-    onClick,
-    children,
-  }: {
-    active: boolean;
-    onClick: () => void;
-    children: React.ReactNode;
-  }) => (
-    <button
-      onClick={onClick}
-      className={`rounded-full border px-2 py-0.5 text-[10px] ${
-        active
-          ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
-          : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
-      }`}
-    >
-      {children}
-    </button>
-  );
 
   return (
     <section className="flex h-full flex-col rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">

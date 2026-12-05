@@ -1,9 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { ANONL_CREDIT_SCHEDULE, TokenLaunchSpecSchema } from "@/contracts";
-import { GET as launchpadGet, POST as launchpadPost } from "@/app/api/launchpad/route";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
   QUOTE_ASSET_CONFIGS,
@@ -13,11 +12,10 @@ import {
   computeTransferFeeBps,
   type LaunchQuoteAsset,
 } from "./bonding-curve";
-import {
-  CreateLaunchInputSchema,
-  createLaunch,
-  listLaunches,
-} from "./store";
+
+mock.module("server-only", () => ({}));
+const { GET: launchpadGet, POST: launchpadPost } = await import("@/app/api/launchpad/route");
+const { CreateLaunchInputSchema, createLaunch, listLaunches } = await import("./store");
 
 describe("Bonding curve price progression", () => {
   test("spot price and virtual market cap increase strictly across consecutive buys", () => {

@@ -5,6 +5,7 @@ import { Rocket, Zap } from "lucide-react";
 import type { TokenLaunchCardProps } from "@/contracts/cards";
 import {
   CardShell,
+  CoinGeckoAttributionFooter,
   CopyPillButton,
   formatUsd,
   truncateMiddle,
@@ -146,6 +147,8 @@ export function TokenLaunchCard({
           {feedback}
         </p>
       ) : null}
+
+      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
     </CardShell>
   );
 }

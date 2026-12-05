@@ -227,23 +227,57 @@ export function UniversalPayModal({
   const [activeTab, setActiveTab] = useState<PaymentTab>("crypto");
   const [cryptoAsset, setCryptoAsset] = useState<CryptoAssetOption>("SOL");
   const [atomicSourceSymbol, setAtomicSourceSymbol] = useState<string>("BONK");
-  const [cryptoFeeBps, setCryptoFeeBps] = useState<number>(() =>
-    computeTransferFeeBps(
-      DEFAULT_FEE_CONFIG.totalFeeBps,
-      referralCode ? DEFAULT_FEE_CONFIG.inviteeDiscountPct : 0,
-    ),
+  const cryptoFeeBps = computeTransferFeeBps(
+    DEFAULT_FEE_CONFIG.totalFeeBps,
+    referralCode ? DEFAULT_FEE_CONFIG.inviteeDiscountPct : 0,
   );
 
   // x402 state
-  const [challenge, setChallenge] = useState<X402ChallengePreview | null>(null);
+  const [challengeState, setChallengeState] = useState<{
+    key: string;
+    challenge: X402ChallengePreview;
+  } | null>(null);
+  const challengeKey = `${effectiveEndpoint}:${effectiveAmountUsd}`;
+  const challenge =
+    challengeState?.key === challengeKey ? challengeState.challenge : null;
+  const setChallenge = useCallback(
+    (next: X402ChallengePreview | null) => {
+      setChallengeState(next ? { key: challengeKey, challenge: next } : null);
+    },
+    [challengeKey],
+  );
   const [loadingChallenge, setLoadingChallenge] = useState(false);
   const [manualPaymentSignature, setManualPaymentSignature] = useState("");
   const [x402NetworkChoice, setX402NetworkChoice] = useState<"svm" | "base">("svm");
 
   // $ANONL daily credits state
   const tierInfo = useMemo(() => resolveCreditTier(anonlBalance), [anonlBalance]);
-  const [spentTodayUsd, setSpentTodayUsd] = useState<number>(0);
-  const [remainingCreditOverrideUsd, setRemainingCreditOverrideUsd] = useState<number | null>(null);
+  const creditIdentityKey = `${anonId}:${walletAddress ?? ""}`;
+  const [creditState, setCreditState] = useState<{
+    key: string;
+    spentUsd: number;
+    remainingUsd: number | null;
+  }>({ key: creditIdentityKey, spentUsd: 0, remainingUsd: null });
+  const spentTodayUsd =
+    creditState.key === creditIdentityKey ? creditState.spentUsd : 0;
+  const remainingCreditOverrideUsd =
+    creditState.key === creditIdentityKey ? creditState.remainingUsd : null;
+  const setSpentTodayUsd = (valOrUpdater: number | ((prev: number) => number)) => {
+    setCreditState((prev) => {
+      const baseSpent = prev.key === creditIdentityKey ? prev.spentUsd : 0;
+      const baseRem = prev.key === creditIdentityKey ? prev.remainingUsd : null;
+      const nextSpent =
+        typeof valOrUpdater === "function" ? valOrUpdater(baseSpent) : valOrUpdater;
+      return { key: creditIdentityKey, spentUsd: nextSpent, remainingUsd: baseRem };
+    });
+  };
+  const setRemainingCreditOverrideUsd = (val: number | null) => {
+    setCreditState((prev) => ({
+      key: creditIdentityKey,
+      spentUsd: prev.key === creditIdentityKey ? prev.spentUsd : 0,
+      remainingUsd: val,
+    }));
+  };
 
   // Submission & status
   const [submitting, setSubmitting] = useState(false);
@@ -255,15 +289,6 @@ export function UniversalPayModal({
     if (remainingCreditOverrideUsd !== null) return remainingCreditOverrideUsd;
     return Math.max(0, Number((tierInfo.dailyCreditUsd - spentTodayUsd).toFixed(4)));
   }, [remainingCreditOverrideUsd, tierInfo.dailyCreditUsd, spentTodayUsd]);
-
-  useEffect(() => {
-    setCryptoFeeBps(
-      computeTransferFeeBps(
-        DEFAULT_FEE_CONFIG.totalFeeBps,
-        referralCode ? DEFAULT_FEE_CONFIG.inviteeDiscountPct : 0,
-      ),
-    );
-  }, [referralCode]);
 
   const buildFallbackChallenge = useCallback(
     (endpoint: string, errorNote?: string): X402ChallengePreview => {
@@ -310,9 +335,7 @@ export function UniversalPayModal({
     [effectiveAmountUsd, effectiveTitle, meta.badge],
   );
 
-  const inspectX402Challenge = useCallback(async () => {
-    setLoadingChallenge(true);
-    setErrorMessage(null);
+  const fetchX402Challenge = useCallback(async (): Promise<X402ChallengePreview> => {
     try {
       const response = await fetch(effectiveEndpoint, {
         method: purpose === "swap_ticket" || purpose === "token_launch" ? "POST" : "GET",
@@ -342,20 +365,17 @@ export function UniversalPayModal({
           accepts?: X402AcceptOption[];
         }>(headerVal);
         if (decoded && Array.isArray(decoded.accepts)) {
-          setChallenge({
+          return {
             status: 402,
             x402Version: decoded.x402Version ?? 2,
             source: "live_402",
             rawHeader: headerVal,
             endpoint: effectiveEndpoint,
             accepts: decoded.accepts,
-          });
-          setLoadingChallenge(false);
-          return;
+          };
         }
       }
 
-      // Check JSON body if server sent accepts in body
       if (response.status === 402) {
         const body = (await response.json().catch(() => null)) as {
           accepts?: X402AcceptOption[];
@@ -363,34 +383,26 @@ export function UniversalPayModal({
         } | null;
         if (body && Array.isArray(body.accepts)) {
           const rawHeader = headerVal ?? encodeBase64Json(body);
-          setChallenge({
+          return {
             status: 402,
             x402Version: body.x402Version ?? 2,
             source: "live_402",
             rawHeader,
             endpoint: effectiveEndpoint,
             accepts: body.accepts,
-          });
-          setLoadingChallenge(false);
-          return;
+          };
         }
       }
 
-      setChallenge(
-        buildFallbackChallenge(
-          effectiveEndpoint,
-          `Endpoint returned HTTP ${response.status}; showing x402 v2 protocol challenge preview.`,
-        ),
+      return buildFallbackChallenge(
+        effectiveEndpoint,
+        `Endpoint returned HTTP ${response.status}; showing x402 v2 protocol challenge preview.`,
       );
     } catch {
-      setChallenge(
-        buildFallbackChallenge(
-          effectiveEndpoint,
-          "Live x402 route not mounted yet; showing x402 v2 protocol challenge preview.",
-        ),
+      return buildFallbackChallenge(
+        effectiveEndpoint,
+        "Live x402 route not mounted yet; showing x402 v2 protocol challenge preview.",
       );
-    } finally {
-      setLoadingChallenge(false);
     }
   }, [
     buildFallbackChallenge,
@@ -404,43 +416,50 @@ export function UniversalPayModal({
     symbol,
   ]);
 
-  // Reset cached x402 challenge when modal opens or target intent changes
-  useEffect(() => {
-    setChallenge(null);
-  }, [open, effectiveEndpoint, effectiveAmountUsd]);
-
-  useEffect(() => {
-    setRemainingCreditOverrideUsd(null);
-    setSpentTodayUsd(0);
-  }, [anonId, walletAddress]);
+  const inspectX402Challenge = useCallback(async () => {
+    setLoadingChallenge(true);
+    setErrorMessage(null);
+    try {
+      setChallenge(await fetchX402Challenge());
+    } finally {
+      setLoadingChallenge(false);
+    }
+  }, [fetchX402Challenge, setChallenge]);
 
   // Fetch credit balance and x402 challenge when modal opens
   useEffect(() => {
     if (!open) return;
-    setReceipt(null);
-    setStatusMessage(null);
-    setErrorMessage(null);
+    let active = true;
 
     if (activeTab === "x402" && !challenge) {
-      void inspectX402Challenge();
+      void fetchX402Challenge().then((nextChallenge) => {
+        if (active) setChallenge(nextChallenge);
+      });
     }
 
-    if (activeTab === "anonl_credits") {
+    if (activeTab === "anonl_credits" && walletAddress) {
       void (async () => {
         try {
           const res = await fetch(
-            `/api/x402/credits?anonId=${encodeURIComponent(anonId)}&wallet=${encodeURIComponent(walletAddress ?? "")}`,
+            `/api/rewards?wallet=${encodeURIComponent(walletAddress)}`,
           );
-          if (res.ok) {
+          if (active && res.ok) {
             const data = (await res.json()) as {
-              remainingUsd?: number;
-              spentUsd?: number;
+              credits?: { remainingCreditUsd?: number; dailyCreditUsd?: number };
             };
-            if (typeof data.remainingUsd === "number") {
-              setRemainingCreditOverrideUsd(data.remainingUsd);
-            }
-            if (typeof data.spentUsd === "number") {
-              setSpentTodayUsd(data.spentUsd);
+            if (typeof data.credits?.remainingCreditUsd === "number") {
+              setCreditState((prev) => ({
+                key: creditIdentityKey,
+                spentUsd:
+                  typeof data.credits?.dailyCreditUsd === "number"
+                    ? Math.max(
+                        0,
+                        data.credits.dailyCreditUsd -
+                          (data.credits.remainingCreditUsd ?? 0),
+                      )
+                    : prev.spentUsd,
+                remainingUsd: data.credits?.remainingCreditUsd ?? null,
+              }));
             }
           }
         } catch {
@@ -448,7 +467,11 @@ export function UniversalPayModal({
         }
       })();
     }
-  }, [open, activeTab, challenge, inspectX402Challenge, anonId, walletAddress]);
+
+    return () => {
+      active = false;
+    };
+  }, [open, activeTab, challenge, fetchX402Challenge, setChallenge, walletAddress, creditIdentityKey]);
 
   const cryptoQuote = useMemo(() => {
     const solPrice = QUOTE_ASSET_CONFIGS.SOL.referencePriceUsd;
@@ -1267,6 +1290,17 @@ export function UniversalPayModal({
             </div>
           </div>
         ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2 text-[10px] text-zinc-400">
+          <a
+            href="https://www.coingecko.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-emerald-300 hover:underline"
+          >
+            Data by CoinGecko API
+          </a>
+          <span>Quote/fee estimates: App-computed — not a CoinGecko field.</span>
+        </div>
       </div>
     </dialog>
   );

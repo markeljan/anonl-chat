@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { ACTIONS_CORS_HEADERS } from "@solana/actions";
 import { DEFAULT_FEE_CONFIG, type BlinkCardRecord } from "@/contracts/rewards";
 import { SOLANA_MAINNET_CHAIN_ID, USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
-import { GET, OPTIONS } from "@/app/api/actions/swap/route";
-import { blinkStore, describeSwap } from "./blinks";
-import { buildJupiterSwap } from "./jupiter";
+
+mock.module("server-only", () => ({}));
+const { GET, OPTIONS } = await import("@/app/api/actions/swap/route");
+const { blinkStore, describeSwap } = await import("./blinks");
+const { buildJupiterSwap } = await import("./jupiter");
 
 const actualJupiterKey = process.env.JUPITER_API_KEY;
 afterEach(() => {

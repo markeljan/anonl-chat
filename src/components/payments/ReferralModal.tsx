@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   Award,
   Check,
@@ -49,7 +49,8 @@ export function ReferralModal({
   const dialogRef = useModalDialog(open, onClose);
   const { copiedKey, copyText } = useCopyToClipboard();
 
-  const [record, setRecord] = useState<ReferralRecord>(() => ({
+  const [liveRecord, setLiveRecord] = useState<ReferralRecord | null>(null);
+  const record: ReferralRecord = liveRecord ?? {
     code: buildDefaultCode(ownerHandle),
     ownerAnonId,
     ownerWallet: ownerWallet ?? undefined,
@@ -57,17 +58,15 @@ export function ReferralModal({
     totalVolumeUsd: 0,
     totalEarnedUsd: 0,
     bonusCreditsGrantedUsd: 0,
-    createdAt: new Date().toISOString(),
-  }));
-  const [customCodeInput, setCustomCodeInput] = useState<string>(() =>
-    buildDefaultCode(ownerHandle),
-  );
-  const [applyCodeInput, setApplyCodeInput] = useState<string>(
-    activeAppliedReferral ?? "",
-  );
-  const [backendMode, setBackendMode] = useState<"live_api" | "preview_local">(
-    "preview_local",
-  );
+    createdAt: "2026-12-04T00:00:00.000Z",
+  };
+  const [customCodeOverride, setCustomCodeOverride] = useState<string | null>(null);
+  const customCodeInput = customCodeOverride ?? record.code;
+  const setCustomCodeInput = (v: string) => setCustomCodeOverride(v);
+  const [applyCodeOverride, setApplyCodeOverride] = useState<string | null>(null);
+  const applyCodeInput = applyCodeOverride ?? activeAppliedReferral ?? "";
+  const setApplyCodeInput = (v: string) => setApplyCodeOverride(v);
+  const backendMode: "live_api" | "preview_local" = liveRecord ? "live_api" : "preview_local";
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -82,63 +81,41 @@ export function ReferralModal({
     [origin, record.code],
   );
 
-  const fetchReferralRecord = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `/api/referrals?anonId=${encodeURIComponent(ownerAnonId)}`,
-      );
-      if (!res.ok) return;
-      const contentType = res.headers.get("content-type") ?? "";
-      if (!contentType.includes("application/json")) return;
-      const data = (await res.json()) as {
-        referral?: ReferralRecord;
-        record?: ReferralRecord;
-        referrals?: ReferralRecord[];
-      };
-      const found =
-        data.referral ??
-        data.record ??
-        (Array.isArray(data.referrals)
-          ? data.referrals.find((r) => r.ownerAnonId === ownerAnonId) ??
-            data.referrals[0]
-          : undefined);
-      if (found && found.code) {
-        setRecord(found);
-        setCustomCodeInput(found.code);
-        setBackendMode("live_api");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/referrals?anonId=${encodeURIComponent(ownerAnonId)}`,
+        );
+        if (!active || !res.ok) return;
+        const contentType = res.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) return;
+        const data = (await res.json()) as {
+          referral?: ReferralRecord;
+          record?: ReferralRecord;
+          referrals?: ReferralRecord[];
+        };
+        const found =
+          data.referral ??
+          data.record ??
+          (Array.isArray(data.referrals)
+            ? data.referrals.find((r) => r.ownerAnonId === ownerAnonId) ??
+              data.referrals[0]
+            : undefined);
+        if (active && found && found.code) {
+          setLiveRecord(found);
+          setCustomCodeOverride(found.code);
+        }
+      } catch {
+        // Keep local fallback record
       }
-    } catch {
-      // Keep local fallback record
-    } finally {
-      setLoading(false);
-    }
-  }, [ownerAnonId]);
-
-  useEffect(() => {
-    setApplyCodeInput(activeAppliedReferral ?? "");
-  }, [activeAppliedReferral]);
-
-  useEffect(() => {
-    if (backendMode === "preview_local") {
-      const nextCode = buildDefaultCode(ownerHandle);
-      setRecord((prev) => ({
-        ...prev,
-        code: nextCode,
-        ownerAnonId,
-        ownerWallet: ownerWallet ?? undefined,
-      }));
-      setCustomCodeInput(nextCode);
-    }
-  }, [ownerAnonId, ownerHandle, ownerWallet, backendMode]);
-
-  useEffect(() => {
-    if (open) {
-      setStatusMessage(null);
-      setErrorMsg(null);
-      void fetchReferralRecord();
-    }
-  }, [open, fetchReferralRecord]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open, ownerAnonId]);
 
   const handleGenerateOrUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -174,9 +151,8 @@ export function ReferralModal({
         };
         const updated = data.referral ?? data.record;
         if (updated) {
-          setRecord(updated);
+          setLiveRecord(updated);
           setCustomCodeInput(updated.code);
-          setBackendMode("live_api");
           setStatusMessage(`Referral link ?ref=${updated.code} ready!`);
           onReferralCreated?.(updated);
           return;
@@ -189,8 +165,8 @@ export function ReferralModal({
         ownerAnonId,
         ownerWallet: ownerWallet ?? undefined,
       };
-      setRecord(localUpdated);
-      setBackendMode("preview_local");
+      setLiveRecord(null);
+      setCustomCodeOverride(sanitized);
       setStatusMessage(
         `Preview invite ?ref=${sanitized} generated (awaiting /api/referrals).`,
       );

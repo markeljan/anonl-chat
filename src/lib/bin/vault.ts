@@ -229,7 +229,11 @@ export function listRawBin(options: { status?: string; limit?: number } = {}): R
 
 /** Public view: never leaks ciphertext/iv/tag. */
 export function publicView(item: RawBinItem): Omit<RawBinItem, "ciphertext" | "encryptedCiphertext" | "iv" | "authTag"> {
-  const { ciphertext: _c, encryptedCiphertext: _e, iv: _i, authTag: _a, ...rest } = item;
+  const { ciphertext, encryptedCiphertext, iv, authTag, ...rest } = item;
+  void ciphertext;
+  void encryptedCiphertext;
+  void iv;
+  void authTag;
   return rest;
 }
 

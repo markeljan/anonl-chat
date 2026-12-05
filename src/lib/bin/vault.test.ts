@@ -92,6 +92,7 @@ describe("raw bin state machine", () => {
     });
     expect(item.promptInjectionRisk).toBe("high");
 
+    const before = listBoardPosts({ channel: "raw-bin", verifiedOnly: true }).length;
     const failed = verifyRawBin(item.id, {
       verifierAnonId: "mod1",
       verifierHandle: "anon#MOD1",
@@ -101,7 +102,6 @@ describe("raw bin state machine", () => {
     });
     expect(failed.status).toBe("failed");
     expect(failed.promotedMessageId).toBeUndefined();
-    const before = listBoardPosts({ channel: "raw-bin", verifiedOnly: true }).length;
     expect(
       listBoardPosts({ channel: "raw-bin", verifiedOnly: true }).length,
     ).toBe(before);
@@ -117,8 +117,20 @@ describe("raw bin state machine", () => {
       payload: '{"x":1}',
     });
     expect(listRawBin().some((i) => i.id === item.id)).toBe(true);
-    // owner can always read their own drop
+    // non-owner without a payment rail is rejected
+    expect(() =>
+      unlockRawBin(item.id, {
+        viewerAnonId: "non_owner_1",
+        rail: "" as never,
+      }),
+    ).toThrow("payment required");
+    // owner can always read their own drop; paying non-owner unlocks cleanly
     const own = unlockRawBin(item.id, { viewerAnonId: "a1", rail: "crypto" });
     expect(own.payload).toBe('{"x":1}');
+    const paid = unlockRawBin(item.id, {
+      viewerAnonId: "non_owner_1",
+      rail: "x402",
+    });
+    expect(paid.payload).toBe('{"x":1}');
   });
 });

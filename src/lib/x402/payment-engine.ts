@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { createCdpFacilitatorClient } from "@coinbase/cdp-sdk/x402";
 import { address, signature } from "@solana/kit";

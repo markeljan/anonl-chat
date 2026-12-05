@@ -5,6 +5,7 @@ import { CheckCircle2, ExternalLink, ReceiptText } from "lucide-react";
 import type { TradeRecapCardProps } from "@/contracts/cards";
 import {
   CardShell,
+  CoinGeckoAttributionFooter,
   CopyPillButton,
   formatUsd,
   truncateMiddle,
@@ -106,6 +107,8 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </div>
+
+      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
     </CardShell>
   );
 }

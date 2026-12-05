@@ -88,7 +88,7 @@ export function sanitizeMegafilterChecksForNetworks(
     .filter(Boolean);
 
   const filtered = includesSolana
-    ? tokens.filter((check) => check !== "no_honeypot")
+    ? tokens.filter((check) => check.toLowerCase() !== "no_honeypot")
     : tokens;
 
   return filtered.length > 0 ? filtered.join(",") : "good_gt_score";
@@ -130,7 +130,9 @@ export function sanitizeCoinGeckoQuery(
   if (cleanPath === "onchain/pools/megafilter") {
     const networks = out.networks ?? "solana";
     if (networks.toLowerCase().includes("solana")) {
-      out.checks = sanitizeMegafilterChecksForNetworks(networks, out.checks);
+      const mergedChecks = [out.checks, out["checks[]"]].filter(Boolean).join(",");
+      delete out["checks[]"];
+      out.checks = sanitizeMegafilterChecksForNetworks(networks, mergedChecks || undefined);
       delete out.include_unknown_honeypot_tokens;
     }
   }

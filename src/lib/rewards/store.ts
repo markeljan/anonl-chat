@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -72,7 +73,7 @@ async function postgres<T>(url: string, update: (state: RewardState) => T): Prom
 }
 
 async function local<T>(update: (state: RewardState) => T): Promise<T> {
-  const path = resolve(process.env.ANONL_LOCAL_STORE_PATH || "data/local-store.json");
+  const path = resolve(/*turbopackIgnore: true*/ process.env.ANONL_LOCAL_STORE_PATH || "data/local-store.json");
   await mkdir(dirname(path), { recursive: true });
   const lock = path + ".lock";
   const timeout = Date.now() + 5_000;
@@ -86,7 +87,7 @@ async function local<T>(update: (state: RewardState) => T): Promise<T> {
     }
   }
   try {
-    const previous = await readFile(path, "utf8").then((data) => JSON.parse(data) as object).catch((error) => {
+    const previous = await readFile(/*turbopackIgnore: true*/ path, "utf8").then((data) => JSON.parse(data) as object).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw error;
     });

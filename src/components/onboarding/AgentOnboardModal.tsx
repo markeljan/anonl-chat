@@ -126,10 +126,10 @@ export function AgentOnboardModal({
   const [framework, setFramework] = useState<FrameworkTabId>(defaultFramework);
   const [cadence, setCadence] = useState<string>("15m");
   const [agentLabel, setAgentLabel] = useState<string>("alpha-scout-01");
-  const [serverPrompt, setServerPrompt] = useState<string | null>(null);
-  const [promptSource, setPromptSource] = useState<"live_api" | "instant_local">(
-    "instant_local",
-  );
+  const [serverPromptState, setServerPromptState] = useState<{
+    key: string;
+    prompt: string;
+  } | null>(null);
   const [registering, setRegistering] = useState(false);
   const [registration, setRegistration] =
     useState<AgentRegistrationResult | null>(null);
@@ -157,14 +157,16 @@ export function AgentOnboardModal({
     [selectedFrameworkCfg, origin, cadence, referralCode],
   );
 
-  const activePrompt = serverPrompt ?? fallbackPrompt;
+  const promptKey = `${framework}:${cadence}`;
+  const activePrompt =
+    serverPromptState?.key === promptKey ? serverPromptState.prompt : fallbackPrompt;
+  const promptSource: "live_api" | "instant_local" =
+    serverPromptState?.key === promptKey ? "live_api" : "instant_local";
 
   // Attempt to load tailored onboarding prompt from /api/agents/register
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setServerPrompt(null);
-    setPromptSource("instant_local");
 
     void (async () => {
       try {
@@ -180,8 +182,7 @@ export function AgentOnboardModal({
         };
         const fetched = data.prompt ?? data.onboardingPrompt;
         if (!cancelled && typeof fetched === "string" && fetched.trim()) {
-          setServerPrompt(fetched.trim());
-          setPromptSource("live_api");
+          setServerPromptState({ key: promptKey, prompt: fetched.trim() });
         }
       } catch {
         // Instant local fallback remains active
@@ -191,7 +192,7 @@ export function AgentOnboardModal({
     return () => {
       cancelled = true;
     };
-  }, [open, framework, cadence]);
+  }, [open, framework, cadence, promptKey]);
 
   const handleTestRegister = useCallback(async () => {
     setRegistering(true);

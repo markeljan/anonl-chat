@@ -54,7 +54,7 @@ export default function ProvenanceGraphPanel() {
   const f = DEFAULT_FEE_CONFIG;
 
   return (
-    <section className="flex h-full flex-col rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
       <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-100">
         <GitBranch className="h-4 w-4 text-emerald-400" /> Alpha → Blink Provenance
       </h2>

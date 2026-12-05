@@ -98,7 +98,9 @@ export function LaunchpadDrawer({
   const dialogRef = useModalDialog(open, onClose);
   const { copiedKey, copyText } = useCopyToClipboard();
 
-  const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
+  const [activeTabOverride, setActiveTabOverride] = useState<DrawerTab | null>(null);
+  const activeTab = activeTabOverride ?? initialTab;
+  const setActiveTab = (tab: DrawerTab) => setActiveTabOverride(tab);
   const [launches, setLaunches] = useState<TokenLaunchSpec[]>([]);
   const [pairedMarkets, setPairedMarkets] = useState<PairedMarketSummary[]>([]);
   const [alphaPresets, setAlphaPresets] = useState<VerifiedAlphaOption[]>(
@@ -115,18 +117,21 @@ export function LaunchpadDrawer({
   const [anonlBuyUsd, setAnonlBuyUsd] = useState<number>(25);
 
   // Create form state
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    initialSourceAlphaMessageId ?? VERIFIED_ALPHA_PRESETS[0].messageId,
-  );
-  const [sourceAlphaMessageId, setSourceAlphaMessageId] = useState<string>(
-    initialSourceAlphaMessageId ?? VERIFIED_ALPHA_PRESETS[0].messageId,
-  );
+  const [selectedPresetOverride, setSelectedPresetOverride] = useState<string | null>(null);
+  const selectedPresetId =
+    selectedPresetOverride ?? initialSourceAlphaMessageId ?? VERIFIED_ALPHA_PRESETS[0].messageId;
+  const setSelectedPresetId = (v: string) => setSelectedPresetOverride(v);
+  const [sourceAlphaOverride, setSourceAlphaOverride] = useState<string | null>(null);
+  const sourceAlphaMessageId =
+    sourceAlphaOverride ?? initialSourceAlphaMessageId ?? VERIFIED_ALPHA_PRESETS[0].messageId;
+  const setSourceAlphaMessageId = (v: string) => setSourceAlphaOverride(v);
   const [quoteAsset, setQuoteAsset] = useState<LaunchQuoteAsset>("CRCL");
   const [name, setName] = useState<string>("Circle Afterhours Alpha");
   const [symbol, setSymbol] = useState<string>("CRCLAH");
-  const [description, setDescription] = useState<string>(
-    initialAlphaThesis ?? VERIFIED_ALPHA_PRESETS[0].thesis,
-  );
+  const [descriptionOverride, setDescriptionOverride] = useState<string | null>(null);
+  const description =
+    descriptionOverride ?? initialAlphaThesis ?? VERIFIED_ALPHA_PRESETS[0].thesis;
+  const setDescription = (v: string) => setDescriptionOverride(v);
   const [transferFeeBps, setTransferFeeBps] = useState<number>(200);
   const [confidentialEnabled, setConfidentialEnabled] = useState<boolean>(true);
   const [seedBuyQuoteUi, setSeedBuyQuoteUi] = useState<number>(2);
@@ -150,22 +155,6 @@ export function LaunchpadDrawer({
     },
     [onOpenUniversalPay],
   );
-
-  useEffect(() => {
-    if (open) {
-      setActiveTab(initialTab);
-    }
-  }, [open, initialTab]);
-
-  useEffect(() => {
-    if (initialSourceAlphaMessageId) {
-      setSourceAlphaMessageId(initialSourceAlphaMessageId);
-      setSelectedPresetId(initialSourceAlphaMessageId);
-    }
-    if (initialAlphaThesis) {
-      setDescription(initialAlphaThesis);
-    }
-  }, [initialSourceAlphaMessageId, initialAlphaThesis]);
 
   const fetchLaunchpad = useCallback(async () => {
     setLoading(true);
@@ -196,10 +185,36 @@ export function LaunchpadDrawer({
   }, []);
 
   useEffect(() => {
-    if (open) {
-      void fetchLaunchpad();
-    }
-  }, [open, fetchLaunchpad]);
+    if (!open) return;
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/launchpad");
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          launches?: TokenLaunchSpec[];
+          pairedMarkets?: PairedMarketSummary[];
+          verifiedAlphaPresets?: VerifiedAlphaOption[];
+          storageBackend?: string;
+          tokenomics?: { mintAddress?: string };
+        };
+        if (Array.isArray(data.launches)) setLaunches(data.launches);
+        if (Array.isArray(data.pairedMarkets))
+          setPairedMarkets(data.pairedMarkets);
+        if (Array.isArray(data.verifiedAlphaPresets))
+          setAlphaPresets(data.verifiedAlphaPresets);
+        if (data.storageBackend) setStorageBackend(data.storageBackend);
+        if (data.tokenomics?.mintAddress)
+          setAnonlMintAddress(data.tokenomics.mintAddress);
+      } catch {
+        // Keep current state if offline
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   const handleSelectAlphaPreset = (messageId: string) => {
     setSelectedPresetId(messageId);

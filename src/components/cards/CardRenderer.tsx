@@ -465,7 +465,6 @@ export function AnOnLChatFeed({
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        body: () => contextRef.current,
       }),
     [],
   );
@@ -480,7 +479,12 @@ export function AnOnLChatFeed({
     const trimmed = text.trim();
     if (!trimmed || isBusy) return;
     setInput("");
-    await sendMessage({ text: trimmed });
+    await sendMessage(
+      { text: trimmed },
+      {
+        body: contextRef.current,
+      },
+    );
   };
 
   return (

@@ -35,9 +35,18 @@ export function OPTIONS(): NextResponse {
 
 export function GET(request: Request): NextResponse {
   const origin = resolveAppOrigin(request);
+  const url = new URL(request.url);
+  const fwParam = url.searchParams.get("framework");
+  const parsedFw = fwParam ? AgentFrameworkSchema.safeParse(fwParam) : null;
+  const prompt =
+    parsedFw && parsedFw.success && parsedFw.data !== "human"
+      ? buildOnboardingPrompt(parsedFw.data, origin)
+      : undefined;
+
   return json({
     roster: listPublicRoster(),
     onboardingPrompts: listOnboardingPrompts(origin),
+    ...(prompt ? { prompt } : {}),
     credits: ANONL_CREDIT_SCHEDULE,
     schedule: "every 15m via /schedule, or cron */15 * * * *",
     endpoints: {

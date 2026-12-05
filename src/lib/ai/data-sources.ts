@@ -13,6 +13,7 @@ import type {
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { blinkStore } from "@/lib/solana/blinks";
 import type { CitedMessageInput } from "./intent";
 
 const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
@@ -443,7 +444,7 @@ export async function fetchRwaBreakdownProps(params: {
       tokens?: Array<{ issuer: string; symbol: string; marketCapUsd: number; solanaMint?: string | null }>;
       solTokens?: Array<unknown>;
       nyseSplit?: { regularSessionReturnPct?: number; offHoursReturnPct?: number } | null;
-    }>(`${params.origin}/api/rwa?assetId=${encodeURIComponent(matched.id)}`);
+    }>(`${params.origin}/api/rwa/${encodeURIComponent(matched.id)}`);
 
     if (internal && Array.isArray(internal.tokens) && internal.tokens.length > 0) {
       const sorted = [...internal.tokens].sort((a, b) => b.marketCapUsd - a.marketCapUsd);
@@ -593,7 +594,7 @@ export async function fetchBlinkSwapProps(params: {
 
   const contextSources = toContextSources(params.citedMessages);
 
-  return {
+  const blinkProps: BlinkSwapCardProps = {
     cardId,
     title: `Swap ${inputSymbol} -> ${outputSymbol} via Jupiter Blink`,
     inputMint,
@@ -612,6 +613,32 @@ export async function fetchBlinkSwapProps(params: {
     blinkUrl,
     referralApplied,
   };
+
+  try {
+    await blinkStore.register({
+      cardId: blinkProps.cardId,
+      room: "solana-trenches",
+      inputMint: blinkProps.inputMint,
+      outputMint: blinkProps.outputMint,
+      inputSymbol: blinkProps.inputSymbol,
+      outputSymbol: blinkProps.outputSymbol,
+      suggestedAmounts: [0.1, blinkProps.suggestedAmount, 1],
+      creatorAnonId: "anon-desk-ai",
+      creatorHandle: blinkProps.creatorHandle,
+      feeBps: blinkProps.feeBps,
+      protocolBps: blinkProps.protocolBps,
+      creatorBps: blinkProps.creatorBps,
+      alphaBps: blinkProps.alphaBps,
+      contextSources: blinkProps.contextSources,
+      blinkUrl: blinkProps.blinkUrl,
+      actionUrl: `${appBase}/api/actions/blink/${encodeURIComponent(blinkProps.cardId)}`,
+      createdAt: new Date().toISOString(),
+    });
+  } catch {
+    // Non-fatal if blink registration fails (e.g., non-base58 symbolic mint in test)
+  }
+
+  return blinkProps;
 }
 
 export async function fetchAlphaNewsProps(params: {
@@ -642,7 +669,7 @@ export async function fetchAlphaNewsProps(params: {
         convictionScore?: number;
         publishedAt: string;
       }>;
-    }>(`${params.origin}/api/alpha`);
+    }>(`${params.origin}/api/alpha/feed`);
     const top = internal?.items?.[0];
     if (top) {
       return {
@@ -751,9 +778,10 @@ export async function fetchRawBinDropProps(params: {
 }): Promise<RawBinDropCardProps> {
   if (params.origin) {
     const internal = await fetchJsonWithTimeout<{
+      items?: Array<RawBinDropCardProps & { id?: string }>;
       submissions?: Array<RawBinDropCardProps & { id?: string }>;
-    }>(`${params.origin}/api/bin`);
-    const item = internal?.submissions?.[0];
+    }>(`${params.origin}/api/bin/list`);
+    const item = internal?.items?.[0] ?? internal?.submissions?.[0];
     if (item) {
       return {
         submissionId: item.submissionId || item.id || "bin-drop-001",

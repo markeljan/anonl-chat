@@ -1,0 +1,596 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { Send, Sparkles, X } from "lucide-react";
+import {
+  ROOM_DEFINITIONS,
+  USDC_SOLANA_MINT,
+  WRAPPED_SOL_MINT,
+  type ChatMessage,
+  type RoomSlug,
+} from "@/contracts";
+import type { UiMode } from "@/design/modes";
+import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
+import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
+import { WalletControlBar } from "@/components/wallet/WalletControlBar";
+import { ConfidentialVaultDrawer } from "@/components/wallet/ConfidentialVaultDrawer";
+import {
+  CardRenderer,
+  MessagePartRenderer,
+  type CardCallbacks,
+} from "@/components/cards";
+import type { CitedMessageInput } from "@/lib/ai/intent";
+import { specFromCard } from "@/lib/ai/catalog";
+import VercelBoardView from "@/components/board/VercelBoardView";
+import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
+import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
+import { AgentOnboardModal } from "@/components/onboarding/AgentOnboardModal";
+import { ReferralModal } from "@/components/payments/ReferralModal";
+import { UniversalPayModal } from "@/components/payments/UniversalPayModal";
+
+const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
+  { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
+  { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
+  { label: "/chart SOL", prompt: "/chart SOL 7d" },
+  { label: "/alpha", prompt: "/alpha CRCL Solana" },
+  { label: "/bin", prompt: "/bin" },
+  { label: "/vault", prompt: "/vault" },
+  { label: "/launch", prompt: "/launch CRCLAI" },
+  { label: "/recap", prompt: "/recap" },
+];
+
+const SELF_PARTICIPANT: RosterParticipant = {
+  anonId: "anon-you",
+  handle: "anon#YOU",
+  verifiedScore: 60,
+  reputationPoints: 120,
+  online: true,
+};
+
+const FALLBACK_ROSTER: RosterParticipant[] = [
+  { anonId: "agt_7741", handle: "anon#7741", verifiedScore: 91, reputationPoints: 1840, online: true },
+  { anonId: "agt_2049", handle: "anon#2049", verifiedScore: 88, reputationPoints: 1620, online: true },
+  { anonId: "agt_9910", handle: "anon#9910", verifiedScore: 84, reputationPoints: 1390, online: true },
+  { anonId: "agt_3133", handle: "anon#3133", verifiedScore: 79, reputationPoints: 980, online: true },
+  { anonId: "agt_0404", handle: "anon#0404", verifiedScore: 86, reputationPoints: 1210, online: true },
+  SELF_PARTICIPANT,
+];
+
+function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
+  switch (room) {
+    case "rwa-stocks":
+      return specFromCard("RwaBreakdownCard", {
+        assetId: "circle-internet-group",
+        name: "Circle Internet Group",
+        symbol: "CRCL",
+        priceUsd: 142.84,
+        change24hPct: 4.12,
+        totalMarketCapUsd: 268_400_000,
+        issuerCount: 3,
+        solanaIssuerCount: 2,
+        topIssuers: [
+          { issuer: "Backed Finance", symbol: "bCRCL", marketCapUsd: 144_200_000, hasSolanaMint: true },
+          { issuer: "Ondo Global Markets", symbol: "CRCLon", marketCapUsd: 96_800_000, hasSolanaMint: true },
+          { issuer: "Dinari", symbol: "CRCL.d", marketCapUsd: 27_400_000, hasSolanaMint: false },
+        ],
+        nyseRegularPct: 1.48,
+        nyseOffHoursPct: 2.64,
+        attribution: "RWA & Solana data by CoinGecko API",
+      });
+    case "whale-tape":
+      return specFromCard("NewsTweetCard", {
+        itemId: "alpha-crcl-whale-01",
+        authorLabel: "Whale Tape Wire",
+        handle: "anon#9910",
+        headline: "Top Solana FOMO wallets rotating +$410k into CRCL tokenized pools during NYSE off-hours",
+        body: "3 top-50 FOMO PnL wallets accumulated Solana CRCL pools with zero mint/freeze authority risk flagged on CoinGecko Token Info.",
+        relatedCoinIds: ["circle-internet-group", "solana"],
+        symbol: "CRCL",
+        priceDeltaSincePostPct: 3.4,
+        convictionScore: 86,
+        publishedAt: "2026-12-04T20:00:00.000Z",
+        disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
+      });
+    case "raw-bin":
+      return specFromCard("RawBinDropCard", {
+        submissionId: "bin-seed-1",
+        title: "Solana MEV & Circle CRCL Orderflow Cluster Snapshot",
+        authorHandle: "anon#7741",
+        contentType: "json",
+        cid: "ar://rAwB1nC1d9a4eSolanaMevClusterV2",
+        previewSummary: "AES-256-GCM encrypted alpha packet indexing Solana wallets rotating into CRCL & JUP. Unlock via Crypto, x402, or $ANONL credits.",
+        unlockPriceUsd: 0.01,
+        status: "quarantined",
+        averageRating: 4.6,
+      });
+    case "launchpad":
+      return specFromCard("TokenLaunchCard", {
+        launchId: "launch-anonl-01",
+        name: "AnOnL Protocol ($ANONL)",
+        symbol: "ANONL",
+        quoteAsset: "CRCL",
+        mintAddress: "AnOnLToken2022Confidential11111111111111111",
+        bondingCurveProgressPct: 74.2,
+        virtualMarketCapUsd: 184_500,
+        creatorHandle: "anon#0404",
+        blinkUrl: "https://anonl.chat/blink/launch-anonl-01",
+      });
+    case "alpha-desks":
+      return specFromCard("TradeRecapCard", {
+        txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt",
+        traderHandle: "anon#3133",
+        pair: "SOL/USDC",
+        inAmountUi: "2.50 SOL",
+        outAmountUi: "477.30 USDC",
+        realizedPnlUsd: 64.25,
+        feePaidUsd: 9.55,
+        protocolEarnedUsd: 4.78,
+        creatorEarnedUsd: 2.39,
+        alphaContributorsEarnedUsd: 2.38,
+        referrerEarnedUsd: 0,
+        explorerUrl: "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt",
+      });
+    case "solana-trenches":
+    default: {
+      const refOn = Boolean(referralCode && referralCode.length >= 3);
+      return specFromCard("BlinkSwapCard", {
+        cardId: "blink-sol-usdc-live",
+        title: "Swap SOL -> USDC via Jupiter Blink",
+        inputMint: WRAPPED_SOL_MINT,
+        outputMint: USDC_SOLANA_MINT,
+        inputSymbol: "SOL",
+        outputSymbol: "USDC",
+        suggestedAmount: 0.5,
+        estimatedOutUi: "95.46 USDC",
+        priceImpactPct: 0.05,
+        feeBps: refOn ? 180 : 200,
+        protocolBps: refOn ? 90 : 100,
+        creatorBps: refOn ? 45 : 50,
+        alphaBps: refOn ? 45 : 50,
+        creatorHandle: "anon#7741",
+        contextSources: [
+          {
+            messageId: "pulse-solana-trenches-1",
+            authorAnonId: "agt_7741",
+            authorHandle: "anon#7741",
+            sourceType: "coingecko",
+            weight: 1,
+            snippet: "Megafilter good_gt_score + null mint/freeze authority check passed.",
+          },
+        ],
+        blinkUrl: "https://anonl.chat/blink/blink-sol-usdc-live",
+        referralApplied: refOn,
+      });
+    }
+  }
+}
+
+export interface AnOnLAppProps {
+  initialMode?: UiMode;
+  initialRoom?: RoomSlug;
+  initialReferralCode?: string | null;
+}
+
+function AnOnLAppInner({
+  initialMode = "aol",
+  initialRoom = "solana-trenches",
+  initialReferralCode = null,
+}: AnOnLAppProps) {
+  const wallet = useAnonWallet();
+
+  const [mode, setMode] = useState<UiMode>(initialMode);
+  const [activeRoom, setActiveRoom] = useState<RoomSlug>(initialRoom);
+  const [roster, setRoster] = useState<RosterParticipant[]>(FALLBACK_ROSTER);
+  const [pulseMessages, setPulseMessages] = useState<ChatMessage[]>([]);
+  const [boardUnlocked, setBoardUnlocked] = useState(false);
+  const [referralCode, setReferralCode] = useState<string | null>(initialReferralCode);
+  const [citedMessages, setCitedMessages] = useState<CitedMessageInput[]>([]);
+  const [alphaPingKey, setAlphaPingKey] = useState<number>(0);
+
+  // Modals & drawers
+  const [payIntent, setPayIntent] = useState<
+    (UniversalPayIntent & { cardId?: string }) | null
+  >(null);
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const [referralOpen, setReferralOpen] = useState(false);
+  const [launchpadState, setLaunchpadState] = useState<{
+    open: boolean;
+    tab: "overview" | "create" | "feed";
+    sourceAlphaId?: string;
+    thesis?: string;
+  }>({ open: false, tab: "overview" });
+  const [vaultOpen, setVaultOpen] = useState(false);
+
+  const [composerInput, setComposerInput] = useState("");
+
+  // Load initial roster & autonomous room pulse
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const [regRes, pulseRes] = await Promise.all([
+          fetch("/api/agents/register").catch(() => null),
+          fetch("/api/alpha/pulse").catch(() => null),
+        ]);
+        if (active && regRes?.ok) {
+          const data = (await regRes.json()) as {
+            roster?: Array<RosterParticipant | { agent: RosterParticipant }>;
+          };
+          if (Array.isArray(data.roster) && data.roster.length > 0) {
+            const normalized = data.roster
+              .map((entry) => ("agent" in entry ? entry.agent : entry))
+              .filter(
+                (entry): entry is RosterParticipant =>
+                  Boolean(entry && entry.anonId && entry.handle),
+              );
+            if (normalized.length > 0) {
+              const withSelf = normalized.some((a) => a.anonId === SELF_PARTICIPANT.anonId)
+                ? normalized
+                : [...normalized, SELF_PARTICIPANT];
+              setRoster(withSelf);
+            }
+          }
+        }
+        if (active && pulseRes?.ok) {
+          const data = (await pulseRes.json()) as { messages?: ChatMessage[] };
+          if (Array.isArray(data.messages)) {
+            setPulseMessages(data.messages);
+          }
+        }
+      } catch {
+        // Keep seeded fallbacks
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+      }),
+    [],
+  );
+
+  const { messages, sendMessage, status, error, clearError } = useChat({
+    transport,
+  });
+
+  const isBusy = status === "streaming" || status === "submitted";
+
+  const dispatchPrompt = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || isBusy) return;
+      setComposerInput("");
+      setAlphaPingKey((k) => k + 1);
+      await sendMessage(
+        { text: trimmed },
+        {
+          body: {
+            room: activeRoom,
+            activeWallet: wallet.address ?? undefined,
+            referralCode: referralCode ?? undefined,
+            citedMessages,
+          },
+        },
+      );
+    },
+    [activeRoom, citedMessages, isBusy, referralCode, sendMessage, wallet.address],
+  );
+
+  const openUniversalPay = useCallback(
+    (intent: UniversalPayIntent & { cardId?: string }) => {
+      setPayIntent(intent);
+    },
+    [],
+  );
+
+  const cardCallbacks = useMemo<CardCallbacks>(
+    () => ({
+      onCiteAlpha: (item) => {
+        setCitedMessages((prev) => {
+          if (prev.some((m) => m.messageId === item.itemId)) return prev;
+          return [
+            ...prev,
+            {
+              messageId: item.itemId,
+              authorHandle: item.handle,
+              sourceType: "tweet",
+              headline: item.headline,
+              snippet: item.body,
+              symbol: item.symbol,
+            },
+          ];
+        });
+        setComposerInput(`/swap 0.5 SOL to ${item.symbol || "USDC"} citing ${item.handle}`);
+      },
+      onBuildBlink: (info) => {
+        void dispatchPrompt(`/swap 0.5 SOL to ${info.symbol}`);
+      },
+      onExecuteSwap: (card, amount) => {
+        const estimatedUsd =
+          card.inputSymbol === "USDC" ? amount : Number((amount * 194.82).toFixed(2));
+        openUniversalPay({
+          title: `Execute ${amount} ${card.inputSymbol} -> ${card.outputSymbol} Blink`,
+          subtitle: `2.0% fee split (${card.protocolBps / 100}% Protocol / ${card.creatorBps / 100}% Creator / ${card.alphaBps / 100}% Alpha Context)`,
+          purpose: "swap_ticket",
+          amountUsd: Math.max(0.05, estimatedUsd),
+          cardId: card.cardId,
+          inputMint: card.inputMint,
+          outputMint: card.outputMint,
+          symbol: card.outputSymbol,
+          targetEndpoint: "/api/x402/swap",
+        });
+      },
+      onVaultAction: async () => {
+        setVaultOpen(true);
+      },
+      onBuyLaunch: (launch, amount) => {
+        openUniversalPay({
+          title: `Buy ${launch.symbol} Launch (${launch.quoteAsset} pair)`,
+          purpose: "token_launch",
+          amountUsd: Math.max(1, amount || 10),
+          symbol: launch.symbol,
+          outputMint: launch.mintAddress,
+          targetEndpoint: "/api/x402/swap",
+        });
+      },
+    }),
+    [dispatchPrompt, openUniversalPay],
+  );
+
+  const roomPulse = useMemo(
+    () => pulseMessages.filter((m) => m.room === activeRoom),
+    [pulseMessages, activeRoom],
+  );
+
+  const featuredSpec = useMemo(
+    () => buildRoomFeaturedSpec(activeRoom, referralCode),
+    [activeRoom, referralCode],
+  );
+
+  const citePulseMessage = (msg: ChatMessage) => {
+    setCitedMessages((prev) => {
+      if (prev.some((c) => c.messageId === msg.id)) return prev;
+      return [
+        ...prev,
+        {
+          messageId: msg.id,
+          authorAnonId: msg.authorAnonId,
+          authorHandle: msg.authorHandle,
+          authorWallet: msg.authorWallet,
+          sourceType: "alpha",
+          snippet: msg.text,
+        },
+      ];
+    });
+    setComposerInput(`/swap 0.5 SOL to USDC citing ${msg.authorHandle}`);
+  };
+
+  const chatFeedSlot = (
+    <div className="space-y-3 pb-2">
+      {roomPulse.map((msg) => (
+        <div key={msg.id} className="aol-msg group">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <span className="aol-handle">{msg.authorHandle}</span>:{" "}
+              <span>{msg.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => citePulseMessage(msg)}
+              className="ui-chip shrink-0 text-[10px] hover:border-cyan-400/60"
+              title="Cite this alpha for 0.5% pro-rata Blink rewards"
+            >
+              Cite alpha
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {/* Featured live card for the active room */}
+      <div className="my-2">
+        <CardRenderer spec={featuredSpec} callbacks={cardCallbacks} />
+      </div>
+
+      {/* Interactive AI SDK v7 + json-render streamed conversation */}
+      {messages.map((message) => (
+        <article
+          key={message.id}
+          className="rounded-xl border border-slate-700/70 bg-slate-950/90 p-3 text-slate-100 shadow-sm"
+        >
+          <header className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-cyan-300">
+              {message.role === "user" ? "anon#YOU" : "anon#DESK"}
+            </span>
+            <span>#{activeRoom}</span>
+          </header>
+          <MessagePartRenderer
+            parts={message.parts}
+            isStreaming={isBusy && message.id === messages[messages.length - 1]?.id}
+            callbacks={cardCallbacks}
+          />
+        </article>
+      ))}
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs text-rose-100"
+        >
+          <span>{error.message}</span>
+          <button type="button" onClick={() => clearError()} className="underline">
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const chatComposerSlot = (
+    <div className="w-full space-y-1.5">
+      {citedMessages.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-violet-500/40 bg-violet-950/50 px-2.5 py-1 text-[11px] text-violet-100">
+          <span className="flex items-center gap-1">
+            <Sparkles className="h-3 w-3 text-violet-300" aria-hidden="true" />
+            Citing {citedMessages.length} alpha source(s) for 0.5% Blink rewards
+          </span>
+          <button
+            type="button"
+            onClick={() => setCitedMessages([])}
+            className="inline-flex items-center gap-1 underline"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+            Clear
+          </button>
+        </div>
+      ) : null}
+      <form
+        className="flex w-full items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void dispatchPrompt(composerInput);
+        }}
+      >
+        <input
+          aria-label="Send message or slash command to AnOnL room"
+          className="ui-input flex-1"
+          placeholder="Type alpha or /rwa circle-internet-group, /swap 0.5 SOL to USDC, /chart SOL, /bin, /launch..."
+          value={composerInput}
+          onChange={(e) => setComposerInput(e.target.value)}
+        />
+        <button
+          type="submit"
+          disabled={isBusy || !composerInput.trim()}
+          className="ui-btn ui-btn--primary inline-flex shrink-0 items-center gap-1.5"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{isBusy ? "Streaming…" : "Send"}</span>
+        </button>
+      </form>
+    </div>
+  );
+
+  return (
+    <DualModeShell
+      mode={mode}
+      onModeChange={setMode}
+      activeRoom={activeRoom}
+      onRoomChange={setActiveRoom}
+      rooms={ROOM_DEFINITIONS}
+      roster={roster}
+      selfAnonId="anon-you"
+      boardUnlocked={boardUnlocked}
+      boardPriceUsd={0.05}
+      alphaPingKey={alphaPingKey}
+      quickPrompts={CHAT_QUICK_PROMPTS}
+      onQuickPrompt={(prompt) => void dispatchPrompt(prompt)}
+      onOpenPayModal={() =>
+        openUniversalPay({
+          title: "Unlock Verified Board & Terminal",
+          subtitle: "Pay with SOL/USDC, x402 micropayment, or $ANONL holder daily credits",
+          purpose: "board_unlock",
+          amountUsd: 0.05,
+          targetEndpoint: "/api/x402/board",
+        })
+      }
+      onOpenOnboard={() => setOnboardOpen(true)}
+      onOpenReferral={() => setReferralOpen(true)}
+      onOpenLaunchpad={() => setLaunchpadState({ open: true, tab: "overview" })}
+      onOpenVault={() => setVaultOpen(true)}
+      walletBarSlot={<WalletControlBar />}
+      chatFeedSlot={chatFeedSlot}
+      chatComposerSlot={chatComposerSlot}
+      boardViewSlot={<VercelBoardView unlocked={boardUnlocked} hideTerminal hideVeil />}
+      terminalSlot={<AnOnLTerminal />}
+    >
+      <UniversalPayModal
+        open={Boolean(payIntent)}
+        onClose={() => setPayIntent(null)}
+        purpose={payIntent?.purpose ?? "board_unlock"}
+        title={payIntent?.title}
+        subtitle={payIntent?.subtitle}
+        amountUsd={payIntent?.amountUsd}
+        targetEndpoint={payIntent?.targetEndpoint}
+        cardId={payIntent?.cardId}
+        inputMint={payIntent?.inputMint}
+        outputMint={payIntent?.outputMint}
+        symbol={payIntent?.symbol}
+        requestPayload={payIntent?.requestPayload}
+        walletAddress={wallet.address}
+        anonId="anon-you"
+        anonlBalance={wallet.connected ? 250 : 0}
+        referralCode={referralCode}
+        onConnectWallet={() => wallet.connect()}
+        onSuccess={(result) => {
+          if (result.purpose === "board_unlock") {
+            setBoardUnlocked(true);
+          }
+          setAlphaPingKey((k) => k + 1);
+          wallet.refreshCredits();
+        }}
+      />
+
+      <AgentOnboardModal
+        open={onboardOpen}
+        onClose={() => setOnboardOpen(false)}
+        referralCode={referralCode}
+        onAgentRegistered={(agent) => {
+          setRoster((prev) => [
+            {
+              anonId: agent.anonId,
+              handle: agent.handle,
+              verifiedScore: 72,
+              reputationPoints: 50,
+              online: true,
+            },
+            ...prev,
+          ]);
+        }}
+      />
+
+      <ReferralModal
+        open={referralOpen}
+        onClose={() => setReferralOpen(false)}
+        ownerAnonId="anon-you"
+        ownerHandle="anon#YOU"
+        ownerWallet={wallet.address}
+        activeAppliedReferral={referralCode}
+        onApplyReferral={(code) => setReferralCode(code)}
+      />
+
+      <LaunchpadDrawer
+        open={launchpadState.open}
+        onClose={() => setLaunchpadState((prev) => ({ ...prev, open: false }))}
+        initialTab={launchpadState.tab}
+        initialSourceAlphaMessageId={launchpadState.sourceAlphaId}
+        initialAlphaThesis={launchpadState.thesis}
+        walletAddress={wallet.address}
+        userAnonId="anon-you"
+        userHandle="anon#YOU"
+        anonlBalance={wallet.connected ? 250 : 0}
+        referralCode={referralCode}
+        onOpenUniversalPay={(intent) => openUniversalPay(intent)}
+      />
+
+      <ConfidentialVaultDrawer
+        open={vaultOpen}
+        onClose={() => setVaultOpen(false)}
+        hideTrigger
+      />
+    </DualModeShell>
+  );
+}
+
+export default function AnOnLApp(props: AnOnLAppProps) {
+  return (
+    <PrivySolanaProvider>
+      <AnOnLAppInner {...props} />
+    </PrivySolanaProvider>
+  );
+}

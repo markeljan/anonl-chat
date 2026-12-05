@@ -63,8 +63,19 @@ export default function RawBinQueuePanel() {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    const load = async () => {
+      const res = await fetch("/api/bin/list").catch(() => null);
+      if (active && res?.ok) {
+        const json = (await res.json()) as { items: PublicBinItem[] };
+        setItems(json.items);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function submit() {
     setBusy(true);

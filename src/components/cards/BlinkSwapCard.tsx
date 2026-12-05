@@ -4,7 +4,12 @@ import React, { useId, useMemo, useState } from "react";
 import { ArrowRightLeft, ExternalLink, Sparkles, Zap } from "lucide-react";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
-import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
+import {
+  CardShell,
+  CoinGeckoAttributionFooter,
+  CopyPillButton,
+  truncateMiddle,
+} from "./CardChrome";
 
 export interface BlinkSwapCardInteractiveProps extends BlinkSwapCardProps {
   onExecuteSwap?: (
@@ -268,6 +273,8 @@ export function BlinkSwapCard({
           ) : null}
         </div>
       ) : null}
+
+      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
     </CardShell>
   );
 }

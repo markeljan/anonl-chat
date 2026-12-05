@@ -33,9 +33,10 @@ export function ChartCard({
   const points = useMemo(() => {
     if (chartState.points.length >= 2) return chartState.points;
     const p = chartState.currentPriceUsd;
+    const baseTs = chartState.points[0]?.ts ?? 1796400000000;
     return [
-      { ts: Date.now() - 3600_000, price: p * 0.99 },
-      { ts: Date.now(), price: p },
+      { ts: baseTs - 3600_000, price: p * 0.99 },
+      { ts: baseTs, price: p },
     ];
   }, [chartState.points, chartState.currentPriceUsd]);
 
@@ -279,7 +280,10 @@ export function ChartCard({
         ) : null}
       </div>
 
-      <CoinGeckoAttributionFooter attribution={chartState.attribution} />
+      <CoinGeckoAttributionFooter
+        attribution={chartState.attribution}
+        disclaimer="App-computed — not a CoinGecko field."
+      />
     </CardShell>
   );
 }
