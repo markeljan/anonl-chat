@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Building2, Clock3 } from "lucide-react";
+import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
 import { rwaSnapshotCard } from "@/lib/ai/rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
@@ -10,7 +10,13 @@ import {
   CoinGeckoAttributionFooter,
   formatSignedPct,
   formatUsd,
+  truncateMiddle,
 } from "./CardChrome";
+import {
+  useRwaLiveTrades,
+  type RwaLivePauseReason,
+  type RwaLiveTradeState,
+} from "./useRwaLiveTrades";
 
 export interface RwaBreakdownCardInteractiveProps extends RwaBreakdownCardProps {
   onSwitchAsset?: (assetId: string) => void;
@@ -202,8 +208,112 @@ export function RwaBreakdownCard({
       </div>
 
       {failure && <p role="status">{failure}</p>}
-      {state.solanaIssuerCount === 0 && <p>No Solana issuers for this asset.</p>}
+      <RwaLiveTradeTape assetId={state.assetId} hasSolanaMint={state.solanaIssuerCount > 0} />
       <CoinGeckoAttributionFooter attribution={state.attribution} />
     </CardShell>
+  );
+}
+
+function pauseLabel(reason: RwaLivePauseReason): string {
+  if (reason === "hidden") return "Paused · tab hidden";
+  if (reason === "idle") return "Paused · idle 3 min";
+  return "Paused · shared rate cap";
+}
+
+function formatTradeTime(timestamp: string): string {
+  if (!timestamp) return "—";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return date.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function RwaLiveTradeTape({
+  assetId,
+  hasSolanaMint,
+}: {
+  assetId: string;
+  hasSolanaMint: boolean;
+}) {
+  const tape: RwaLiveTradeState = useRwaLiveTrades(assetId, hasSolanaMint);
+  const paused = tape.status === "paused";
+  const sample = tape.dataFreshness === "saved_sample";
+
+  return (
+    <section
+      data-testid="rwa-live-tape"
+      data-status={tape.status}
+      data-freshness={tape.dataFreshness ?? ""}
+      aria-label="Live Solana trade tape"
+      className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5"
+    >
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <Radio className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+          <span>Live Solana tape · top issuer mint</span>
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {paused && tape.pauseReason ? (
+            <span
+              data-testid="rwa-live-tape-paused"
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+            >
+              <Pause className="h-3 w-3" aria-hidden="true" />
+              {pauseLabel(tape.pauseReason)}
+            </span>
+          ) : null}
+          {sample ? (
+            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+              Saved sample, not live
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {tape.solanaMint ? (
+        <p className="mb-1.5 font-mono text-[10px] text-slate-400">
+          Mint {truncateMiddle(tape.solanaMint)} · CoinGecko token trades on the highest-market-cap Solana issuer
+        </p>
+      ) : null}
+
+      {!hasSolanaMint || tape.status === "empty" ? (
+        <p data-testid="rwa-live-tape-empty" className="text-xs text-slate-300">
+          {tape.note || "No Solana-minted issuer token for this asset. Live tape skipped."}
+        </p>
+      ) : tape.trades.length === 0 ? (
+        <p className="text-xs text-slate-400">Waiting for CoinGecko trades on the top Solana pool…</p>
+      ) : (
+        <ol className="max-h-40 space-y-1 overflow-y-auto font-mono text-[11px]">
+          {tape.trades.slice(0, 12).map((trade) => (
+            <li
+              key={trade.txHash}
+              className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/70 px-2 py-1"
+            >
+              <span className="text-slate-400">{formatTradeTime(trade.timestamp)}</span>
+              <span
+                className={
+                  trade.kind === "buy" ? "font-semibold text-emerald-300" : "font-semibold text-rose-300"
+                }
+              >
+                {trade.kind.toUpperCase()}
+              </span>
+              <span className="tabular-nums text-slate-100">{formatUsd(trade.amountUsd)}</span>
+              <span className="text-slate-500">{trade.poolDex || "pool"}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <p className="mt-2 text-[10px] text-slate-500">
+        <a
+          href="https://www.coingecko.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2"
+        >
+          Data by CoinGecko API
+        </a>
+        <span className="ml-2">5s poll · pauses when this tab is hidden or idle 3 min</span>
+      </p>
+    </section>
   );
 }

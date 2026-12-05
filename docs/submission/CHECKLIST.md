@@ -29,8 +29,8 @@ The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing descripti
   - The ChartCard timeframe switcher uses the new `GET /api/chart?coinId=&timeframe=` route. It no longer invents a series when a fetch fails.
   - When CoinGecko is unavailable, the fallback series is labelled "Saved sample, not live".
 - [ ] **Optionally wire `buildMemoAnchorTransaction`** (`src/lib/solana/memo-anchor.ts`) into Raw Bin submit, so "memo CID anchoring" becomes a shipped feature rather than a helper.
-- [ ] **Replace the demo RWA mints in the chat swap data** (`SYMBOL_MINTS.CRCL` / `.NVDA` in `src/lib/ai/data-sources.ts` are `…Demo111…` placeholders). Source the Solana mints from the CoinGecko `/rwas/{id}?tokens=true` response instead.
-- [ ] **Optionally poll `/api/cg-live`** from the RWA card, giving a live trade tape with hidden-tab and idle pause as specified in `AGENTS.md`. The route exists, but no component calls it.
+- [x] **Replace the demo RWA mints in the chat swap data.** `SYMBOL_MINTS.CRCL` / `.NVDA` Demo111 placeholders are gone. `/swap 0.5 SOL to CRCL` resolves the top Solana-mint issuer token by market cap from the CoinGecko RWA snapshot (`getRwaAnalyticsSnapshot`, AGENTS.md 5D dedupe). Saved samples and assets with no Solana token keep the honest no-route card. The Blink names the issuer token (e.g. xStocks CRCLX).
+- [x] **Poll `/api/cg-live` from the RWA card.** `RwaBreakdownCard` has a live Solana trade tape via `useRwaLiveTrades`: 5s poll, pause on hidden tab or 3 min idle, visible paused state, skip with a friendly message when there is no Solana token, saved-sample label when upstream is unavailable, shared/capped so several cards stay under the 60/min proxy budget.
 
 ## Needs a human
 

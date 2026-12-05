@@ -1,0 +1,183 @@
+import { describe, expect, test } from "bun:test";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko";
+import {
+  isExecutableSolanaMint,
+  isTrackedRwaTicker,
+  pickTopSolanaIssuerToken,
+  rwaSwapLegFromSnapshot,
+  supportsSwapPair,
+  swapCardTitle,
+  trackedRwaAssetId,
+} from "./swap-assets";
+
+/** Live CoinGecko RWA snapshot, 2026-12-05, GET https://anonl.fun/api/rwa/circle-internet-group */
+const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
+/** Live CoinGecko RWA snapshot, 2026-12-05, GET https://anonl.fun/api/rwa/nvidia — also in sample-fallback.ts */
+const LIVE_NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+const SAMPLE_CRCL_MINT = "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL";
+
+function token(partial: Partial<RwaIssuerToken> & Pick<RwaIssuerToken, "id" | "symbol" | "issuer">): RwaIssuerToken {
+  return {
+    chains: ["solana"],
+    solanaMint: null,
+    marketCapUsd: 0,
+    priceUsd: 100,
+    dupSymbol: false,
+    ...partial,
+  };
+}
+
+describe("RWA swap mint selection (AGENTS.md 5D)", () => {
+  test("maps tracked tickers and rejects Demo111 placeholders", () => {
+    expect(trackedRwaAssetId("CRCL")).toBe("circle-internet-group");
+    expect(trackedRwaAssetId("$nvda")).toBe("nvidia");
+    expect(isTrackedRwaTicker("XAU")).toBe(true);
+    expect(isTrackedRwaTicker("BONK")).toBe(false);
+    expect(isExecutableSolanaMint(LIVE_CRCLX_MINT)).toBe(true);
+    expect(isExecutableSolanaMint(LIVE_NVDAX_MINT)).toBe(true);
+    expect(isExecutableSolanaMint("CrCLxRwaSolanaMintDemo1111111111111111111111")).toBe(false);
+    expect(isExecutableSolanaMint("")).toBe(false);
+  });
+
+  test("picks the top Solana-mint token by market cap and ignores duplicates without a mint", () => {
+    const top = pickTopSolanaIssuerToken([
+      token({
+        id: "ondo-circle",
+        issuer: "Ondo Finance",
+        symbol: "CRCLON",
+        solanaMint: "6xHEyem9hmkGtVq6XGCiQUGpPsHBaoYuYdFNZa5ondo",
+        marketCapUsd: 59_126_294,
+      }),
+      token({
+        id: "xstocks-circle",
+        issuer: "xStocks",
+        symbol: "CRCLX",
+        solanaMint: LIVE_CRCLX_MINT,
+        marketCapUsd: 91_082_031,
+        priceUsd: 142.85,
+      }),
+      token({
+        id: "securitize-circle",
+        issuer: "Securitize",
+        symbol: "CRCL",
+        solanaMint: "8NxJNxfZKW2ST1ZmNbthRoHbXB9yB4Gi7V7vVV3KH38h",
+        marketCapUsd: 27_714,
+        dupSymbol: true,
+      }),
+      token({
+        id: "ondo-evm",
+        issuer: "Ondo Finance",
+        symbol: "CRCLON",
+        chains: ["ethereum"],
+        solanaMint: null,
+        marketCapUsd: 200_000_000,
+      }),
+    ]);
+    expect(top?.id).toBe("xstocks-circle");
+    expect(top?.solanaMint).toBe(LIVE_CRCLX_MINT);
+  });
+
+  test("live snapshots yield an issuer-labelled leg; saved samples and empty Solana sets do not", () => {
+    const live: Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness"> = {
+      dataFreshness: "live",
+      solTokens: [
+        token({
+          id: "xstocks-circle",
+          issuer: "xStocks",
+          symbol: "CRCLX",
+          solanaMint: LIVE_CRCLX_MINT,
+          marketCapUsd: 91_082_031,
+          priceUsd: 142.85,
+        }),
+      ],
+    };
+    expect(rwaSwapLegFromSnapshot(live, "CRCL")).toMatchObject({
+      mint: LIVE_CRCLX_MINT,
+      tokenSymbol: "CRCLX",
+      issuerLabel: "xStocks CRCLX",
+      decimals: 8,
+      fallbackUsd: 142.85,
+    });
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "saved_sample",
+          solTokens: [
+            token({
+              id: "sample",
+              issuer: "Backed Finance (xStocks)",
+              symbol: "CRCLX",
+              solanaMint: SAMPLE_CRCL_MINT,
+              marketCapUsd: 42_855_000,
+            }),
+          ],
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(rwaSwapLegFromSnapshot({ dataFreshness: "live", solTokens: [] }, "XAU")).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "live",
+          solTokens: [
+            token({
+              id: "demo",
+              issuer: "Placeholder",
+              symbol: "CRCL",
+              solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+              marketCapUsd: 1,
+            }),
+          ],
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+  });
+
+  test("supportsSwapPair accepts a resolved RWA mint and still rejects mismatches", () => {
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "USDC", USDC_SOLANA_MINT)).toBe(true);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", LIVE_CRCLX_MINT)).toBe(true);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", "")).toBe(false);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", "CrCLxRwaSolanaMintDemo1111111111111111111111")).toBe(false);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "MISSING", LIVE_CRCLX_MINT)).toBe(false);
+    expect(
+      swapCardTitle({
+        inputSymbol: "SOL",
+        outputSymbol: "CRCL",
+        inputLeg: {
+          symbol: "SOL",
+          mint: WRAPPED_SOL_MINT,
+          decimals: 9,
+          fallbackUsd: 194,
+          issuerLabel: null,
+          tokenSymbol: "SOL",
+        },
+        outputLeg: {
+          symbol: "CRCL",
+          mint: LIVE_CRCLX_MINT,
+          decimals: 8,
+          fallbackUsd: 142,
+          issuerLabel: "xStocks CRCLX",
+          tokenSymbol: "CRCLX",
+        },
+      }),
+    ).toBe("Swap SOL -> CRCLX (xStocks CRCLX) via Jupiter Blink");
+    expect(
+      swapCardTitle({
+        inputSymbol: "SOL",
+        outputSymbol: "CRCL",
+        inputLeg: {
+          symbol: "SOL",
+          mint: WRAPPED_SOL_MINT,
+          decimals: 9,
+          fallbackUsd: 194,
+          issuerLabel: null,
+          tokenSymbol: "SOL",
+        },
+        outputLeg: null,
+      }),
+    ).toContain("no Solana route from CoinGecko");
+  });
+});

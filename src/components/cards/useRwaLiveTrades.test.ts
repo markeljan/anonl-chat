@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RwaBreakdownCard } from "./RwaBreakdownCard";
+import {
+  LIVE_TRADE_IDLE_MS,
+  LIVE_TRADE_POLL_MS,
+  MAX_LIVE_TRADE_ASSETS,
+  notifyRwaLiveTradeActivity,
+  resetRwaLiveTradePoller,
+  setRwaLiveTradeTabHidden,
+  subscribeRwaLiveTrades,
+  type RwaLiveTradeState,
+} from "./useRwaLiveTrades";
+
+const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
+
+const livePayload = {
+  ok: true,
+  assetId: "circle-internet-group",
+  solanaMint: LIVE_CRCLX_MINT,
+  dataFreshness: "live",
+  trades: [
+    {
+      txHash: "5LiveTradeHash111111111111111111111111111111111111111111111111111",
+      kind: "buy",
+      amountUsd: 128.5,
+      priceUsd: 142.8,
+      timestamp: "2026-12-05T12:00:00Z",
+      poolAddress: "GYqHjuDzTiw7i52Xv1qohDE6eJr6eSZpsrBVikGZyaFV",
+      poolDex: "raydium-clmm",
+    },
+  ],
+};
+
+const realFetch = globalThis.fetch;
+let fetchCount = 0;
+let fetchImpl: () => Promise<Pick<Response, "ok" | "status" | "json">> = async () => jsonResponse(livePayload);
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+beforeEach(() => {
+  fetchCount = 0;
+  fetchImpl = async () => jsonResponse(livePayload);
+  globalThis.fetch = mock(async () => {
+    fetchCount += 1;
+    return fetchImpl();
+  }) as unknown as typeof fetch;
+  jest.useFakeTimers();
+  resetRwaLiveTradePoller();
+});
+
+afterEach(() => {
+  resetRwaLiveTradePoller();
+  jest.useRealTimers();
+  globalThis.fetch = realFetch;
+});
+
+async function flush() {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+}
+
+describe("useRwaLiveTrades / shared 5s poller", () => {
+  test("polls immediately and again on the 5s interval", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    expect(fetchCount).toBe(1);
+    await flush();
+    expect(states.at(-1)?.solanaMint).toBe(LIVE_CRCLX_MINT);
+    expect(states.at(-1)?.status).toBe("polling");
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(2);
+    unsub();
+  });
+
+  test("pauses while the tab is hidden and resumes when it is visible again", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    setRwaLiveTradeTabHidden(true);
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("hidden");
+    const atPause = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS * 3);
+    expect(fetchCount).toBe(atPause);
+    setRwaLiveTradeTabHidden(false);
+    expect(states.at(-1)?.status).toBe("polling");
+    expect(states.at(-1)?.pauseReason).toBeNull();
+    expect(fetchCount).toBe(atPause + 1);
+    unsub();
+  });
+
+  test("pauses after 3 minutes idle and resumes on activity", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("nvidia", (state) => states.push(state));
+    await flush();
+    jest.advanceTimersByTime(LIVE_TRADE_IDLE_MS);
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("idle");
+    const atPause = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    expect(fetchCount).toBe(atPause);
+    notifyRwaLiveTradeActivity();
+    expect(states.at(-1)?.status).toBe("polling");
+    expect(fetchCount).toBe(atPause + 1);
+    unsub();
+  });
+
+  test("unsubscribe (unmount) clears the interval", async () => {
+    const unsub = subscribeRwaLiveTrades("tesla", () => undefined);
+    await flush();
+    unsub();
+    const atUnsub = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS * 2);
+    expect(fetchCount).toBe(atUnsub);
+  });
+
+  test("multiple subscribers for one asset share a single poll; extra assets are capped", async () => {
+    const unsubA1 = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    const unsubA2 = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    expect(fetchCount).toBe(1);
+
+    const unsubB = subscribeRwaLiveTrades("nvidia", () => undefined);
+    await flush();
+    expect(fetchCount).toBe(2);
+
+    const capped: RwaLiveTradeState[] = [];
+    const unsubC = subscribeRwaLiveTrades("tesla", (state) => capped.push(state));
+    expect(capped.at(-1)?.pauseReason).toBe("rate_cap");
+    expect(fetchCount).toBe(2);
+    expect(MAX_LIVE_TRADE_ASSETS).toBe(2);
+
+    unsubA1();
+    unsubA2();
+    await flush();
+    expect(capped.at(-1)?.pauseReason).not.toBe("rate_cap");
+    expect(fetchCount).toBe(3);
+    unsubB();
+    unsubC();
+  });
+
+  test("an asset with no Solana mint stops polling and keeps a friendly empty state", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ok: true,
+        assetId: "gold",
+        solanaMint: null,
+        trades: [],
+        note: "No Solana-minted issuer token available for this RWA",
+        dataFreshness: "live",
+      });
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("gold", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.status).toBe("empty");
+    expect(states.at(-1)?.note).toContain("No Solana-minted issuer token");
+    const afterEmpty = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS * 2);
+    expect(fetchCount).toBe(afterEmpty);
+    unsub();
+  });
+
+  test("a 503 without a mint keeps polling and labels the tape as a saved sample", async () => {
+    fetchImpl = async () =>
+      jsonResponse(
+        {
+          ok: false,
+          error: "Live trade data temporarily unavailable",
+          dataFreshness: "saved_sample",
+        },
+        503,
+      );
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.status).not.toBe("empty");
+    expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(2);
+    unsub();
+  });
+
+  test("unavailable upstream is labelled as a saved sample", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ok: true,
+        assetId: "circle-internet-group",
+        solanaMint: LIVE_CRCLX_MINT,
+        trades: livePayload.trades,
+        dataFreshness: "saved_sample",
+      });
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    unsub();
+  });
+
+  test("RwaBreakdownCard skips polling when the asset has no Solana issuer and shows a friendly empty tape", () => {
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "gold",
+        name: "Gold",
+        symbol: "XAU",
+        priceUsd: 2648,
+        change24hPct: 0.4,
+        totalMarketCapUsd: 1,
+        issuerCount: 2,
+        solanaIssuerCount: 0,
+        topIssuers: [{ issuer: "Tether", symbol: "XAUT", marketCapUsd: 1, hasSolanaMint: false }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html).toContain("rwa-live-tape");
+    expect(html).toContain("No Solana-minted issuer token");
+    expect(html).toContain("Data by CoinGecko API");
+    expect(fetchCount).toBe(0);
+  });
+});

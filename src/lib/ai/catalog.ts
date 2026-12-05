@@ -153,7 +153,7 @@ export const anonlCatalog = defineCatalog(schema, {
         headline: "Circle CRCL tokenized equity liquidity surges on Solana DEX pools",
         body: "Off-hours CRCL Mint volume crossed $14.2M with tight spreads on Meteora & Jupiter routing.",
         relatedCoinIds: ["circle-internet-group", "solana"],
-        solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+        solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
         symbol: "CRCL",
         priceDeltaSincePostPct: 4.65,
         convictionScore: 84,

@@ -2,7 +2,7 @@
 
 import React, { useId, useMemo, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
-import { supportsSwapPair } from "@/lib/ai/swap-assets";
+import { isTrackedRwaTicker, supportsSwapPair } from "@/lib/ai/swap-assets";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
 import {
@@ -95,11 +95,19 @@ export function BlinkSwapCard({
   }
 
   if (!shareable) {
+    const rwaPair = isTrackedRwaTicker(props.inputSymbol) || isTrackedRwaTicker(props.outputSymbol);
     return (
       <CardShell badge="SWAP PREVIEW" badgeTone="amber" title={props.title}>
         <p className="text-sm text-amber-100">
           Preview only · No route available for {props.inputSymbol} to {props.outputSymbol}.
         </p>
+        {rwaPair ? (
+          <p className="mt-2 text-xs text-slate-300">
+            CoinGecko has no live Solana-minted issuer token for this pair, or the upstream is
+            unavailable. No made-up mint is used.
+          </p>
+        ) : null}
+        {rwaPair ? <CoinGeckoAttributionFooter attribution="Data by CoinGecko API" /> : null}
       </CardShell>
     );
   }

@@ -344,7 +344,7 @@ function AnOnLAppInner({
         void currentDispatch.current(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
       },
       onExecuteSwap: (card, amount, rail) => {
-        const estimatedUsd = amount * SWAP_ASSETS[card.inputSymbol].fallbackUsd;
+        const estimatedUsd = amount * (SWAP_ASSETS[card.inputSymbol]?.fallbackUsd ?? 0);
         openUniversalPay({
           title: `Execute ${amount} ${card.inputSymbol} -> ${card.outputSymbol} Blink`,
           subtitle: `${card.feeBps / 100}% fee split (${card.protocolBps / 100}% Protocol / ${card.creatorBps / 100}% Creator / ${card.alphaBps / 100}% Alpha Context)`,

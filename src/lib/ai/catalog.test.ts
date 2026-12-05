@@ -79,7 +79,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     headline: "Circle CRCL Solana pool depth crosses $14M",
     body: "24/7 tokenized equity routing spreads narrowed below 8 bps on Jupiter.",
     relatedCoinIds: ["circle-internet-group", "solana"],
-    solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+    solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
     symbol: "CRCL",
     priceDeltaSincePostPct: 4.65,
     convictionScore: 84,
