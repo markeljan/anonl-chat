@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko";
 import { BlinkSwapCard } from "@/components/cards/BlinkSwapCard";
+import { swapCardIsActionable } from "./swap-assets";
 
 mock.module("server-only", () => ({}));
 
@@ -16,6 +17,7 @@ const LIVE_BACKPACK_CRCL_MINT = "CRCL4kkDNmBCRjfrKJGqSnx7UsboEnjFpTTEvs5KmNmi";
 
 type SnapshotWithTokenList = RwaAnalyticsSnapshot & {
   tokenListFreshness?: "live" | "partly_saved" | "saved_sample";
+  marketCapFreshness?: "live" | "partly_saved" | "saved_sample";
 };
 const holder: { snapshot: SnapshotWithTokenList | null } = { snapshot: null };
 const tokenDecimals: {
@@ -85,6 +87,7 @@ function liveCircleSnapshot(solTokens?: RwaIssuerToken[]): SnapshotWithTokenList
     nyseSplit: null,
     dataFreshness: "live",
     tokenListFreshness: "live",
+    marketCapFreshness: "live",
     attribution: {
       provider: "CoinGecko",
       url: "https://www.coingecko.com",
@@ -264,6 +267,36 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
     expect(card.estimatedOutUi).toBe("Unavailable");
     expect(card.title).toContain("no Solana route from CoinGecko");
     expect(jup).not.toHaveBeenCalled();
+  });
+
+  test("sample /coins/markets ranking does not register an executable RWA Blink", async () => {
+    holder.snapshot = {
+      ...liveCircleSnapshot(),
+      dataFreshness: "partly_saved",
+      tokenListFreshness: "live",
+      marketCapFreshness: "saved_sample",
+    };
+    tokenDecimals.byMint[LIVE_CRCLX_MINT] = 8;
+    const jup = mockJupiter();
+    const card = await fetchBlinkSwapProps({ inputSymbol: "SOL", outputSymbol: "CRCL" });
+    expect(card.outputMint).toBe("");
+    expect(card.blinkUrl).toBe("");
+    expect(card.estimatedOutUi).toBe("Unavailable");
+    expect(
+      swapCardIsActionable({
+        cardId: card.cardId,
+        blinkUrl: card.blinkUrl,
+        inputSymbol: card.inputSymbol,
+        inputMint: card.inputMint,
+        outputSymbol: card.outputSymbol,
+        outputMint: card.outputMint,
+      }),
+    ).toBe(false);
+    expect(jup).toHaveLength(0);
+    const html = renderToStaticMarkup(createElement(BlinkSwapCard, card));
+    expect(html).toContain("Swap details unavailable");
+    expect(html).not.toContain("Review swap options");
+    expect(html).not.toContain("Copy Blink URL");
   });
 
   test("a live asset with no Solana token stays a no-route preview", async () => {

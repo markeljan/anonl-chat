@@ -62,12 +62,15 @@ export type RwaSwapMintPick = Omit<ResolvedSwapLeg, "decimals">;
 export type RwaMintSourceSnapshot = Pick<RwaAnalyticsSnapshot, "solTokens" | "dataFreshness"> & {
   /** Freshness of `/rwas/{id}?tokens=true` itself. Missing means fail closed. */
   tokenListFreshness?: "live" | "partly_saved" | "saved_sample";
+  /** Freshness of `/coins/markets` used to rank issuers. Missing means fail closed. */
+  marketCapFreshness?: "live" | "partly_saved" | "saved_sample";
 };
 
 /**
  * Executable RWA swap mint from a CoinGecko RWA snapshot.
- * Only a live token list yields a mint. Overall snapshot freshness can be
- * partly_saved when a chart falls back; that must not make a sample mint executable.
+ * Both the token list and `/coins/markets` ranking must be live. A live token
+ * list ranked by saved-sample caps must not become an executable Blink.
+ * Overall snapshot freshness can be partly_saved when a chart falls back.
  * Decimals are filled in later from live CoinGecko + on-chain mint data; never assumed.
  */
 export function rwaSwapLegFromSnapshot(
@@ -75,6 +78,7 @@ export function rwaSwapLegFromSnapshot(
   requestedTicker: string,
 ): RwaSwapMintPick | null {
   if (snapshot.tokenListFreshness !== "live") return null;
+  if (snapshot.marketCapFreshness !== "live") return null;
   const top = pickTopSolanaIssuerToken(snapshot.solTokens);
   if (!top?.solanaMint) return null;
   return {

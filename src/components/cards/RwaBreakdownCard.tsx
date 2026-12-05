@@ -77,7 +77,8 @@ export function RwaBreakdownCard({
       <div
         role="tablist"
         aria-label="Tracked RWA assets"
-        className="mb-3 flex flex-wrap items-center gap-1.5"
+        data-testid="rwa-issuer-tabs"
+        className="mb-3 flex min-w-0 flex-wrap items-center gap-1.5"
       >
         {RWA_TRACKED_ASSETS.map((asset) => {
           const selected = state.assetId === asset.id;
@@ -89,7 +90,7 @@ export function RwaBreakdownCard({
               aria-selected={selected}
               disabled={loadingId !== null}
               onClick={() => handleSelectAsset(asset.id)}
-              className={`min-h-7 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+              className={`min-h-10 min-w-10 rounded-md border px-2.5 py-2 text-[11px] font-semibold transition ${
                 selected
                   ? "border-amber-400/60 border-b-2 bg-amber-500/20 text-amber-100"
                   : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
@@ -157,24 +158,25 @@ export function RwaBreakdownCard({
         tabIndex={0}
         role="region"
         aria-label={`Top tokenized ${state.symbol} issuers`}
-        className="overflow-x-auto rounded-lg border border-slate-800"
+        data-testid="rwa-issuer-table"
+        className="min-w-0 max-w-full overflow-x-hidden rounded-lg border border-slate-800"
       >
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full table-fixed border-collapse text-left text-xs">
           <caption className="sr-only">
             Top tokenized issuers for {state.name} ({state.symbol})
           </caption>
           <thead className="bg-slate-900/95 text-[11px] uppercase tracking-wider text-slate-400">
             <tr>
-              <th scope="col" className="px-2.5 py-2 font-medium">
+              <th scope="col" className="w-[40%] min-w-0 px-1.5 py-2 font-medium">
                 Issuer
               </th>
-              <th scope="col" className="px-2.5 py-2 font-medium">
+              <th scope="col" className="w-[16%] min-w-0 px-1.5 py-2 font-medium">
                 Token
               </th>
-              <th scope="col" className="px-2.5 py-2 text-right font-medium">
+              <th scope="col" className="w-[22%] min-w-0 px-1.5 py-2 text-right font-medium">
                 Mcap
               </th>
-              <th scope="col" className="px-2.5 py-2 text-right font-medium">
+              <th scope="col" className="w-[22%] min-w-0 px-1.5 py-2 text-right font-medium">
                 Chain
               </th>
             </tr>
@@ -182,24 +184,24 @@ export function RwaBreakdownCard({
           <tbody className="divide-y divide-slate-800/80 bg-slate-950/70">
             {state.topIssuers.map((row) => (
               <tr key={`${row.issuer}-${row.symbol}`}>
-                <th scope="row" className="px-2.5 py-2 font-medium text-slate-100">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Building2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                    <span>{row.issuer}</span>
+                <th scope="row" className="min-w-0 px-1.5 py-2 font-medium text-slate-100">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <span className="truncate">{row.issuer}</span>
                   </span>
                 </th>
-                <td className="px-2.5 py-2 font-mono text-slate-200">{row.symbol}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums text-slate-200">
+                <td className="min-w-0 truncate px-1.5 py-2 font-mono text-slate-200">{row.symbol}</td>
+                <td className="min-w-0 truncate px-1.5 py-2 text-right font-mono tabular-nums text-slate-200">
                   {formatUsd(row.marketCapUsd, true)}
                 </td>
-                <td className="px-2.5 py-2 text-right">
+                <td className="min-w-0 px-1.5 py-2 text-right">
                   {row.hasSolanaMint ? (
-                    <span className="inline-flex rounded border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200">
-                      Solana SPL
+                    <span className="inline-flex max-w-full truncate rounded border border-cyan-400/40 bg-cyan-500/15 px-1 py-0.5 text-[10px] font-semibold text-cyan-200">
+                      Solana
                     </span>
                   ) : (
-                    <span className="inline-flex rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400">
-                      Other EVM
+                    <span className="inline-flex max-w-full truncate rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-400">
+                      Other
                     </span>
                   )}
                 </td>

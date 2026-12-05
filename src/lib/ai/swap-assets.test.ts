@@ -88,6 +88,7 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     const live = {
       dataFreshness: "live" as const,
       tokenListFreshness: "live" as const,
+      marketCapFreshness: "live" as const,
       solTokens: [
         token({
           id: "xstocks-circle",
@@ -132,12 +133,13 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
         "CRCL",
       ),
     ).toBeNull();
-    expect(rwaSwapLegFromSnapshot({ dataFreshness: "live", tokenListFreshness: "live", solTokens: [] }, "XAU")).toBeNull();
+    expect(rwaSwapLegFromSnapshot({ dataFreshness: "live", tokenListFreshness: "live", marketCapFreshness: "live", solTokens: [] }, "XAU")).toBeNull();
     expect(
       rwaSwapLegFromSnapshot(
         {
           dataFreshness: "live",
           tokenListFreshness: "live",
+          marketCapFreshness: "live",
           solTokens: [
             token({
               id: "demo",
@@ -153,7 +155,7 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     ).toBeNull();
   });
 
-  test("a mint is executable only when the token list itself is live CoinGecko", () => {
+  test("a mint is executable only when the token list and market-cap ranking are live CoinGecko", () => {
     const solTokens = [
       token({
         id: "xstocks-circle",
@@ -182,6 +184,39 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     expect(
       rwaSwapLegFromSnapshot(
         { dataFreshness: "partly_saved", tokenListFreshness: "live", solTokens },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "partly_saved",
+          tokenListFreshness: "live",
+          marketCapFreshness: "saved_sample",
+          solTokens,
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "partly_saved",
+          tokenListFreshness: "live",
+          marketCapFreshness: "partly_saved",
+          solTokens,
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "partly_saved",
+          tokenListFreshness: "live",
+          marketCapFreshness: "live",
+          solTokens,
+        },
         "CRCL",
       )?.mint,
     ).toBe(LIVE_CRCLX_MINT);

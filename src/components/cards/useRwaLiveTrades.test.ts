@@ -216,7 +216,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     unsub();
   });
 
-  test("unavailable upstream is labelled as a saved sample", async () => {
+  test("unavailable upstream is labelled as a saved sample and backs off", async () => {
     fetchImpl = async () =>
       jsonResponse({
         ok: true,
@@ -229,7 +229,16 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
     await flush();
     expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
     expect(states.at(-1)?.trades).toHaveLength(1);
+    const afterSample = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(afterSample);
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] - LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(afterSample + 1);
     unsub();
   });
 
@@ -442,6 +451,83 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     );
     expect(html.match(/<li /g)?.length).toBe(LIVE_TRADE_TAPE_ROWS);
     expect(html).toContain("Show more (2)");
+    unsub();
+  });
+
+  test("retrying assets occupy the two-asset cap", async () => {
+    fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
+    const unsubA = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    const unsubB = subscribeRwaLiveTrades("nvidia", () => undefined);
+    await flush();
+    expect(fetchCount).toBe(2);
+    const capped: RwaLiveTradeState[] = [];
+    const unsubC = subscribeRwaLiveTrades("tesla", (state) => capped.push(state));
+    expect(capped.at(-1)?.pauseReason).toBe("rate_cap");
+    expect(fetchCount).toBe(2);
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0]);
+    await flush();
+    expect(fetchCount).toBe(4);
+    expect(capped.at(-1)?.pauseReason).toBe("rate_cap");
+    unsubA();
+    unsubB();
+    unsubC();
+  });
+
+  test("mousemove does not re-emit an unchanged rate-cap pause", async () => {
+    const unsubA = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    const unsubB = subscribeRwaLiveTrades("nvidia", () => undefined);
+    await flush();
+    const capped: RwaLiveTradeState[] = [];
+    const unsubC = subscribeRwaLiveTrades("tesla", (state) => capped.push(state));
+    expect(capped.at(-1)?.pauseReason).toBe("rate_cap");
+    const n = capped.length;
+    notifyRwaLiveTradeActivity();
+    notifyRwaLiveTradeActivity();
+    notifyRwaLiveTradeActivity();
+    expect(capped.length).toBe(n);
+    unsubA();
+    unsubB();
+    unsubC();
+  });
+
+  test("an in-flight poll that finishes after the tab hides is dropped as paused", async () => {
+    let resolveFetch: ((value: ReturnType<typeof jsonResponse>) => void) | undefined;
+    fetchImpl = () =>
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      });
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    expect(fetchCount).toBe(1);
+    setRwaLiveTradeTabHidden(true);
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("hidden");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    resolveFetch?.(jsonResponse(livePayload));
+    await flush();
+    expect(states.at(-1)?.status).toBe("paused");
+    expect(states.at(-1)?.pauseReason).toBe("hidden");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    expect(states.at(-1)?.trades).toHaveLength(0);
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "circle-internet-group",
+        name: "Circle",
+        symbol: "CRCL",
+        priceUsd: 142.85,
+        change24hPct: 1.2,
+        totalMarketCapUsd: 1,
+        issuerCount: 1,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html).toContain("Paused · last updated");
+    expect(html).not.toContain("Live Solana tape");
+    expect(html).toContain("data-live=\"false\"");
     unsub();
   });
 });

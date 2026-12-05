@@ -6,7 +6,7 @@ export const LIVE_TRADE_POLL_MS = 5_000;
 export const LIVE_TRADE_IDLE_MS = 3 * 60_000;
 /** Two distinct assets × 12 req/min = 24/min, under the 60/min public proxy cap. */
 export const MAX_LIVE_TRADE_ASSETS = 2;
-/** 429/503 backoff: 15s, 30s, then 60s. */
+/** Non-live poll backoff: 15s, 30s, then 60s. */
 export const LIVE_TRADE_RETRY_MS = [15_000, 30_000, 60_000] as const;
 /** Visible tape rows before the list scrolls. */
 export const LIVE_TRADE_TAPE_ROWS = 6;
@@ -89,9 +89,29 @@ function pauseReasonNow(): RwaLivePauseReason | null {
   return null;
 }
 
+function sameState(a: RwaLiveTradeState, b: RwaLiveTradeState): boolean {
+  return (
+    a.status === b.status &&
+    a.pauseReason === b.pauseReason &&
+    a.lastPollLive === b.lastPollLive &&
+    a.dataFreshness === b.dataFreshness &&
+    a.solanaMint === b.solanaMint &&
+    a.lastUpdatedAt === b.lastUpdatedAt &&
+    a.note === b.note &&
+    a.rankedBySavedMarketCaps === b.rankedBySavedMarketCaps &&
+    a.trades === b.trades
+  );
+}
+
 function emit(slot: Slot, next: RwaLiveTradeState) {
+  if (sameState(slot.state, next)) return;
   slot.state = next;
   for (const listener of slot.listeners) listener(next);
+}
+
+function emitPaused(slot: Slot, reason: RwaLivePauseReason) {
+  stopTimers(slot);
+  emit(slot, { ...slot.state, status: "paused", pauseReason: reason, lastPollLive: false });
 }
 
 function stopInterval(slot: Slot) {
@@ -113,10 +133,23 @@ function stopTimers(slot: Slot) {
   stopRetry(slot);
 }
 
-function pollingCount(): number {
+function occupiesPollSlot(slot: Slot): boolean {
+  if (slot.listeners.size === 0 || slot.stoppedEmpty) return false;
+  if (slot.state.status === "empty" || slot.state.status === "paused") return false;
+  return (
+    slot.intervalId !== null ||
+    slot.retryTimeoutId !== null ||
+    slot.inFlight ||
+    slot.state.status === "retrying" ||
+    slot.state.status === "polling"
+  );
+}
+
+function pollingCount(except?: Slot): number {
   let count = 0;
   for (const slot of slots.values()) {
-    if (slot.intervalId !== null) count += 1;
+    if (except && slot === except) continue;
+    if (occupiesPollSlot(slot)) count += 1;
   }
   return count;
 }
@@ -187,6 +220,15 @@ function ensureLiveInterval(slot: Slot) {
 function markPollSuccess(slot: Slot) {
   slot.retryIndex = 0;
   stopRetry(slot);
+  const pause = pauseReasonNow();
+  if (pause) {
+    emitPaused(slot, pause);
+    return;
+  }
+  if (pollingCount(slot) >= MAX_LIVE_TRADE_ASSETS) {
+    emitPaused(slot, "rate_cap");
+    return;
+  }
   ensureLiveInterval(slot);
 }
 
@@ -194,8 +236,7 @@ async function poll(slot: Slot): Promise<void> {
   if (slot.inFlight || slot.stoppedEmpty) return;
   const pause = pauseReasonNow();
   if (pause) {
-    stopTimers(slot);
-    emit(slot, { ...slot.state, status: "paused", pauseReason: pause, lastPollLive: false });
+    emitPaused(slot, pause);
     return;
   }
   slot.inFlight = true;
@@ -211,6 +252,11 @@ async function poll(slot: Slot): Promise<void> {
       rankedBySavedMarketCaps?: unknown;
       note?: string;
     };
+    const pauseAfter = pauseReasonNow();
+    if (pauseAfter) {
+      emitPaused(slot, pauseAfter);
+      return;
+    }
     const mint = typeof json.solanaMint === "string" && json.solanaMint.length > 0 ? json.solanaMint : null;
     const freshness = parseFreshness(json.dataFreshness);
     const tokenListFreshness = parseTokenListFreshness(json.tokenListFreshness);
@@ -246,19 +292,36 @@ async function poll(slot: Slot): Promise<void> {
       });
       return;
     }
+    const trades = parseTrades(json.trades);
+    if (freshness !== "live") {
+      emitRetrying(slot, {
+        trades,
+        solanaMint: mint,
+        dataFreshness: freshness,
+        lastUpdatedAt: new Date().toISOString(),
+        note: typeof json.note === "string" ? json.note : slot.state.note,
+        rankedBySavedMarketCaps,
+      });
+      return;
+    }
     emit(slot, {
       status: "polling",
       pauseReason: null,
-      trades: parseTrades(json.trades),
+      trades,
       solanaMint: mint,
       dataFreshness: freshness,
-      lastPollLive: freshness === "live",
+      lastPollLive: true,
       lastUpdatedAt: new Date().toISOString(),
       note: null,
       rankedBySavedMarketCaps,
     });
     markPollSuccess(slot);
   } catch {
+    const pauseAfter = pauseReasonNow();
+    if (pauseAfter) {
+      emitPaused(slot, pauseAfter);
+      return;
+    }
     emitRetrying(slot, {
       dataFreshness: slot.state.dataFreshness === "live" ? null : (slot.state.dataFreshness ?? "saved_sample"),
       note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
@@ -269,17 +332,17 @@ async function poll(slot: Slot): Promise<void> {
 }
 
 function startPolling(slot: Slot) {
-  if (slot.stoppedEmpty || slot.intervalId !== null || slot.retryTimeoutId !== null) return;
+  if (slot.stoppedEmpty || slot.intervalId !== null || slot.retryTimeoutId !== null || slot.inFlight) {
+    return;
+  }
   void poll(slot);
-  ensureLiveInterval(slot);
 }
 
 function syncSlot(slot: Slot) {
   if (slot.listeners.size === 0 || slot.stoppedEmpty) return;
   const pause = pauseReasonNow();
   if (pause) {
-    stopTimers(slot);
-    emit(slot, { ...slot.state, status: "paused", pauseReason: pause, lastPollLive: false });
+    emitPaused(slot, pause);
     return;
   }
   if (slot.state.status === "retrying") {
@@ -293,7 +356,7 @@ function syncSlot(slot: Slot) {
     }
     return;
   }
-  if (pollingCount() >= MAX_LIVE_TRADE_ASSETS) {
+  if (pollingCount(slot) >= MAX_LIVE_TRADE_ASSETS) {
     emit(slot, { ...slot.state, status: "paused", pauseReason: "rate_cap", lastPollLive: false });
     return;
   }

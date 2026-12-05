@@ -45,9 +45,9 @@ export async function resolveSolanaMintDecimals(mint: string): Promise<number | 
 /**
  * Resolve a swap leg to a real Solana mint.
  * Tracked RWA tickers read the CoinGecko RWA snapshot (top Solana-mint token by
- * market cap, AGENTS.md 5D dedupe order). Saved samples, missing Solana tokens,
- * and mints whose decimals cannot be read live return null so the chat card
- * stays a no-route preview.
+ * market cap, AGENTS.md 5D dedupe order). Saved samples, sample market-cap
+ * ranking, missing Solana tokens, and mints whose decimals cannot be read live
+ * return null so the chat card stays a no-route preview.
  */
 export async function resolveSwapLeg(
   symbol: string,

@@ -241,6 +241,13 @@ export async function cgFetchJson<T>(
   }
 }
 
+/** Brief negative cache so a 429/5xx does not re-fire on every 5s client poll. */
+export const COINGECKO_UPSTREAM_FAILURE_TTL_MS = 15_000;
+
+function upstreamFailureCacheKey(cacheKey: string): string {
+  return `fail:${cacheKey}`;
+}
+
 export async function runWithFallback<T>(
   cacheKey: string,
   ttlMs: number,
@@ -263,6 +270,19 @@ export async function runWithFallback<T>(
   }
 
   const cache = getCoinGeckoCache();
+  const failureKey = upstreamFailureCacheKey(cacheKey);
+  if (!options?.bypassCache) {
+    const cachedError = cache.get<string>(failureKey);
+    if (cachedError !== undefined) {
+      return {
+        data: fallbackLoader(),
+        dataFreshness: "saved_sample",
+        cacheHit: true,
+        error: cachedError,
+      };
+    }
+  }
+
   try {
     const { value, cacheHit } = await cache.getOrLoad(
       cacheKey,
@@ -276,11 +296,15 @@ export async function runWithFallback<T>(
       cacheHit,
     };
   } catch (err) {
+    const error = redactErrorMessage(err);
+    if (!options?.bypassCache) {
+      cache.set(failureKey, error, COINGECKO_UPSTREAM_FAILURE_TTL_MS);
+    }
     return {
       data: fallbackLoader(),
       dataFreshness: "saved_sample",
       cacheHit: false,
-      error: redactErrorMessage(err),
+      error,
     };
   }
 }

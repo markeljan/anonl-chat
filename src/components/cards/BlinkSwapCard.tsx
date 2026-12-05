@@ -98,10 +98,23 @@ export function BlinkSwapCard({
       rwaPair &&
       isExecutableSolanaMint(props.inputMint) &&
       isExecutableSolanaMint(props.outputMint);
-    if (unregisteredMint) {
+    if (rwaPair) {
       return (
         <CardShell badge="SWAP PREVIEW" badgeTone="amber" title="Swap details unavailable">
-          <p className="text-sm text-amber-100">Indicative estimate · source unknown, not a quote</p>
+          {unregisteredMint ? (
+            <p className="text-sm text-amber-100">Indicative estimate · source unknown, not a quote</p>
+          ) : (
+            <>
+              <p className="text-sm text-amber-100">
+                Preview only · No route available for {props.inputSymbol} to {props.outputSymbol}.
+              </p>
+              <p className="mt-2 text-xs text-slate-300">
+                CoinGecko has no live Solana-minted issuer token for this pair, or the upstream is
+                unavailable. No made-up mint is used.
+              </p>
+              <CoinGeckoAttributionFooter attribution="Data by CoinGecko API" />
+            </>
+          )}
         </CardShell>
       );
     }
@@ -110,13 +123,6 @@ export function BlinkSwapCard({
         <p className="text-sm text-amber-100">
           Preview only · No route available for {props.inputSymbol} to {props.outputSymbol}.
         </p>
-        {rwaPair ? (
-          <p className="mt-2 text-xs text-slate-300">
-            CoinGecko has no live Solana-minted issuer token for this pair, or the upstream is
-            unavailable. No made-up mint is used.
-          </p>
-        ) : null}
-        {rwaPair ? <CoinGeckoAttributionFooter attribution="Data by CoinGecko API" /> : null}
       </CardShell>
     );
   }

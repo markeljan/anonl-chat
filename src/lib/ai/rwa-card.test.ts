@@ -146,6 +146,13 @@ test("saved-sample CRCL card copy matches /rwa CRCL (1 of 3) and omits live", ()
   expect(html).toMatch(/saved sample/i);
   expect(html).toContain("last 30 days, cumulative");
   expect(html).toContain("App-computed — not a CoinGecko field.");
+  expect(html).toContain("min-h-10");
+  expect(html).toContain("min-w-10");
+  expect(html).toContain("data-testid=\"rwa-issuer-table\"");
+  expect(html).toContain("overflow-x-hidden");
+  expect(html).toContain("table-fixed");
+  expect(html).not.toContain("overflow-x-auto");
+  expect(html).not.toContain("min-h-7");
 });
 
 test("live CRCL attribution still says live on Solana", () => {
