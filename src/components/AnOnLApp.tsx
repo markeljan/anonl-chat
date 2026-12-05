@@ -21,6 +21,7 @@ import { ConfidentialVaultDrawer, type VaultSelection } from "@/components/walle
 import {
   CardRenderer,
   MessagePartRenderer,
+  tokenDossierPrompt,
   type CardCallbacks,
 } from "@/components/cards";
 import type { CitedMessageInput } from "@/lib/ai/intent";
@@ -330,6 +331,9 @@ function AnOnLAppInner({
       },
       onBuildBlink: (info) => {
         void currentDispatch.current(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
+      },
+      onInspectToken: (mint) => {
+        void currentDispatch.current(tokenDossierPrompt(mint));
       },
       onExecuteSwap: (card, amount, rail) => {
         openUniversalPay({

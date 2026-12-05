@@ -3,11 +3,11 @@ import { SPEC_DATA_PART_TYPE } from "@json-render/core";
 import type { ChatIntentKind } from "./intent";
 
 export function isMarketIntent(kind: ChatIntentKind) {
-  return kind === "chart" || kind === "swap" || kind === "scan";
+  return kind === "chart" || kind === "swap" || kind === "scan" || kind === "token";
 }
 
 function isMarketCardType(value: unknown) {
-  return value === "BlinkSwapCard" || value === "ChartCard" || value === "PoolScanCard";
+  return value === "BlinkSwapCard" || value === "ChartCard" || value === "PoolScanCard" || value === "TokenDossierCard";
 }
 
 function containsMarketCard(value: unknown): boolean {
@@ -21,7 +21,7 @@ function containsMarketCard(value: unknown): boolean {
 }
 
 /**
- * Explicit chart/swap/scan requests use cards for financial values. Other requests
+ * Explicit chart/swap/scan/token requests use cards for financial values. Other requests
  * stream verbatim. If a market card appears unexpectedly, the renderer hides
  * the accompanying prose as soon as that card or its tool result arrives.
  */

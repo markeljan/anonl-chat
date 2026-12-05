@@ -15,6 +15,7 @@ import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
+import { DOSSIER_UNTRUSTED_TEXT, TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -47,6 +48,7 @@ export const ALL_CARD_TYPES = [
   "RawBinDropCard",
   "TokenLaunchCard",
   "PoolScanCard",
+  "TokenDossierCard",
 ] as const;
 
 export type CardType = (typeof ALL_CARD_TYPES)[number];
@@ -61,15 +63,17 @@ export interface CardPropsMap {
   RawBinDropCard: RawBinDropCardProps;
   TokenLaunchCard: TokenLaunchCardProps;
   PoolScanCard: PoolScanCardProps;
+  TokenDossierCard: TokenDossierCardProps;
 }
 
 /**
- * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard).
+ * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard, TokenDossierCard).
  * Every spec builder and validator in this file reads from this map.
  */
 export const CARD_PROPS_SCHEMAS = {
   ...GEN_UI_CARD_SCHEMAS,
   PoolScanCard: PoolScanCardPropsSchema,
+  TokenDossierCard: TokenDossierCardPropsSchema,
 } as const;
 
 export type AnyCardPayload = {
@@ -264,6 +268,41 @@ export const anonlCatalog = defineCatalog(schema, {
             swapSymbol: "WIF",
           },
         ],
+        note: "Saved sample, not live.",
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
+    TokenDossierCard: {
+      props: TokenDossierCardPropsSchema,
+      slots: [],
+      description:
+        "Drill-down for one Solana token mint from CoinGecko onchain data: top pool, price candles, liquidity, 24h volume, FDV, pool age, mint/freeze authority, holder concentration, socials, recent trades and the same six app-computed red-flag checks as PoolScanCard. Copy the getTokenDossier tool output verbatim; never add figures, predictions or advice. A swap button appears only for live data on a mint the verified Blink path supports.",
+      example: {
+        title: "Token dossier · saved sample (WIF)",
+        network: "solana",
+        requestedMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        symbol: "WIF",
+        name: "dogwifhat",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        pool: null,
+        candleTimeframe: "1h",
+        candles: [],
+        trades: [],
+        mintAuthority: "unknown",
+        freezeAuthority: "unknown",
+        top10HoldersPct: null,
+        holdersCount: null,
+        socials: { websites: [], twitterHandle: null, telegramHandle: null, discordUrl: null },
+        riskTag: "unchecked",
+        flags: [],
+        flagChecks: 6,
+        missing: [],
+        partial: false,
+        untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
+        swapSymbol: null,
         note: "Saved sample, not live.",
         attribution: "Data by CoinGecko API · saved sample",
         computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,

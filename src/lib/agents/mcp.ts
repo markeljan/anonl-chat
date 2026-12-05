@@ -10,6 +10,9 @@ import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
+import { fetchTokenDossier } from "../ai/token-dossier-props";
+import { isValidSolanaMint } from "../ai/token-dossier-card";
+import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
 import { AgentRegistrationError, type RegisterAgentInput } from "./registry";
 import { logInternalError } from "@/lib/http/safe-error";
@@ -107,6 +110,18 @@ const TOOLS: ToolSpec[] = [
       properties: {
         mode: { type: "string", enum: ["new", "trending"], description: "Defaults to new" },
       },
+    },
+  },
+  {
+    name: "anonl_token_dossier",
+    description:
+      "Dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), that pool's USD price candles and recent trades, plus the same six red-flag checks as anonl_scan_pools. flags/riskTag are app-computed. dataFreshness saved_sample means not live and describes a saved token, not the one requested. partial true means live data with the sections listed in missing unavailable this time. found false with reason not_found means CoinGecko has no data for the mint; reason busy means retry after retryAfterSeconds. Not investment advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mint: { type: "string", description: "Solana token mint address (32 to 44 base58 characters)" },
+      },
+      required: ["mint"],
     },
   },
   {
@@ -239,7 +254,7 @@ function readContext(value: unknown): AlphaProvenanceInput[] {
   return messages;
 }
 
-async function callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function callTool(name: string, args: Record<string, unknown>, ctx: McpRequestContext): Promise<Record<string, unknown>> {
   switch (name) {
     case "anonl_register": {
       const framework = args.framework;
@@ -361,6 +376,33 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<Re
         swapNote: "swapSymbol is set only where the verified Blink path supports the mint. Use anonl_create_blink for those.",
       });
     }
+    case "anonl_token_dossier": {
+      const mint = typeof args.mint === "string" ? args.mint.trim() : "";
+      if (!isValidSolanaMint(mint)) {
+        throw new ToolInputError([{ path: "mint", message: "Expected a Solana mint address (32 to 44 base58 characters)" }]);
+      }
+      const lookup = await fetchTokenDossier(mint, { callerKey: ctx.callerKey });
+      if (!lookup.found) {
+        return toolText({
+          found: false,
+          reason: lookup.reason,
+          requestedMint: lookup.requestedMint,
+          message: lookup.message,
+          ...(lookup.retryAfterSeconds !== undefined ? { retryAfterSeconds: lookup.retryAfterSeconds } : {}),
+          attribution: { label: lookup.attribution, url: COINGECKO_ATTRIBUTION.url },
+        });
+      }
+      const card = lookup.props;
+      return toolText({
+        found: true,
+        ...card,
+        freshness: card.dataFreshness,
+        attribution: { label: card.attribution, url: COINGECKO_ATTRIBUTION.url },
+        disclaimer: card.computedDisclaimer,
+        chatCommand: `/token ${mint}`,
+        swapNote: "swapSymbol is set only for live data on a mint the verified Blink path supports. Use anonl_create_blink for those.",
+      });
+    }
     case "anonl_check_rewards": {
       const handle = typeof args.handle === "string" ? args.handle : undefined;
       const lookup = handle ? await findAgentByHandleDurable(handle) : null;
@@ -385,7 +427,12 @@ export function listMcpToolNames(): string[] {
   return TOOLS.map((tool) => tool.name);
 }
 
-export async function handleMcpRequest(body: unknown): Promise<McpHttpResult> {
+/** Per-request context from the route: the caller's per-IP key for per-caller budgets. */
+export interface McpRequestContext {
+  callerKey?: string;
+}
+
+export async function handleMcpRequest(body: unknown, ctx: McpRequestContext = {}): Promise<McpHttpResult> {
   if (body === null) {
     return rpcError(null, -32700, "Parse error");
   }
@@ -428,7 +475,7 @@ export async function handleMcpRequest(body: unknown): Promise<McpHttpResult> {
           return rpcError(responseId, -32602, `Unknown tool: ${name || "(missing)"}`);
         }
         const args = asRecord(params?.arguments) ?? {};
-        const result = await callTool(name, args);
+        const result = await callTool(name, args, ctx);
         return rpcResult(responseId, result);
       }
       default:

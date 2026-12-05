@@ -1,6 +1,7 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
+import { extractSolanaMint } from "./token-dossier-card";
 
 export type ChatIntentKind =
   | "chart"
@@ -11,7 +12,8 @@ export type ChatIntentKind =
   | "vault"
   | "launch"
   | "recap"
-  | "scan";
+  | "scan"
+  | "token";
 
 export interface CitedMessageInput {
   id?: string;
@@ -46,6 +48,8 @@ export interface ParsedChatIntent {
   suggestedAmount: number;
   timeframe: "24h" | "7d" | "30d" | "90d";
   scanMode: PoolScanMode;
+  /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
+  tokenMint: string | null;
   query: string;
 }
 
@@ -55,6 +59,25 @@ const POOL_SCAN_PATTERN =
 
 export function isPoolScanRequest(text: string): boolean {
   return POOL_SCAN_PATTERN.test(text);
+}
+
+/**
+ * Plain-language asks about one token, e.g. "tell me about <mint>" or "inspect <mint>". Generic
+ * verbs like "check" or "details" are left out so "check pending balance for <wallet>" stays
+ * with the vault; this route also runs after the vault, bin, launch and recap checks.
+ */
+const TOKEN_DOSSIER_PATTERN =
+  /\b(?:tell\s+me\s+(?:more\s+)?about|what(?:'s|\s+is)|info(?:rmation)?\s+(?:on|about|for)|inspect|dossier|look\s*up|lookup|deep[- ]?dive|token)\b/i;
+
+/** A mint-shaped string plus an "about this token" phrase, and no trade or transfer verb. */
+export function tokenDossierMint(text: string): string | null {
+  const mint = extractSolanaMint(text);
+  if (!mint) return null;
+  const rest = text.replace(mint, " ");
+  if (/\b(swap|trade|convert|exchange|buy|sell|blink)\b/i.test(rest)) return null;
+  // "send 5 token to <wallet>" is a transfer, not a question about a token.
+  if (/\b(send|sends|sending|sent|transfer|transfers|transferring|pay|pays|paying|withdraw|withdrawal|deposit|deposits|depositing|airdrop|tip)\b/i.test(rest)) return null;
+  return TOKEN_DOSSIER_PATTERN.test(rest) ? mint : null;
 }
 
 const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
@@ -287,6 +310,11 @@ export function detectChatIntent(
       case "/trenches":
         kind = "scan";
         break;
+      case "/token":
+      case "/dossier":
+      case "/inspect":
+        kind = "token";
+        break;
       default:
         break;
     }
@@ -311,6 +339,10 @@ export function detectChatIntent(
       kind = "launch";
     } else if (/\b(recap|realized pnl|tx receipt|explorer|filled)\b/i.test(lower)) {
       kind = "recap";
+    } else if (tokenDossierMint(text)) {
+      // A mint plus "tell me about"/"what is"/"inspect": after the specific routes above, before
+      // the broader swap, RWA, alpha and chart keywords.
+      kind = "token";
     } else if (/\b(swap|trade|convert|exchange|buy|sell)\b/i.test(lower)) {
       kind = "swap";
     } else if (
@@ -373,6 +405,7 @@ export function detectChatIntent(
     suggestedAmount,
     timeframe,
     scanMode: detectPoolScanMode(text),
+    tokenMint: kind === "token" ? extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) : null,
     query: text,
   };
 }

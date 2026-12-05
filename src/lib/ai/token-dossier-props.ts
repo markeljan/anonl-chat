@@ -1,0 +1,103 @@
+import "server-only";
+
+import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
+import {
+  DOSSIER_BUSY,
+  DOSSIER_NOT_FOUND,
+  loadSolanaTokenDossier,
+  type SolanaTokenDossier,
+  type SolanaTokenDossierOptions,
+} from "@/lib/coingecko/token-dossier";
+import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
+import { SWAP_ASSETS } from "./swap-assets";
+import {
+  DOSSIER_UNTRUSTED_TEXT,
+  TokenDossierCardPropsSchema,
+  type TokenDossierCardProps,
+  type TokenDossierLookup,
+} from "./token-dossier-card";
+
+/** The symbol the existing verified Blink path lists for this exact mint (never SOL/USDC). */
+export function verifiedSwapSymbolForMint(mint: string): string | null {
+  for (const [symbol, asset] of Object.entries(SWAP_ASSETS)) {
+    if (symbol !== "SOL" && symbol !== "USDC" && asset.mint === mint) return symbol;
+  }
+  return null;
+}
+
+const MISSING_LABEL: Record<TokenDossierCardProps["missing"][number], string> = {
+  token_info: "token info",
+  pool: "pool",
+  candles: "candles",
+  trades: "trades",
+};
+
+export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDossierCardProps {
+  const saved = result.dataFreshness === "saved_sample";
+  const capture = `a saved ${result.symbol} capture from ${result.asOf?.slice(0, 16).replace("T", " ")} UTC`;
+  const note = saved
+    ? `Saved sample, not live: live CoinGecko data is unavailable, so this shows ${capture}${
+        result.requestedMint === result.mint ? "" : ", not data for the mint you asked about"
+      }. No swap is offered. Not investment advice.`
+    : result.missing.length > 0
+      ? `Live CoinGecko onchain data. Unavailable this time: ${result.missing.map((m) => MISSING_LABEL[m]).join(", ")}. Not investment advice.`
+      : "Live CoinGecko onchain data for the token's top pool. Not investment advice.";
+  return TokenDossierCardPropsSchema.parse({
+    title: saved ? `Token dossier · saved sample (${result.symbol})` : `Token dossier · ${result.symbol}`,
+    network: "solana",
+    requestedMint: result.requestedMint,
+    mint: result.mint,
+    symbol: result.symbol,
+    name: result.name,
+    dataFreshness: result.dataFreshness,
+    asOf: result.asOf,
+    pool: result.pool,
+    candleTimeframe: result.candleTimeframe,
+    candles: result.candles,
+    trades: result.trades,
+    mintAuthority: result.mintAuthority,
+    freezeAuthority: result.freezeAuthority,
+    top10HoldersPct: result.top10HoldersPct,
+    holdersCount: result.holdersCount,
+    socials: result.socials,
+    riskTag: result.riskTag,
+    flags: result.flags,
+    flagChecks: POOL_FLAG_CHECKS,
+    missing: result.missing,
+    partial: result.dataFreshness === "live" && result.missing.length > 0,
+    untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
+    // Sample data never produces a swap action, and neither does a CoinGecko honeypot flag.
+    swapSymbol: result.dataFreshness === "live" && !result.isHoneypot ? verifiedSwapSymbolForMint(result.mint) : null,
+    note,
+    attribution: saved ? `${COINGECKO_ATTRIBUTION.sourceLabel} · saved sample` : COINGECKO_ATTRIBUTION.sourceLabel,
+    computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+  });
+}
+
+/** Card props, or a short card-free result when CoinGecko has no data for the mint or the budget is spent. */
+export async function fetchTokenDossier(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<TokenDossierLookup> {
+  const result = await loadSolanaTokenDossier(mint, opts);
+  if (result.notFound) {
+    return { found: false, reason: "not_found", requestedMint: result.requestedMint, message: DOSSIER_NOT_FOUND, attribution: COINGECKO_ATTRIBUTION.sourceLabel };
+  }
+  if (result.busy) {
+    return {
+      found: false,
+      reason: "busy",
+      requestedMint: result.requestedMint,
+      message: `${DOSSIER_BUSY}. Try again in ${result.retryAfterSeconds} seconds`,
+      retryAfterSeconds: result.retryAfterSeconds,
+      attribution: COINGECKO_ATTRIBUTION.sourceLabel,
+    };
+  }
+  return { found: true, props: buildTokenDossierCardProps(result) };
+}
+
+export function tokenDossierSummary(props: TokenDossierCardProps): string {
+  if (props.dataFreshness === "saved_sample") {
+    return props.requestedMint === props.mint
+      ? `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not live data.`
+      : `Live CoinGecko data is unavailable, so this is a saved ${props.symbol} sample, not a dossier for ${props.requestedMint}.`;
+  }
+  return `Dossier for ${props.symbol} from CoinGecko onchain data: ${formatPoolRiskTag(props)} (app-computed red-flag count, not advice).`;
+}

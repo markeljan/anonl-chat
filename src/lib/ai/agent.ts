@@ -25,6 +25,7 @@ import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaSolanaMintAvailabilityCopy } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
+import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -61,6 +62,7 @@ export function buildAnOnLInstructions(params: {
       "Whenever displaying CoinGecko market or RWA data, preserve attribution ('Data by CoinGecko API' or 'RWA & Solana data by CoinGecko API').",
       "Whenever displaying sentiment/conviction scores or NYSE session splits, preserve the app-computed disclaimer.",
       "For new, trending or long-tail Solana pools call scanSolanaPools. Never add pools, mint addresses, price predictions or buy/sell advice; risk tags are app-computed red-flag counts.",
+      "For one Solana token mint (/token <mint>, 'tell me about <mint>', Inspect on a scan row) call getTokenDossier with that exact mint. Never invent a mint or add figures; a saved sample is not live data.",
     ]
       .filter(Boolean)
       .join(" "),
@@ -90,6 +92,19 @@ export function createAnOnLAgent(
   });
 }
 
+/** No mint to look up: a card-free stub so the reply never shows invented token data. */
+export function tokenDossierUnavailableSpec(
+  subtitle = "No valid Solana mint address in this message",
+  title = "Token dossier unavailable",
+): Spec {
+  return {
+    root: "card-token-dossier-unavailable",
+    elements: {
+      "card-token-dossier-unavailable": { type: "CardStack", props: { title, subtitle }, children: [] },
+    },
+  };
+}
+
 function chartSummary(chart: ChartCardProps): string {
   return isSampleChart(chart)
     ? `The initial chart for ${chart.title} uses a saved sample, not live data.`
@@ -115,6 +130,8 @@ export async function generateDeterministicFallback(params: {
   referralCode?: string;
   citedMessages?: CitedMessageInput[];
   origin?: string;
+  /** Per-IP key for the token dossier's per-caller lookup budget. */
+  callerKey?: string;
 }): Promise<{
   summaryText: string;
   spec: Spec;
@@ -188,6 +205,36 @@ export async function generateDeterministicFallback(params: {
         summaryText: poolScanSummary(props),
         spec: specFromCard("PoolScanCard", props),
         cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
+    case "token": {
+      if (!intent.tokenMint) {
+        return {
+          summaryText: "Send /token followed by a Solana mint address (32 to 44 base58 characters).",
+          spec: tokenDossierUnavailableSpec(),
+          cards: [],
+        };
+      }
+      const lookup = await fetchTokenDossier(intent.tokenMint, { callerKey: params.callerKey });
+      if (!lookup.found) {
+        const busy = lookup.reason === "busy";
+        return {
+          summaryText: busy
+            ? `${lookup.message}.`
+            : `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
+          spec: tokenDossierUnavailableSpec(
+            lookup.requestedMint,
+            busy ? `Busy: try again in ${lookup.retryAfterSeconds ?? 60} seconds` : "No CoinGecko token data for this mint",
+          ),
+          cards: [],
+        };
+      }
+      const props = lookup.props;
+      return {
+        summaryText: tokenDossierSummary(props),
+        spec: specFromCard("TokenDossierCard", props),
+        cards: [{ type: "TokenDossierCard", props }],
       };
     }
 

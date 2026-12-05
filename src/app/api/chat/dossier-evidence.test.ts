@@ -1,0 +1,70 @@
+import { afterAll, expect, mock, test } from "bun:test";
+
+mock.module("server-only", () => ({}));
+
+const ASKED = "TestMintDossierAaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+// One character off: what a model might pass to getTokenDossier.
+const GARBLED = "TestMintDossierAaaaaaaaaaaaaaaaaaaaaaaaaaaab";
+
+const { buildTokenDossierCardProps } = await import("@/lib/ai/token-dossier-props");
+const { sampleDossier } = await import("@/lib/coingecko/token-dossier");
+const garbledProps = { ...buildTokenDossierCardProps(sampleDossier(GARBLED, "x")), requestedMint: GARBLED, title: "Garbled dossier" };
+
+// A model that calls the dossier tool with a garbled mint and then writes a spec for it.
+const chunks = [
+  { type: "start" },
+  { type: "start-step" },
+  { type: "tool-input-available", toolCallId: "t1", toolName: "getTokenDossier", input: { mint: GARBLED } },
+  { type: "tool-output-available", toolCallId: "t1", output: { cardType: "TokenDossierCard", props: garbledProps } },
+  { type: "data-spec", data: { type: "patch", patch: { op: "add", path: "/root", value: "card-tokendossiercard" } } },
+  { type: "data-spec", data: { type: "patch", patch: { op: "add", path: "/elements/card-tokendossiercard", value: { type: "TokenDossierCard", props: garbledProps, children: [] } } } },
+  { type: "finish-step" },
+  { type: "finish", finishReason: "stop" },
+];
+
+const realAgent = await import("@/lib/ai/agent");
+mock.module("@/lib/ai/agent", () => ({
+  ...realAgent,
+  hasGatewayCredentials: () => true,
+  createAnOnLAgent: () => ({
+    tools: {},
+    stream: async () => ({
+      toUIMessageStream: () =>
+        new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+    }),
+  }),
+}));
+
+const prevKeys = { a: process.env.COINGECKO_API_KEY, b: process.env.COINGECKO_PRO_API_KEY };
+delete process.env.COINGECKO_API_KEY;
+delete process.env.COINGECKO_PRO_API_KEY;
+afterAll(() => {
+  mock.module("@/lib/ai/agent", () => realAgent);
+  if (prevKeys.a !== undefined) process.env.COINGECKO_API_KEY = prevKeys.a;
+  if (prevKeys.b !== undefined) process.env.COINGECKO_PRO_API_KEY = prevKeys.b;
+});
+
+const { POST } = await import("./route");
+
+test("a dossier the model fetched for a different mint is not evidence; the server sends the asked mint", async () => {
+  const res = await POST(new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "10.9.9.1" },
+    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: `/token ${ASKED}` }] }] }),
+  }));
+  const body = await res.text();
+  expect(body).toContain('"type":"data-chat-source","data":"gateway"');
+  expect(body).toContain(`"type":"data-token-dossier-mint","data":"${ASKED}"`);
+  const evidence = body
+    .split("\n")
+    .filter((line) => line.includes('"type":"data-token-dossier"'))
+    .map((line) => JSON.parse(line.replace(/^data: /, "")) as { data: { requestedMint: string } });
+  expect(evidence).toHaveLength(1);
+  expect(evidence[0].data.requestedMint).toBe(ASKED);
+  expect(body.indexOf('"type":"data-token-dossier"')).toBeLessThan(body.indexOf('"type":"finish"'));
+});

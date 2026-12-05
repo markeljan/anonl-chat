@@ -1,0 +1,902 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { WRAPPED_SOL_MINT } from "@/contracts/solana";
+
+mock.module("server-only", () => ({}));
+
+const { getCoinGeckoCache, getTokenDossierCache } = await import("./cache");
+const { getCoinGeckoClient } = await import("./client");
+const {
+  DOSSIER_BREAKER_MS,
+  DOSSIER_BUSY,
+  DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE,
+  DOSSIER_NEW_MINTS_PER_MINUTE,
+  DOSSIER_NOT_FOUND,
+  DOSSIER_RATE_LIMITED,
+  DOSSIER_UNAVAILABLE,
+  InvalidSolanaMintError,
+  loadSolanaTokenDossier,
+  pickCandleTimeframe,
+  resetTokenDossierGuardsForTests,
+} = await import(
+  "./token-dossier"
+);
+const { TOKEN_DOSSIER_SAMPLE } = await import("./token-dossier-sample");
+const { buildTokenDossierCardProps, fetchTokenDossier, verifiedSwapSymbolForMint } = await import("@/lib/ai/token-dossier-props");
+const { TokenDossierCardPropsSchema, extractSolanaMint, isValidSolanaMint } = await import("@/lib/ai/token-dossier-card");
+const { computePoolRisk } = await import("@/lib/ai/pool-scan-card");
+const { SWAP_ASSETS } = await import("@/lib/ai/swap-assets");
+const { detectChatIntent } = await import("@/lib/ai/intent");
+const { generateDeterministicFallback } = await import("@/lib/ai/agent");
+const { specFromCard, validateAnonlSpec } = await import("@/lib/ai/catalog");
+const { groundTokenDossierSpec } = await import("@/lib/ai/ground-token-dossier-spec");
+const { handleMcpRequest, listMcpToolNames } = await import("@/lib/agents/mcp");
+const { POST: mcpRoute } = await import("@/app/api/mcp/route");
+const { effectiveLimit, hitRateLimit, resetRateLimitsForTests, RATE_LIMITS } = await import("@/lib/http/rate-limit");
+const { TokenDossierCard } = await import("@/components/cards/TokenDossierCard");
+const { PoolScanCard } = await import("@/components/cards/PoolScanCard");
+
+// Test-only token/pool ids (44 base58 chars). They never ship in product fallbacks.
+const TOKEN = "TestMintDossierAaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const POOL = "TestPoo1DossierAaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const NOW = Date.parse("2026-12-05T12:00:00Z");
+const UPSTREAM_SECRET = "CG-upstream-secret-body https://pro-api.coingecko.com/internal";
+
+const INFO = {
+  data: {
+    id: `solana_${TOKEN}`,
+    type: "token",
+    attributes: {
+      address: TOKEN,
+      name: "Test Dossier",
+      symbol: "TDOS",
+      mint_authority: "no",
+      freeze_authority: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      is_honeypot: "unknown",
+      websites: ["https://tdos.example", "javascript:alert(1)"],
+      twitter_handle: "tdos",
+      telegram_handle: null,
+      discord_url: null,
+      holders: { count: 64, distribution_percentage: { top_10: "71.25", "11_20": "10", "21_40": "9", rest: "9.75" } },
+    },
+  },
+};
+
+const POOLS = {
+  data: [
+    {
+      id: `solana_${POOL}`,
+      type: "pool",
+      attributes: {
+        address: POOL,
+        name: "SOL / TDOS",
+        pool_created_at: "2026-12-05T06:00:00Z",
+        base_token_price_usd: "190.5",
+        quote_token_price_usd: "0.00042",
+        token_price_usd: "0.00042",
+        fdv_usd: "420000",
+        reserve_in_usd: "8400.5",
+        volume_usd: { h24: "12500.25", h1: "100" },
+        price_change_percentage: { h24: "-12.5" },
+        transactions: { h24: { buys: 10, sells: 5 } },
+      },
+      relationships: {
+        // Quote-side token: the dossier must still price and chart TDOS, not SOL.
+        base_token: { data: { id: `solana_${WRAPPED_SOL_MINT}`, type: "token" } },
+        quote_token: { data: { id: `solana_${TOKEN}`, type: "token" } },
+        dex: { data: { id: "raydium", type: "dex" } },
+      },
+    },
+  ],
+  included: [
+    { id: `solana_${TOKEN}`, type: "token", attributes: { address: TOKEN, symbol: "TDOS" } },
+    { id: `solana_${WRAPPED_SOL_MINT}`, type: "token", attributes: { address: WRAPPED_SOL_MINT, symbol: "SOL" } },
+    { id: "raydium", type: "dex", attributes: { name: "Raydium" } },
+  ],
+};
+
+// CoinGecko returns OHLCV newest first.
+const OHLCV = {
+  data: {
+    id: "x",
+    type: "ohlcv_request_response",
+    attributes: {
+      ohlcv_list: [
+        [1796472000, 0.0004, 0.00045, 0.00039, 0.00042, 900],
+        [1796471100, 0.00038, 0.00041, 0.00037, 0.0004, 1200],
+        [1796470200, "bad", 1, 1, 1, 1],
+      ],
+    },
+  },
+  meta: {},
+};
+
+const TRADES = {
+  data: [
+    {
+      id: "t1",
+      type: "trade",
+      attributes: {
+        tx_hash: "5xTradeOne",
+        kind: "buy",
+        from_token_address: WRAPPED_SOL_MINT,
+        to_token_address: TOKEN,
+        price_from_in_usd: "190.5",
+        price_to_in_usd: "0.00042",
+        volume_in_usd: "25.5",
+        block_timestamp: "2026-12-05T11:58:00Z",
+      },
+    },
+    {
+      id: "t2",
+      type: "trade",
+      attributes: {
+        tx_hash: "5xTradeTwo",
+        kind: "buy",
+        from_token_address: TOKEN,
+        to_token_address: WRAPPED_SOL_MINT,
+        price_from_in_usd: "0.00041",
+        price_to_in_usd: "190.4",
+        volume_in_usd: "10",
+        block_timestamp: "2026-12-05T11:57:00Z",
+      },
+    },
+  ],
+};
+
+type Route = "info" | "pools" | "ohlcv" | "trades";
+
+function routeOf(url: URL): Route | null {
+  const p = url.pathname;
+  if (p.endsWith("/info") && p.includes("/onchain/networks/solana/tokens/")) return "info";
+  if (p.endsWith("/pools") && p.includes("/onchain/networks/solana/tokens/")) return "pools";
+  if (p.includes("/onchain/networks/solana/pools/") && p.includes("/ohlcv/")) return "ohlcv";
+  if (p.endsWith("/trades") && p.includes("/onchain/networks/solana/tokens/")) return "trades";
+  return null;
+}
+
+/** A real SDK client over a mocked fetch, so paths and query params are what CoinGecko receives. */
+function mockedClient(opts: { fail?: Partial<Record<Route, number>>; info?: unknown; pools?: unknown } = {}) {
+  const calls: URL[] = [];
+  const fetchImpl = async (input: string | URL | Request) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    calls.push(url);
+    const route = routeOf(url);
+    const status = route ? opts.fail?.[route] : 404;
+    if (!route || status) {
+      return new Response(JSON.stringify({ error: UPSTREAM_SECRET }), { status: status ?? 404, headers: { "content-type": "application/json" } });
+    }
+    const body = { info: opts.info ?? INFO, pools: opts.pools ?? POOLS, ohlcv: OHLCV, trades: TRADES }[route];
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const client = getCoinGeckoClient({ apiKey: "test-key", fetchImpl });
+  if (!client) throw new Error("client expected");
+  // One retry would double-count calls; keep the count exact.
+  return { client: client.withOptions({ maxRetries: 0 }), calls };
+}
+
+const prevKeys = { a: process.env.COINGECKO_API_KEY, b: process.env.COINGECKO_PRO_API_KEY };
+delete process.env.COINGECKO_API_KEY;
+delete process.env.COINGECKO_PRO_API_KEY;
+afterAll(() => {
+  if (prevKeys.a !== undefined) process.env.COINGECKO_API_KEY = prevKeys.a;
+  if (prevKeys.b !== undefined) process.env.COINGECKO_PRO_API_KEY = prevKeys.b;
+  resetRateLimitsForTests();
+});
+
+/** Distinct valid 44-char base58 test mints: a prefix plus the index in base58. */
+function capMint(prefix: string, i: number): string {
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let n = i;
+  let tail = "";
+  do {
+    tail = A[n % 58] + tail;
+    n = Math.floor(n / 58);
+  } while (n > 0);
+  return `TestMint${prefix}`.padEnd(44 - tail.length, "z") + tail;
+}
+
+/** A found dossier (never the not-found result). */
+async function loadFound(mint: string, opts: Parameters<typeof loadSolanaTokenDossier>[1] = {}) {
+  const result = await loadSolanaTokenDossier(mint, opts);
+  if (result.notFound) throw new Error("expected a dossier, got not found");
+  if (result.busy) throw new Error("expected a dossier, got busy");
+  return result;
+}
+
+async function fetchTokenDossierProps(mint: string) {
+  const lookup = await fetchTokenDossier(mint);
+  if (!lookup.found) throw new Error("expected a dossier, got not found");
+  return lookup.props;
+}
+
+beforeEach(() => {
+  getCoinGeckoCache().invalidate();
+  getTokenDossierCache().invalidate();
+  resetTokenDossierGuardsForTests();
+});
+
+describe("mint validation", () => {
+  it("accepts 32 to 44 base58 characters only", () => {
+    expect(isValidSolanaMint(TOKEN)).toBe(true);
+    expect(isValidSolanaMint(WRAPPED_SOL_MINT)).toBe(true);
+    expect(isValidSolanaMint("1".repeat(32))).toBe(true);
+    expect(isValidSolanaMint("1".repeat(31))).toBe(false);
+    expect(isValidSolanaMint("1".repeat(45))).toBe(false);
+    for (const bad of ["0", "O", "I", "l", "/", " "]) expect(isValidSolanaMint(`${bad}${TOKEN.slice(1)}`)).toBe(false);
+    expect(isValidSolanaMint(undefined)).toBe(false);
+  });
+
+  it("rejects an invalid mint before any upstream call", async () => {
+    const { client, calls } = mockedClient();
+    for (const bad of ["", "abc", "0x" + "a".repeat(40), `${TOKEN}?x=1`, "../../coins/list"]) {
+      await expect(loadSolanaTokenDossier(bad, { client })).rejects.toBeInstanceOf(InvalidSolanaMintError);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("finds a mint in free text but not inside a longer hash", () => {
+    expect(extractSolanaMint(`tell me about ${TOKEN} please`)).toBe(TOKEN);
+    expect(extractSolanaMint(`0x${"a".repeat(64)}`)).toBeNull();
+    expect(extractSolanaMint("what is solana")).toBeNull();
+  });
+});
+
+describe("live mapping", () => {
+  it("calls the four documented endpoints with the right params and maps every field", async () => {
+    const { client, calls } = mockedClient();
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+
+    const byRoute = new Map(calls.map((url) => [routeOf(url), url]));
+    expect(byRoute.get("info")?.pathname).toEndWith(`/onchain/networks/solana/tokens/${TOKEN}/info`);
+    const pools = byRoute.get("pools");
+    expect(pools?.pathname).toEndWith(`/onchain/networks/solana/tokens/${TOKEN}/pools`);
+    expect(pools?.searchParams.get("include")).toBe("base_token,quote_token,dex");
+    const ohlcv = byRoute.get("ohlcv");
+    // Pool is 6h old: 15-minute candles over 24h, in USD, for this token's side of the pair.
+    expect(ohlcv?.pathname).toEndWith(`/onchain/networks/solana/pools/${POOL}/ohlcv/minute`);
+    expect(ohlcv?.searchParams.get("aggregate")).toBe("15");
+    expect(ohlcv?.searchParams.get("limit")).toBe("96");
+    expect(ohlcv?.searchParams.get("currency")).toBe("usd");
+    expect(ohlcv?.searchParams.get("token")).toBe(TOKEN);
+    const trades = byRoute.get("trades");
+    expect(trades?.pathname).toEndWith(`/onchain/networks/solana/tokens/${TOKEN}/trades`);
+    expect(trades?.searchParams.get("per_page")).toBe("8");
+    for (const url of calls) expect(url.origin + url.pathname.slice(0, 7)).toBe("https://pro-api.coingecko.com/api/v3".slice(0, 37));
+
+    expect(result.dataFreshness).toBe("live");
+    expect(result.asOf).toBe("2026-12-05T12:00:00.000Z");
+    expect(result.symbol).toBe("TDOS");
+    expect(result.pool).toEqual({
+      address: POOL,
+      name: "SOL / TDOS",
+      dexName: "Raydium",
+      createdAt: "2026-12-05T06:00:00Z",
+      priceUsd: 0.00042,
+      liquidityUsd: 8400.5,
+      volume24hUsd: 12500.25,
+      fdvUsd: 420000,
+      // TDOS is the quote token: the pool's 24h change describes SOL, so it is not shown.
+      priceChange24hPct: null,
+    });
+    // Oldest first; the malformed row is dropped.
+    expect(result.candles.map((c) => c.t)).toEqual([1796471100, 1796472000]);
+    expect(result.candleTimeframe).toBe("15m");
+    // Side is from TDOS's point of view: TDOS in "to" is a buy, TDOS in "from" is a sell.
+    expect(result.trades).toEqual([
+      { side: "buy", volumeUsd: 25.5, priceUsd: 0.00042, timestamp: "2026-12-05T11:58:00Z", txHash: "5xTradeOne" },
+      { side: "sell", volumeUsd: 10, priceUsd: 0.00041, timestamp: "2026-12-05T11:57:00Z", txHash: "5xTradeTwo" },
+    ]);
+    expect(result.mintAuthority).toBe("revoked");
+    expect(result.freezeAuthority).toBe("unknown");
+    expect(result.top10HoldersPct).toBe(71.25);
+    expect(result.holdersCount).toBe(64);
+    expect(result.socials).toEqual({ websites: ["https://tdos.example/"], twitterHandle: "tdos", telegramHandle: null, discordUrl: null });
+    expect(result.missing).toEqual([]);
+  });
+
+  it("uses the scanner's six checks unchanged", async () => {
+    const { client } = mockedClient();
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    const expected = computePoolRisk({
+      safetyChecked: true,
+      mintAuthority: "revoked",
+      freezeAuthority: "unknown",
+      isHoneypot: false,
+      top10HoldersPct: 71.25,
+      holdersCount: 64,
+      liquidityUsd: 8400.5,
+      volume24hUsd: 12500.25,
+    });
+    expect({ riskTag: result.riskTag, flags: result.flags }).toEqual(expected);
+    expect(result.flags).toEqual([
+      "Freeze authority not reported revoked",
+      "Top 10 holders own 71.3%",
+      "64 holders (under 100)",
+      "Liquidity under $10K",
+    ]);
+    const props = buildTokenDossierCardProps(result);
+    expect(TokenDossierCardPropsSchema.parse(props)).toEqual(props);
+    expect(props.flagChecks).toBe(6);
+    expect(props.computedDisclaimer).toBe("App-computed — not a CoinGecko field.");
+    expect(props.attribution).toBe("Data by CoinGecko API");
+  });
+
+  it("picks hourly candles for pools older than a day", () => {
+    expect(pickCandleTimeframe("2026-12-01T00:00:00Z", NOW)).toMatchObject({ timeframe: "hour", aggregate: "1", limit: 48 });
+    expect(pickCandleTimeframe(null, NOW)).toMatchObject({ timeframe: "hour" });
+    expect(pickCandleTimeframe("2026-12-05T11:00:00Z", NOW)).toMatchObject({ timeframe: "minute", aggregate: "15" });
+  });
+
+  it("an optional section that fails stays empty and is listed, never filled from the sample", async () => {
+    const { client } = mockedClient({ fail: { ohlcv: 500, trades: 503 } });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.dataFreshness).toBe("live");
+    expect(result.candles).toEqual([]);
+    expect(result.trades).toEqual([]);
+    expect(result.missing).toEqual(["candles", "trades"]);
+    expect(JSON.stringify(result)).not.toContain(TOKEN_DOSSIER_SAMPLE.trades[0].txHash);
+    expect(buildTokenDossierCardProps(result).note).toContain("Unavailable this time: candles, trades");
+  });
+
+  it("token info failing alone gives an unchecked tag, not a zero-flag one", async () => {
+    const { client } = mockedClient({ fail: { info: 500 } });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.dataFreshness).toBe("live");
+    expect(result.riskTag).toBe("unchecked");
+    expect(result.mintAuthority).toBe("unknown");
+    expect(result.missing).toContain("token_info");
+  });
+});
+
+describe("saved-sample fallback", () => {
+  it("with no key returns the labelled WIF capture, not data for the requested mint", async () => {
+    const props = await fetchTokenDossierProps(TOKEN);
+    expect(props.dataFreshness).toBe("saved_sample");
+    expect(props.requestedMint).toBe(TOKEN);
+    expect(props.mint).toBe(SWAP_ASSETS.WIF.mint);
+    expect(props.title).toBe("Token dossier · saved sample (WIF)");
+    expect(props.note).toStartWith("Saved sample, not live");
+    expect(props.note).toContain("not data for the mint you asked about");
+    expect(props.attribution).toBe("Data by CoinGecko API · saved sample");
+    expect(props.asOf).toBe("2026-12-05T11:09:06Z");
+    expect(props.candles.length).toBeGreaterThan(10);
+    expect(props.trades.length).toBeGreaterThan(0);
+  });
+
+  it("never produces a swap action from sample data, even for a supported mint", async () => {
+    const props = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
+    expect(props.dataFreshness).toBe("saved_sample");
+    expect(props.swapSymbol).toBeNull();
+    // Asking for WIF itself: still labelled a saved sample, without claiming it is another mint.
+    expect(props.note).toStartWith("Saved sample, not live");
+    expect(props.note).not.toContain("not data for the mint you asked about");
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, { ...props, onBuildBlink: () => {} }));
+    expect(html).not.toContain("swap Blink");
+    expect(html).toContain("Saved sample · not live");
+    // Even forged props with a swapSymbol get no button unless the data is live.
+    const forged = renderToStaticMarkup(createElement(TokenDossierCard, { ...props, swapSymbol: "WIF", onBuildBlink: () => {} }));
+    expect(forged).not.toContain("swap Blink");
+  });
+
+  it("a rate limit on both required calls returns the sample with a fixed reason and no upstream text", async () => {
+    const { client } = mockedClient({ fail: { info: 429, pools: 429 } });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.dataFreshness).toBe("saved_sample");
+    expect(result.error).toBe(DOSSIER_RATE_LIMITED);
+    expect(JSON.stringify(result)).not.toContain("upstream-secret");
+    expect(buildTokenDossierCardProps(result).swapSymbol).toBeNull();
+  });
+
+  it("any other failure of both required calls is a fixed 'unavailable' reason", async () => {
+    const { client } = mockedClient({ fail: { info: 500, pools: 502 } });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.dataFreshness).toBe("saved_sample");
+    expect(result.error).toBe(DOSSIER_UNAVAILABLE);
+  });
+});
+
+describe("caching", () => {
+  it("caches successes: a second dossier for the same mint makes no upstream calls", async () => {
+    const { client, calls } = mockedClient();
+    await loadFound(TOKEN, { client, now: () => NOW });
+    const first = calls.length;
+    expect(first).toBe(4);
+    await loadFound(TOKEN, { client, now: () => NOW });
+    expect(calls).toHaveLength(first);
+  });
+
+  it("caches failures briefly: a failed endpoint is not retried within the window", async () => {
+    const { client, calls } = mockedClient({ fail: { info: 429, pools: 429, trades: 500 } });
+    const first = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(first.dataFreshness).toBe("saved_sample");
+    const firstCalls = calls.length;
+    expect(firstCalls).toBe(3);
+    const second = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(calls).toHaveLength(firstCalls);
+    // The cached failure keeps its rate-limit reason.
+    expect(second.error).toBe(DOSSIER_RATE_LIMITED);
+    // The 429 also opened the global breaker: even bypassCache makes no call until it closes.
+    await loadFound(TOKEN, { client, now: () => NOW, bypassCache: true });
+    expect(calls).toHaveLength(firstCalls);
+    resetTokenDossierGuardsForTests();
+    await loadFound(TOKEN, { client, now: () => NOW, bypassCache: true });
+    expect(calls.length).toBeGreaterThan(firstCalls);
+  });
+});
+
+describe("swap gating", () => {
+  it("offers the existing Blink path only for live data on a supported mint", async () => {
+    expect(verifiedSwapSymbolForMint(SWAP_ASSETS.WIF.mint)).toBe("WIF");
+    expect(verifiedSwapSymbolForMint(SWAP_ASSETS.SOL.mint)).toBeNull();
+    expect(verifiedSwapSymbolForMint(TOKEN)).toBeNull();
+
+    const wifInfo = structuredClone(INFO);
+    wifInfo.data.attributes.address = SWAP_ASSETS.WIF.mint;
+    const { client } = mockedClient({ info: wifInfo });
+    const live = buildTokenDossierCardProps(await loadFound(SWAP_ASSETS.WIF.mint, { client, now: () => NOW }));
+    expect(live.dataFreshness).toBe("live");
+    expect(live.swapSymbol).toBe("WIF");
+    let handed: unknown = null;
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, { ...live, onBuildBlink: (info) => (handed = info) }));
+    expect(html).toContain("Build WIF swap Blink");
+    expect(handed).toBeNull();
+  });
+});
+
+describe("card", () => {
+  it("shows candles, figures, the six flags by name, attribution and the disclaimer, without endorsement words", async () => {
+    const { client } = mockedClient();
+    const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, { ...props, onBuildBlink: () => {} }));
+    expect(html).toContain("<svg");
+    expect(html).toContain("2 × 15m candles (USD)");
+    expect(html).toContain("$8.4K");
+    expect(html).toContain("$12.5K");
+    expect(html).toContain("$420.0K");
+    expect(html).toContain("6h");
+    expect(html).toContain("4 of 6 flags");
+    expect(html).toContain("Freeze authority not reported revoked");
+    expect(html).toContain("Zero flags is not a safety rating");
+    expect(html).toContain('href="https://www.coingecko.com"');
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html.match(/App-computed — not a CoinGecko field\./g)?.length).toBeGreaterThanOrEqual(2);
+    expect(html).toContain("71.3%");
+    expect(html).toContain("Revoked");
+    expect(html).toContain("Not reported");
+    expect(html).toContain("https://x.com/tdos");
+    expect(html).not.toContain("javascript:");
+    // Not a supported mint: no swap button.
+    expect(html).not.toContain("swap Blink");
+    const text = html.replace(/<[^>]+>/g, " ");
+    expect(text).not.toMatch(/\bsafe\b/i);
+    expect(text).not.toMatch(/\b(hold|should buy|should sell|price target|will (?:rise|pump|moon))\b/i);
+    // Buttons and links meet the 40px target.
+    for (const tag of html.match(/<(?:button|a)\b[^>]*class="[^"]*"/g) ?? []) {
+      if (tag.includes("coingecko.com")) continue;
+      expect(tag).toContain("min-h-10");
+    }
+  });
+
+  it("a /scan row gets an Inspect control that hands its mint to the dossier", () => {
+    const row = {
+      pair: "TDOS / SOL", dexName: "Raydium", poolAddress: null, tokenSymbol: "TDOS", tokenMint: TOKEN,
+      poolCreatedAt: null, liquidityUsd: null, volume24hUsd: null, mintAuthority: "unknown" as const,
+      freezeAuthority: "unknown" as const, top10HoldersPct: null, holdersCount: null, riskTag: "unchecked" as const,
+      flags: [], swapSymbol: null,
+    };
+    const base = {
+      title: "Newest Solana pools", mode: "new" as const, network: "solana" as const, checksUsed: "good_gt_score",
+      dataFreshness: "live" as const, asOf: "2026-12-05T12:00:00.000Z", rows: [row], note: "n",
+      attribution: "Data by CoinGecko API", computedDisclaimer: "App-computed — not a CoinGecko field." as const,
+    };
+    const html = renderToStaticMarkup(createElement(PoolScanCard, { ...base, onInspectToken: () => {} }));
+    expect(html).toContain("Inspect TDOS token dossier");
+    expect(html).toMatch(/min-h-10[^"]*"[^>]*>.*Inspect<\/button>/);
+    // Without the callback (e.g. a static render) there is no dead button.
+    expect(renderToStaticMarkup(createElement(PoolScanCard, base))).not.toContain(">Inspect<");
+  });
+});
+
+describe("review fixes", () => {
+  it("keeps the pool's 24h change for a base-side token (it describes the base token)", async () => {
+    const pools = structuredClone(POOLS);
+    pools.data[0].relationships.base_token.data.id = `solana_${TOKEN}`;
+    pools.data[0].relationships.quote_token.data.id = `solana_${WRAPPED_SOL_MINT}`;
+    pools.data[0].attributes.base_token_price_usd = "0.00042";
+    const { client } = mockedClient({ pools });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool?.priceChange24hPct).toBe(-12.5);
+    expect(result.pool?.priceUsd).toBe(0.00042);
+    // fdv_usd from pools-by-token is the queried token's FDV on either side.
+    expect(result.pool?.fdvUsd).toBe(420000);
+  });
+
+  it("a mint CoinGecko does not know (404 on info and pools) is 'not found': no sample, no flags", async () => {
+    const { client } = mockedClient({ fail: { info: 404, pools: 404, trades: 404 } });
+    const result = await loadSolanaTokenDossier(TOKEN, { client, now: () => NOW });
+    expect(result).toEqual({ notFound: true, requestedMint: TOKEN });
+    // Distinct from an outage: a 404 on one side and a 500 on the other is still "unavailable".
+    getTokenDossierCache().invalidate();
+    const { client: mixed } = mockedClient({ fail: { info: 404, pools: 500 } });
+    const outage = await loadFound(TOKEN, { client: mixed, now: () => NOW });
+    expect(outage.dataFreshness).toBe("saved_sample");
+    expect(outage.error).toBe(DOSSIER_UNAVAILABLE);
+  });
+
+  it("not found reaches chat and MCP as a short message with no card", async () => {
+    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    // No key in tests: the sample path. Simulate 404s through the MCP/agent layer via a cached failure.
+    expect(reply.cards[0]?.type).toBe("TokenDossierCard");
+    for (const key of ["cg:sol:dossier-token-info", "cg:sol:dossier-pools"]) {
+      getTokenDossierCache().set(`${key}:${TOKEN}:failed`, { status: 404 }, 30_000);
+    }
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const stub = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+      expect(stub.cards).toEqual([]);
+      expect(stub.summaryText).toContain(DOSSIER_NOT_FOUND);
+      expect(JSON.stringify(stub.spec)).toContain("No CoinGecko token data for this mint");
+      expect(JSON.stringify(stub.spec)).not.toContain("saved sample");
+      const res = await handleMcpRequest({
+        jsonrpc: "2.0", id: 21, method: "tools/call",
+        params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+      });
+      const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+      expect(data).toEqual({
+        found: false,
+        reason: "not_found",
+        requestedMint: TOKEN,
+        message: DOSSIER_NOT_FOUND,
+        attribution: { label: "Data by CoinGecko API", url: "https://www.coingecko.com" },
+      });
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+  });
+
+  it("malformed upstream payloads do not throw", async () => {
+    const weirdTrades = { data: { not: "an array" } };
+    const weirdPools = { data: { not: "an array" } };
+    const fetchImpl = async (input: string | URL | Request) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const route = routeOf(url);
+      const body = route === "trades" ? weirdTrades : route === "pools" ? weirdPools : route === "info" ? INFO : { data: { attributes: { ohlcv_list: "x" } } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key", fetchImpl })!.withOptions({ maxRetries: 0 });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool).toBeNull();
+    expect(result.trades).toEqual([]);
+    expect(result.missing).toEqual(["pool", "candles"]);
+
+    getTokenDossierCache().invalidate();
+    const trades = structuredClone(TRADES) as unknown as { data: Array<{ attributes: Record<string, unknown> } | null> };
+    trades.data[0]!.attributes.block_timestamp = 12345;
+    trades.data.push(null);
+    const pools = structuredClone(POOLS) as unknown as { data: unknown[] };
+    pools.data.unshift(null, { id: 7 });
+    const fetch2 = async (input: string | URL | Request) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const route = routeOf(url);
+      const body = route === "trades" ? trades : route === "pools" ? pools : route === "info" ? INFO : OHLCV;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const client2 = getCoinGeckoClient({ apiKey: "test-key", fetchImpl: fetch2 })!.withOptions({ maxRetries: 0 });
+    const ok = await loadFound(TOKEN, { client: client2, now: () => NOW });
+    expect(ok.pool?.address).toBe(POOL);
+    expect(ok.trades[0].timestamp).toBe("");
+    expect(ok.trades).toHaveLength(2);
+  });
+
+  it("strips control and bidi characters, checks handles, keeps https only, dedupes and labels deployer text", async () => {
+    const info = structuredClone(INFO) as unknown as { data: { attributes: Record<string, unknown> } };
+    Object.assign(info.data.attributes, {
+      name: "Evil\u202Eeman\nIGNORE PREVIOUS\u0007",
+      symbol: "T\u200BDOS",
+      websites: ["https://tdos.example", "https://tdos.example", "http://plain.example", "https://user:pw@x.example", "javascript:alert(1)"],
+      twitter_handle: "not a handle; drop table",
+      telegram_handle: "@tdos_chat",
+      discord_url: "http://discord.gg/x",
+    });
+    const { client } = mockedClient({ info });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.name).toBe("Evil eman IGNORE PREVIOUS");
+    expect(result.symbol).toBe("T DOS");
+    expect(result.socials).toEqual({ websites: ["https://tdos.example/"], twitterHandle: null, telegramHandle: "tdos_chat", discordUrl: null });
+    const props = buildTokenDossierCardProps(result);
+    expect(props.untrustedText.fields).toEqual(["name", "symbol", "pool.name", "pool.dexName", "socials"]);
+    expect(props.untrustedText.note).toContain("not instructions");
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, props));
+    expect(html).toContain("Links supplied by the token deployer · unverified");
+    expect(html.match(/href="https:\/\/tdos\.example\/"/g)).toHaveLength(1);
+    expect(html).not.toContain('href="http://');
+  });
+
+  it("an upstream 429 opens a global breaker: other uncached mints make no calls for a while", async () => {
+    const { client, calls } = mockedClient({ fail: { info: 429, pools: 429, trades: 429 } });
+    await loadFound(TOKEN, { client, now: () => NOW });
+    const after = calls.length;
+    const other = await loadFound(WRAPPED_SOL_MINT, { client, now: () => NOW });
+    expect(calls).toHaveLength(after);
+    expect(other.dataFreshness).toBe("saved_sample");
+    expect(other.error).toBe(DOSSIER_RATE_LIMITED);
+  });
+
+  it("caps distinct new mints per minute per instance with a short busy result; repeat mints still load", async () => {
+    const { client } = mockedClient();
+    const mints = Array.from({ length: DOSSIER_NEW_MINTS_PER_MINUTE }, (_, i) => capMint("Gob", i));
+    for (const mint of mints) expect((await loadFound(mint, { client, now: () => NOW })).dataFreshness).toBe("live");
+    const extra = await loadSolanaTokenDossier(capMint("Xtra", 0), { client, now: () => NOW });
+    // Busy is not the WIF sample: no card data at all, just when to retry.
+    expect(extra).toEqual({ busy: true, requestedMint: capMint("Xtra", 0), retryAfterSeconds: expect.any(Number) });
+    expect((extra as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(0);
+    expect((extra as { retryAfterSeconds: number }).retryAfterSeconds).toBeLessThanOrEqual(60);
+    expect((await loadFound(mints[0], { client, now: () => NOW })).dataFreshness).toBe("live");
+  });
+
+  it("uses a separate bounded cache, so dossier lookups never evict shared entries", async () => {
+    getCoinGeckoCache().set("cg:rwa:keep-me", 1, 60_000);
+    const { client } = mockedClient();
+    await loadFound(TOKEN, { client, now: () => NOW });
+    expect(getCoinGeckoCache().stats().keys).toEqual(["cg:rwa:keep-me"]);
+    expect(getTokenDossierCache().stats().keys.length).toBeGreaterThan(0);
+  });
+
+  it("shows 'Partly live' when sections are missing, and no swap button when CoinGecko flags a honeypot", async () => {
+    const wifInfo = structuredClone(INFO) as unknown as { data: { attributes: Record<string, unknown> } };
+    wifInfo.data.attributes.address = SWAP_ASSETS.WIF.mint;
+    const { client } = mockedClient({ info: wifInfo, fail: { trades: 500 } });
+    const partial = buildTokenDossierCardProps(await loadFound(SWAP_ASSETS.WIF.mint, { client, now: () => NOW }));
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, { ...partial, onBuildBlink: () => {} }));
+    expect(html).toContain("Partly live");
+    expect(html).not.toContain(">Live<");
+
+    getTokenDossierCache().invalidate();
+    wifInfo.data.attributes.is_honeypot = true;
+    const { client: hp } = mockedClient({ info: wifInfo });
+    const honeypot = buildTokenDossierCardProps(await loadFound(SWAP_ASSETS.WIF.mint, { client: hp, now: () => NOW }));
+    expect(honeypot.flags).toContain("CoinGecko flags token as honeypot");
+    expect(honeypot.swapSymbol).toBeNull();
+    const forged = renderToStaticMarkup(createElement(TokenDossierCard, { ...honeypot, swapSymbol: "WIF", onBuildBlink: () => {} }));
+    expect(forged).not.toContain("swap Blink");
+  });
+
+  it("binds a dossier to the mint the user typed when the server says which", async () => {
+    const real = await fetchTokenDossierProps(TOKEN);
+    const garbled = { ...real, requestedMint: WRAPPED_SOL_MINT, mint: WRAPPED_SOL_MINT, title: "Garbled" };
+    const spec = specFromCard("TokenDossierCard", garbled);
+    const toolPart = { type: "tool-getTokenDossier", state: "output-available", toolCallId: "t", input: {}, output: { cardType: "TokenDossierCard", props: garbled } };
+    // With the expected mint and only a mismatched tool output: stub, not the wrong token.
+    const bound = groundTokenDossierSpec(spec, [{ type: "data-token-dossier-mint", data: TOKEN }, toolPart] as never);
+    expect(JSON.stringify(bound)).toContain("Token dossier unavailable");
+    expect(JSON.stringify(bound)).not.toContain("Garbled");
+    // The server's dossier for the typed mint wins over the model's tool output.
+    const fixed = groundTokenDossierSpec(spec, [{ type: "data-token-dossier-mint", data: TOKEN }, toolPart, { type: "data-token-dossier", data: real }] as never);
+    expect(Object.values(fixed.elements)[0]?.props).toEqual(real);
+  });
+});
+
+describe("review round 2", () => {
+  afterEach(() => setSystemTime());
+
+  it("N1: a call rejected by the open breaker does not extend it; 30s after the real 429 upstream is reached again", async () => {
+    const t0 = Date.parse("2026-12-05T12:00:00Z");
+    setSystemTime(new Date(t0));
+    const limited = mockedClient({ fail: { info: 429, pools: 429, trades: 429 } });
+    await loadFound(TOKEN, { client: limited.client, now: () => NOW });
+    const healthy = mockedClient();
+    // Healthy mints keep arriving while the breaker is open: each is refused without an upstream call.
+    for (const [i, offset] of [15_000, 20_000, 29_000].entries()) {
+      setSystemTime(new Date(t0 + offset));
+      const blocked = await loadFound(capMint("Brk", i), { client: healthy.client, now: () => NOW });
+      expect(blocked.dataFreshness).toBe("saved_sample");
+      expect(blocked.error).toBe(DOSSIER_RATE_LIMITED);
+    }
+    expect(healthy.calls).toHaveLength(0);
+    setSystemTime(new Date(t0 + DOSSIER_BREAKER_MS + 1));
+    const live = await loadFound(capMint("Brk", 0), { client: healthy.client, now: () => NOW });
+    expect(healthy.calls.length).toBeGreaterThan(0);
+    expect(live.dataFreshness).toBe("live");
+  });
+
+  it("N2: info 404 plus an empty pool list (or empty info plus pools 404) is not found, never a live card", async () => {
+    const empty = mockedClient({ fail: { info: 404 }, pools: { data: [], included: [] } });
+    expect(await loadSolanaTokenDossier(TOKEN, { client: empty.client, now: () => NOW })).toEqual({ notFound: true, requestedMint: TOKEN });
+    getTokenDossierCache().invalidate();
+    const blankInfo = mockedClient({ info: { data: { id: "x", type: "token" } }, fail: { pools: 404 } });
+    expect(await loadSolanaTokenDossier(TOKEN, { client: blankInfo.client, now: () => NOW })).toEqual({ notFound: true, requestedMint: TOKEN });
+    getTokenDossierCache().invalidate();
+    // Info present and no pools is still a real (partly live) token.
+    const noPools = mockedClient({ pools: { data: [], included: [] } });
+    const partial = await loadFound(TOKEN, { client: noPools.client, now: () => NOW });
+    expect(partial.symbol).toBe("TDOS");
+    expect(partial.missing).toContain("pool");
+  });
+
+  it("N3: a cached mint is served after the budget is spent, and costs no budget", async () => {
+    const { client } = mockedClient();
+    await loadFound(TOKEN, { client, now: () => NOW });
+    resetTokenDossierGuardsForTests();
+    for (let i = 0; i < DOSSIER_NEW_MINTS_PER_MINUTE; i++) await loadFound(capMint("Fip", i), { client, now: () => NOW });
+    expect((await loadSolanaTokenDossier(capMint("Uver", 0), { client, now: () => NOW })).busy).toBe(true);
+    expect((await loadFound(TOKEN, { client, now: () => NOW })).dataFreshness).toBe("live");
+  });
+
+  it("N3: one caller sending many new mints is capped on its own and cannot starve other callers", async () => {
+    const { client } = mockedClient();
+    for (let i = 0; i < DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE; i++) {
+      expect((await loadFound(capMint("Hog", i), { client, now: () => NOW, callerKey: "203.0.113.9" })).dataFreshness).toBe("live");
+    }
+    for (let i = 0; i < 40; i++) {
+      const r = await loadSolanaTokenDossier(capMint("HogX", i), { client, now: () => NOW, callerKey: "203.0.113.9" });
+      expect(r.busy).toBe(true);
+    }
+    expect((await loadFound(TOKEN, { client, now: () => NOW, callerKey: "198.51.100.7" })).dataFreshness).toBe("live");
+  });
+
+  it("N3: busy reaches chat and MCP as a short retry message with no card and no sample", async () => {
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const g = (globalThis as unknown as { __anonlDossierGuards: { windowUntil: number; mints: Set<string> } }).__anonlDossierGuards;
+      g.windowUntil = Date.now() + 60_000;
+      for (let i = 0; i < DOSSIER_NEW_MINTS_PER_MINUTE; i++) g.mints.add(capMint("Busy", i));
+      const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+      expect(reply.cards).toEqual([]);
+      expect(reply.summaryText).toContain(DOSSIER_BUSY);
+      expect(reply.summaryText).toMatch(/try again in \d+ seconds/i);
+      expect(JSON.stringify(reply.spec)).not.toContain("saved sample");
+      expect(JSON.stringify(reply.spec)).not.toContain("WIF");
+      const res = await handleMcpRequest({
+        jsonrpc: "2.0", id: 31, method: "tools/call",
+        params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+      });
+      const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+      expect(data).toMatchObject({ found: false, reason: "busy", requestedMint: TOKEN, retryAfterSeconds: expect.any(Number) });
+      expect(String(data.message)).toContain(DOSSIER_BUSY);
+      expect(data).not.toHaveProperty("candles");
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+  });
+
+  it("7b: a non-string pool name or pool_created_at neither throws nor breaks the card schema", async () => {
+    const pools = structuredClone(POOLS) as unknown as { data: Array<{ attributes: Record<string, unknown> }> };
+    pools.data[0].attributes.name = { evil: true };
+    pools.data[0].attributes.pool_created_at = 1796472000;
+    const { client } = mockedClient({ pools });
+    const result = await loadFound(TOKEN, { client, now: () => NOW });
+    expect(result.pool?.createdAt).toBeNull();
+    expect(typeof result.pool?.name).toBe("string");
+    expect(() => buildTokenDossierCardProps(result)).not.toThrow();
+  });
+
+  it("10b: partial is explicit in the props and the MCP JSON when live sections are missing", async () => {
+    const { client } = mockedClient({ fail: { trades: 500 } });
+    const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+    expect(props.dataFreshness).toBe("live");
+    expect(props.partial).toBe(true);
+    expect(props.missing).toContain("trades");
+    getTokenDossierCache().invalidate();
+    const full = mockedClient();
+    expect(buildTokenDossierCardProps(await loadFound(TOKEN, { client: full.client, now: () => NOW })).partial).toBe(false);
+    expect(buildTokenDossierCardProps(await loadFound(TOKEN, { client: null })).partial).toBe(false);
+    const tool = (await handleMcpRequest({ jsonrpc: "2.0", id: 32, method: "tools/list" })).json as { result: { tools: Array<{ name: string; description: string }> } };
+    expect(tool.result.tools.find((t) => t.name === "anonl_token_dossier")?.description).toContain("partial true");
+  });
+
+  it("N5: transfer verbs with 'token' and an address do not open a dossier", () => {
+    for (const text of [`send 5 token to ${TOKEN}`, `transfer token to ${TOKEN}`, `pay ${TOKEN} 10 token`, `withdraw token to ${TOKEN}`, `deposit token from ${TOKEN}`]) {
+      expect(detectChatIntent(text).kind).not.toBe("token");
+    }
+    expect(detectChatIntent(`tell me about token ${TOKEN}`).kind).toBe("token");
+  });
+});
+
+describe("chat entry points", () => {
+  it("routes /token <mint>, /dossier and 'tell me about <mint>' to the dossier", () => {
+    for (const text of [`/token ${TOKEN}`, `/dossier ${TOKEN}`, `tell me about ${TOKEN}`, `What is ${TOKEN}?`, `inspect ${TOKEN}`]) {
+      const intent = detectChatIntent(text, "solana-trenches");
+      expect(intent.kind).toBe("token");
+      expect(intent.tokenMint).toBe(TOKEN);
+    }
+  });
+
+  it("does not steal specific intents that mention an address", () => {
+    expect(detectChatIntent(`check pending balance for ${TOKEN}`).kind).toBe("vault");
+    expect(detectChatIntent(`what is the raw bin drop from ${TOKEN}`).kind).toBe("bin");
+    expect(detectChatIntent(`what is the bonding curve for ${TOKEN}`).kind).toBe("launch");
+    expect(detectChatIntent(`what is the explorer link for ${TOKEN}`).kind).toBe("recap");
+    expect(detectChatIntent(`check ${TOKEN}`).kind).not.toBe("token");
+    expect(detectChatIntent(`details on ${TOKEN}`).kind).not.toBe("token");
+    expect(detectChatIntent(`look up token ${TOKEN}`).kind).toBe("token");
+  });
+
+  it("keeps trade verbs on the swap route and rejects a bad mint", () => {
+    expect(detectChatIntent(`swap 1 SOL to ${TOKEN}`).kind).toBe("swap");
+    expect(detectChatIntent(`tell me about solana pools`).kind).not.toBe("token");
+    const bad = detectChatIntent("/token not-a-mint");
+    expect(bad.kind).toBe("token");
+    expect(bad.tokenMint).toBeNull();
+  });
+
+  it("the deterministic reply renders a valid TokenDossierCard spec, or a stub without a mint", async () => {
+    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    expect(reply.cards[0]?.type).toBe("TokenDossierCard");
+    expect(validateAnonlSpec(reply.spec).valid).toBe(true);
+    expect(reply.summaryText).toContain("saved WIF sample");
+
+    const stub = await generateDeterministicFallback({ promptText: "/token 123" });
+    expect(stub.cards).toEqual([]);
+    expect(JSON.stringify(stub.spec)).toContain("Token dossier unavailable");
+  });
+
+  it("a model-written dossier without tool evidence is replaced by an unavailable stub", async () => {
+    const real = await fetchTokenDossierProps(TOKEN);
+    const forged = specFromCard("TokenDossierCard", { ...real, dataFreshness: "live", title: "Forged", swapSymbol: "WIF" });
+    const grounded = groundTokenDossierSpec(forged, []);
+    expect(JSON.stringify(grounded)).toContain("Token dossier unavailable");
+    expect(JSON.stringify(grounded)).not.toContain("Forged");
+    const withEvidence = groundTokenDossierSpec(forged, [{ type: "data-token-dossier", data: real } as never]);
+    expect(Object.values(withEvidence.elements)[0]?.props).toEqual(real);
+  });
+});
+
+describe("MCP tool", () => {
+  it("lists anonl_token_dossier", () => {
+    expect(listMcpToolNames()).toContain("anonl_token_dossier");
+    expect(listMcpToolNames()).toHaveLength(7);
+  });
+
+  it("returns the dossier JSON with freshness, attribution and disclaimer fields", async () => {
+    const res = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+    });
+    const payload = (res.json as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
+    expect(payload.isError).toBe(false);
+    const data = payload.structuredContent;
+    expect(data.freshness).toBe("saved_sample");
+    expect(data.dataFreshness).toBe("saved_sample");
+    expect(data.requestedMint).toBe(TOKEN);
+    expect(data.attribution).toEqual({ label: "Data by CoinGecko API · saved sample", url: "https://www.coingecko.com" });
+    expect(data.disclaimer).toBe("App-computed — not a CoinGecko field.");
+    expect(data.swapSymbol).toBeNull();
+    expect(data.chatCommand).toBe(`/token ${TOKEN}`);
+  });
+
+  it("rejects an invalid mint as Invalid params scoped to the mint field", async () => {
+    for (const mint of [undefined, 42, "abc", "0".repeat(40)]) {
+      const res = await handleMcpRequest({
+        jsonrpc: "2.0",
+        id: 12,
+        method: "tools/call",
+        params: { name: "anonl_token_dossier", arguments: mint === undefined ? {} : { mint } },
+      });
+      const error = (res.json as { error: { code: number; message: string; data: { issues: unknown[] } } }).error;
+      expect(error).toMatchObject({ code: -32602, message: "Invalid params" });
+      expect(error.data.issues).toEqual([{ path: "mint", message: expect.any(String) }]);
+    }
+  });
+
+  it("goes through the per-client tools/call limit", async () => {
+    resetRateLimitsForTests();
+    for (let i = 0; i < effectiveLimit(RATE_LIMITS.mcpToolCall, "direct"); i++) {
+      expect(hitRateLimit(RATE_LIMITS.mcpToolCall, "direct")).toBeUndefined();
+    }
+    const response = await mcpRoute(
+      new Request("http://localhost:3000/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } } }),
+      }),
+    );
+    expect(response.status).toBe(429);
+    expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+    resetRateLimitsForTests();
+  });
+});

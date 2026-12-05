@@ -203,7 +203,9 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
     const baseInc = includedMap.get(baseRelId)?.attributes;
     const quoteInc = includedMap.get(quoteRelId)?.attributes;
 
-    const [nameBase, nameQuote] = (attr.name ?? "").split("/").map((s) => s.trim());
+    // Upstream payloads are not trusted to match the SDK types: a non-string name or date is dropped.
+    const poolName = typeof attr.name === "string" ? attr.name : "";
+    const [nameBase, nameQuote] = poolName.split("/").map((s) => s.trim());
     const baseSymbol =
       typeof baseInc?.symbol === "string" && baseInc.symbol ? baseInc.symbol : nameBase || "TOKEN";
     const quoteSymbol =
@@ -228,7 +230,7 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
     return {
       id: pool.id,
       address: attr.address,
-      name: attr.name,
+      name: poolName,
       dexId,
       dexName,
       baseTokenAddress,
@@ -244,7 +246,7 @@ export function normalizeSolanaPools(response: RawPoolResponse): SolanaPoolSumma
       priceChange24hPct: parseFiniteNum(attr.price_change_percentage?.h24),
       priceChange1hPct: parseFiniteNum(attr.price_change_percentage?.h1),
       txCount24h,
-      poolCreatedAt: attr.pool_created_at,
+      poolCreatedAt: typeof attr.pool_created_at === "string" ? attr.pool_created_at : "",
     };
   });
 }

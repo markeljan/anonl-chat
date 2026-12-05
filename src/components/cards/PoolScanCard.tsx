@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowLeftRight, ListChecks, ShieldAlert, ShieldQuestion } from "lucide-react";
+import { ArrowLeftRight, ListChecks, Search, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
   LOW_HOLDER_COUNT,
@@ -17,6 +17,8 @@ import { CardShell, CoinGeckoAttributionFooter, formatUsd, truncateMiddle } from
 
 export interface PoolScanCardInteractiveProps extends PoolScanCardProps {
   onBuildBlink?: (info: { symbol: string; coinId: string; solanaMint?: string }) => void;
+  /** Opens the token dossier (`/token <mint>`) for a row's long-tail token. */
+  onInspectToken?: (mint: string) => void;
 }
 
 export { formatPoolAge };
@@ -73,11 +75,13 @@ function PoolRow({
   asOf,
   saved,
   onBuildBlink,
+  onInspectToken,
 }: {
   row: PoolScanRow;
   asOf: string | null;
   saved: boolean;
   onBuildBlink?: PoolScanCardInteractiveProps["onBuildBlink"];
+  onInspectToken?: PoolScanCardInteractiveProps["onInspectToken"];
 }) {
   const checked = row.riskTag !== "unchecked";
   // Re-check on the client: only mints the verified Blink path already supports get a button.
@@ -142,6 +146,17 @@ function PoolRow({
           ))}
         </ul>
       ) : null}
+      {onInspectToken && row.tokenMint ? (
+        <button
+          type="button"
+          onClick={() => onInspectToken(row.tokenMint as string)}
+          aria-label={`Inspect ${row.tokenSymbol} token dossier`}
+          className="mt-2 mr-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+        >
+          <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          Inspect
+        </button>
+      ) : null}
       {canSwap && row.swapSymbol && row.tokenMint ? (
         <button
           type="button"
@@ -156,7 +171,7 @@ function PoolRow({
   );
 }
 
-export function PoolScanCard({ onBuildBlink, ...props }: PoolScanCardInteractiveProps) {
+export function PoolScanCard({ onBuildBlink, onInspectToken, ...props }: PoolScanCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
   const freshness = saved ? "Saved sample · not live" : props.dataFreshness === "partly_saved" ? "Partly saved" : "Live";
   return (
@@ -185,7 +200,7 @@ export function PoolScanCard({ onBuildBlink, ...props }: PoolScanCardInteractive
       ) : (
         <ul className="flex flex-col gap-2">
           {props.rows.map((row, i) => (
-            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} saved={saved} onBuildBlink={onBuildBlink} />
+            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} saved={saved} onBuildBlink={onBuildBlink} onInspectToken={onInspectToken} />
           ))}
         </ul>
       )}
