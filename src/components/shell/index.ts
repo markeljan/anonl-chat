@@ -1,6 +1,7 @@
 export { AolAnonRoster, type AolAnonRosterProps } from "./AolAnonRoster";
 export {
   AolChatChrome,
+  CHAT_OPEN_ANCHOR_ATTR,
   DEFAULT_QUICK_PROMPTS,
   type AolChatChromeProps,
   type AolMobilePane,

@@ -16,7 +16,7 @@ import type { UiMode } from "@/design/modes";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import { swapReviewTitle } from "@/lib/ai/swap-assets";
 import { SEED_SWAP_AMOUNT, SEED_SWAP_CARD_ID, seedSampleEstimate } from "@/lib/ai/seed-swap";
-import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
+import { CHAT_OPEN_ANCHOR_ATTR, DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { WalletControlBar } from "@/components/wallet/WalletControlBar";
 import { ConfidentialVaultDrawer, type VaultSelection } from "@/components/wallet/ConfidentialVaultDrawer";
@@ -453,8 +453,8 @@ function AnOnLAppInner({
         </div>
       ))}
 
-      {/* Featured live card for the active room */}
-      <div className="my-2">
+      {/* Featured live card for the active room. Until the visitor sends something, the feed opens on its top. */}
+      <div className="my-2" {...(messages.length === 0 ? { [CHAT_OPEN_ANCHOR_ATTR]: "" } : {})}>
         <p className="aol-sysline">Saved room sample</p>
         <CardRenderer spec={featuredSpec} callbacks={cardCallbacks} />
       </div>
