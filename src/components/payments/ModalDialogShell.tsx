@@ -1,0 +1,132 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export function useModalDialog(open: boolean, onClose: () => void) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open) {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          // Fallback if already open or non-connected in test environments
+        }
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      dialog.returnValue = "";
+      onCloseRef.current();
+    };
+
+    dialog.addEventListener("close", handleClose);
+
+    // Safari fallback for <dialog closedby="any">
+    let cleanupOutside: (() => void) | undefined;
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const rect = dialog.getBoundingClientRect();
+        return (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        );
+      };
+      const onPointerDown = (e: PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onPointerUp = (e: PointerEvent) => {
+        if (pressedOutside && isOutside(e) && dialog.open) {
+          dialog.close();
+        }
+        pressedOutside = false;
+      };
+      dialog.addEventListener("pointerdown", onPointerDown);
+      dialog.addEventListener("pointerup", onPointerUp);
+      cleanupOutside = () => {
+        dialog.removeEventListener("pointerdown", onPointerDown);
+        dialog.removeEventListener("pointerup", onPointerUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      cleanupOutside?.();
+    };
+  }, []);
+
+  return dialogRef;
+}
+
+export function useCopyToClipboard(resetDelayMs = 2000) {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const copyText = useCallback(
+    async (text: string, key = "default") => {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        }
+        setCopiedKey(key);
+        setTimeout(() => {
+          setCopiedKey((current) => (current === key ? null : current));
+        }, resetDelayMs);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [resetDelayMs],
+  );
+
+  return { copiedKey, copyText };
+}
+
+export const DIALOG_CLOSEDBY_ANY = {
+  closedby: "any",
+} as Record<string, string>;
+
+export function handleTablistKeyDown(
+  event: React.KeyboardEvent<HTMLDivElement>,
+  tabs: readonly string[],
+  currentTab: string,
+  onSelect: (tab: string) => void,
+) {
+  const idx = tabs.indexOf(currentTab);
+  if (idx === -1) return;
+  let nextIdx: number | null = null;
+  if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+  else if (event.key === "ArrowLeft")
+    nextIdx = (idx - 1 + tabs.length) % tabs.length;
+  else if (event.key === "Home") nextIdx = 0;
+  else if (event.key === "End") nextIdx = tabs.length - 1;
+
+  if (nextIdx !== null) {
+    event.preventDefault();
+    const nextTab = tabs[nextIdx];
+    onSelect(nextTab);
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      '[role="tab"]',
+    );
+    buttons[nextIdx]?.focus();
+  }
+}
