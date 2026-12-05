@@ -99,10 +99,10 @@ export interface X402ChallengePreview {
 }
 
 const SPL_ATOMIC_SOURCES = [
-  { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", priceUsd: 0.000031 },
-  { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", priceUsd: 1.05 },
-  { symbol: "CRCLon", name: "Circle RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.CRCL.mint, priceUsd: 142 },
-  { symbol: "NVDAon", name: "NVIDIA RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.NVDA.mint, priceUsd: 138 },
+  { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", priceUsd: 0.00000171 },
+  { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", priceUsd: 0.182719 },
+  { symbol: "CRCLon", name: "Circle RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.CRCL.mint, priceUsd: 41 },
+  { symbol: "NVDAon", name: "NVIDIA RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.NVDA.mint, priceUsd: 133 },
 ] as const;
 
 const PURPOSE_META: Record<
