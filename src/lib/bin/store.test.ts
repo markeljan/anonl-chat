@@ -5,7 +5,7 @@ mock.module("server-only", () => ({}));
 const { setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { __resetVaultForTests, unlockRawBin } = await import("./vault");
 const { listBoardPosts } = await import("@/lib/board/posts");
-const { getRawBinDurable, listRawBinDurable, submitRawBinDurable, verifyRawBinDurable } =
+const { getRawBinDurable, listRawBinDurable, recordVerifiedBinAnchor, submitRawBinDurable, verifyRawBinDurable } =
   await import("./store");
 type SqlClient = import("@/lib/db/neon").SqlClient;
 
@@ -60,6 +60,13 @@ function createFakeNeon(options: { failOn?: RegExp } = {}) {
       if (table.some((existing) => existing.id === row.id)) throw new Error("duplicate key");
       table.push(row);
       return [];
+    }
+    if (text.startsWith("UPDATE anonl_raw_bin SET anchor_signature")) {
+      const [signature, id] = values;
+      const row = table.find((existing) => existing.id === id);
+      if (!row) return [];
+      row.anchor_signature ??= signature;
+      return [{ anchor_signature: row.anchor_signature }];
     }
     if (text.startsWith("UPDATE anonl_raw_bin")) {
       const [appendJson, , status, promoted, id] = values;
@@ -249,6 +256,46 @@ describe("durable Raw Bin (mocked Neon client)", () => {
     expect(db.table[0]?.promoted_message_id).toBeNull();
     expect((await listRawBinDurable({ status: "passed" })).items).toEqual([]);
     expect((await listRawBinDurable({ status: "failed" })).items.map((i) => i.id)).toEqual([item.id]);
+  });
+
+  test("a drop keeps its first verified anchor across retries and cold starts", async () => {
+    const db = createFakeNeon();
+    setSqlClientFactoryForTests(db.factory);
+    const { item, storageBackend } = await submitRawBinDurable({
+      authorAnonId: "a1", authorHandle: "anon#a1a1", title: "drop", payload: "example",
+    });
+    expect(item.anchorSignature).toBeUndefined();
+    await recordVerifiedBinAnchor(item.id, "first-receipt", storageBackend);
+    coldStart(db.factory);
+    expect((await getRawBinDurable(item.id)).item?.anchorSignature).toBe("first-receipt");
+    expect(await recordVerifiedBinAnchor(item.id, "second-receipt", storageBackend)).toBe("first-receipt");
+    coldStart(db.factory);
+    expect((await listRawBinDurable()).items[0]?.anchorSignature).toBe("first-receipt");
+  });
+
+  test("a memory-only receipt is reported as local until it is saved after database recovery", async () => {
+    const failure: { failOn?: RegExp } = {};
+    const db = createFakeNeon(failure);
+    setSqlClientFactoryForTests(db.factory);
+    const { item } = await submitRawBinDurable({
+      authorAnonId: "a1", authorHandle: "anon#a1a1", title: "drop", payload: "example",
+    });
+    failure.failOn = /^SELECT/;
+    const offline = await getRawBinDurable(item.id);
+    expect(offline.storageBackend).toBe("memory");
+    await recordVerifiedBinAnchor(item.id, "verified-during-outage", offline.storageBackend);
+
+    failure.failOn = /^UPDATE/;
+    expect((await listRawBinDurable()).storageBackend).toBe("memory");
+    expect((await getRawBinDurable(item.id)).storageBackend).toBe("memory");
+    expect(db.table[0]?.anchor_signature).toBeUndefined();
+
+    delete failure.failOn;
+    const recovered = await getRawBinDurable(item.id);
+    expect(recovered.storageBackend).toBe("neon_postgres");
+    expect(recovered.item?.anchorSignature).toBe("verified-during-outage");
+    coldStart(db.factory);
+    expect((await getRawBinDurable(item.id)).item?.anchorSignature).toBe("verified-during-outage");
   });
 
   test("a drop loaded after a cold start still decrypts for a granted viewer", async () => {

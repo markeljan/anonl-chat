@@ -1,0 +1,92 @@
+import "server-only";
+import { isAddress, isSignature } from "@solana/kit";
+import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
+import { getRawBinDurable, recordVerifiedBinAnchor } from "@/lib/bin/store";
+import { binAnchorEligible, binAnchorProof } from "@/lib/bin/vault";
+import { readJsonObject } from "@/lib/http/read-json-object";
+import { buildMemoAnchorTransaction, memoAnchorText, verifyMemoAnchor } from "@/lib/solana/memo-anchor";
+
+export const dynamic = "force-dynamic";
+
+type Context = { params: Promise<{ id: string }> };
+
+function failure(status: number, error: string, message: string) {
+  return Response.json({ error, message }, { status });
+}
+
+function missingDrop() {
+  return failure(404, "bin_not_found", "This Raw Bin drop could not be found.");
+}
+
+export async function GET(_request: Request, ctx: Context) {
+  const { id } = await ctx.params;
+  const { item } = await getRawBinDurable(id);
+  if (!item) return missingDrop();
+  return Response.json({
+    status: item.anchorSignature ? "anchored" : "not_anchored",
+    signature: item.anchorSignature,
+    authorWallet: item.authorWallet,
+    eligible: binAnchorEligible(item),
+  });
+}
+
+export async function POST(request: Request, ctx: Context) {
+  const { id } = await ctx.params;
+  const { item, storageBackend } = await getRawBinDurable(id);
+  if (!item) return missingDrop();
+  if (id === SAMPLE_BIN_CARD.submissionId) {
+    return failure(422, "sample_drop", "Submit a drop of your own to anchor it.");
+  }
+  const body = await readJsonObject(request);
+  if (!body) return failure(400, "invalid_json", "Send a JSON object.");
+  const { publicKey, signature } = body;
+  if (publicKey !== undefined && (typeof publicKey !== "string" || !isAddress(publicKey))) {
+    return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
+  }
+  if (publicKey && item.authorWallet && publicKey !== item.authorWallet) {
+    return failure(403, "author_wallet_mismatch", "Use the wallet attached to this drop.");
+  }
+  if (signature !== undefined && (typeof signature !== "string" || !isSignature(signature))) {
+    return failure(400, "invalid_signature", "Provide a valid Solana transaction signature.");
+  }
+  const proof = binAnchorProof(item);
+  if (!proof) return failure(422, "invalid_anchor_commitment", "This drop has no valid content hash or Arweave ID.");
+  const memo = memoAnchorText(proof);
+  function anchored(stored: string) {
+    if (signature !== undefined && stored !== signature) {
+      return Response.json({
+        status: "anchored", error: "already_anchored", message: "This drop already has a verified anchor.",
+        signature: stored, memo, storageBackend,
+      }, { status: 409 });
+    }
+    return Response.json({ status: "anchored", signature: stored, memo, storageBackend });
+  }
+  if (!signature) {
+    if (!publicKey) return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
+    if (item.anchorSignature) return anchored(item.anchorSignature);
+    try {
+      const transaction = await buildMemoAnchorTransaction(publicKey, proof);
+      return Response.json({ status: "unsigned_plan", transaction, memo });
+    } catch {
+      return failure(503, "rpc_unavailable", "Solana RPC is unavailable. Retry to request an unsigned plan.");
+    }
+  }
+  if (item.anchorSignature) return anchored(item.anchorSignature);
+  try {
+    const verification = await verifyMemoAnchor(signature, memo, item.authorWallet ?? publicKey);
+    if (verification === "transaction_not_finalized") {
+      return failure(409, verification, "No finalized transaction found. Retry verification after finalization.");
+    }
+    if (verification !== "verified") {
+      return failure(422, verification, "This transaction does not prove a successful matching memo from the expected wallet.");
+    }
+  } catch {
+    return failure(503, "rpc_unavailable", "Solana RPC is unavailable. No anchor was recorded. Please retry.");
+  }
+  try {
+    const stored = await recordVerifiedBinAnchor(id, signature, storageBackend);
+    return stored ? anchored(stored) : missingDrop();
+  } catch {
+    return failure(503, "storage_unavailable", "Could not confirm the saved anchor. Retry with the same signature.");
+  }
+}

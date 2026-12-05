@@ -12,6 +12,8 @@ import {
 import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
+import RawBinAnchor from "./RawBinAnchor";
+import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import type { CardCallbacks } from "@/components/cards/CardRenderer";
 import type {
   BinContentType,
@@ -32,6 +34,9 @@ interface PublicBinItem {
   promptInjectionRisk: PromptInjectionRisk;
   injectionMatches: string[];
   authorHandle: string;
+  authorWallet?: string;
+  anchorSignature?: string;
+  anchorEligible: boolean;
   createdAt: string;
 }
 
@@ -49,6 +54,7 @@ const RAILS: { id: PaymentRail; label: string }[] = [
 ];
 
 export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<CardCallbacks, "onUnlockBin"> & { preview?: boolean }) {
+  const wallet = useAnonWallet();
   const [items, setItems] = useState<PublicBinItem[]>([]);
   const [title, setTitle] = useState("");
   const [payload, setPayload] = useState("");
@@ -88,6 +94,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         contentType,
         authorAnonId: "anon-ui",
         authorHandle: "anon#UI01",
+        authorWallet: wallet.address ?? undefined,
       };
       if (contentType === "arweave_cid") body.arweaveCid = payload.trim();
       else body.payload = payload;
@@ -208,6 +215,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
             </div>
             <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-400">
               <span>{item.format}</span>
+              <span>Not anchored</span>
               <span className={item.review === "pass" ? "text-emerald-300" : item.review === "fail" ? "text-red-300" : "text-zinc-300"}>{item.review}</span>
             </div>
             <p className="mt-1 text-zinc-300">{item.summary}</p>
@@ -242,6 +250,8 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               <span className="font-mono">{item.cid.slice(0, 18)}…</span>
             </div>
             <p className="mt-1 text-zinc-400">{item.previewSummary}</p>
+
+            <RawBinAnchor id={item.id} known={{ signature: item.anchorSignature, authorWallet: item.authorWallet, eligible: item.anchorEligible }} />
 
             {unlocked[item.id] ? (
               <pre className="mt-2 max-h-24 overflow-auto rounded bg-zinc-950 p-2 font-mono text-[10px] text-emerald-300">

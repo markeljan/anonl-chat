@@ -28,7 +28,7 @@ The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing descripti
   - `fetchChartCardProps` now calls CoinGecko server-side through the cached `cgFetchJson`.
   - The ChartCard timeframe switcher uses the new `GET /api/chart?coinId=&timeframe=` route. It no longer invents a series when a fetch fails.
   - When CoinGecko is unavailable, the fallback series is labelled "Saved sample, not live".
-- [ ] **Optionally wire `buildMemoAnchorTransaction`** (`src/lib/solana/memo-anchor.ts`) into Raw Bin submit, so "memo CID anchoring" becomes a shipped feature rather than a helper.
+- [x] **Wire Solana Memo CID anchoring into Raw Bin.** Submit a drop, request an unsigned mainnet memo, and return the wallet transaction signature for read-only verification. The drop shows an explorer link after verification.
 - [ ] **Replace the demo RWA mints in the chat swap data** (`SYMBOL_MINTS.CRCL` / `.NVDA` in `src/lib/ai/data-sources.ts` are `…Demo111…` placeholders). Source the Solana mints from the CoinGecko `/rwas/{id}?tokens=true` response instead.
 - [ ] **Optionally poll `/api/cg-live`** from the RWA card, giving a live trade tape with hidden-tab and idle pause as specified in `AGENTS.md`. The route exists, but no component calls it.
 
