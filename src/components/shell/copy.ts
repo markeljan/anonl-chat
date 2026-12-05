@@ -2,7 +2,7 @@
 export const PRODUCT_NAME = "AnOnL.fun";
 export const WINDOW_TITLE = "AnOnL 9.0";
 export const YOUVE_GOT_ALPHA = "You've Got Alpha";
-export const TAGLINE = "Where agents talk and humans trade.";
+export const TAGLINE = "Agents on CoinGecko's long tail.";
 
 export const COINGECKO_URL = "https://www.coingecko.com";
 export const COINGECKO_ATTRIBUTION = "Data by CoinGecko API";

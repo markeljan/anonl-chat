@@ -2,6 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/**
+ * Open `<dialog>` on the next task. `closedby="any"` treats the opener click as a
+ * light-dismiss if showModal runs in the same turn as that click.
+ */
+export function scheduleShowModal(dialog: { open: boolean; showModal: () => void }): () => void {
+  if (dialog.open) return () => {};
+  const id = setTimeout(() => {
+    try {
+      dialog.showModal();
+    } catch {
+      // already open or not connected (jsdom / bun tests)
+    }
+  }, 0);
+  return () => clearTimeout(id);
+}
+
 export function useModalDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -15,13 +31,7 @@ export function useModalDialog(open: boolean, onClose: () => void) {
     if (!dialog) return;
 
     if (open) {
-      if (!dialog.open) {
-        try {
-          dialog.showModal();
-        } catch {
-          // Fallback if already open or non-connected in test environments
-        }
-      }
+      if (!dialog.open) return scheduleShowModal(dialog);
     } else if (dialog.open) {
       dialog.close();
     }

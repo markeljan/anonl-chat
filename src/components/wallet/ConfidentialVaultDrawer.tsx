@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfidentialBalanceState } from "@/contracts/solana";
 import type { ConfidentialOperation } from "@/lib/solana/confidential-transfer";
+import { scheduleShowModal } from "@/components/payments/ModalDialogShell";
 import { useAnonWallet } from "./PrivySolanaProvider";
 
 const operations = {
@@ -72,7 +73,7 @@ export function ConfidentialVaultDrawer({
     const el = dialog.current;
     if (!el || open === undefined) return;
     if (open && !el.open) {
-      el.showModal();
+      return scheduleShowModal(el);
     } else if (!open && el.open) {
       el.close();
     }
