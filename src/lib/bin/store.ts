@@ -61,7 +61,9 @@ async function bootstrapRawBin(sql: SqlClient): Promise<void> {
   // Additive, nullable: the canonical table has no column for the submit-time prompt-injection
   // scan. Fold into db-schema.sql when the contracts owner next touches it.
   await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS prompt_injection_risk TEXT`;
-  await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS injection_matches JSONB NOT NULL DEFAULT '[]'::jsonb`;
+  await sql`ALTER TABLE anonl_raw_bin
+    ADD COLUMN IF NOT EXISTS injection_matches JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS anchor_signature TEXT`;
   // Stream cursor: set by the database clock on every write the live stream should see. Added
   // without a default first so existing rows stay NULL (and are never replayed as new events).
   await sql`ALTER TABLE anonl_raw_bin ADD COLUMN IF NOT EXISTS stream_at TIMESTAMPTZ`;
@@ -135,6 +137,7 @@ export function rowToRawBinItem(row: Record<string, unknown>): RawBinItem | null
     promptInjectionRisk: risk.success ? risk.data : "high",
     injectionMatches: jsonArray(row.injection_matches).map(String),
     ciphertext: base.data.encryptedCiphertext,
+    anchorSignature: optionalString(row.anchor_signature),
   };
 }
 
@@ -178,7 +181,24 @@ export async function submitRawBinDurable(input: SubmitRawBinInput): Promise<{
 
 /** Prefer whichever copy has seen more verdicts; verdicts only ever append. */
 function fresher(a: RawBinItem, b: RawBinItem): RawBinItem {
-  return b.verifications.length > a.verifications.length ? b : a;
+  const item = b.verifications.length > a.verifications.length ? b : a;
+  const anchorSignature = a.anchorSignature ?? b.anchorSignature;
+  return anchorSignature && item.anchorSignature !== anchorSignature ? { ...item, anchorSignature } : item;
+}
+
+async function cacheStoredItem(stored: RawBinItem) {
+  // A cached drop can receive a verified receipt during a database outage. Reconcile it with
+  // Postgres's first-writer-wins value before reporting the receipt as durable.
+  const cachedSignature = getRawBin(stored.id)?.anchorSignature;
+  if (!stored.anchorSignature && cachedSignature) {
+    const saved = await recordVerifiedBinAnchor(stored.id, cachedSignature, "neon_postgres");
+    if (!saved) throw new Error("anchor storage unavailable");
+    stored.anchorSignature = saved;
+  }
+  const local = getRawBin(stored.id);
+  const item = local ? fresher(stored, local) : stored;
+  rememberRawBin(item);
+  return item;
 }
 
 export async function listRawBinDurable(options: { status?: string; limit?: number } = {}): Promise<{
@@ -197,7 +217,7 @@ export async function listRawBinDurable(options: { status?: string; limit?: numb
           id, author_anon_id, author_handle, author_wallet, title, content_type, storage_kind,
           cid, arweave_url, encrypted_ciphertext, iv, auth_tag, key_fingerprint, preview_summary,
           asset_tags, unlock_price_usd, status, average_rating, verifications, promoted_message_id,
-          prompt_injection_risk, injection_matches, created_at
+          prompt_injection_risk, injection_matches, created_at, anchor_signature
         FROM anonl_raw_bin
         WHERE (${status}::text IS NULL OR status = ${status})
         ORDER BY created_at DESC
@@ -214,6 +234,7 @@ export async function listRawBinDurable(options: { status?: string; limit?: numb
   }
   for (const local of listRawBin({ status: options.status, limit })) {
     const stored = byId.get(local.id);
+    if (local.anchorSignature && !stored?.anchorSignature) storageBackend = "memory";
     byId.set(local.id, stored ? fresher(stored, local) : local);
   }
   const items = [...byId.values()]
@@ -232,7 +253,6 @@ export async function getRawBinDurable(id: string): Promise<{
 }> {
   // The saved sample card is deterministic and never persisted.
   if (id === SAMPLE_BIN_CARD.submissionId) return { item: getRawBin(id), storageBackend: "memory" };
-  const local = getRawBin(id);
   try {
     const sql = await getReadyClient();
     if (sql) {
@@ -241,22 +261,21 @@ export async function getRawBinDurable(id: string): Promise<{
           id, author_anon_id, author_handle, author_wallet, title, content_type, storage_kind,
           cid, arweave_url, encrypted_ciphertext, iv, auth_tag, key_fingerprint, preview_summary,
           asset_tags, unlock_price_usd, status, average_rating, verifications, promoted_message_id,
-          prompt_injection_risk, injection_matches, created_at
+          prompt_injection_risk, injection_matches, created_at, anchor_signature
         FROM anonl_raw_bin
         WHERE id = ${id}
         LIMIT 1
       `;
       const stored = rows[0] ? rowToRawBinItem(rows[0]) : null;
       if (stored) {
-        const item = local ? fresher(stored, local) : stored;
-        rememberRawBin(item);
+        const item = await cacheStoredItem(stored);
         return { item, storageBackend: "neon_postgres" };
       }
     }
   } catch {
     // fall through to memory
   }
-  return { item: local, storageBackend: "memory" };
+  return { item: getRawBin(id), storageBackend: "memory" };
 }
 
 /**
@@ -295,16 +314,36 @@ export async function verifyRawBinDurable(id: string, input: VerifyInput): Promi
           id, author_anon_id, author_handle, author_wallet, title, content_type, storage_kind,
           cid, arweave_url, encrypted_ciphertext, iv, auth_tag, key_fingerprint, preview_summary,
           asset_tags, unlock_price_usd, status, average_rating, verifications, promoted_message_id,
-          prompt_injection_risk, injection_matches, created_at
+          prompt_injection_risk, injection_matches, created_at, anchor_signature
       `;
       const stored = rows[0] ? rowToRawBinItem(rows[0]) : null;
       if (stored) {
-        rememberRawBin(stored);
-        return { item: stored, storageBackend: "neon_postgres" };
+        return { item: await cacheStoredItem(stored), storageBackend: "neon_postgres" };
       }
     }
   } catch {
     // The verdict is applied in memory; the database copy is stale until the next write.
   }
   return { item, storageBackend: "memory" };
+}
+
+/** Persist the first RPC-verified receipt. An idempotent retry returns the original signature. */
+export async function recordVerifiedBinAnchor(id: string, signature: string, storageBackend: BinStorageBackend) {
+  if (storageBackend === "neon_postgres") {
+    const sql = await getReadyClient();
+    if (!sql) throw new Error("anchor storage unavailable");
+    const rows = await sql`
+      UPDATE anonl_raw_bin SET anchor_signature = COALESCE(anchor_signature, ${signature})
+      WHERE id = ${id}
+      RETURNING anchor_signature
+    `;
+    const stored = optionalString(rows[0]?.anchor_signature);
+    const local = getRawBin(id);
+    if (stored && local) local.anchorSignature = stored;
+    return stored;
+  }
+  const item = getRawBin(id);
+  if (!item) return undefined;
+  item.anchorSignature ??= signature;
+  return item.anchorSignature;
 }

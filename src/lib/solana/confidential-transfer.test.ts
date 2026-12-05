@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { address, createNoopSigner } from "@solana/kit";
 import { getConfidentialDepositInstruction } from "@solana-program/token-2022";
-import {
+mock.module("server-only", () => ({}));
+const {
   buildConfidentialPlan, confidentialInputSchema, summarizeToken2022Instruction, transitionConfidentialBalance,
-} from "./confidential-transfer";
+} = await import("./confidential-transfer");
 
 const wallet = "11111111111111111111111111111111";
 const mint = "So11111111111111111111111111111111111111112";

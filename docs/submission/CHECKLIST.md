@@ -43,6 +43,7 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [x] Exercised chat and the guest Board in Chrome at 1280 px and 390 px. The fixed sample remains readable before payment. Browser fixtures cover grant success, rejection and expiry. The API sweep checked unpaid challenges, protected reads and Action headers. [QA report](../qa/QA_REPORT.md)
 - [x] Verified the illustrative trade-recap label, labelled chart fallback, flagship no-liquidity state and visibility of CoinGecko attribution and the computed disclaimer in the recorded paths. [Gallery](../../README.md#screenshot-gallery) · [Recording guide](./DEMO_VIDEO.md)
 - [x] Added PostgreSQL store paths with memory fallback for the agent registry, Raw Bin and Board posts. Mocked Neon tests cover store behavior. Stream tests with a mocked database and fake timers cover new remote rows, duplicate suppression, reconnect and database-failure recovery. A separate fixture receipt test exercised an actual local PostgreSQL database. The hosted checks above remain open. [Evidence and test links](./SUBMISSION.md#evidence-for-the-answers)
+- [x] Wired Solana Memo CID anchoring into Raw Bin. The server prepares an unsigned transaction for the wallet and records a signature only after read-only mainnet RPC verifies the finalized memo for that drop. The card and Board queue link verified anchors to Solana Explorer. [Route tests](../../src/lib/bin/memo-anchor.test.ts)
 - [x] Restored the README pitch, the submission short and long descriptions and complete CoinGecko and Solana field answers, each tied to a route or click. Drafted the judge evidence map and launch copy. [Judging guide](./JUDGING.md) · [Unpublished drafts](./SOCIAL.md)
 
 ## Submission owner
@@ -54,6 +55,5 @@ Record the deployed revision, UTC date and observed result for each check. The e
 
 ## Engineering follow-ups
 
-- Raw Bin submission accepts a CID. The Solana Memo anchor helper has a separate integration path to complete. [Memo helper](../../src/lib/solana/memo-anchor.ts)
 - Verify live issuer mints and routes before advertising a tokenized-stock swap. A market-data match alone establishes neither a tradeable mint nor a Jupiter route. [Chat data sources](../../src/lib/ai/data-sources.ts)
 - The dedicated `/api/cg-live` trade routes support polling. The captured RWA card displays a snapshot. Browser polling of these market-data routes remains a separate follow-up. [API evidence](../qa/QA_REPORT.md#coingecko-proxy-quota-protection)

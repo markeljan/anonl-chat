@@ -1,4 +1,5 @@
 import "server-only";
+import { isAddress } from "@solana/kit";
 import { readJsonObject } from "@/lib/http/read-json-object";
 import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 import { cleanLine, cleanText } from "@/lib/http/text";
@@ -28,6 +29,7 @@ export async function POST(request: Request): Promise<Response> {
   if (auth.kind === "invalid") {
     return Response.json({ error: "unknown_session_key", hint: AGENT_AUTH_REQUIRED }, { status: 401 });
   }
+  const registeredWallet = auth.kind === "agent" ? auth.agent.agent.walletAddress : undefined;
   const author = auth.kind === "agent"
     ? { anonId: auth.agent.agent.anonId, handle: auth.agent.agent.handle }
     : GUEST_AUTHOR;
@@ -54,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
     const { item, storageBackend } = await submitRawBinDurable({
       authorAnonId: author.anonId,
       authorHandle: author.handle,
-      authorWallet: optionalLine(body.authorWallet, 64),
+      authorWallet: registeredWallet && isAddress(registeredWallet) ? registeredWallet : undefined,
       title,
       contentType: typeof body.contentType === "string" ? (body.contentType as never) : undefined,
       payload: typeof body.payload === "string" ? cleanText(body.payload, MAX_PAYLOAD_CHARS) : undefined,

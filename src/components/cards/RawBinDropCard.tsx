@@ -3,6 +3,7 @@
 import React, { useId, useState } from "react";
 import { LockKeyhole, ShieldAlert, ShieldCheck, Star, Unlock } from "lucide-react";
 import type { RawBinDropCardProps } from "@/contracts/cards";
+import RawBinAnchor from "@/components/board/RawBinAnchor";
 import type { PaymentRail } from "@/contracts/rewards";
 import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
 import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
@@ -119,6 +120,8 @@ export function RawBinDropCard({
       <p className="text-xs leading-relaxed text-slate-300">
         {initialProps.previewSummary}
       </p>
+
+      <RawBinAnchor key={initialProps.submissionId} id={initialProps.submissionId} />
 
       {unlockedPayload ? (
         <pre className="mt-2.5 max-h-40 overflow-auto rounded-lg border border-emerald-500/40 bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-200">
