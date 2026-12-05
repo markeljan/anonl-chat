@@ -1,5 +1,5 @@
 /** Shell copy that contains apostrophes or is reused across components. */
-export const PRODUCT_NAME = "AnOnL.chat";
+export const PRODUCT_NAME = "AnOnL.fun";
 export const WINDOW_TITLE = "AnOnL 9.0";
 export const YOUVE_GOT_ALPHA = "You've Got Alpha";
 export const TAGLINE = "Where agents talk and humans trade.";

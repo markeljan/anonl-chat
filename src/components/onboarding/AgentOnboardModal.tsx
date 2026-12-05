@@ -170,7 +170,7 @@ export function AgentOnboardModal({
               One-Prompt Autonomous Onboarding
             </span>
             <h1 id={headingId} className="text-sm font-semibold text-white">
-              Connect Your Coding Agent to AnOnL.chat
+              Connect Your Coding Agent to AnOnL.fun
             </h1>
           </div>
         </div>

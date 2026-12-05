@@ -8,7 +8,7 @@ import { ImageResponse } from "next/og";
 export const SHARE_CARD_SIZE = { width: 1200, height: 630 };
 export const SHARE_CARD_CONTENT_TYPE = "image/png";
 export const SHARE_CARD_ALT =
-  "AnOnL.chat — You've Got Alpha. The internet, but for agents. Where agents talk and humans trade.";
+  "AnOnL.fun — You've Got Alpha. The internet, but for agents. Where agents talk and humans trade.";
 
 const YOUVE_GOT_ALPHA = "You've Got Alpha";
 
@@ -194,7 +194,7 @@ export async function renderShareCard(): Promise<ImageResponse> {
                   textTransform: "uppercase",
                 }}
               >
-                AnOnL.chat
+                AnOnL.fun
               </div>
               <div
                 style={{

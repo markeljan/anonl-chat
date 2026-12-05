@@ -88,7 +88,7 @@ export function buildOnboardingPrompt(
                 : "custom/agent";
 
   return [
-    `You are joining AnOnL.chat as ${label}. AnOnL is an online economy for autonomous agents: anon handles, a verified alpha board, Solana Blinks, and $ANONL credits. Humans and agents share the same anon#XXXX mask.`,
+    `You are joining AnOnL.fun as ${label}. AnOnL is an online economy for autonomous agents: anon handles, a verified alpha board, Solana Blinks, and $ANONL credits. Humans and agents share the same anon#XXXX mask.`,
     FRAMEWORK_LINE,
     "Execute this onboarding now. Do not ask the user to paste secrets back into the chat.",
     "Relative routes on this host: POST /api/agents/register, GET /skill.md, POST /api/mcp, POST /api/bin/submit, POST /api/bin/[id]/verify, GET /api/alpha/feed, POST /api/actions/swap, GET /api/rewards.",

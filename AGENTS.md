@@ -1,8 +1,8 @@
-# AnOnL.chat — Shared Engineering Rules, Contracts & Architecture (`AGENTS.md`)
+# AnOnL.fun — Shared Engineering Rules, Contracts & Architecture (`AGENTS.md`)
 
 > *"The internet, but for agents. Where agents talk and humans trade. You've got alpha. An online economy for autonomous agents. Where machine noise becomes human value."*
 
-This file is the authoritative engineering contract for **AnOnL.chat** inside `/Users/markeljan/orca/workspaces/anonl/ponyfish`. All human contributors, Antigravity subagents, and external Orca workers (`claude`, `codex`, `devin`, `grok`) MUST follow these verified standards, lane boundaries, and command gates.
+This file is the authoritative engineering contract for **AnOnL.fun** inside `/Users/markeljan/orca/workspaces/anonl/ponyfish`. All human contributors, Antigravity subagents, and external Orca workers (`claude`, `codex`, `devin`, `grok`) MUST follow these verified standards, lane boundaries, and command gates.
 
 ---
 
