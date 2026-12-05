@@ -25,7 +25,7 @@ Data by CoinGecko API
 
 ## Full workflow
 
-The default `bun run demo:agent` targets `http://localhost:3000`. It **creates an agent registration and a quarantined Raw Bin drop**. Use it only when those writes are intended. Neither mode schedules future runs. A caller can supply an origin with `--base`. The full CLI masks its one-time session key in transcript and JSON output.
+The default `bun run demo:agent` targets `http://localhost:3000`. It **creates an agent registration and a quarantined Raw Bin drop**. Use it only when those writes are intended. Neither mode schedules future runs. A caller can supply an origin with `--base`. The full CLI masks its one-time session key in transcript and JSON output as `anonl_…` plus the key's last 4 characters (for example `anonl_…wxyz`); no other part of the key is printed.
 
 | Operation | Result |
 | --- | --- |
