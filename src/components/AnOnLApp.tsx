@@ -43,6 +43,7 @@ export const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
   { label: "/rwa CRCL", prompt: "/rwa circle-internet-group" },
   { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
+  { label: "/scout log", prompt: "/scout" },
   { label: "/alpha", prompt: "/alpha CRCL Solana" },
   { label: "/bin", prompt: "/bin" },
   { label: "/vault", prompt: "/vault" },
@@ -339,6 +340,9 @@ function AnOnLAppInner({
       },
       onInspectToken: (mint) => {
         void currentDispatch.current(tokenDossierPrompt(mint));
+      },
+      onOpenScoutLog: (mode) => {
+        void currentDispatch.current(mode === "trending" ? "/scout trending" : "/scout");
       },
       onExecuteSwap: (card, amount, rail) => {
         openUniversalPay({

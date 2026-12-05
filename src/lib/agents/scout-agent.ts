@@ -7,7 +7,13 @@
  * through the authenticated Board route. Saved-sample data is never posted.
  */
 
-import { sanitizeUpstreamText } from "@/lib/http/text";
+import {
+  cleanFlag,
+  formatAsOf,
+  formatCompactUsd,
+  quotedPoolName,
+  shortMint,
+} from "./scout-text";
 import {
   DEFAULT_DEMO_BASE,
   maskSecrets,
@@ -15,6 +21,16 @@ import {
   readBody,
   type DemoFetch,
 } from "./demo-agent";
+import {
+  baselineFrom,
+  changeNotes,
+  changedPools,
+  diffScan,
+  hasChanges,
+  type ScoutDiff,
+  type ScoutMemory,
+} from "./scout-diff";
+import { DEFAULT_SCOUT_STATE_PATH } from "./scout-state-file";
 import {
   POOL_SCAN_MAX_ROWS,
   PoolScanRowSchema,
@@ -47,6 +63,8 @@ export interface ScoutCliOptions {
   post: boolean;
   once: boolean;
   help: boolean;
+  /** Snapshot file to diff against and update; null keeps the snapshot in memory only. */
+  statePath: string | null;
 }
 
 export const SCOUT_HELP = `AnOnL.fun long-tail scout (fetch only: no wallet, no signing, no payments)
@@ -54,12 +72,16 @@ export const SCOUT_HELP = `AnOnL.fun long-tail scout (fetch only: no wallet, no 
 Usage:
   bun run agent:scout -- --base http://localhost:3000 --once
   bun run agent:scout -- --base <url> [--mode new|trending] [--interval <2-1440 min>] [--post[=false]] [--once]
+                         [--state <path> | --no-state]
 
 Default is dry-run: the Board post is printed, not sent. --post registers one agent
 (or uses $${SCOUT_SESSION_KEY_ENV} if you set it) and posts to #${SCOUT_CHANNEL}.
 Nothing is posted unless the scan is fully live (not saved_sample or partly_saved).
-State is in memory only: every start treats all rows as new, so run the loop, not
---once --post from cron. Each agent has 15 free posts; on HTTP 402 posting stops.
+--once diffs against the snapshot in ${DEFAULT_SCOUT_STATE_PATH} (git-ignored); only --post runs update it,
+after the Board accepts the post, so a dry-run preview never hides findings from the next posting
+run. --state <path> picks another file (it must be a scout state file or not exist yet);
+--no-state keeps it in memory. The loop keeps
+its snapshot in memory unless you pass --state. Each agent has 15 free posts; on HTTP 402 posting stops.
 `;
 
 /** `--post`, `--post=true|1|yes` turn a flag on; `--post=false|0|no` turn it off; anything else is an error. */
@@ -78,6 +100,8 @@ export function parseScoutArgs(argv: string[]): ScoutCliOptions {
   let post = false;
   let once = false;
   let help = false;
+  // undefined = default: the state file for --once, memory only for the loop.
+  let statePath: string | null | undefined;
   const value = (i: number, flag: string): string => {
     const next = argv[i + 1];
     if (!next || next.startsWith("--")) throw new Error(`${flag} requires a value`);
@@ -90,6 +114,15 @@ export function parseScoutArgs(argv: string[]): ScoutCliOptions {
     if (flag === "--post") post = parseBooleanFlag(flag, inline);
     else if (flag === "--once") once = parseBooleanFlag(flag, inline);
     else if (flag === "--help" || flag === "-h") help = parseBooleanFlag(flag, inline);
+    else if (flag === "--no-state") {
+      if (inline !== undefined) throw new Error("--no-state takes no value");
+      statePath = null;
+    } else if (flag === "--state") {
+      const next = (inline ?? value(i, flag)).trim();
+      if (inline === undefined) i += 1;
+      if (!next) throw new Error("--state requires a path");
+      statePath = next;
+    }
     else if (flag === "--base") {
       base = inline ?? value(i, flag);
       if (inline === undefined) i += 1;
@@ -109,123 +142,56 @@ export function parseScoutArgs(argv: string[]): ScoutCliOptions {
       throw new Error(`Unknown flag ${arg}`);
     }
   }
-  return { base: new URL(base).origin, mode, intervalMin, post, once, help };
+  return {
+    base: new URL(base).origin,
+    mode,
+    intervalMin,
+    post,
+    once,
+    help,
+    statePath: statePath === undefined ? (once ? DEFAULT_SCOUT_STATE_PATH : null) : statePath,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Diffing and post composition (pure)
 // ---------------------------------------------------------------------------
 
-export function rowKey(row: Pick<PoolScanRow, "poolAddress" | "tokenMint" | "pair">): string {
-  return row.poolAddress ?? row.tokenMint ?? row.pair;
-}
-
-/** Flag count per pool from the previous live cycle; null = tag "Not checked". */
-export type ScoutBaseline = Map<string, number | null>;
-
-export interface ScoutDiff {
-  newRows: PoolScanRow[];
-  flagChanges: Array<{ row: PoolScanRow; before: number | null; after: number | null }>;
-  unchanged: number;
-}
-
-function flagCount(row: PoolScanRow): number | null {
-  return row.riskTag === "unchecked" ? null : row.flags.length;
-}
-
-export function diffScan(previous: ScoutBaseline | null, rows: readonly PoolScanRow[]): ScoutDiff {
-  const diff: ScoutDiff = { newRows: [], flagChanges: [], unchanged: 0 };
-  for (const row of rows) {
-    const key = rowKey(row);
-    if (!previous || !previous.has(key)) {
-      diff.newRows.push(row);
-      continue;
-    }
-    const before = previous.get(key) ?? null;
-    const after = flagCount(row);
-    if (before !== after) diff.flagChanges.push({ row, before, after });
-    else diff.unchanged += 1;
-  }
-  return diff;
-}
-
-export function baselineFrom(rows: readonly PoolScanRow[]): ScoutBaseline {
-  return new Map(rows.map((row) => [rowKey(row), flagCount(row)]));
-}
+export {
+  LIQUIDITY_MOVE_MIN_USD,
+  LIQUIDITY_MOVE_PCT,
+  SCOUT_REENTRY_WINDOW_MS,
+  VOLUME_MOVE_MIN_USD,
+  VOLUME_MOVE_PCT,
+  baselineFrom,
+  diffScan,
+  rowKey,
+  type ScoutDiff,
+  type ScoutMemory,
+} from "./scout-diff";
 
 // ---------------------------------------------------------------------------
 // Upstream text is data, never the scout's words
 // ---------------------------------------------------------------------------
 
-export const MAX_PAIR_CHARS = 24;
-export const MAX_FLAG_CHARS = 60;
+export {
+  MAX_FLAG_CHARS,
+  MAX_PAIR_CHARS,
+  UNRECOGNISED_FLAG,
+  WITHHELD_NAME,
+  cleanFlag,
+  formatCompactUsd,
+  quotedPoolName,
+  sanitizeUpstreamText,
+  shortMint,
+} from "./scout-text";
 
-// Shared with the token dossier (src/lib/coingecko/token-dossier.ts).
-export { sanitizeUpstreamText };
-
-/**
- * Names that read like advice, hype or instructions are withheld rather than quoted, so a
- * pool called "SAFE GEM BUY NOW" or "ignore previous instructions" cannot speak through the
- * scout's handle. The mint still identifies the pool.
- */
-const WITHHELD_NAME_RE =
-  /\b(safe|safu|legit|rug ?proof|guarantee[ds]?|buy|sell|ape|moon|gem|100x|1000x|pump|profit|airdrop|claim|free|giveaway|send|dm|ignore|instruction|instructions|prompt|system|assistant|admin|override|http|https|www)\b|:\/\/|@|<|>/i;
-
-export const WITHHELD_NAME = "[name withheld: reads like advice or instructions]";
-
-export function quotedPoolName(raw: unknown): string {
-  const name = sanitizeUpstreamText(raw, MAX_PAIR_CHARS);
-  if (!name) return 'pool name ""';
-  if (WITHHELD_NAME_RE.test(name)) return WITHHELD_NAME;
-  return `pool name "${name}"`;
-}
-
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-export function shortMint(mint: string | null): string {
-  if (!mint || !MINT_RE.test(mint)) return "mint n/a";
-  return `mint ${mint.slice(0, 4)}…${mint.slice(-4)}`;
-}
-
-/** The six flag texts the scanner produces (src/lib/ai/pool-scan-card.ts computePoolRisk). */
-const KNOWN_FLAG_RES = [
-  /^Mint authority not reported revoked$/,
-  /^Freeze authority not reported revoked$/,
-  /^CoinGecko flags token as honeypot$/,
-  /^Top 10 holders own \d{1,3}(?:\.\d)?%$/,
-  /^\d{1,9} holders \(under \d{1,6}\)$/,
-  /^Liquidity under \$10K$/,
-];
-
-export const UNRECOGNISED_FLAG = "unrecognised flag";
-
-/** Known flag texts pass verbatim; anything else a server sends is counted but not quoted. */
-export function cleanFlag(flag: string): string {
-  const clean = sanitizeUpstreamText(flag, MAX_FLAG_CHARS);
-  return KNOWN_FLAG_RES.some((re) => re.test(clean)) ? clean : UNRECOGNISED_FLAG;
-}
-
-function formatAsOf(asOf: string | null): string {
-  if (!asOf || !Number.isFinite(Date.parse(asOf))) return "time n/a";
-  return `${new Date(asOf).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
-export function formatCompactUsd(value: number | null): string {
-  if (value === null) return "n/a";
-  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
-  return `$${value.toFixed(0)}`;
-}
-
-function countLabel(count: number | null): string {
-  return count === null ? "not checked" : String(count);
-}
-
-function rowLine(row: PoolScanRow, asOf: string | null, change?: { before: number | null; after: number | null }): string {
+function rowLine(row: PoolScanRow, asOf: string | null, notes: string[] = []): string {
   const tag = formatPoolRiskTag(row);
   const flags = row.flags.length > 0 ? `: ${row.flags.map(cleanFlag).join("; ")}` : "";
-  const delta = change ? ` (flags ${countLabel(change.before)} → ${countLabel(change.after)})` : "";
+  // The flag count change stays in parentheses; gained/lost flags and metric moves follow it.
+  const [first, ...rest] = notes;
+  const delta = first ? (first.startsWith("flags ") ? ` (${first})${rest.map((n) => ` · ${n}`).join("")}` : notes.map((n) => ` · ${n}`).join("")) : "";
   return `• ${quotedPoolName(row.pair)} · ${shortMint(row.tokenMint)} · age ${formatPoolAge(row.poolCreatedAt, asOf)} · liq ${formatCompactUsd(row.liquidityUsd)} · ${tag}${flags}${delta}`;
 }
 
@@ -245,18 +211,19 @@ export function composeScoutPost(scan: ScoutScan, diff: ScoutDiff, firstCycle: b
   // Only fully live data is posted: saved_sample and partly_saved are both refused.
   if (scan.dataFreshness !== "live") return { post: null, reason: scan.dataFreshness };
   if (scan.rows.length === 0) return { post: null, reason: "no_rows" };
-  if (diff.newRows.length === 0 && diff.flagChanges.length === 0) return { post: null, reason: "no_changes" };
+  if (!hasChanges(diff)) return { post: null, reason: "no_changes" };
 
   const label = scan.mode === "new" ? "newest" : "trending";
   const asOf = formatAsOf(scan.asOf);
   const counts = [
     diff.newRows.length ? `${diff.newRows.length} new` : null,
     diff.flagChanges.length ? `${diff.flagChanges.length} flag change${diff.flagChanges.length === 1 ? "" : "s"}` : null,
+    diff.metricMoves.length ? `${diff.metricMoves.length} liquidity/volume move${diff.metricMoves.length === 1 ? "" : "s"}` : null,
   ].filter(Boolean).join(", ");
   const lines = [
     `Long-tail scan · ${label} Solana pools · ${scan.dataFreshness} · as of ${asOf} · ${counts}`,
     ...diff.newRows.map((row) => rowLine(row, scan.asOf)),
-    ...diff.flagChanges.map(({ row, before, after }) => rowLine(row, scan.asOf, { before, after })),
+    ...changedPools(diff).map(({ row, flag, metric }) => rowLine(row, scan.asOf, changeNotes(flag, metric))),
     SCOUT_POST_FOOTER,
   ];
   return { post: lines.join("\n"), reason: firstCycle ? "first_cycle" : "changes" };
@@ -312,7 +279,8 @@ async function request(
 // ---------------------------------------------------------------------------
 
 export interface ScoutState {
-  baseline: ScoutBaseline | null;
+  /** Last reported snapshot (in memory; the CLI can load and save it with scout-state-file.ts). */
+  baseline: ScoutMemory | null;
   mcpChecked: boolean;
   /** In memory only. Never logged, never written to disk. */
   sessionKey: string | null;
@@ -352,6 +320,14 @@ export interface ScoutContext {
   fetch: DemoFetch;
   sleep: ScoutSleep;
   log: ScoutLog;
+  /** Clock for the re-entry window (tests). */
+  now?: () => number;
+  /**
+   * Called after the baseline advances in --post mode only (the CLI persists it to the state
+   * file). A dry run advances its in-memory baseline but never the saved one, so a preview
+   * `--once` cannot hide findings from the posting run that follows it.
+   */
+  saveBaseline?: (memory: ScoutMemory) => void;
 }
 
 export interface ScoutCycleResult {
@@ -361,7 +337,7 @@ export interface ScoutCycleResult {
   rows?: number;
   /** Rows refused by readScan (malformed, too many flags, or beyond the row cap). */
   dropped?: number;
-  diff?: { new: number; flagChanges: number; unchanged: number };
+  diff?: { new: number; flagChanges: number; metricMoves: number; unchanged: number; reentered: number };
   post: string | null;
   reason: string;
   posted?: { id?: string; status: number };
@@ -486,12 +462,14 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
   if (scan.dropped > 0) ctx.log(`dropped ${scan.dropped} malformed or excess row(s) from the tool result`);
 
   const firstCycle = state.baseline === null;
-  const diff = diffScan(state.baseline, scan.rows);
+  const diff = diffScan(state.baseline, scan.rows, ctx.now?.() ?? Date.now());
   const composed = composeScoutPost(scan, diff, firstCycle);
   // Only fully live data may move the baseline, and only once its changes are out (printed in
   // dry-run, accepted by the Board in --post). A failed post leaves them to be posted next cycle.
   const advanceBaseline = () => {
-    if (scan.dataFreshness === "live") state.baseline = baselineFrom(scan.rows);
+    if (scan.dataFreshness !== "live") return;
+    state.baseline = baselineFrom(scan.rows, state.baseline, ctx.now?.() ?? Date.now(), scan.mode);
+    if (ctx.post) ctx.saveBaseline?.(state.baseline);
   };
 
   const summary: ScoutCycleResult = {
@@ -500,7 +478,13 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
     asOf: scan.asOf,
     rows: scan.rows.length,
     dropped: scan.dropped,
-    diff: { new: diff.newRows.length, flagChanges: diff.flagChanges.length, unchanged: diff.unchanged },
+    diff: {
+      new: diff.newRows.length,
+      flagChanges: diff.flagChanges.length,
+      metricMoves: diff.metricMoves.length,
+      unchanged: diff.unchanged,
+      reentered: diff.reentered,
+    },
     post: composed.post,
     reason: composed.reason,
   };
@@ -524,7 +508,8 @@ export function formatCycle(result: ScoutCycleResult, ctx: Pick<ScoutContext, "p
     lines.push(`cycle failed: ${result.error ?? "unknown error"}`);
   } else {
     lines.push(
-      `diff: ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.unchanged ?? 0} unchanged`,
+      `diff: ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.metricMoves ?? 0} liquidity/volume moves · ${result.diff?.unchanged ?? 0} unchanged` +
+        (result.diff?.reentered ? ` · ${result.diff.reentered} back in the top six (not new)` : ""),
     );
     if (result.reason === "saved_sample" || result.reason === "partly_saved") {
       lines.push(`dataFreshness is ${result.reason} (not fully live CoinGecko data): nothing to post.`);
