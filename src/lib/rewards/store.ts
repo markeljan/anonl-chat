@@ -1,0 +1,115 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { Pool } from "@neondatabase/serverless";
+import type { BlinkCardRecord, FeeConfig, PaymentRail, ReferralRecord, RewardLedgerEntry } from "@/contracts/rewards";
+
+import type { ShieldedClaim } from "./shielded-claim";
+
+export interface PaymentReceipt {
+  scope: string;
+  rail: PaymentRail;
+  payer: string;
+  expiresAt: string;
+  responseHeader?: string;
+  grantId?: string;
+  proofHash?: string;
+}
+
+export interface SwapIntent {
+  entry: RewardLedgerEntry;
+  config: FeeConfig;
+  card?: BlinkCardRecord;
+  feeAccount?: string;
+  expiresAt: number;
+}
+
+interface RewardState {
+  feeConfig?: FeeConfig;
+  ledger: Record<string, RewardLedgerEntry>;
+  referrals: Record<string, ReferralRecord>;
+  invites: Record<string, { code: string; day: string }>;
+  usage: Record<string, number>;
+  blinks: Record<string, BlinkCardRecord>;
+  swaps: Record<string, SwapIntent>;
+  payments: Record<string, PaymentReceipt>;
+  claims: Record<string, ShieldedClaim>;
+  nativeQuotes: Record<string, { amount: number; scope: string; expiresAt: number }>;
+  swapDeliveries: Record<string, object>;
+}
+
+function empty(): RewardState {
+  return { ledger: {}, referrals: {}, invites: {}, usage: {}, blinks: {}, swaps: {}, payments: {}, claims: {}, nativeQuotes: {}, swapDeliveries: {} };
+}
+
+let memory = empty();
+let pool: Pool | undefined;
+let schema: Promise<unknown> | undefined;
+
+async function postgres<T>(url: string, update: (state: RewardState) => T): Promise<T> {
+  pool ??= new Pool({ connectionString: url, connectionTimeoutMillis: 4_000, max: 4 });
+  schema ??= pool.query(`CREATE TABLE IF NOT EXISTS anonl_rewards_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state JSONB NOT NULL
+  )`).catch((error) => { schema = undefined; throw error; });
+  await schema;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO anonl_rewards_state VALUES (1, $1) ON CONFLICT DO NOTHING", [JSON.stringify(empty())]);
+    const result = await client.query("SELECT state FROM anonl_rewards_state WHERE id = 1 FOR UPDATE");
+    const state = { ...empty(), ...result.rows[0].state };
+    const value = update(state);
+    await client.query("UPDATE anonl_rewards_state SET state = $1 WHERE id = 1", [JSON.stringify(state)]);
+    await client.query("COMMIT");
+    return value;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function local<T>(update: (state: RewardState) => T): Promise<T> {
+  const path = resolve(process.env.ANONL_LOCAL_STORE_PATH || "data/local-store.json");
+  await mkdir(dirname(path), { recursive: true });
+  const lock = path + ".lock";
+  const timeout = Date.now() + 5_000;
+  for (;;) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() >= timeout) throw error;
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  }
+  try {
+    const previous = await readFile(path, "utf8").then((data) => JSON.parse(data) as object).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw error;
+    });
+    const state = { ...empty(), ...previous };
+    const result = update(state);
+    const temporary = path + "." + randomUUID();
+    await writeFile(temporary, JSON.stringify(state), { mode: 0o600, flush: true });
+    await rename(temporary, path);
+    return result;
+  } finally {
+    await rmdir(lock);
+  }
+}
+
+export async function updateRewards<T>(update: (state: RewardState) => T): Promise<T> {
+  if (process.env.NODE_ENV === "test" && !process.env.ANONL_LOCAL_STORE_PATH) {
+    const draft = structuredClone(memory);
+    const value = update(draft);
+    memory = draft;
+    return value;
+  }
+  const url = process.env.DATABASE_URL;
+  // A configured database stays authoritative across outages so an old local
+  // balance or receipt cannot authorize a second debit or redemption.
+  return url ? postgres(url, update) : local(update);
+}

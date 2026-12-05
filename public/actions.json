@@ -1,0 +1,6 @@
+{
+  "rules": [
+    { "pathPattern": "/blink/*", "apiPath": "/api/actions/blink/*" },
+    { "pathPattern": "/swap", "apiPath": "/api/actions/swap" }
+  ]
+}

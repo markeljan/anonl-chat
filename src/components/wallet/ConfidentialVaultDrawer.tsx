@@ -1,0 +1,156 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { ConfidentialBalanceState } from "@/contracts/solana";
+import type { ConfidentialOperation } from "@/lib/solana/confidential-transfer";
+import { useAnonWallet } from "./PrivySolanaProvider";
+
+const operations = {
+  deposit: "Deposit",
+  apply_pending_balance: "Apply pending balance",
+  confidential_transfer: "Private tip",
+  withdraw: "Withdraw",
+  claim: "Shielded claim",
+};
+type Operation = ConfidentialOperation | "claim";
+type Plan = {
+  mode: ConfidentialBalanceState["mode"];
+  steps: string[];
+  transaction?: string;
+  status?: "preview" | "awaiting_keeper";
+  simulation?: "passed" | "failed";
+  claimable?: { mint: string; amountBaseUnits: string; decimals: number }[];
+};
+
+export function ConfidentialVaultDrawer() {
+  const { address, connected, connect, available, authorize, signAndSendBase64Tx } = useAnonWallet();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [balance, setBalance] = useState<(ConfidentialBalanceState & { decimals?: number })>();
+  const [operation, setOperation] = useState<Operation>("deposit");
+  const [amount, setAmount] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [proof, setProof] = useState("");
+  const [plan, setPlan] = useState<Plan>();
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    if (!address) return;
+    const abort = new AbortController();
+    fetch("/api/confidential?wallet=" + encodeURIComponent(address), { signal: abort.signal })
+      .then(async (res) => res.ok ? await res.json() : undefined)
+      .then((data) => { if (!abort.signal.aborted) setBalance(data); })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [address, refresh]);
+
+  async function prepare() {
+    setBusy(true);
+    setStatus("");
+    setPlan(undefined);
+    try {
+      let response: Response;
+      if (operation === "claim") {
+        if (!connected) { setStatus("Connect a wallet to view your claim."); return; }
+        response = await fetch("/api/rewards/claim", { method: "POST", headers: await authorize("rewards:claim") });
+      } else {
+        response = await fetch("/api/confidential", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operation, wallet: address ?? "11111111111111111111111111111111", prepare: connected,
+            amountBaseUnits: operation === "deposit" || operation === "withdraw" ? amount || undefined : undefined,
+            recipient: operation === "confidential_transfer" ? recipient || undefined : undefined,
+            proof: operation !== "deposit" && proof.trim() ? JSON.parse(proof) : undefined,
+          }),
+        });
+      }
+      if (!response.ok) throw new Error();
+      setPlan(await response.json());
+    } catch {
+      setStatus("Could not prepare the selected operation. Check the amount, recipient, and proof context.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sign() {
+    if (!plan?.transaction) return;
+    setBusy(true);
+    try {
+      const signature = await signAndSendBase64Tx(plan.transaction);
+      setStatus("Submitted: " + signature);
+      setPlan(undefined);
+      setProof("");
+      setRefresh((value) => value + 1);
+    } catch {
+      setStatus("The transaction was not submitted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => dialog.current?.showModal()}>Confidential vault</button>
+      <dialog ref={dialog} aria-labelledby="confidential-vault-title"
+        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-md rounded-l-xl border bg-slate-950 p-5 text-slate-100 backdrop:bg-black/50">
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <h2 id="confidential-vault-title" className="text-lg font-semibold">Confidential vault</h2>
+          <form method="dialog"><button aria-label="Close vault">Close</button></form>
+        </div>
+        <p className="mb-4 text-sm">
+          {balance?.ownerWallet === address ? `Public balance ${balance.publicBalanceUi} ANONL` : "Token-2022 Confidential Balances"}
+        </p>
+        {!connected && available && <button type="button" onClick={connect}>Connect wallet</button>}
+        <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void prepare(); }}
+          onChange={() => { setPlan(undefined); setStatus(""); }}>
+          <label className="grid gap-1">
+            Operation
+            <select value={operation} onChange={(event) => { setOperation(event.target.value as Operation); setProof(""); }}
+              className="rounded border bg-slate-900 p-2">
+              {Object.entries(operations).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          {(operation === "deposit" || operation === "withdraw") && (
+            <label className="grid gap-1">
+              Amount in base units
+              <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric"
+                pattern="[0-9]{1,20}" className="rounded border bg-slate-900 p-2" />
+            </label>
+          )}
+          {operation === "confidential_transfer" && (
+            <label className="grid gap-1">
+              Recipient wallet
+              <input value={recipient} onChange={(event) => setRecipient(event.target.value)} maxLength={44}
+                className="rounded border bg-slate-900 p-2" />
+            </label>
+          )}
+          {connected && operation !== "deposit" && operation !== "claim" && (
+            <label className="grid gap-1">
+              Client-generated proof context (JSON)
+              <textarea rows={3} maxLength={3000} value={proof} onChange={(event) => setProof(event.target.value)}
+                className="rounded border bg-slate-900 p-2" />
+            </label>
+          )}
+          <button disabled={busy} className="rounded border px-3 py-2">Review plan</button>
+        </form>
+        {plan && (
+          <section className="my-4 grid gap-2 text-sm">
+            <p>{plan.mode === "token2022_mainnet" ? "Solana mainnet · simulation passed" : "Transaction plan preview"}</p>
+            {plan.status === "awaiting_keeper" && <p>Claim reserved. Waiting for the keeper to submit a shielded transfer.</p>}
+            {plan.simulation === "failed" && <p>Simulation failed. Check the account balance and proof context.</p>}
+            <ol className="list-decimal pl-5">{plan.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+            {plan.claimable?.map(({ mint, amountBaseUnits }) => (
+              <p key={mint}>{amountBaseUnits} base units · {mint.slice(0, 8)}…</p>
+            ))}
+            {plan.transaction && <button type="button" disabled={busy || !connected} onClick={sign}>Sign and send</button>}
+          </section>
+        )}
+        {status && <p className="mt-3 break-all text-sm" role="status">{status}</p>}
+      </dialog>
+    </>
+  );
+}
+
+export default ConfidentialVaultDrawer;
