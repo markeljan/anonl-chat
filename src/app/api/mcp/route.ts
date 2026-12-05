@@ -1,14 +1,26 @@
 import { NextResponse } from "next/server";
-import { handleMcpRequest, listMcpToolNames } from "@/lib/agents/mcp";
+import { handleMcpRequest, listMcpToolNames, rpcRateLimited } from "@/lib/agents/mcp";
 import { AGENT_CORS_HEADERS } from "@/lib/agents/origin";
 import { readJsonBody } from "@/lib/http/read-json-object";
-import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { clientAddress, hitRateLimit, RATE_LIMITS, type RateLimitRule } from "@/lib/http/rate-limit";
 
-/** `tools/call anonl_register` mints an agent exactly like POST /api/agents/register. */
-function isRegisterCall(body: unknown): boolean {
-  if (!body || typeof body !== "object") return false;
-  const { method, params } = body as { method?: unknown; params?: { name?: unknown } | null };
-  return method === "tools/call" && params?.name === "anonl_register";
+function rpcShape(body: unknown): { method?: unknown; id?: unknown; toolName?: unknown } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return {};
+  const { method, id, params } = body as { method?: unknown; id?: unknown; params?: { name?: unknown } | null };
+  return { method, id, toolName: params && typeof params === "object" ? params.name : undefined };
+}
+
+/**
+ * Per-client limits, most specific first: every `tools/call` counts against `mcpToolCall`;
+ * `anonl_register` also counts against the shared registration bucket (same as
+ * POST /api/agents/register); everything else counts against the generous `mcpRequest` bucket.
+ */
+function rulesFor(body: unknown): RateLimitRule[] {
+  const { method, toolName } = rpcShape(body);
+  if (method !== "tools/call") return [RATE_LIMITS.mcpRequest];
+  return toolName === "anonl_register"
+    ? [RATE_LIMITS.mcpToolCall, RATE_LIMITS.agentRegister]
+    : [RATE_LIMITS.mcpToolCall];
 }
 
 export const runtime = "nodejs";
@@ -32,9 +44,15 @@ export function GET(): NextResponse {
 
 export async function POST(request: Request): Promise<NextResponse> {
   const body = await readJsonBody(request);
-  if (isRegisterCall(body)) {
-    const limited = rateLimited(request, RATE_LIMITS.agentRegister, undefined, AGENT_CORS_HEADERS);
-    if (limited) return new NextResponse(limited.body, { status: limited.status, headers: limited.headers });
+  const client = clientAddress(request);
+  for (const rule of rulesFor(body)) {
+    const retryAfter = hitRateLimit(rule, client);
+    if (retryAfter === undefined) continue;
+    const { id } = rpcShape(body);
+    return NextResponse.json(rpcRateLimited(id, retryAfter), {
+      status: 429,
+      headers: { ...AGENT_CORS_HEADERS, "Retry-After": String(retryAfter), "Cache-Control": "private, no-store" },
+    });
   }
   const result = await handleMcpRequest(body);
   if (result.json === null) {

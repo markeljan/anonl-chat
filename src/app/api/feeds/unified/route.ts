@@ -5,13 +5,13 @@ import { type UnifiedAlphaFeedItem } from "@/contracts/coingecko";
 import {
   type DataFreshness,
   fetchCoinGeckoAlphaFeeds,
-  redactErrorMessage,
 } from "@/lib/coingecko/client";
 import { getRwaTrackedAssetsOverview } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION, SAMPLE_SNAPSHOT_TIMESTAMP } from "@/lib/coingecko/sample-fallback";
 import { getSolanaTrendingPools } from "@/lib/coingecko/solana";
 import { fetchX4o2Feeds } from "@/lib/x4o2-feeds/client";
 import { allowFreshFetch } from "@/lib/http/rate-limit";
+import { logInternalError } from "@/lib/http/safe-error";
 
 export const dynamic = "force-dynamic";
 
@@ -94,10 +94,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       },
     );
   } catch (err) {
+    const errorId = logInternalError("feeds.unified", err);
     return NextResponse.json(
       {
         ok: false,
-        error: redactErrorMessage(err),
+        error: "Alpha feed temporarily unavailable",
+        errorId,
         dataFreshness: "saved_sample",
         attribution: COINGECKO_ATTRIBUTION,
         computedDisclaimer: "App-computed — not a CoinGecko field.",

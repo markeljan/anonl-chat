@@ -91,6 +91,10 @@ export const RATE_LIMITS = {
   binVerify: { name: "bin-verify", limit: 30, windowMs: 10 * 60_000 },
   chat: { name: "chat", limit: 20, windowMs: 60_000 },
   freshMarketData: { name: "fresh-market-data", limit: 6, windowMs: 60_000 },
+  /** MCP `tools/call`: each call can hit CoinGecko, x4o2 or Postgres. */
+  mcpToolCall: { name: "mcp-tool-call", limit: 30, windowMs: 60_000 },
+  /** MCP `initialize`, `tools/list` and notifications: static and cheap. */
+  mcpRequest: { name: "mcp-request", limit: 300, windowMs: 60_000 },
 } satisfies Record<string, RateLimitRule>;
 
 /** Whether this client may bypass the market-data cache now (`?fresh=1`); otherwise serve cached. */
