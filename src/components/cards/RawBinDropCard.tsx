@@ -56,7 +56,7 @@ export function RawBinDropCard({
       }
       const data = await res.json();
       if (!res.ok || typeof data.payload !== "string") throw new Error(data.error || "Could not unlock drop.");
-      setUnlocked({ payload: data.payload, verification: data.verification });
+      setUnlocked({ payload: data.payload, verification: data.verification, item: data.item });
       setFeedback("Drop unlocked.");
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Could not unlock drop.");

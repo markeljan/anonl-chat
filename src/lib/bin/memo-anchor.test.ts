@@ -215,16 +215,17 @@ test("unpaid viewers cannot distinguish payload length or scanner matches from p
   expect(events[0].payload?.risk).toBe(events[1].payload?.risk);
 });
 
-test("the MCP submission draft does not copy the paid text into its public preview", async () => {
+test.each([undefined, Buffer.alloc(32, 92).toString("base64url")])("MCP keeps paid text out of the public preview (Arweave ID: %s)", async cid => {
   const guess = "buy at forty-two";
   const prepared = await mcp(post("/api/mcp", {
     jsonrpc: "2.0", id: 1, method: "tools/call",
-    params: { name: "anonl_submit_bin", arguments: { title: "Market note", body: guess } },
+    params: { name: "anonl_submit_bin", arguments: { title: "Market note", body: guess, cid } },
   }));
   const draft = (await prepared.json()).result.structuredContent.submission;
   expect(draft.body).toBe(guess);
-  const item = await drop({ ...draft, payload: draft.body });
+  const item = await drop({ ...draft, payload: draft.body, arweaveCid: cid });
   expect(item.previewSummary).not.toContain(guess);
+  if (cid) expect(item.previewSummary).toContain(cid);
 });
 
 test("a stored legacy vault payload still unlocks, but its plaintext digest cannot become an anchor", async () => {
@@ -258,6 +259,28 @@ test("a stored legacy vault payload still unlocks, but its plaintext digest cann
     if (previousKey === undefined) delete process.env.RAW_BIN_VAULT_KEY;
     else process.env.RAW_BIN_VAULT_KEY = previousKey;
   }
+});
+
+test("an already-anchored legacy drop returns its recorded receipt without creating another anchor", async () => {
+  const { item } = await submitRawBinDurable({
+    authorAnonId: "legacy", authorHandle: "anon#LEGACY", title: "Archived receipt", payload,
+  });
+  rememberRawBin({ ...item, cid: "bafk" + digest(payload), anchorSignature: signature });
+  for (const body of [{ signature }, { publicKey: payer }]) {
+    const response = await requestAnchor(item.id, body);
+    expect(response.status).toBe(200);
+    const info = await response.json();
+    expect(info).toMatchObject({ status: "anchored", signature });
+    expect(info.memo).toBeUndefined();
+    expect(info.transaction).toBeUndefined();
+  }
+
+  const different = getBase58Decoder().decode(Buffer.alloc(64, 8));
+  const conflict = await requestAnchor(item.id, { signature: different });
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ status: "anchored", error: "already_anchored", signature });
+  expect(await recorded(item.id)).toBe(signature);
+  expect(calls).toHaveLength(0);
 });
 
 test("canonical Arweave transaction ID is the only drop data in its memo", async () => {

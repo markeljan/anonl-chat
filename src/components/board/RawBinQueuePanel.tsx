@@ -128,9 +128,9 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         return;
       }
       if (!response.ok) throw new Error();
-      const { payload, verification } = await response.json();
+      const { payload, verification, item: openedItem } = await response.json();
       if (typeof payload !== "string") throw new Error();
-      setUnlocked(previous => ({ ...previous, [item.id]: { payload, verification } }));
+      setUnlocked(previous => ({ ...previous, [item.id]: { payload, verification, item: openedItem } }));
     } catch {
       setError("Unable to open this drop. Try again shortly.");
     }

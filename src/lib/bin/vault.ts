@@ -380,6 +380,11 @@ export function publicView(item: RawBinItem) {
   };
 }
 
+/** Public view plus the complete submit-time scan, for responses sent only after a paid or owner unlock. */
+export function unlockedView(item: RawBinItem) {
+  return { ...publicView(item), promptInjectionRisk: item.promptInjectionRisk, injectionMatches: item.injectionMatches };
+}
+
 export interface UnlockInput {
   viewerAnonId: string;
   rail: PaymentRail;

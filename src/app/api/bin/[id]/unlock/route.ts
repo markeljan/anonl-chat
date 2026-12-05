@@ -1,7 +1,7 @@
 import "server-only";
 import { PaymentRailSchema, type PaymentRail } from "@/contracts";
 import { getRawBinDurable } from "@/lib/bin/store";
-import { publicView, unlockRawBin, vaultKeyFingerprint } from "@/lib/bin/vault";
+import { publicView, unlockedView, unlockRawBin, vaultKeyFingerprint } from "@/lib/bin/vault";
 import { binGrantCookie, rememberBinGrant } from "@/lib/bin/session";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { boardGrantId, currentBoardGrant } from "@/lib/board/access";
@@ -35,7 +35,7 @@ export async function POST(
   const spec = unlockPaymentSpec(id, item.unlockPriceUsd);
   const content = (viewerAnonId: string, rail: PaymentRail, receipt?: string) => {
     const { payload, verification } = unlockRawBin(id, { viewerAnonId, rail, receipt });
-    return { item: publicView(item), payload, verification };
+    return { item: unlockedView(item), payload, verification };
   };
   try {
     const owner = item.authorWallet && authorizeWallet(request, spec.scope);

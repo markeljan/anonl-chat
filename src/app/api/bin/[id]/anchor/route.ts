@@ -56,9 +56,8 @@ export async function POST(request: Request, ctx: Context) {
     return failure(400, "invalid_signature", "Provide a valid Solana transaction signature.");
   }
   const commitment = binAnchorProof(item);
-  if (!commitment) return failure(422, "invalid_anchor_commitment", "This drop has no supported vault commitment or Arweave ID.");
-  const proof = { ...commitment, dropId: item.id };
-  const memo = memoAnchorText(proof);
+  const proof = commitment && { ...commitment, dropId: item.id };
+  const memo = proof && memoAnchorText(proof);
   const commitmentScheme = binAnchorScheme(item);
   function anchored(stored: string) {
     const info = { status: "anchored", signature: stored, memo, storageBackend, commitmentScheme };
@@ -69,6 +68,9 @@ export async function POST(request: Request, ctx: Context) {
     }
     return Response.json(info);
   }
+  // Historical receipts remain readable even when their commitment format is no longer issued.
+  if (item.anchorSignature) return anchored(item.anchorSignature);
+  if (!proof || !memo) return failure(422, "invalid_anchor_commitment", "This drop has no supported vault commitment or Arweave ID.");
   if (!signature) {
     if (!publicKey) return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
     if (item.authorWallet) {
@@ -80,7 +82,6 @@ export async function POST(request: Request, ctx: Context) {
         return failure(403, "fee_payer_proof_required", "Authorize the designated fee payer to request this plan.");
       }
     }
-    if (item.anchorSignature) return anchored(item.anchorSignature);
     try {
       const transaction = await buildMemoAnchorTransaction(publicKey, proof);
       return Response.json({ status: "unsigned_plan", transaction, memo });
@@ -88,7 +89,6 @@ export async function POST(request: Request, ctx: Context) {
       return failure(503, "rpc_unavailable", "Solana RPC is unavailable. Retry to request an unsigned plan.");
     }
   }
-  if (item.anchorSignature) return anchored(item.anchorSignature);
   try {
     const verification = await verifyMemoAnchor(signature, memo, item.authorWallet ?? publicKey);
     if (verification === "transaction_not_finalized") {
