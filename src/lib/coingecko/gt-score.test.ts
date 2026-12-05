@@ -61,7 +61,9 @@ describe("GT Score on scan rows", () => {
     expect(gtScoreStatus({ gtScore: 74.99 })).toBe("below_floor");
     expect(gtScoreStatus({ gtScore: null })).toBe("missing");
     expect(gtScoreStatus({})).toBe("not_recorded");
-    expect(gtScoreRowNote({ gtScore: 58.17 })).toBe("GT Score 58.2 is below the 75 that checks=good_gt_score asks for; CoinGecko listed the pool anyway.");
+    expect(gtScoreRowNote({ gtScore: 58.17 })).toBe(
+      "GT Score 58.2 is below the 75 that checks=good_gt_score asks for; CoinGecko listed the pool anyway. The score is this token's own GT Score; good_gt_score is CoinGecko's filter on the pool list.",
+    );
     expect(gtScoreRowNote({ gtScore: null })).toContain("not confirmed");
     expect(gtScoreRowNote({ gtScore: 80 })).toBeNull();
     expect(gtScoreRowNote({})).toBeNull();
@@ -114,6 +116,7 @@ describe("GT Score on scan rows", () => {
     expect(html).toContain("GT Score");
     expect(html).toContain("58.2 &lt; 75");
     expect(html).toContain("GT Score 58.2 is below the 75 that checks=good_gt_score asks for; CoinGecko listed the pool anyway.");
+    expect(html).toContain("Token GT Score");
     expect(html).toContain("Not returned");
     expect(html).toContain("80.3");
     expect(html).toContain("Data by CoinGecko API");
@@ -223,5 +226,68 @@ describe("scout: a new pool is reported only when its own record backs the listi
     expect(second.feed.events[0]?.notes[0]).toContain("listed in two consecutive scans");
     const confirmed = buildScoutLogProps(second.feed, scanAt(2, [row(1), row(2), steady]), second.status, second.added, { now: T0 + 2 * MIN });
     expect(confirmed.watched[2]?.note).toBe("GT Score 58.2, below the 75 good_gt_score asks for");
+  });
+});
+
+describe("GT Score when token info failed vs. returned no score", () => {
+  it("a failed token info call is info_unavailable, not 'returned no GT Score'", () => {
+    expect(gtScoreStatus({ gtScore: null, riskTag: "unchecked" })).toBe("info_unavailable");
+    expect(gtScoreStatus({ gtScore: null, riskTag: "no_flags" })).toBe("missing");
+    const failed = gtScoreRowNote({ gtScore: null, riskTag: "unchecked" })!;
+    expect(failed).toBe(
+      "Token info unavailable: the CoinGecko token info call failed, so this token's own GT Score is unknown and passing the checks=good_gt_score pool-list filter is not confirmed.",
+    );
+    expect(failed).not.toContain("returned no GT Score");
+    expect(gtScoreRowNote({ gtScore: null, riskTag: "caution" })).toBe(
+      "CoinGecko token info returned no GT Score for this token, so passing the checks=good_gt_score pool-list filter is not confirmed by its own score.",
+    );
+  });
+
+  it("the scan, card, chat line and scout keep the two apart", async () => {
+    const pools = Array.from({ length: 3 }, (_, i) => {
+      const addr = `TestPoolF${i}`.padEnd(44, "f");
+      const mint = `TestMintF${i}`.padEnd(44, "f");
+      return {
+        id: `solana_${addr}`, type: "pool",
+        attributes: { address: addr, name: `F${i} / SOL`, pool_created_at: "2026-12-05T17:00:00Z", reserve_in_usd: "90000", volume_usd: { h24: "50000" }, price_change_percentage: {}, transactions: {} },
+        relationships: { base_token: { data: { id: `solana_${mint}` } }, quote_token: { data: { id: `solana_${WRAPPED_SOL_MINT}` } }, dex: { data: { id: "pumpswap" } } },
+      };
+    });
+    const client = {
+      onchain: {
+        pools: { megafilter: { get: async () => ({ data: pools, included: [] }) } },
+        networks: {
+          tokens: {
+            info: {
+              get: async (mint: string) => {
+                if (mint.startsWith("TestMintF0")) throw new Error("upstream 503");
+                const gt = mint.startsWith("TestMintF1") ? undefined : 80.5;
+                return { data: { attributes: { address: mint, gt_score: gt, mint_authority: "no", freeze_authority: "no", holders: { count: 500, distribution_percentage: { top_10: "20" } } } } };
+              },
+            },
+          },
+        },
+      },
+    } as unknown as Coingecko;
+    const result = await scanSolanaLongTailPools({ client, mode: "new", bypassCache: true });
+    expect(result.rows.map((r) => gtScoreStatus(r))).toEqual(["info_unavailable", "missing", "meets_floor"]);
+    const props = buildPoolScanCardProps(result);
+    expect(props.note).toContain("Safety facts unavailable for 1 row(s): token info unavailable, so their own GT Score is unknown too.");
+    expect(props.note).toContain("1 row(s) have their own GT Score below 75 or missing from token info");
+    const summary = poolScanSummary(props);
+    expect(summary).toContain("1 of them have their own GT Score below 75 or missing from token info");
+    expect(summary).toContain("Token info unavailable for 1 of them, so their own GT Score is unknown.");
+    const html = renderToStaticMarkup(createElement(PoolScanCard, props));
+    expect(html).toContain("Info unavailable");
+    expect(html).toContain("Not returned");
+    expect(html).toContain("Token info unavailable: the CoinGecko token info call failed");
+    expect(html).toContain("CoinGecko token info returned no GT Score for this token");
+    expect(html).toContain("checks=good_gt_score is CoinGecko&#x27;s filter on the pool list");
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html).toContain("App-computed — not a CoinGecko field.");
+    // A failed call still needs a second scan before the scout calls the pool new.
+    expect(needsConfirmation(result.rows[0]!)).toBe(true);
+    expect(needsConfirmation(result.rows[1]!)).toBe(true);
+    expect(needsConfirmation(result.rows[2]!)).toBe(false);
   });
 });

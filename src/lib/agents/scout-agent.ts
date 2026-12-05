@@ -203,7 +203,8 @@ function rowLine(row: PoolScanRow, asOf: string | null, notes: string[] = []): s
 function gtScoreNote(row: PoolScanRow): string | null {
   const status = gtScoreStatus(row);
   if (status === "below_floor") return `GT Score ${formatGtScore(row.gtScore)} is below the ${GOOD_GT_SCORE_FLOOR} good_gt_score asks for`;
-  if (status === "missing") return "no GT Score from CoinGecko";
+  if (status === "missing") return "CoinGecko token info returned no GT Score";
+  if (status === "info_unavailable") return "token info unavailable, GT Score unknown";
   return null;
 }
 

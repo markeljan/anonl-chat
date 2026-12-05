@@ -76,7 +76,7 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
   );
 }
 
-/** The row's own GT Score as CoinGecko returned it; amber when it does not meet the good_gt_score floor. */
+/** The token's own GT Score as CoinGecko token info returned it; amber when it does not meet the good_gt_score floor. */
 function gtFact(row: PoolScanRow, saved: boolean): { value: string; tone: string } {
   switch (gtScoreStatus(row)) {
     case "meets_floor":
@@ -85,6 +85,8 @@ function gtFact(row: PoolScanRow, saved: boolean): { value: string; tone: string
       return { value: `${formatGtScore(row.gtScore)} < ${GOOD_GT_SCORE_FLOOR}`, tone: "text-amber-300" };
     case "missing":
       return { value: "Not returned", tone: "text-amber-300" };
+    case "info_unavailable":
+      return { value: "Info unavailable", tone: "text-amber-300" };
     default:
       return { value: saved ? "Not in sample" : "n/a", tone: "text-slate-400" };
   }
@@ -156,7 +158,7 @@ function PoolRow({
                 : "text-slate-100"
           }
         />
-        <Fact label="GT Score" {...gtFact(row, saved)} />
+        <Fact label="Token GT Score" {...gtFact(row, saved)} />
       </dl>
       {gtScoreRowNote(row) ? (
         <p className="mt-1.5 text-[11px] leading-snug text-amber-200" role="note">
@@ -247,7 +249,7 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
         * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}
       </p>
       <p className="mt-1 text-[11px] leading-snug text-slate-400">
-        GT Score is each token&apos;s own score from CoinGecko token info; checks=good_gt_score asks for at least {GOOD_GT_SCORE_FLOOR}, and a row says so when its score is below that or missing.
+        Token GT Score is each token&apos;s own score from CoinGecko token info. checks=good_gt_score is CoinGecko&apos;s filter on the pool list and asks for at least {GOOD_GT_SCORE_FLOOR}; a row says so when its token&apos;s score is below that, not returned, or unknown because token info was unavailable.
       </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
     </CardShell>

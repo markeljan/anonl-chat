@@ -19,7 +19,7 @@
  */
 
 import { z } from "zod";
-import { gtScoreStatus, type PoolScanMode, type PoolScanRow } from "../ai/pool-scan-card";
+import { gtScoreUnbacked, type PoolScanMode, type PoolScanRow } from "../ai/pool-scan-card";
 import { SCOUT_FLAG_IDS, cleanFlag, flagRuleId, formatCompactUsd, sanitizeUpstreamText, type ScoutFlagId } from "./scout-text";
 
 /** A pool that leaves the top six and returns within this window is not reported as new. */
@@ -131,9 +131,8 @@ function carriedFlags(prev: ScoutPoolSnapshot | null, row: PoolScanRow): { check
 }
 
 /** A first sighting needs a second scan when the row's own GT Score does not meet the floor. */
-export function needsConfirmation(row: Pick<PoolScanRow, "gtScore">): boolean {
-  const status = gtScoreStatus(row);
-  return status === "below_floor" || status === "missing";
+export function needsConfirmation(row: Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>): boolean {
+  return gtScoreUnbacked(row);
 }
 
 function hasOwn(record: object, key: string): boolean {
