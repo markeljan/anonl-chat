@@ -246,15 +246,28 @@ function rankingPhrase(tape: RwaLiveTradeState): string {
 function tapeHeading(tape: RwaLiveTradeState): string {
   if (tape.status === "paused") return `Paused · last updated ${lastUpdatedLabel(tape)}`;
   if (tape.status === "retrying") return `Retrying · last updated ${lastUpdatedLabel(tape)}`;
-  if (tapeIsLive(tape)) return `Live Solana tape · ${rankingPhrase(tape)}`;
+  if (tapeIsLive(tape) && !tape.rankedBySavedMarketCaps) return `Live Solana tape · ${rankingPhrase(tape)}`;
   return `Solana tape · ${rankingPhrase(tape)}`;
 }
 
 function tapeAriaLabel(tape: RwaLiveTradeState): string {
   if (tape.status === "paused") return `Solana trade tape, paused, last updated ${lastUpdatedLabel(tape)}`;
   if (tape.status === "retrying") return `Solana trade tape, retrying, last updated ${lastUpdatedLabel(tape)}`;
-  if (tapeIsLive(tape)) return "Live Solana trade tape";
+  if (tapeIsLive(tape) && !tape.rankedBySavedMarketCaps) return "Live Solana trade tape";
+  if (tape.rankedBySavedMarketCaps) return "Solana trade tape, ranked by saved market caps";
   return "Solana trade tape";
+}
+
+function tapePollHint(tape: RwaLiveTradeState): string {
+  if (tape.status === "paused") {
+    if (tape.pauseReason === "hidden") return "paused · this tab is hidden";
+    if (tape.pauseReason === "idle") return "paused · idle 3 min";
+    if (tape.pauseReason === "rate_cap") return "paused · two-asset poll cap";
+    return "paused";
+  }
+  if (tape.status === "retrying") return "retrying · pauses when this tab is hidden or idle 3 min";
+  if (tape.status === "empty") return "no Solana mint to poll";
+  return "5s poll · pauses when this tab is hidden or idle 3 min";
 }
 
 function RwaLiveTradeTape({
@@ -382,7 +395,7 @@ function RwaLiveTradeTape({
         >
           Data by CoinGecko API
         </a>
-        <span className="ml-2">5s poll · pauses when this tab is hidden or idle 3 min</span>
+        <span className="ml-2">{tapePollHint(tape)}</span>
       </p>
     </section>
   );

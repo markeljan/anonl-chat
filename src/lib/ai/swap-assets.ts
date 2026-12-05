@@ -54,7 +54,11 @@ export function pickTopSolanaIssuerToken(
     if (b.marketCapUsd !== a.marketCapUsd) return b.marketCapUsd - a.marketCapUsd;
     return a.id.localeCompare(b.id);
   });
-  return sorted[0] ?? null;
+  const top = sorted[0];
+  if (!top || !Number.isFinite(top.marketCapUsd) || top.marketCapUsd <= 0) return null;
+  const runnerUp = sorted[1];
+  if (runnerUp && runnerUp.marketCapUsd === top.marketCapUsd) return null;
+  return top;
 }
 
 export type RwaSwapMintPick = Omit<ResolvedSwapLeg, "decimals">;

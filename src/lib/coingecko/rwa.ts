@@ -31,6 +31,8 @@ import { getSolanaTokenPools, getSolanaTokenTrades } from "./solana";
 
 export const MAX_RWA_QUOTE_COIN_LOGOS = 40;
 export const DEFAULT_RWA_ASSET_ID = "circle-internet-group";
+/** Shared with `/api/cg-live/rwa/{id}/trades` so a tape poll hits one trades cache key. */
+export const RWA_SOLANA_TRADES_PER_PAGE = 25;
 
 export interface QuoteCoinLogoInfo {
   id: string;
@@ -454,7 +456,7 @@ export async function getRwaAnalyticsDetail(
     const primarySolMint = topSolToken.solanaMint;
     const [poolsRes, tradesRes] = await Promise.all([
       getSolanaTokenPools(primarySolMint, opts),
-      getSolanaTokenTrades(primarySolMint, { ...opts, perPage: 20 }),
+      getSolanaTokenTrades(primarySolMint, { ...opts, perPage: RWA_SOLANA_TRADES_PER_PAGE }),
     ]);
     statuses.push(poolsRes.dataFreshness, tradesRes.dataFreshness);
 

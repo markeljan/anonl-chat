@@ -10,6 +10,8 @@ export const MAX_LIVE_TRADE_ASSETS = 2;
 export const LIVE_TRADE_RETRY_MS = [15_000, 30_000, 60_000] as const;
 /** Visible tape rows before the list scrolls. */
 export const LIVE_TRADE_TAPE_ROWS = 6;
+/** Hung cg-live fetches abort into the retry path so "Live" cannot stick on stale rows. */
+export const LIVE_TRADE_FETCH_TIMEOUT_MS = 8_000;
 
 export type RwaLiveTrade = {
   txHash: string;
@@ -240,9 +242,12 @@ async function poll(slot: Slot): Promise<void> {
     return;
   }
   slot.inFlight = true;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), LIVE_TRADE_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(`/api/cg-live/rwa/${encodeURIComponent(slot.assetId)}/trades`, {
       cache: "no-store",
+      signal: controller.signal,
     });
     const json = (await res.json()) as {
       solanaMint?: string | null;
@@ -327,6 +332,7 @@ async function poll(slot: Slot): Promise<void> {
       note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
     });
   } finally {
+    clearTimeout(timeoutId);
     slot.inFlight = false;
   }
 }

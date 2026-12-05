@@ -10,6 +10,7 @@ import {
   liveRwaTapeMint,
   readMarketCapFreshness,
   readTokenListFreshness,
+  RWA_SOLANA_TRADES_PER_PAGE,
   tokenListIsLive,
 } from "@/lib/coingecko/rwa";
 import { COINGECKO_ATTRIBUTION } from "@/lib/coingecko/sample-fallback";
@@ -72,7 +73,7 @@ export async function GET(
       }
 
       const tradesRes = await getSolanaTokenTrades(topSolMint, {
-        perPage: 25,
+        perPage: RWA_SOLANA_TRADES_PER_PAGE,
       });
       return NextResponse.json(
         {

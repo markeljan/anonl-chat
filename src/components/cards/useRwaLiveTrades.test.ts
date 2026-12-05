@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import {
+  LIVE_TRADE_FETCH_TIMEOUT_MS,
   LIVE_TRADE_IDLE_MS,
   LIVE_TRADE_POLL_MS,
   LIVE_TRADE_RETRY_MS,
@@ -37,7 +38,10 @@ const livePayload = {
 
 const realFetch = globalThis.fetch;
 let fetchCount = 0;
-let fetchImpl: () => Promise<Pick<Response, "ok" | "status" | "json">> = async () => jsonResponse(livePayload);
+let fetchImpl: (
+  input?: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Pick<Response, "ok" | "status" | "json">> = async () => jsonResponse(livePayload);
 
 function jsonResponse(body: unknown, status = 200) {
   return {
@@ -50,9 +54,9 @@ function jsonResponse(body: unknown, status = 200) {
 beforeEach(() => {
   fetchCount = 0;
   fetchImpl = async () => jsonResponse(livePayload);
-  globalThis.fetch = mock(async () => {
+  globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     fetchCount += 1;
-    return fetchImpl();
+    return fetchImpl(input, init);
   }) as unknown as typeof fetch;
   jest.useFakeTimers();
   resetRwaLiveTradePoller();
@@ -418,7 +422,65 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
       }),
     );
     expect(html).toContain("ranked by saved market caps");
+    expect(html).toContain("Solana tape · ranked by saved market caps");
+    expect(html).not.toContain("Live Solana tape");
     expect(html).not.toContain("highest-market-cap");
+    unsub();
+  });
+
+  test("a hung poll times out and retries instead of keeping Live on stale rows", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.lastPollLive).toBe(true);
+    expect(states.at(-1)?.status).toBe("polling");
+
+    fetchImpl = (_input, init) =>
+      new Promise((_, reject) => {
+        const signal = init?.signal;
+        const abort = () => {
+          const err = new Error("The operation was aborted.");
+          err.name = "AbortError";
+          reject(err);
+        };
+        if (!signal) return;
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      });
+
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(states.at(-1)?.lastPollLive).toBe(true);
+    expect(states.at(-1)?.status).toBe("polling");
+
+    jest.advanceTimersByTime(LIVE_TRADE_FETCH_TIMEOUT_MS);
+    await flush();
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "circle-internet-group",
+        name: "Circle",
+        symbol: "CRCL",
+        priceUsd: 142.85,
+        change24hPct: 1.2,
+        totalMarketCapUsd: 1,
+        issuerCount: 1,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html).toContain("Retrying · last updated");
+    expect(html).toContain("retrying · pauses when this tab is hidden or idle 3 min");
+    expect(html).not.toContain("Live Solana tape");
+    expect(html).not.toContain(">5s poll");
     unsub();
   });
 

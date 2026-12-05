@@ -84,6 +84,65 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     expect(top?.solanaMint).toBe(LIVE_CRCLX_MINT);
   });
 
+  test("zero, missing, and tied market caps do not pick an executable mint", () => {
+    const zeroCap = token({
+      id: "xstocks-circle",
+      issuer: "xStocks",
+      symbol: "CRCLX",
+      solanaMint: LIVE_CRCLX_MINT,
+      marketCapUsd: 0,
+      priceUsd: 142.85,
+    });
+    const omittedCap = token({
+      id: "ondo-circle",
+      issuer: "Ondo Finance",
+      symbol: "CRCLON",
+      solanaMint: LIVE_NVDAX_MINT,
+    });
+    expect(pickTopSolanaIssuerToken([zeroCap])).toBeNull();
+    expect(pickTopSolanaIssuerToken([zeroCap, omittedCap])).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "live",
+          tokenListFreshness: "live",
+          marketCapFreshness: "live",
+          solTokens: [zeroCap],
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+
+    const tiedXstocks = token({
+      id: "xstocks-circle",
+      issuer: "xStocks",
+      symbol: "CRCLX",
+      solanaMint: LIVE_CRCLX_MINT,
+      marketCapUsd: 50_000_000,
+      priceUsd: 142.85,
+    });
+    const tiedOndo = token({
+      id: "ondo-circle",
+      issuer: "Ondo Finance",
+      symbol: "CRCLON",
+      solanaMint: LIVE_NVDAX_MINT,
+      marketCapUsd: 50_000_000,
+      priceUsd: 142.7,
+    });
+    expect(pickTopSolanaIssuerToken([tiedOndo, tiedXstocks])).toBeNull();
+    expect(
+      rwaSwapLegFromSnapshot(
+        {
+          dataFreshness: "live",
+          tokenListFreshness: "live",
+          marketCapFreshness: "live",
+          solTokens: [tiedOndo, tiedXstocks],
+        },
+        "CRCL",
+      ),
+    ).toBeNull();
+  });
+
   test("live snapshots yield an issuer-labelled leg; saved samples and empty Solana sets do not", () => {
     const live = {
       dataFreshness: "live" as const,

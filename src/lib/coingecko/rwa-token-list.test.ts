@@ -6,11 +6,13 @@ mock.module("server-only", () => ({}));
 const {
   attachMarketCapFreshness,
   attachTokenListFreshness,
+  buildRwaTokensWithDeduplication,
   liveRwaTapeMint,
   readMarketCapFreshness,
   readTokenListFreshness,
   tokenListIsLive,
 } = await import("./rwa");
+const { pickTopSolanaIssuerToken } = await import("@/lib/ai/swap-assets");
 
 const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
 const LIVE_NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
@@ -100,6 +102,25 @@ describe("RWA token-list freshness is tracked separately from overall snapshot f
       ],
     };
     expect(liveRwaTapeMint(attachTokenListFreshness(unsorted, "live"))).toBe(LIVE_CRCLX_MINT);
+  });
+
+  test("a live /coins/markets row with a null cap does not yield a top Solana mint", () => {
+    const { solTokens } = buildRwaTokensWithDeduplication(
+      [
+        {
+          id: "xstocks-circle",
+          symbol: "CRCLX",
+          name: "xStocks CRCLX",
+          issuer_details: { id: "xstocks", name: "xStocks" },
+          platforms: { solana: LIVE_CRCLX_MINT },
+        },
+      ],
+      [{ id: "xstocks-circle", symbol: "crclx", market_cap: null, current_price: 142.85 }] as never,
+    );
+    expect(solTokens).toHaveLength(1);
+    expect(solTokens[0]?.marketCapUsd).toBe(0);
+    expect(pickTopSolanaIssuerToken(solTokens)).toBeNull();
+    expect(liveRwaTapeMint(attachTokenListFreshness({ ...snapshot("live"), solTokens }, "live"))).toBeNull();
   });
 
   test("market-cap freshness is tracked separately from the token list", () => {
