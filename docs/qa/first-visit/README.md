@@ -1,6 +1,6 @@
 # First-visit screenshots
 
-Each pair shows the same interaction in Chrome at 390 × 844 on a local dev build (`bun dev`) with saved sample data and no API keys. The before build was `dc2fee6`. The chat, guest Board, terminal and dialogs were also exercised at 768 × 1024 and 1280 × 720.
+Each pair shows the same interaction in Chrome at 390 × 844 with saved sample data and no API keys. The before build was `dc2fee6`. The updated terminal screenshot uses the local production build of `724be5c`. The chat, guest Board, terminal and dialogs were also exercised at 768 × 1024 and 1280 × 720.
 
 ## Chatroom
 
