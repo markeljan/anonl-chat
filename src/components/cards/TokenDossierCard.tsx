@@ -10,7 +10,17 @@ import {
   type AuthorityStatus,
   type PoolRiskTag,
 } from "@/lib/ai/pool-scan-card";
-import { HONEYPOT_FLAG, type DossierCandle, type DossierTrade, type TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
+import {
+  HONEYPOT_FLAG,
+  type DossierCandle,
+  type DossierHolderPoint,
+  type DossierHoldersTraders,
+  type DossierTrade,
+  type HoldersPartStatus,
+  PART_NOT_ON_PLAN_TEXT,
+  TRADERS_NOT_COVERED_TEXT,
+  type TokenDossierCardProps,
+} from "@/lib/ai/token-dossier-card";
 import { CardShell, CoinGeckoAttributionFooter, CopyPillButton, formatSignedPct, formatUsd, truncateMiddle } from "./CardChrome";
 import { formatPoolAge, formatScanUsd } from "./PoolScanCard";
 
@@ -144,7 +154,182 @@ const MISSING_TEXT: Record<TokenDossierCardProps["missing"][number], string> = {
   pool: "No pool returned",
   candles: "Candles unavailable",
   trades: "Trades unavailable",
+  holders: "Top holders unavailable right now",
+  top_traders: "Top traders unavailable right now",
+  holders_chart: "Holders chart unavailable right now",
 };
+
+/** Signed compact USD for CoinGecko PnL fields, shown as given. */
+export function formatSignedUsd(value: number | null): string {
+  if (value === null) return "n/a";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return `${sign}${formatUsd(Math.abs(value), true)}`;
+}
+
+function pnlTone(value: number | null): string {
+  if (value === null) return "text-slate-500";
+  return value > 0 ? "text-emerald-300" : value < 0 ? "text-rose-300" : "text-slate-300";
+}
+
+/** CoinGecko's own address label, quoted as theirs. We never label an address ourselves. */
+function CoinGeckoLabel({ label }: { label: string | null }) {
+  if (!label) return null;
+  return (
+    <span className="min-w-0 max-w-full rounded border border-slate-600 px-1 text-[10px] text-slate-300 [overflow-wrap:anywhere]" title="Address label from CoinGecko">
+      CoinGecko label: {label}
+    </span>
+  );
+}
+
+const TREND_W = 400;
+const TREND_H = 48;
+
+/** Holder count line from CoinGecko's holders chart. */
+export function HoldersTrend({ points }: { points: DossierHolderPoint[] }) {
+  if (points.length < 2) return null;
+  const counts = points.map((p) => p.count);
+  const lo = Math.min(...counts);
+  const hi = Math.max(...counts);
+  const span = hi - lo || 1;
+  const path = points
+    .map((p, i) => `${i === 0 ? "M" : "L"}${((i / (points.length - 1)) * TREND_W).toFixed(1)},${(4 + (1 - (p.count - lo) / span) * (TREND_H - 8)).toFixed(1)}`)
+    .join(" ");
+  const first = points[0];
+  const last = points[points.length - 1];
+  return (
+    <figure className="m-0">
+      <svg
+        viewBox={`0 0 ${TREND_W} ${TREND_H}`}
+        preserveAspectRatio="none"
+        className="block h-12 w-full rounded-md border border-slate-800 bg-slate-900/70 text-cyan-300"
+        role="img"
+        aria-label={`Holder count from ${first.count.toLocaleString("en-US")} to ${last.count.toLocaleString("en-US")}`}
+      >
+        <path d={path} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      </svg>
+      <figcaption className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
+        <span>
+          Holders {first.count.toLocaleString("en-US")} → {last.count.toLocaleString("en-US")} · {first.t.slice(5, 16).replace("T", " ")}–
+          {last.t.slice(5, 16).replace("T", " ")} UTC
+        </span>
+        <span>CoinGecko holders chart</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** "7h 11m", "2d 4h", "45m": the span the holder change is measured over. */
+export function formatChartWindow(minutes: number): string {
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+const PART_NAME = { holders: "Top holders", topTraders: "Top traders", holdersChart: "Holders chart" } as const;
+const PART_SECTION = { holders: "holders", topTraders: "top_traders", holdersChart: "holders_chart" } as const;
+
+/** Why a part has no rows. "unavailable" is a gap (amber); the others are neutral facts. */
+function PartNotice({ part, status }: { part: keyof typeof PART_NAME; status: HoldersPartStatus }) {
+  if (status === "ok") return null;
+  if (status === "unavailable") return <p className="mt-2 text-[11px] text-amber-200">{MISSING_TEXT[PART_SECTION[part]]}</p>;
+  const text = status === "not_covered" ? TRADERS_NOT_COVERED_TEXT : `${PART_NAME[part]}: ${PART_NOT_ON_PLAN_TEXT}.`;
+  return <p className="mt-2 text-[11px] text-slate-400">{text}</p>;
+}
+
+export function HoldersTradersSection({ data, disclaimer }: { data: DossierHoldersTraders | null; disclaimer: string }) {
+  if (!data) return null;
+  const { holders, traders, holdersTrend: trend, computed, status } = data;
+  return (
+    <section aria-label="Holders and traders" className="mt-3 min-w-0 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+      <h4 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Holders and traders · CoinGecko onchain (beta)</h4>
+
+      {trend.length >= 2 ? (
+        <div className="mt-2">
+          <HoldersTrend points={trend} />
+          {computed.holderChangePct !== null && computed.holderChangeWindowMinutes !== null ? (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
+              <span>
+                Holders {formatSignedPct(computed.holderChangePct)} over the last {formatChartWindow(computed.holderChangeWindowMinutes)} of
+                CoinGecko&apos;s holders chart
+              </span>
+              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">{disclaimer}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : status.holdersChart === "ok" ? (
+        <p className="mt-2 text-xs text-slate-400">CoinGecko returned too few holders chart points to draw.</p>
+      ) : (
+        <PartNotice part="holdersChart" status={status.holdersChart} />
+      )}
+
+      {holders.length > 0 ? (
+        <div className="mt-2">
+          <p className="text-[10px] text-slate-500">
+            Top holders · share of total supply
+            {data.holdersUpdatedAt ? ` · updated ${data.holdersUpdatedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
+          </p>
+          <ol aria-label="Top holders" className="divide-y divide-slate-800">
+            {holders.map((h) => (
+              <li key={`${h.rank}-${h.address}`} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 py-1 text-xs">
+                <span className="font-mono text-slate-500">#{h.rank}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                  <span className="shrink-0 font-mono text-slate-200" title={h.address}>
+                    {truncateMiddle(h.address, 4, 4)}
+                  </span>
+                  <CoinGeckoLabel label={h.label} />
+                </span>
+                <span className="text-right font-mono tabular-nums text-slate-100">
+                  {h.sharePct === null ? "n/a" : `${h.sharePct.toFixed(2)}%`}
+                  <span className="ml-1.5 text-[11px] text-slate-500">{formatUsd(h.valueUsd, true)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : status.holders === "ok" ? (
+        <p className="mt-2 text-xs text-slate-400">CoinGecko returned no top holders.</p>
+      ) : (
+        <PartNotice part="holders" status={status.holders} />
+      )}
+
+      {traders.length > 0 ? (
+        <div className="mt-2">
+          <p className="text-[10px] text-slate-500">Top traders · CoinGecko order (realized PnL, highest first) · PnL in USD as given</p>
+          <ol aria-label="Top traders" className="divide-y divide-slate-800">
+            {traders.map((t, i) => (
+              <li key={`${t.address}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1 text-xs">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                  <span className="shrink-0 font-mono text-slate-200" title={t.address}>
+                    {truncateMiddle(t.address, 4, 4)}
+                  </span>
+                  <CoinGeckoLabel label={t.label} />
+                </span>
+                <span className="text-right font-mono text-[11px] tabular-nums">
+                  <span className={pnlTone(t.realizedPnlUsd)}>R {formatSignedUsd(t.realizedPnlUsd)}</span>
+                  <span className={`ml-1.5 ${pnlTone(t.unrealizedPnlUsd)}`}>U {formatSignedUsd(t.unrealizedPnlUsd)}</span>
+                </span>
+                <span className="col-span-2 text-[10px] text-slate-500">
+                  {t.buyCount ?? "n/a"} buys · {t.sellCount ?? "n/a"} sells
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-0.5 text-[10px] text-slate-500">R = realized PnL, U = unrealized PnL (CoinGecko fields).</p>
+        </div>
+      ) : status.topTraders === "ok" ? (
+        <p className="mt-2 text-xs text-slate-400">CoinGecko returned no top traders.</p>
+      ) : (
+        <PartNotice part="topTraders" status={status.topTraders} />
+      )}
+
+      {holders.length > 0 || traders.length > 0 ? (
+        <p className="mt-2 text-[10px] text-slate-500">Addresses are shortened here; full addresses are in the anonl_token_dossier JSON.</p>
+      ) : null}
+    </section>
+  );
+}
 
 export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
@@ -156,6 +341,8 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
     onBuildBlink && live && props.swapSymbol && SWAP_ASSETS[props.swapSymbol]?.mint === props.mint && !props.flags.includes(HONEYPOT_FLAG),
   );
   const links = socialLinks(props.socials);
+  // Holders and traders list their own gaps inside their section.
+  const coreMissing = props.missing.filter((m) => m !== "holders" && m !== "top_traders" && m !== "holders_chart");
   // Live data with sections CoinGecko did not return reads "Partly live", not a plain green "Live".
   const partial = !saved && (props.dataFreshness === "partly_saved" || props.missing.length > 0);
   const freshness = saved ? "Saved sample · not live" : partial ? "Partly live" : "Live";
@@ -272,6 +459,8 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
         )}
       </section>
 
+      <HoldersTradersSection data={props.holdersTraders ?? null} disclaimer={props.computedDisclaimer} />
+
       {links.length > 0 ? (
         <section aria-label="Deployer links" className="mt-3">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-200/90">Links supplied by the token deployer · unverified</p>
@@ -293,8 +482,8 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
         </section>
       ) : null}
 
-      {props.missing.length > 0 ? (
-        <p className="mt-2 text-[11px] text-amber-200">{props.missing.map((m) => MISSING_TEXT[m]).join(" · ")}</p>
+      {coreMissing.length > 0 ? (
+        <p className="mt-2 text-[11px] text-amber-200">{coreMissing.map((m) => MISSING_TEXT[m]).join(" · ")}</p>
       ) : null}
 
       {canSwap && props.swapSymbol ? (
