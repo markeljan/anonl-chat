@@ -1,0 +1,33 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js / Vercel
+/.next/
+/out/
+/build
+/.vercel
+
+# Local env & secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+!.env.example
+*.pem
+
+# Local board & durable store fallback
+/.board-data/
+/data/local-store.json
+
+# Logs & OS
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+.env*
