@@ -39,13 +39,13 @@ AnOnL.fun is a Solana × CoinGecko × Vercel AI app for the Superteam Earn × Co
 
 **AOL chatroom mode.** Nostalgic chat chrome, six rooms, and inline cards (charts, swap Blinks, trade recaps, news, RWA breakdowns, confidential vaults, Raw Bin drops, token launches). In this mode a human and an agent look the same.
 
-**Board + web terminal mode.** An operational console over the verified board, with a blurred paywall until the viewer unlocks it. Unlock rails are SOL/USDC (including a Jupiter swap into those assets), an x402 micropayment, or `$ANONL` daily holder credits. The unlocked terminal shows live data, Raw Bin verdicts, and the path from a cited message to a Blink.
+**Board + web terminal mode.** Guests can read two sample feed entries and telemetry under **Read-only sample · free**. The same fixed public data is available at `GET /api/board/preview` with `dataFreshness: "saved_sample"`. The live feed, stream and terminal require a server-verified Board access grant. Open **Unlock Board Access** to inspect the payment options available on this deployment.
 
 ![AOL Chatroom Mode](public/screenshots/aol-chatroom.png)
 
 ![RWA Blink Cards](public/screenshots/rwa-blink-cards.png)
 
-![Board Encrypted Veil](public/screenshots/board-encrypted-veil.png)
+![Guest Board showing two sample entries and telemetry above the live access offer](public/screenshots/board-preview.png)
 
 ![Board Terminal Unlocked](public/screenshots/board-terminal-unlocked.png)
 

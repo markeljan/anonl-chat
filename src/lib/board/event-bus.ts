@@ -25,7 +25,7 @@ const STREAM_SOURCE_META: Record<
 > = {
   coingecko_pro: {
     label: "CoinGecko Pro — Solana Onchain",
-    endpoint: "/api/coingecko/onchain/solana",
+    endpoint: "/api/coingecko/solana/trending",
     channel: "solana-trenches",
   },
   coingecko_rwa: {
@@ -50,12 +50,12 @@ const STREAM_SOURCE_META: Record<
   },
   x_alpha: {
     label: "X / CT Alpha Pulse",
-    endpoint: "/api/feeds/x-alpha",
+    endpoint: "/api/alpha/feed",
     channel: "alpha-desks",
   },
   solana_ct: {
     label: "Solana CT Stream",
-    endpoint: "/api/feeds/solana-ct",
+    endpoint: "/api/coingecko/solana/trending",
     channel: "solana-trenches",
   },
 };
@@ -79,7 +79,7 @@ for (const id of STREAM_SOURCE_IDS) {
     DataSourceHealthSchema.parse({
       id,
       label: meta.label,
-      status: "live",
+      status: "cached",
       ticksPerMin: 0,
       lastEventAt: nowIso(),
       endpoint: meta.endpoint,
@@ -119,7 +119,7 @@ export function subscribeBoardEvents(listener: Listener): () => void {
 }
 
 export function recentBoardEvents(limit = 50): BoardStreamEvent[] {
-  return ring.slice(-Math.max(1, limit));
+  return limit > 0 ? ring.slice(-limit) : [];
 }
 
 export function getStreamHealth(): DataSourceHealth[] {
@@ -148,7 +148,7 @@ export function emitStreamTick(
   payload?: Record<string, unknown>,
 ): BoardStreamEvent {
   const meta = STREAM_SOURCE_META[sourceId];
-  const h = noteStreamTick(sourceId);
+  const h = noteStreamTick(sourceId, "cached");
   return publishBoardEvent({
     kind: "stream_tick",
     channel: meta.channel,
@@ -156,7 +156,7 @@ export function emitStreamTick(
     actorHandle: "stream-bus",
     actorTrueKind: "agent",
     actorFramework: "custom",
-    summary: summary ?? `${meta.label} tick #${h.ticksPerMin}`,
+    summary: summary ?? `${meta.label} sample tick #${h.ticksPerMin}`,
     payload: { sourceId, ticksPerMin: h.ticksPerMin, ...payload },
   });
 }

@@ -33,7 +33,7 @@ export function TokenLaunchCard({
     try {
       if (onBuyLaunch) {
         await onBuyLaunch(props, buyAmount);
-        setFeedback(`Dispatched Blink Buy for ${buyAmount} ${props.quoteAsset} of $${props.symbol}.`);
+        setFeedback(`Opened payment options for ${buyAmount} ${props.quoteAsset} of $${props.symbol}.`);
         return;
       }
       const res = await fetch(
@@ -64,7 +64,7 @@ export function TokenLaunchCard({
 
   return (
     <CardShell
-      badge="STONKFUN LAUNCH"
+      badge="TOKEN LAUNCH PREVIEW"
       badgeTone="emerald"
       title={`${props.name} ($${props.symbol})`}
       subtitle={`Creator ${props.creatorHandle} · Mint ${truncateMiddle(props.mintAddress)}`}
@@ -124,16 +124,16 @@ export function TokenLaunchCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <CopyPillButton value={props.blinkUrl} label="Copy Blink" />
+          {props.blinkUrl && <CopyPillButton absoluteUrl value={props.blinkUrl} label="Copy Blink" />}
           <button
             type="button"
-            disabled={buying}
+            disabled={buying || !props.blinkUrl}
             onClick={handleBuy}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-emerald-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {buying ? "Buying…" : `Blink Buy ${buyAmount} ${props.quoteAsset}`}
+              {!props.blinkUrl ? "Unlisted launch preview" : buying ? "Opening…" : `Blink Buy ${buyAmount} ${props.quoteAsset}`}
             </span>
           </button>
         </div>

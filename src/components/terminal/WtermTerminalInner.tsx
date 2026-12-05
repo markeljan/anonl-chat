@@ -8,7 +8,7 @@ import { executeTerminalCommand, ANSI } from "@/lib/board/terminal-commands";
 const PROMPT = "anon@board:~$ ";
 
 export default function WtermTerminalInner() {
-  const { ref, write, focus } = useTerminal();
+  const { ref, write } = useTerminal();
   const bufferRef = useRef("");
   const tailRef = useRef<EventSource | null>(null);
   const tailOnRef = useRef(false);
@@ -88,11 +88,6 @@ export default function WtermTerminalInner() {
   );
 
   useEffect(() => {
-    write(
-      `${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type ${ANSI.cyan}help${ANSI.reset} to begin.`,
-    );
-    prompt();
-    focus();
     // Quick-command chips inject commands via this event.
     const onChip = (e: Event) => {
       const cmd = (e as CustomEvent<string>).detail;
@@ -106,14 +101,16 @@ export default function WtermTerminalInner() {
       stopTail();
       window.removeEventListener("anonl-terminal-command", onChip);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [runCommand, stopTail, write]);
 
   return (
     <Terminal
       ref={ref}
       wasmUrl="/wterm.wasm"
       autoResize
+      onReady={(terminal) => terminal.write(
+        `${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type help to begin.\r\n${PROMPT}`,
+      )}
       onData={onData}
       className="h-full w-full bg-black"
     />

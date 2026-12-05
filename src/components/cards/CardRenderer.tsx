@@ -58,6 +58,8 @@ export interface CardCallbacks {
   onUnlockBin?: (
     submissionId: string,
     rail: PaymentRail,
+    price?: number,
+    onGrant?: (grantId: string) => void,
   ) => Promise<unknown> | void;
   onVerifyBin?: (
     submissionId: string,
@@ -449,12 +451,12 @@ export function AnOnLChatFeed({
         setInput((prev) =>
           prev.trim()
             ? prev
-            : `/swap 0.5 SOL to ${item.symbol || "USDC"} citing ${item.handle}`,
+            : `/swap 0.5 SOL to USDC citing ${item.handle}`,
         );
         callbacks?.onCiteAlpha?.(item);
       },
       onBuildBlink: (info) => {
-        setInput(`/swap 0.5 SOL to ${info.symbol}`);
+        setInput(info.symbol === "SOL" ? "/swap 50 USDC to SOL" : `/swap 0.5 SOL to ${info.symbol}`);
         callbacks?.onBuildBlink?.(info);
       },
     }),

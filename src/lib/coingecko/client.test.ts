@@ -423,10 +423,10 @@ describe("coingecko client, solana, and rwa", () => {
     try {
       // 1. /api/coingecko/[...path]
       const cgReq = new NextRequest(
-        "http://localhost:3000/api/coingecko/onchain/pools/megafilter?networks=solana&checks=no_honeypot",
+        "http://localhost:3000/api/coingecko/simple/price?ids=solana&vs_currencies=usd",
       );
       const cgRes = await coingeckoProxyRoute.GET(cgReq, {
-        params: Promise.resolve({ path: ["onchain", "pools", "megafilter"] }),
+        params: Promise.resolve({ path: ["simple", "price"] }),
       });
       expect(cgRes.status).toBe(200);
       const cgBody = (await cgRes.json()) as {
@@ -437,6 +437,12 @@ describe("coingecko client, solana, and rwa", () => {
       expect(cgBody.ok).toBe(true);
       expect(cgBody.dataFreshness).toBe("saved_sample");
       expect(cgBody.attribution.provider).toBe("CoinGecko");
+
+      const mintPrice = await coingeckoProxyRoute.GET(new NextRequest(
+        `http://localhost:3000/api/coingecko/simple/token_price/solana?contract_addresses=${USDC_SOLANA_MINT}&vs_currencies=usd`,
+      ), { params: Promise.resolve({ path: ["simple", "token_price", "solana"] }) });
+      expect(mintPrice.status).toBe(200);
+      expect(await mintPrice.json()).toMatchObject({ data: { [USDC_SOLANA_MINT]: { usd: 1 } }, dataFreshness: "saved_sample" });
 
       // 2. /api/cg-live/[...path]
       const liveReq = new NextRequest(

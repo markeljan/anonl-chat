@@ -14,18 +14,18 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  BoardAccessGrantSchema,
   ANONL_CREDIT_SCHEDULE,
   DEFAULT_FEE_CONFIG,
-  SOLANA_MAINNET_CHAIN_ID,
   USDC_SOLANA_MINT,
-  WRAPPED_SOL_MINT,
-  type AnonlCreditTier,
   type PaymentRail,
 } from "@/contracts";
 import {
   QUOTE_ASSET_CONFIGS,
   computeTransferFeeBps,
 } from "@/lib/launchpad/bonding-curve";
+import { PreparedSwapReceipt } from "./PreparedSwapReceipt";
+import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import {
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
@@ -52,6 +52,7 @@ export interface UniversalPaySuccess {
 export interface UniversalPayModalProps {
   open: boolean;
   onClose: () => void;
+  initialRail?: PaymentRail;
   purpose?: UniversalPayPurpose;
   title?: string;
   subtitle?: string;
@@ -64,7 +65,7 @@ export interface UniversalPayModalProps {
   symbol?: string;
   walletAddress?: string | null;
   anonId?: string;
-  anonlBalance?: number;
+  previewOnly?: boolean;
   referralCode?: string | null;
   onConnectWallet?: () => void;
   onSignX402?: (challenge: X402ChallengePreview) => Promise<string | null>;
@@ -77,7 +78,7 @@ type CryptoAssetOption = "SOL" | "USDC" | "SPL_ATOMIC";
 interface X402AcceptOption {
   scheme: string;
   network: string;
-  maxAmountRequired: string;
+  amount: string;
   asset: string;
   payTo: string;
   description?: string;
@@ -87,6 +88,10 @@ export interface X402ChallengePreview {
   status: number;
   x402Version: number;
   source: "live_402" | "preview_sample";
+  priceUsd?: number;
+  paymentAvailable?: boolean;
+  crypto?: Array<{asset: string; amount: string; decimals: number; payTo: string; memo: string}>;
+  walletProofScope?: string;
   rawHeader: string;
   endpoint: string;
   accepts: X402AcceptOption[];
@@ -108,7 +113,7 @@ const PURPOSE_META: Record<
     badge: "Verified Board Unlock",
     defaultTitle: "Unlock Verified Board & Terminal",
     defaultEndpoint: "/api/x402/board",
-    defaultUsd: 0.05,
+    defaultUsd: 0.01,
   },
   raw_bin_decrypt: {
     badge: "Raw Bin Decryption",
@@ -129,25 +134,6 @@ const PURPOSE_META: Record<
     defaultUsd: 10.0,
   },
 };
-
-function resolveCreditTier(anonlBalance: number): {
-  tier: AnonlCreditTier;
-  label: string;
-  dailyCreditUsd: number;
-} {
-  // ANONL_CREDIT_SCHEDULE sorted ascending by minAnonlBalance
-  let matched = ANONL_CREDIT_SCHEDULE[0];
-  for (const item of ANONL_CREDIT_SCHEDULE) {
-    if (anonlBalance >= item.minAnonlBalance) {
-      matched = item;
-    }
-  }
-  return {
-    tier: matched.tier,
-    label: matched.label,
-    dailyCreditUsd: matched.dailyCreditUsd,
-  };
-}
 
 function decodeBase64Json<T>(raw: string): T | null {
   try {
@@ -195,6 +181,7 @@ const PAYMENT_TABS: readonly { id: PaymentTab; label: string; shortLabel: string
 export function UniversalPayModal({
   open,
   onClose,
+  initialRail = "crypto",
   purpose = "board_unlock",
   title,
   subtitle,
@@ -204,18 +191,18 @@ export function UniversalPayModal({
   cardId,
   inputMint,
   outputMint,
-  symbol,
   walletAddress,
-  anonId = "anon-guest-7742",
-  anonlBalance = 250,
+  previewOnly = false,
   referralCode,
   onConnectWallet,
   onSignX402,
   onSuccess,
 }: UniversalPayModalProps) {
+  const wallet = useAnonWallet();
+  const [transferSignature, setTransferSignature] = useState("");
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText } = useCopyToClipboard();
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
 
   const meta = PURPOSE_META[purpose];
   const effectiveTitle = title ?? meta.defaultTitle;
@@ -223,7 +210,7 @@ export function UniversalPayModal({
   const effectiveAmountUsd =
     typeof amountUsd === "number" && amountUsd > 0 ? amountUsd : meta.defaultUsd;
 
-  const [activeTab, setActiveTab] = useState<PaymentTab>("crypto");
+  const [activeTab, setActiveTab] = useState<PaymentTab>(initialRail);
   const [cryptoAsset, setCryptoAsset] = useState<CryptoAssetOption>("SOL");
   const [atomicSourceSymbol, setAtomicSourceSymbol] = useState<string>("BONK");
   const cryptoFeeBps = computeTransferFeeBps(
@@ -236,7 +223,7 @@ export function UniversalPayModal({
     key: string;
     challenge: X402ChallengePreview;
   } | null>(null);
-  const challengeKey = `${effectiveEndpoint}:${effectiveAmountUsd}`;
+  const challengeKey = JSON.stringify([effectiveEndpoint, effectiveAmountUsd, walletAddress, inputMint, outputMint, cardId, referralCode, requestPayload]);
   const challenge =
     challengeState?.key === challengeKey ? challengeState.challenge : null;
   const setChallenge = useCallback(
@@ -249,34 +236,14 @@ export function UniversalPayModal({
   const [manualPaymentSignature, setManualPaymentSignature] = useState("");
   const [x402NetworkChoice, setX402NetworkChoice] = useState<"svm" | "base">("svm");
 
-  // $ANONL daily credits state
-  const tierInfo = useMemo(() => resolveCreditTier(anonlBalance), [anonlBalance]);
-  const creditIdentityKey = `${anonId}:${walletAddress ?? ""}`;
-  const [creditState, setCreditState] = useState<{
-    key: string;
-    spentUsd: number;
-    remainingUsd: number | null;
-  }>({ key: creditIdentityKey, spentUsd: 0, remainingUsd: null });
-  const spentTodayUsd =
-    creditState.key === creditIdentityKey ? creditState.spentUsd : 0;
-  const remainingCreditOverrideUsd =
-    creditState.key === creditIdentityKey ? creditState.remainingUsd : null;
-  const setSpentTodayUsd = (valOrUpdater: number | ((prev: number) => number)) => {
-    setCreditState((prev) => {
-      const baseSpent = prev.key === creditIdentityKey ? prev.spentUsd : 0;
-      const baseRem = prev.key === creditIdentityKey ? prev.remainingUsd : null;
-      const nextSpent =
-        typeof valOrUpdater === "function" ? valOrUpdater(baseSpent) : valOrUpdater;
-      return { key: creditIdentityKey, spentUsd: nextSpent, remainingUsd: baseRem };
-    });
-  };
-  const setRemainingCreditOverrideUsd = (val: number | null) => {
-    setCreditState((prev) => ({
-      key: creditIdentityKey,
-      spentUsd: prev.key === creditIdentityKey ? prev.spentUsd : 0,
-      remainingUsd: val,
-    }));
-  };
+  const credits = wallet.address === walletAddress ? wallet.credits : null;
+  const tierInfo = ANONL_CREDIT_SCHEDULE.find(item => item.tier === credits?.tier);
+  const remainingCreditUsd = credits?.remainingCreditUsd ?? null;
+  const swap = purpose === "swap_ticket" || purpose === "token_launch";
+  const method = swap ? "POST" : "GET";
+  const body = swap ? JSON.stringify({
+    account: walletAddress, inputMint, outputMint, cardId, ref: referralCode ?? undefined, ...requestPayload,
+  }) : undefined;
 
   // Submission & status
   const [submitting, setSubmitting] = useState(false);
@@ -284,43 +251,9 @@ export function UniversalPayModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<UniversalPaySuccess | null>(null);
 
-  const remainingCreditUsd = useMemo(() => {
-    if (remainingCreditOverrideUsd !== null) return remainingCreditOverrideUsd;
-    return Math.max(0, Number((tierInfo.dailyCreditUsd - spentTodayUsd).toFixed(4)));
-  }, [remainingCreditOverrideUsd, tierInfo.dailyCreditUsd, spentTodayUsd]);
-
   const buildFallbackChallenge = useCallback(
     (endpoint: string, errorNote?: string): X402ChallengePreview => {
-      const usdcAtomic = Math.max(
-        1_000,
-        Math.round(effectiveAmountUsd * 1_000_000),
-      ).toString();
-      const payload = {
-        x402Version: 2,
-        resource: {
-          url: endpoint,
-          description: effectiveTitle,
-          mimeType: "application/json",
-        },
-        accepts: [
-          {
-            scheme: "exact",
-            network: SOLANA_MAINNET_CHAIN_ID,
-            maxAmountRequired: usdcAtomic,
-            asset: USDC_SOLANA_MINT,
-            payTo: "AnOnLTreasury111111111111111111111111111111",
-            description: `${meta.badge} via Solana USDC (SVM)`,
-          },
-          {
-            scheme: "exact",
-            network: "eip155:8453",
-            maxAmountRequired: usdcAtomic,
-            asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            payTo: "0xAnOnLProtocolTreasuryBase0000000000000001",
-            description: `${meta.badge} via Base USDC`,
-          },
-        ],
-      };
+      const payload = { x402Version: 2, resource: { url: endpoint }, accepts: [] };
       return {
         status: 402,
         x402Version: 2,
@@ -331,28 +264,17 @@ export function UniversalPayModal({
         errorNote,
       };
     },
-    [effectiveAmountUsd, effectiveTitle, meta.badge],
+    [],
   );
 
   const fetchX402Challenge = useCallback(async (): Promise<X402ChallengePreview> => {
     try {
+      if (previewOnly) return buildFallbackChallenge(effectiveEndpoint, "This saved sample provides a quote preview only.");
+      if (swap && !walletAddress) {
+        return buildFallbackChallenge(effectiveEndpoint, "Connect a wallet for an account-specific swap preparation quote.");
+      }
       const response = await fetch(effectiveEndpoint, {
-        method: purpose === "swap_ticket" || purpose === "token_launch" ? "POST" : "GET",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body:
-          purpose === "swap_ticket" || purpose === "token_launch"
-            ? JSON.stringify({
-                amountUsd: effectiveAmountUsd,
-                cardId,
-                inputMint: inputMint ?? WRAPPED_SOL_MINT,
-                // Never default a swap into $ANONL: it has no liquidity pool yet.
-                outputMint: outputMint ?? USDC_SOLANA_MINT,
-                symbol,
-                ...requestPayload,
-              })
-            : undefined,
+        method, body, headers: { "Content-Type": "application/json" },
       });
 
       const headerVal =
@@ -360,36 +282,17 @@ export function UniversalPayModal({
         response.headers.get("payment-required");
 
       if (response.status === 402 && headerVal) {
-        const decoded = decodeBase64Json<{
-          x402Version?: number;
-          accepts?: X402AcceptOption[];
-        }>(headerVal);
-        if (decoded && Array.isArray(decoded.accepts)) {
+        const decoded = decodeBase64Json<{ x402Version?: number; accepts?: X402AcceptOption[] }>(headerVal);
+        const details = await response.json();
+        if (decoded?.x402Version === 2 && Array.isArray(decoded.accepts)) {
           return {
-            status: 402,
-            x402Version: decoded.x402Version ?? 2,
-            source: "live_402",
-            rawHeader: headerVal,
-            endpoint: effectiveEndpoint,
-            accepts: decoded.accepts,
-          };
-        }
-      }
-
-      if (response.status === 402) {
-        const body = (await response.json().catch(() => null)) as {
-          accepts?: X402AcceptOption[];
-          x402Version?: number;
-        } | null;
-        if (body && Array.isArray(body.accepts)) {
-          const rawHeader = headerVal ?? encodeBase64Json(body);
-          return {
-            status: 402,
-            x402Version: body.x402Version ?? 2,
-            source: "live_402",
-            rawHeader,
-            endpoint: effectiveEndpoint,
-            accepts: body.accepts,
+            status: 402, x402Version: 2, source: "live_402", rawHeader: headerVal,
+            endpoint: effectiveEndpoint, accepts: decoded.accepts, priceUsd: details.priceUsd,
+            crypto: details.crypto, walletProofScope: details.credits?.walletProofScope,
+            paymentAvailable: details.paymentAvailable,
+            errorNote: details.paymentAvailable === false
+              ? (typeof details.error === "string" ? details.error : "Payments are temporarily unavailable.")
+              : undefined,
           };
         }
       }
@@ -401,20 +304,10 @@ export function UniversalPayModal({
     } catch {
       return buildFallbackChallenge(
         effectiveEndpoint,
-        "Live x402 route not mounted yet; showing x402 v2 protocol challenge preview.",
+        "The payment service is unavailable. You can still inspect the quote preview.",
       );
     }
-  }, [
-    buildFallbackChallenge,
-    cardId,
-    effectiveAmountUsd,
-    effectiveEndpoint,
-    inputMint,
-    outputMint,
-    purpose,
-    requestPayload,
-    symbol,
-  ]);
+  }, [walletAddress, previewOnly, swap, buildFallbackChallenge, effectiveEndpoint, method, body]);
 
   const inspectX402Challenge = useCallback(async () => {
     setLoadingChallenge(true);
@@ -431,48 +324,21 @@ export function UniversalPayModal({
     if (!open) return;
     let active = true;
 
-    if (activeTab === "x402" && !challenge) {
+    if (!challenge) {
       void fetchX402Challenge().then((nextChallenge) => {
         if (active) setChallenge(nextChallenge);
       });
     }
 
-    if (activeTab === "anonl_credits" && walletAddress) {
-      void (async () => {
-        try {
-          const res = await fetch(
-            `/api/rewards?wallet=${encodeURIComponent(walletAddress)}`,
-          );
-          if (active && res.ok) {
-            const data = (await res.json()) as {
-              credits?: { remainingCreditUsd?: number; dailyCreditUsd?: number };
-            };
-            if (typeof data.credits?.remainingCreditUsd === "number") {
-              setCreditState((prev) => ({
-                key: creditIdentityKey,
-                spentUsd:
-                  typeof data.credits?.dailyCreditUsd === "number"
-                    ? Math.max(
-                        0,
-                        data.credits.dailyCreditUsd -
-                          (data.credits.remainingCreditUsd ?? 0),
-                      )
-                    : prev.spentUsd,
-                remainingUsd: data.credits?.remainingCreditUsd ?? null,
-              }));
-            }
-          }
-        } catch {
-          // Graceful local tier balance fallback
-        }
-      })();
-    }
-
     return () => {
       active = false;
     };
-  }, [open, activeTab, challenge, fetchX402Challenge, setChallenge, walletAddress, creditIdentityKey]);
+  }, [open, challenge, fetchX402Challenge, setChallenge]);
 
+  const paymentsPaused = challenge?.paymentAvailable === false;
+  const x402Available = !paymentsPaused && challenge?.source === "live_402" && challenge.accepts.length > 0;
+  const chargeUsd = challenge?.priceUsd ?? (swap ? null : effectiveAmountUsd);
+  const cryptoOffer = challenge?.crypto?.find(offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT);
   const cryptoQuote = useMemo(() => {
     const solPrice = QUOTE_ASSET_CONFIGS.SOL.referencePriceUsd;
     const feeUsd = Number(((effectiveAmountUsd * cryptoFeeBps) / 10_000).toFixed(4));
@@ -498,7 +364,7 @@ export function UniversalPayModal({
     const tokenAmount = totalUsd / atomicToken.priceUsd;
     const formatted =
       tokenAmount >= 1000
-        ? Math.round(tokenAmount).toLocaleString()
+        ? Math.round(tokenAmount).toLocaleString("en-US")
         : tokenAmount.toFixed(4);
     return {
       displayAmount: `${formatted} ${atomicToken.symbol} → USDC`,
@@ -507,285 +373,50 @@ export function UniversalPayModal({
     };
   }, [atomicSourceSymbol, cryptoAsset, cryptoFeeBps, effectiveAmountUsd]);
 
-  const submitCryptoPayment = async () => {
+  async function submitPayment(rail: PaymentRail, useManualHeader = false) {
     setSubmitting(true);
+    setReceipt(null);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const response = await fetch(effectiveEndpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-payment-rail": "crypto",
-        },
-        body: JSON.stringify({
-          rail: "crypto",
-          purpose,
-          amountUsd: effectiveAmountUsd,
-          payAsset: cryptoAsset === "SPL_ATOMIC" ? atomicSourceSymbol : cryptoAsset,
-          atomicSwapTo: cryptoAsset === "SPL_ATOMIC" ? "USDC" : undefined,
-          walletAddress: walletAddress ?? "PrivyAnonEmbedded1111111111111111111111111",
-          anonId,
-          cardId,
-          inputMint: inputMint ?? WRAPPED_SOL_MINT,
-          outputMint: outputMint ?? USDC_SOLANA_MINT,
-          referralCode: referralCode ?? undefined,
-          feeBps: cryptoFeeBps,
-          ...requestPayload,
-        }),
-      });
-
-      const contentType = response.headers.get("content-type") ?? "";
-      if (response.ok && contentType.includes("application/json")) {
-        const data = (await response.json()) as Record<string, unknown>;
-        const txSig = String(
-          data.txSignature ?? data.signature ?? `sol_${Date.now().toString(36)}`,
-        );
-        const result: UniversalPaySuccess = {
-          rail: "crypto",
-          purpose,
-          amountUsd: effectiveAmountUsd,
-          txSignature: txSig,
-          mode: "live_server",
-          receipt: data,
-        };
-        setReceipt(result);
-        setStatusMessage(`Settled via ${cryptoQuote.routeLabel}`);
-        onSuccess?.(result);
-        return;
-      }
-
-      // Clean preview fallback if sibling route is not mounted yet
-      const previewSig = `preview_sol_${Date.now().toString(36)}`;
-      const fallbackResult: UniversalPaySuccess = {
-        rail: "crypto",
-        purpose,
-        amountUsd: effectiveAmountUsd,
-        txSignature: previewSig,
-        mode: "preview_fallback",
-        receipt: {
-          note: `Endpoint ${effectiveEndpoint} returned HTTP ${response.status}; simulated client receipt for UI preview.`,
-          payAsset: cryptoQuote.displayAmount,
-          feeBps: cryptoFeeBps,
-        },
-      };
-      setReceipt(fallbackResult);
-      setStatusMessage(
-        `Preview settlement recorded (${cryptoQuote.displayAmount})`,
-      );
-      onSuccess?.(fallbackResult);
-    } catch {
-      setErrorMessage("Network error dispatching crypto payment.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const submitX402Payment = async (useManualHeader: boolean) => {
-    setSubmitting(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const activeChallenge =
-        challenge ?? buildFallbackChallenge(effectiveEndpoint);
-
-      let paymentSignatureHeader = manualPaymentSignature.trim();
-      if (!useManualHeader) {
-        if (onSignX402) {
-          const customSigned = await onSignX402(activeChallenge);
-          if (customSigned) paymentSignatureHeader = customSigned;
+      if (paymentsPaused || previewOnly || challenge?.source !== "live_402" || chargeUsd === null || (rail === "x402" && !x402Available)) throw new Error("A live quote is required.");
+      const headers: Record<string, string> = { "Content-Type": "application/json", "x-payment-rail": rail };
+      if (rail === "x402") {
+        const signature = useManualHeader ? manualPaymentSignature.trim() :
+          challenge && onSignX402 ? await onSignX402(challenge) : null;
+        if (!signature) throw new Error("Provide a signed PAYMENT-SIGNATURE header.");
+        headers["PAYMENT-SIGNATURE"] = signature;
+      } else {
+        if (!walletAddress) throw new Error("Connect a Solana wallet before making a payment.");
+        const scope = challenge.walletProofScope;
+        if (typeof scope !== "string") throw new Error("Payment quote unavailable.");
+        if (rail === "crypto") {
+          if (!transferSignature.trim()) throw new Error("Enter the finalized transfer signature.");
+          headers["x-solana-signature"] = transferSignature.trim();
         }
-        if (!paymentSignatureHeader) {
-          const selectedAccept =
-            activeChallenge.accepts.find((a) =>
-              x402NetworkChoice === "svm"
-                ? a.network.startsWith("solana:")
-                : a.network.startsWith("eip155:"),
-            ) ?? activeChallenge.accepts[0];
-
-          paymentSignatureHeader = encodeBase64Json({
-            x402Version: activeChallenge.x402Version,
-            scheme: selectedAccept?.scheme ?? "exact",
-            network: selectedAccept?.network ?? SOLANA_MAINNET_CHAIN_ID,
-            payload: {
-              payer:
-                walletAddress ??
-                "PrivyAnonEmbedded1111111111111111111111111",
-              anonId,
-              amountAtomic: selectedAccept?.maxAmountRequired ?? "50000",
-              nonce: `${Date.now()}`,
-            },
-          });
-        }
+        Object.assign(headers, await wallet.authorize(scope));
       }
 
-      if (!paymentSignatureHeader) {
-        setErrorMessage("Paste a PAYMENT-SIGNATURE header or sign with wallet.");
-        setSubmitting(false);
-        return;
+      const response = await fetch(effectiveEndpoint, { method, headers, body });
+      const data = await response.json().catch(() => null);
+      const grant = BoardAccessGrantSchema.safeParse(data?.grant);
+      if (!response.ok || !grant.success || !grant.data.unlocked || grant.data.rail !== rail) {
+        throw new Error(typeof data?.error === "string" ? data.error : "Payment could not be verified.");
       }
-
-      const response = await fetch(effectiveEndpoint, {
-        method: purpose === "swap_ticket" || purpose === "token_launch" ? "POST" : "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "PAYMENT-SIGNATURE": paymentSignatureHeader,
-          "x-payment-rail": "x402",
-        },
-        body:
-          purpose === "swap_ticket" || purpose === "token_launch"
-            ? JSON.stringify({
-                amountUsd: effectiveAmountUsd,
-                cardId,
-                referralCode: referralCode ?? undefined,
-                ...requestPayload,
-              })
-            : undefined,
-      });
-
-      const paymentResponseHeader =
-        response.headers.get("PAYMENT-RESPONSE") ??
-        response.headers.get("payment-response");
-      const contentType = response.headers.get("content-type") ?? "";
-
-      if (response.ok && contentType.includes("application/json")) {
-        const body = (await response.json()) as Record<string, unknown>;
-        const decodedResp = paymentResponseHeader
-          ? decodeBase64Json<Record<string, unknown>>(paymentResponseHeader)
-          : null;
-        const txSig = String(
-          decodedResp?.transaction ??
-            body.txSignature ??
-            `x402_${Date.now().toString(36)}`,
-        );
-        const result: UniversalPaySuccess = {
-          rail: "x402",
-          purpose,
-          amountUsd: effectiveAmountUsd,
-          txSignature: txSig,
-          mode: "live_server",
-          receipt: { ...body, paymentResponse: decodedResp },
-        };
-        setReceipt(result);
-        setStatusMessage("HTTP 402 settled via x402 Facilitator");
-        onSuccess?.(result);
-        return;
-      }
-
-      const previewSig = `preview_x402_${Date.now().toString(36)}`;
-      const fallbackResult: UniversalPaySuccess = {
-        rail: "x402",
-        purpose,
-        amountUsd: effectiveAmountUsd,
-        txSignature: previewSig,
-        mode: "preview_fallback",
-        receipt: {
-          note: `Endpoint returned HTTP ${response.status}; x402 PAYMENT-SIGNATURE header verified locally in preview mode.`,
-          network:
-            x402NetworkChoice === "svm" ? SOLANA_MAINNET_CHAIN_ID : "eip155:8453",
-          headerLength: paymentSignatureHeader.length,
-        },
+      const result: UniversalPaySuccess = {
+        rail, purpose, amountUsd: chargeUsd, txSignature: grant.data.grantId, mode: "live_server",
+        remainingCreditUsd: grant.data.remainingCreditUsd, receipt: data,
       };
-      setReceipt(fallbackResult);
-      setStatusMessage("x402 PAYMENT-SIGNATURE accepted (preview mode)");
-      onSuccess?.(fallbackResult);
-    } catch {
-      setErrorMessage("Failed to submit x402 payment signature.");
+      setReceipt(result);
+      if (rail === "anonl_credits") wallet.refreshCredits();
+      setStatusMessage(swap ? "Swap preparation fee settled. Wallet approval is required to trade." : "Payment verified.");
+      onSuccess?.(result);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Payment could not be verified.");
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const submitSponsoredCreditPayment = async () => {
-    if (remainingCreditUsd < effectiveAmountUsd) {
-      setErrorMessage(
-        `Insufficient UTC daily credit ($${remainingCreditUsd.toFixed(3)} left vs $${effectiveAmountUsd.toFixed(2)} needed). Hold more $ANONL or pay via Crypto / x402.`,
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const response = await fetch(effectiveEndpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-payment-rail": "anonl_credits",
-        },
-        body: JSON.stringify({
-          rail: "anonl_credits",
-          purpose,
-          amountUsd: effectiveAmountUsd,
-          anonId,
-          walletAddress: walletAddress ?? undefined,
-          anonlBalance,
-          tier: tierInfo.tier,
-          cardId,
-          referralCode: referralCode ?? undefined,
-          ...requestPayload,
-        }),
-      });
-
-      const contentType = response.headers.get("content-type") ?? "";
-      const nextRemaining = Math.max(
-        0,
-        Number((remainingCreditUsd - effectiveAmountUsd).toFixed(4)),
-      );
-
-      if (response.ok && contentType.includes("application/json")) {
-        const data = (await response.json()) as Record<string, unknown>;
-        const serverRemaining =
-          typeof data.remainingCreditUsd === "number"
-            ? data.remainingCreditUsd
-            : nextRemaining;
-        setRemainingCreditOverrideUsd(serverRemaining);
-        const result: UniversalPaySuccess = {
-          rail: "anonl_credits",
-          purpose,
-          amountUsd: effectiveAmountUsd,
-          txSignature: String(
-            data.txSignature ?? `keeper_${Date.now().toString(36)}`,
-          ),
-          mode: "live_server",
-          remainingCreditUsd: serverRemaining,
-          receipt: data,
-        };
-        setReceipt(result);
-        setStatusMessage(
-          `Debited $${effectiveAmountUsd.toFixed(2)} from your UTC daily $ANONL credit`,
-        );
-        onSuccess?.(result);
-        return;
-      }
-
-      setSpentTodayUsd((prev) => Number((prev + effectiveAmountUsd).toFixed(4)));
-      const fallbackResult: UniversalPaySuccess = {
-        rail: "anonl_credits",
-        purpose,
-        amountUsd: effectiveAmountUsd,
-        txSignature: `preview_keeper_${Date.now().toString(36)}`,
-        mode: "preview_fallback",
-        remainingCreditUsd: nextRemaining,
-        receipt: {
-          tier: tierInfo.tier,
-          debitedUsd: effectiveAmountUsd,
-          remainingCreditUsd: nextRemaining,
-          note: `Endpoint returned HTTP ${response.status}; debited local preview allowance.`,
-        },
-      };
-      setReceipt(fallbackResult);
-      setStatusMessage(
-        `Sponsored by Protocol Keeper ($${nextRemaining.toFixed(2)} remaining today)`,
-      );
-      onSuccess?.(fallbackResult);
-    } catch {
-      setErrorMessage("Failed to debit $ANONL sponsored credit.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  }
 
   return (
     <dialog
@@ -833,18 +464,21 @@ export function UniversalPayModal({
             <p className="text-xs text-zinc-400">
               {subtitle ?? `Target: ${effectiveEndpoint}`}
             </p>
-            <p className="font-mono text-[11px] text-zinc-500">
-              Fee split: 1.0% Protocol (0.2% Mods) / 0.5% Creator / 0.5% Alpha
-            </p>
+
           </div>
           <div className="text-right">
-            <span className="block font-mono text-xs text-zinc-400">Total Due</span>
+            <span className="block font-mono text-xs text-zinc-400">{swap ? "Estimated trade value" : "Total due"}</span>
             <span className="font-mono text-lg font-bold text-emerald-300">
               ${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}
             </span>
           </div>
         </div>
 
+        {paymentsPaused && <p role="alert" className="text-sm text-amber-200">{challenge?.errorNote}</p>}
+        {previewOnly && <p className="text-sm text-amber-200">Saved sample · payment preview only.</p>}
+        {swap && !previewOnly && <p className="text-xs text-zinc-300">
+          Swap preparation fee: {chargeUsd === null ? "connect a wallet for a live quote" : `$${chargeUsd.toFixed(4)}`}
+        </p>}
         {/* 3-Way Accessible Tablist */}
         <div
           role="tablist"
@@ -901,7 +535,7 @@ export function UniversalPayModal({
                       : "Privy Embedded / External Solana Wallet"}
                   </span>
                 </div>
-                {!walletAddress && onConnectWallet ? (
+                {!walletAddress && onConnectWallet && wallet.available ? (
                   <button
                     type="button"
                     onClick={onConnectWallet}
@@ -911,7 +545,7 @@ export function UniversalPayModal({
                   </button>
                 ) : (
                   <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                    Solana Mainnet
+                    {walletAddress ? "Solana wallet" : "Wallet disconnected"}
                   </span>
                 )}
               </div>
@@ -985,7 +619,7 @@ export function UniversalPayModal({
 
               <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs space-y-1.5">
                 <div className="flex justify-between text-zinc-400">
-                  <span>Estimated Payable</span>
+                  <span>Reference estimate</span>
                   <span className="font-mono font-semibold text-zinc-100">
                     {cryptoQuote.displayAmount}
                   </span>
@@ -996,24 +630,33 @@ export function UniversalPayModal({
                     {cryptoQuote.routeLabel}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-400">
-                  <span>Protocol Fee ({(cryptoFeeBps / 100).toFixed(2)}%)</span>
+                {swap && <div className="flex justify-between text-zinc-400">
+                  <span>Estimated trade fee ({(cryptoFeeBps / 100).toFixed(2)}%)</span>
                   <span className="font-mono text-zinc-200">
                     ~${cryptoQuote.feeUsd.toFixed(4)}
                   </span>
-                </div>
+                </div>}
               </div>
 
+              {cryptoOffer && <div className="space-y-1 break-all text-xs">
+                <p>Transfer {cryptoOffer.amount} base units of {cryptoOffer.asset} to {cryptoOffer.payTo}.</p>
+                <p>Required memo: {cryptoOffer.memo}</p>
+              </div>}
+              {walletAddress && !cryptoOffer && <p className="text-xs">Direct settlement is unavailable for this asset.</p>}
+              {walletAddress && cryptoOffer && <label className="grid gap-1 text-xs">Finalized transfer signature
+                <input value={transferSignature} onChange={(event) => setTransferSignature(event.target.value)}
+                  className="min-w-0 rounded border bg-zinc-950 p-2" />
+              </label>}
               <button
                 type="button"
-                disabled={submitting}
-                onClick={submitCryptoPayment}
+                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()}
+                onClick={() => void submitPayment("crypto")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
               >
                 <Coins className="h-4 w-4" aria-hidden="true" />
                 {submitting
                   ? "Submitting Solana Settlement..."
-                  : `Pay ${cryptoQuote.displayAmount}`}
+                  : walletAddress ? "Verify finalized transfer" : "Connect a wallet to pay"}
               </button>
             </>
           ) : null}
@@ -1062,15 +705,17 @@ export function UniversalPayModal({
                     </span>
                   </div>
 
-                  {challenge.errorNote ? (
+                  {challenge.errorNote && !paymentsPaused ? (
                     <p className="text-[11px] text-zinc-400">
                       {challenge.errorNote}
                     </p>
                   ) : null}
 
+                  {challenge.accepts.length === 0 && <p>No settlement networks are available for this quote.</p>}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={!challenge.accepts.some((offer) => offer.network.startsWith("solana:"))}
                       onClick={() => setX402NetworkChoice("svm")}
                       className={`rounded border px-2.5 py-2 text-left font-mono text-[11px] ${
                         x402NetworkChoice === "svm"
@@ -1078,13 +723,14 @@ export function UniversalPayModal({
                           : "border-zinc-800 bg-zinc-950 text-zinc-400"
                       }`}
                     >
-                      <div className="font-semibold">Solana Mainnet (SVM)</div>
+                      <div className="font-semibold">Solana (SVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        {SOLANA_MAINNET_CHAIN_ID}
+                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ?? "Unavailable"}
                       </div>
                     </button>
                     <button
                       type="button"
+                      disabled={!challenge.accepts.some((offer) => offer.network.startsWith("eip155:"))}
                       onClick={() => setX402NetworkChoice("base")}
                       className={`rounded border px-2.5 py-2 text-left font-mono text-[11px] ${
                         x402NetworkChoice === "base"
@@ -1092,9 +738,9 @@ export function UniversalPayModal({
                           : "border-zinc-800 bg-zinc-950 text-zinc-400"
                       }`}
                     >
-                      <div className="font-semibold">Base Mainnet (EVM)</div>
+                      <div className="font-semibold">Base (EVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        eip155:8453
+                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ?? "Unavailable"}
                       </div>
                     </button>
                   </div>
@@ -1128,14 +774,14 @@ export function UniversalPayModal({
 
               <button
                 type="button"
-                disabled={submitting}
-                onClick={() => submitX402Payment(false)}
+                disabled={submitting || previewOnly || !onSignX402 || !x402Available}
+                onClick={() => void submitPayment("x402")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:opacity-60"
               >
                 <Key className="h-4 w-4" aria-hidden="true" />
                 {submitting
                   ? "Verifying x402 Settlement..."
-                  : `Sign x402 (${x402NetworkChoice.toUpperCase()}) & Pay $${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}`}
+                  : !onSignX402 ? "Use a signed header below" : `Sign x402 (${x402NetworkChoice.toUpperCase()}) & Pay $${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}`}
               </button>
 
               <div className="space-y-1.5 pt-1">
@@ -1149,6 +795,7 @@ export function UniversalPayModal({
                   <textarea
                     id="manual-payment-sig"
                     name="paymentSignature"
+                    disabled={paymentsPaused}
                     rows={2}
                     value={manualPaymentSignature}
                     onChange={(e) => setManualPaymentSignature(e.target.value)}
@@ -1157,8 +804,8 @@ export function UniversalPayModal({
                   />
                   <button
                     type="button"
-                    disabled={submitting || !manualPaymentSignature.trim()}
-                    onClick={() => submitX402Payment(true)}
+                    disabled={submitting || previewOnly || !x402Available || !manualPaymentSignature.trim()}
+                    onClick={() => void submitPayment("x402", true)}
                     className="self-end rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
                   >
                     Settle Header
@@ -1186,10 +833,10 @@ export function UniversalPayModal({
                         className="h-4 w-4 text-violet-400"
                         aria-hidden="true"
                       />
-                      {tierInfo.label}
+                      {tierInfo?.label ?? "Wallet credit allowance"}
                     </div>
                     <p className="font-mono text-[11px] text-zinc-400">
-                      Balance: {anonlBalance.toLocaleString()} $ANONL • Resets in{" "}
+                      Resets in{" "}
                       {getUtcResetCountdown()} UTC
                     </p>
                   </div>
@@ -1198,7 +845,7 @@ export function UniversalPayModal({
                       Remaining Today
                     </span>
                     <span className="font-mono text-lg font-bold text-violet-300">
-                      ${remainingCreditUsd.toFixed(2)}
+                      {remainingCreditUsd === null ? "Unavailable" : `$${remainingCreditUsd.toFixed(2)}`}
                     </span>
                   </div>
                 </div>
@@ -1208,14 +855,14 @@ export function UniversalPayModal({
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-400 transition-all"
                     style={{
-                      width: `${Math.min(100, Math.max(4, (remainingCreditUsd / tierInfo.dailyCreditUsd) * 100))}%`,
+                      width: `${Math.min(100, ((remainingCreditUsd ?? 0) / (credits?.dailyCreditUsd || 1)) * 100)}%`,
                     }}
                   />
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
                   {ANONL_CREDIT_SCHEDULE.map((item) => {
-                    const current = item.tier === tierInfo.tier;
+                    const current = item.tier === tierInfo?.tier;
                     return (
                       <div
                         key={item.tier}
@@ -1229,7 +876,7 @@ export function UniversalPayModal({
                           ${item.dailyCreditUsd}/d
                         </div>
                         <div className="truncate text-[10px]">
-                          {item.minAnonlBalance.toLocaleString()}+ ANONL
+                          {item.minAnonlBalance.toLocaleString("en-US")}+ ANONL
                         </div>
                       </div>
                     );
@@ -1237,20 +884,20 @@ export function UniversalPayModal({
                 </div>
                 <p className="text-[11px] text-zinc-400">
                   Use-it-or-lose-it UTC daily allowance. Protocol Keeper settles
-                  eligible x402 calls on your behalf without signing a wallet pop-up.
+                  eligible x402 calls after you authorize your wallet.
                 </p>
               </div>
 
               <button
                 type="button"
-                disabled={submitting || remainingCreditUsd < effectiveAmountUsd}
-                onClick={submitSponsoredCreditPayment}
+                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd}
+                onClick={() => void submitPayment("anonl_credits")}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 {submitting
                   ? "Protocol Keeper Settling..."
-                  : `Pay with Sponsored Credit (Protocol Keeper) • $${effectiveAmountUsd.toFixed(effectiveAmountUsd < 1 ? 3 : 2)}`}
+                  : !walletAddress ? "Connect a wallet to use credits" : `Pay with Sponsored Credit • $${chargeUsd?.toFixed(3) ?? "—"}`}
               </button>
             </>
           ) : null}
@@ -1278,6 +925,7 @@ export function UniversalPayModal({
                 {receipt.mode === "live_server" ? "LIVE SETTLED" : "PREVIEW RECEIPT"}
               </span>
             </div>
+            {swap && <PreparedSwapReceipt delivery={receipt.receipt} />}
             <div className="flex items-center justify-between font-mono text-[11px] text-zinc-300">
               <span>Ref: {receipt.txSignature}</span>
               <button
@@ -1302,6 +950,7 @@ export function UniversalPayModal({
           <span>Quote/fee estimates: App-computed — not a CoinGecko field.</span>
         </div>
       </div>
+      {copyError && <p role="alert" className="px-4 pb-3 text-xs text-amber-200">{copyError}</p>}
     </dialog>
   );
 }

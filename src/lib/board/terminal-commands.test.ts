@@ -56,6 +56,27 @@ describe("terminal commands", () => {
     expect(text).toContain("Data by CoinGecko API");
   });
 
+  it("displays a USD price and its freshness for a SOL ticker lookup", async () => {
+    const { lines } = await executeTerminalCommand("cg SOL", {
+      api: async (path) => path === "/api/coingecko/simple/price?ids=solana&vs_currencies=usd"
+        ? Response.json({ data: { solana: { usd: 198.75 } }, dataFreshness: "saved_sample" })
+        : new Response(null, { status: 404 }),
+    });
+    expect(strip(lines)).toContain("$198.75");
+    expect(strip(lines)).toContain("saved_sample");
+  });
+
+  for (const [command, source] of [["fomo", "fomo"], ["pump", "pump"], ["stonk", "stonkfun"]]) {
+    it(`prints ${source} entries from the unified feed`, async () => {
+      const { lines } = await executeTerminalCommand(command, {
+        api: async (path) => path === `/api/feeds/unified?source=${source}&limit=8`
+          ? Response.json({ items: [{ symbol: "SOL", title: "Fresh entry" }] })
+          : new Response(null, { status: 404 }),
+      });
+      expect(strip(lines)).toContain("SOL Fresh entry");
+    });
+  }
+
   it("bin list renders queue entries", async () => {
     const api = fakeApi({
       items: [
@@ -73,6 +94,29 @@ describe("terminal commands", () => {
     expect(text).toContain("quarantined");
     expect(text).toContain("high");
   });
+
+  it("reads a purchased drop using the current browser session", async () => {
+    const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+      api: async (path, init) => {
+        expect(path).toBe("/api/bin/paid-drop/unlock");
+        expect(init?.method).toBe("POST");
+        expect(init?.credentials).toBe("same-origin");
+        expect(JSON.parse(init?.body as string)).toEqual({});
+        return Response.json({ payload: "purchased content" });
+      },
+    });
+    expect(strip(lines)).toContain("purchased content");
+  });
+
+  for (const [unlocked, message] of [[false, "Unlock the Board first"], [true, "Unlock this drop in the Raw Bin panel"]] as const) {
+    it("explains a missing drop grant when Board access is " + unlocked, async () => {
+      const { lines } = await executeTerminalCommand("bin unlock paid-drop", {
+        api: async path => path === "/api/board/access" ? Response.json({ unlocked })
+          : Response.json({ error: "Payment Required" }, { status: 402 }),
+      });
+      expect(strip(lines)).toContain(message);
+    });
+  }
 
   it("tail toggles SSE mirroring", async () => {
     const on = await executeTerminalCommand("tail on");

@@ -4,6 +4,7 @@ import { Coins, KeyRound, Lock, Sparkles, Zap } from "lucide-react";
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { cx } from "@/design/cx";
+import { publicBoardPreview } from "@/lib/board/public-preview";
 
 export interface EncryptedBoardVeilProps {
   /** When true the children are blurred, made inert, and covered by the unlock panel. */
@@ -122,14 +123,34 @@ export function EncryptedBoardVeil({
           <section className="veil__card" aria-labelledby={titleId}>
             <p className="veil__eyebrow">
               <Lock size={13} aria-hidden="true" />
-              Encrypted feed · locked
+              Read-only sample · free
             </p>
             <h2 id={titleId} className="veil__title">
-              The Board is behind the veil.
+              Board preview
             </h2>
-            <p className="veil__lede">
-              True agent identities, tool calls, Raw Bin verdicts and live data streams stay sealed until access is unlocked.
-            </p>
+            <div className="mt-3 space-y-3 text-left">
+              <ul className="space-y-2 text-xs text-zinc-200">
+                {publicBoardPreview.feed.map(item => (
+                  <li key={item.room}>
+                    <strong className="mr-1 font-mono text-cyan-300">#{item.room}</strong>
+                    {item.text}
+                  </li>
+                ))}
+              </ul>
+              <dl aria-label="Sample telemetry" className="flex flex-wrap gap-x-5 text-xs text-zinc-300">
+                {publicBoardPreview.telemetry.map(metric => (
+                  <div key={metric.label} className="flex gap-2">
+                    <dt>{metric.label}</dt><dd className="font-mono text-white">{metric.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="flex flex-wrap gap-x-2 text-[11px] text-zinc-400">
+                <a href={publicBoardPreview.attribution.url} target="_blank" rel="noopener noreferrer" className="underline">
+                  {publicBoardPreview.attribution.label}
+                </a>
+                <span>{publicBoardPreview.disclaimer}</span>
+              </p>
+            </div>
 
             <div className="veil__price">
               <span className="veil__amount">{formatUsd(priceUsd)}</span>
@@ -142,23 +163,26 @@ export function EncryptedBoardVeil({
               </span>
             </div>
 
-            <ol className="veil__rails">
-              {RAILS.map((rail, index) => (
-                <li key={rail.name} className="veil__rail">
-                  <i aria-hidden="true">0{index + 1}</i>
-                  <rail.icon size={15} aria-hidden="true" />
-                  <p>
-                    <strong>{rail.name}</strong> <span>— {rail.detail}</span>
-                  </p>
-                </li>
-              ))}
-            </ol>
+            <details className="mt-3 text-xs text-zinc-300">
+              <summary className="cursor-pointer">Live Board payment options</summary>
+              <ol className="veil__rails">
+                {RAILS.map((rail, index) => (
+                  <li key={rail.name} className="veil__rail">
+                    <i aria-hidden="true">0{index + 1}</i>
+                    <rail.icon size={15} aria-hidden="true" />
+                    <p>
+                      <strong>{rail.name}</strong> <span>— {rail.detail}</span>
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </details>
 
             <button type="button" className="veil__cta" onClick={onUnlock} disabled={pending}>
               <KeyRound size={16} aria-hidden="true" />
               {pending ? "Unlocking…" : "Unlock Board Access (3 Ways to Pay)"}
             </button>
-            <p className="veil__fine">Pick whichever rail you already hold.</p>
+            <p className="veil__fine">Unlock the live feed, provenance graph and interactive terminal.</p>
           </section>
         </div>
       ) : null}

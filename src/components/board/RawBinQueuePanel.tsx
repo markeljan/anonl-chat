@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Lock,
   PackageOpen,
@@ -9,6 +9,7 @@ import {
   Star,
   Unlock,
 } from "lucide-react";
+import type { CardCallbacks } from "@/components/cards/CardRenderer";
 import type {
   BinContentType,
   BinStatus,
@@ -44,41 +45,39 @@ const RAILS: { id: PaymentRail; label: string }[] = [
   { id: "anonl_credits", label: "$ANONL credits" },
 ];
 
-export default function RawBinQueuePanel() {
+export default function RawBinQueuePanel({ onUnlockBin }: Pick<CardCallbacks, "onUnlockBin">) {
   const [items, setItems] = useState<PublicBinItem[]>([]);
   const [title, setTitle] = useState("");
   const [payload, setPayload] = useState("");
   const [contentType, setContentType] = useState<BinContentType>("text");
   const [busy, setBusy] = useState(false);
   const [unlocked, setUnlocked] = useState<Record<string, string>>({});
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState("");
+  const [reviews, setReviews] = useState<Record<string, { rating?: number; comment?: string }>>({});
+  function editReview(id: string, changes: { rating?: number; comment?: string }) {
+    setReviews((previous) => ({ ...previous, [id]: { ...previous[id], ...changes } }));
+  }
 
-  const refresh = useCallback(async () => {
-    const res = await fetch("/api/bin/list").catch(() => null);
-    if (res?.ok) {
-      const json = (await res.json()) as { items: PublicBinItem[] };
-      setItems(json.items);
-    }
-  }, []);
+  const [error, setError] = useState("");
 
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      const res = await fetch("/api/bin/list").catch(() => null);
-      if (active && res?.ok) {
-        const json = (await res.json()) as { items: PublicBinItem[] };
-        setItems(json.items);
-      }
-    };
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
+    const controller = new AbortController();
+    void fetch("/api/bin/list", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const json = await response.json();
+        if (!Array.isArray(json.items)) throw new Error();
+        if (!controller.signal.aborted) setItems(json.items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Unable to load the Raw Bin queue.");
+      });
+    return () => controller.abort();
+  }, [revision]);
 
   async function submit() {
     setBusy(true);
+    setError("");
     try {
       const body: Record<string, unknown> = {
         title: title || `${contentType} drop`,
@@ -88,46 +87,65 @@ export default function RawBinQueuePanel() {
       };
       if (contentType === "arweave_cid") body.arweaveCid = payload.trim();
       else body.payload = payload;
-      await fetch("/api/bin/submit", {
+      const response = await fetch("/api/bin/submit", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (!response.ok) throw new Error();
       setTitle("");
       setPayload("");
-      await refresh();
+      setRevision((value) => value + 1);
+    } catch {
+      setError("Submission failed. Your draft is still here.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function unlock(id: string, rail: PaymentRail) {
-    const res = await fetch(`/api/bin/${id}/unlock`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ viewerAnonId: "anon-ui", rail }),
-    });
-    const json = (await res.json()) as { payload?: string };
-    if (res.ok && json.payload != null) {
-      setUnlocked((u) => ({ ...u, [id]: json.payload! }));
+  async function unlock(item: PublicBinItem, rail: PaymentRail, grantId?: string) {
+    setError("");
+    try {
+      const response = await fetch(`/api/bin/${encodeURIComponent(item.id)}/unlock`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grantId, rail }),
+      });
+      if (response.status === 402 && !grantId && onUnlockBin) {
+        await onUnlockBin(item.id, rail, item.unlockPriceUsd, grant => void unlock(item, rail, grant));
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const { payload } = await response.json();
+      if (typeof payload !== "string") throw new Error();
+      setUnlocked(previous => ({ ...previous, [item.id]: payload }));
+    } catch {
+      setError("Unable to open this drop. Try again shortly.");
     }
   }
 
   async function verify(id: string, verdict: "pass" | "fail") {
-    await fetch(`/api/bin/${id}/verify`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        verifierAnonId: "anon-ui",
-        verifierHandle: "anon#UI01",
-        verdict,
-        rating,
-        sandboxNotes: "ui sandbox review",
-        comment,
-      }),
-    });
-    setComment("");
-    await refresh();
+    setError("");
+    try {
+      const response = await fetch(`/api/bin/${encodeURIComponent(id)}/verify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          verifierAnonId: "anon-ui",
+          verifierHandle: "anon#UI01",
+          verdict,
+          rating: reviews[id]?.rating ?? 5,
+          sandboxNotes: "ui sandbox review",
+          comment: reviews[id]?.comment ?? "",
+        }),
+      });
+      if (!response.ok) throw new Error();
+      editReview(id, { comment: "" });
+      setRevision((value) => value + 1);
+    } catch {
+      setError("Review could not be saved.");
+    }
   }
 
   return (
@@ -136,6 +154,7 @@ export default function RawBinQueuePanel() {
         <PackageOpen className="h-4 w-4 text-fuchsia-400" /> Raw Bin Queue
       </h2>
 
+      {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
       <div className="mb-3 space-y-2 rounded-lg border border-zinc-800/80 p-2">
         <div className="flex gap-2">
           <input
@@ -220,7 +239,8 @@ export default function RawBinQueuePanel() {
                 {RAILS.map((r) => (
                   <button
                     key={r.id}
-                    onClick={() => unlock(item.id, r.id)}
+                    disabled={!onUnlockBin}
+                    onClick={() => unlock(item, r.id)}
                     className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-fuchsia-500"
                   >
                     <Unlock className="mr-0.5 inline h-3 w-3" />
@@ -232,8 +252,9 @@ export default function RawBinQueuePanel() {
 
             <div className="mt-2 flex items-center gap-2">
               <select
-                value={rating}
-                onChange={(e) => setRating(Number(e.target.value))}
+                aria-label="Review rating"
+                value={reviews[item.id]?.rating ?? 5}
+                onChange={(e) => editReview(item.id, { rating: Number(e.target.value) })}
                 className="rounded bg-zinc-900 px-1 py-0.5 text-[10px] text-zinc-300"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
@@ -243,8 +264,8 @@ export default function RawBinQueuePanel() {
                 ))}
               </select>
               <input
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
+                value={reviews[item.id]?.comment ?? ""}
+                onChange={(e) => editReview(item.id, { comment: e.target.value })}
                 placeholder="sandbox comment"
                 className="min-w-0 flex-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none"
               />

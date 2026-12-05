@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ANONL_CREDIT_SCHEDULE } from "@/contracts/rewards";
 import { REFERRAL_SIGNUP_BONUS_MICRO_USD } from "./referrals";
+import { paymentExpiry } from "./payment-expiry";
 import { updateRewards, type PaymentReceipt } from "./store";
 
 export { ANONL_CREDIT_SCHEDULE };
@@ -51,7 +52,7 @@ export function debitCredits(
     if (accepted && receipt) {
       payment = previous || {
         grantId: randomUUID(), rail: "anonl_credits", payer: wallet, scope: receipt.scope,
-        expiresAt: new Date(Math.min(Date.parse(resetAt), now.getTime() + 600_000)).toISOString(),
+        ...paymentExpiry(receipt.scope, now.getTime(), Date.parse(resetAt)),
       };
       state.payments[receipt.id] = payment;
       state.payments["grant:" + payment.grantId] = payment;

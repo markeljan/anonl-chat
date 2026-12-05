@@ -4,9 +4,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { fetchChartCardProps } from "@/lib/ai/data-sources";
 import { resolveCoinGeckoId } from "@/lib/ai/intent";
+import {
+  checkMarketRequest, invalidMarketQuery, marketMethodNotAllowed, onlyQueryKeys,
+} from "@/lib/coingecko/public-route";
 import { AnonlNoLiquidityError } from "@/lib/solana/anonl-token";
 
 export const dynamic = "force-dynamic";
+
+export {
+  marketMethodNotAllowed as POST, marketMethodNotAllowed as PUT, marketMethodNotAllowed as PATCH,
+  marketMethodNotAllowed as DELETE, marketMethodNotAllowed as OPTIONS, marketMethodNotAllowed as HEAD,
+};
 
 const querySchema = z.object({
   coinId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9-]+$/),
@@ -20,11 +28,11 @@ const querySchema = z.object({
  * and `attribution` says so.
  */
 export async function GET(request: NextRequest) {
-  const parsed = querySchema.safeParse({
-    coinId: request.nextUrl.searchParams.get("coinId") ?? undefined,
-    timeframe: request.nextUrl.searchParams.get("timeframe") ?? undefined,
-    symbol: request.nextUrl.searchParams.get("symbol") ?? undefined,
-  });
+  const guard = checkMarketRequest(request, request.nextUrl.search);
+  if (guard) return guard;
+  const query = request.nextUrl.searchParams;
+  if (!onlyQueryKeys(query, querySchema.keyof().options)) return invalidMarketQuery();
+  const parsed = querySchema.safeParse(Object.fromEntries(query));
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid coinId or timeframe" }, { status: 400 });
   }

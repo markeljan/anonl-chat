@@ -23,7 +23,7 @@ The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing descripti
   - The `$ANONL` sample price is removed from the chat data layer and the pay modal. Saved-sample pools no longer invent an "ANONL / SOL" price.
 - [x] **Point in-app `$ANONL` references at the real mint** `CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i`, via `resolveAnonlMint()` (`ANONL_TOKEN_MINT` → `NEXT_PUBLIC_CT_REWARD_MINT` → mainnet default) in `src/lib/solana/anonl-token.ts`. This changes app constants only.
   - Every `$ANONL` swap or quote path now returns an honest **no liquidity pool yet** state: chat Blink card, `/chart ANONL`, `buildJupiterSwap`, `POST /api/x402/swap` (409 before any 402 challenge), and launches paired to `$ANONL`.
-- [ ] **Lock down `/api/coingecko/[...path]`** (in progress in a separate qa-sweep PR). It is an open pass-through to the Pro API (`/api/coingecko/ping` → 200), so anyone can spend the key's quota. Add a path allowlist and a per-IP rate limit.
+- [x] **Restrict the public CoinGecko proxies.** The QA branch allowlists market-data and polling routes, validates query strings, and applies a per-IP limit. [QA evidence](../qa/QA_REPORT.md)
 - [x] **Fix the dead `/chart` internal fetch.**
   - `fetchChartCardProps` now calls CoinGecko server-side through the cached `cgFetchJson`.
   - The ChartCard timeframe switcher uses the new `GET /api/chart?coinId=&timeframe=` route. It no longer invents a series when a fetch fails.
@@ -35,7 +35,7 @@ The free Analyst API key form closes **2026-12-12 23:59 UTC** (listing descripti
 ## Needs a human
 
 - [ ] **Record the demo video** (≤ 3:00) from [DEMO_VIDEO.md](./DEMO_VIDEO.md). Upload it as Unlisted/public, check it in a logged-out window, and paste the link into SUBMISSION.md §2.
-- [ ] **Decide whether to show a real x402 payment** in the video. It costs about $0.01 USDC from a real wallet. Otherwise show the modal or say "preview mode".
+- [ ] **Record the free Board preview.** Keep the “Read-only sample · free” label on screen. Open the $0.01 payment challenge and close the modal without making a payment.
 - [ ] **Fill in the team X handles** (form field 6).
 - [ ] **Sign in to Superteam Earn** at https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data and submit to **AI Agents only** (one project per track). The listing is `HUMAN_ONLY`.
 - [ ] **Confirm production has a working `COINGECKO_API_KEY`** shortly before judging. Check that `curl -s https://anonl.fun/api/rwa/circle-internet-group | grep -o '"dataFreshness":"[a-z_]*"'` → `live`.

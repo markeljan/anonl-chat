@@ -158,9 +158,15 @@ function extractSwapPair(text: string): {
   outputSymbol: string;
   suggestedAmount: number;
 } {
-  const amountMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(?:\$?(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL))\b/i);
-  const pairMatch = text.match(
-    /\b(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL)\s*(?:->|to|for|\/|into)\s*(SOL|USDC|BONK|JUP|WIF|CRCL|NVDA|ANONL)\b/i,
+  // Parse trade operands after the verb so conversational preambles cannot become symbols.
+  const operands = text.replace(/^.*?\b(?:swap|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
+  const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
+  if (buyWith) {
+    return { inputSymbol: buyWith[3].toUpperCase(), outputSymbol: buyWith[1].toUpperCase(), suggestedAmount: Number(buyWith[2] ?? 0.5) };
+  }
+  const amountMatch = operands.match(/\b(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\b/i);
+  const pairMatch = operands.match(
+    /\b([a-z][a-z0-9]{0,15})\s*(?:->|\bto\b|\bfor\b|\/|\binto\b)\s*\$?([a-z][a-z0-9]{0,15})\b/i,
   );
 
   const suggestedAmount = amountMatch ? Math.max(0.01, Number(amountMatch[1])) : 0.5;
@@ -178,6 +184,10 @@ function extractSwapPair(text: string): {
       outputSymbol: inSym === "USDC" ? "SOL" : "USDC",
       suggestedAmount,
     };
+  }
+  const singleSymbol = text.match(/^\s*\/(?:swap|trade|blink)\s+\$?([a-z][a-z0-9]{0,15})\s*$/i)?.[1].toUpperCase();
+  if (singleSymbol && singleSymbol !== "BLINK") {
+    return { inputSymbol: singleSymbol === "SOL" ? "USDC" : "SOL", outputSymbol: singleSymbol, suggestedAmount };
   }
   if (/\bcrcl|circle\b/i.test(text)) {
     return { inputSymbol: "USDC", outputSymbol: "CRCL", suggestedAmount: 50 };
@@ -285,14 +295,14 @@ export function detectChatIntent(
       kind = "launch";
     } else if (/\b(recap|realized pnl|tx receipt|explorer|filled)\b/i.test(lower)) {
       kind = "recap";
+    } else if (/\b(swap|trade|convert|exchange|buy|sell)\b/i.test(lower)) {
+      kind = "swap";
     } else if (
-      /\b(rwa|nyse|tokenized stock|equities|circle|crcl|nvidia|nvda|tesla|tsla|spy|qqq|gold|xau)\b/i.test(
-        lower,
-      )
+      /\b(rwa|nyse|tokenized stock|equities|circle|crcl|nvidia|nvda|tesla|tsla|spy|qqq|gold|xau)\b/i.test(lower)
     ) {
       kind = "rwa";
     } else if (
-      /\b(swap|blink|jupiter|buy|sell|route|quote)\b/i.test(lower) ||
+      /\b(blink|jupiter|route|quote)\b/i.test(lower) ||
       (citedMessages && citedMessages.length > 0)
     ) {
       kind = "swap";

@@ -27,6 +27,16 @@ const QuoteAssetFilterSchema = z.enum([
   "ANONL",
 ]);
 
+const quoteAmount = z.coerce.number().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const quoteQuery = z.object({
+  previewQuoteAsset: QuoteAssetFilterSchema.exclude(["ALL"]),
+  amountUi: quoteAmount,
+  raisedUi: quoteAmount.optional(),
+  feeBps: z.coerce.number().int().min(0).max(500).optional(),
+  side: z.enum(["buy", "sell"]).optional(),
+  refDiscount: z.enum(["true", "false"]).optional(),
+});
+
 const ATTRIBUTION = {
   provider: "CoinGecko" as const,
   url: "https://www.coingecko.com",
@@ -54,24 +64,17 @@ export async function GET(request: NextRequest) {
     const pairedMarkets = getPairedMarketsSummary(allLaunches);
 
     // Optional bonding-curve quote preview over GET query params
-    const previewAssetParam = searchParams.get("previewQuoteAsset");
-    const previewAmountParam = searchParams.get("amountUi");
     let curvePreview = null;
-    if (previewAssetParam && previewAmountParam) {
-      const parsedPair = QuoteAssetFilterSchema.exclude(["ALL"]).safeParse(
-        previewAssetParam,
-      );
-      const amountUi = Number(previewAmountParam);
-      if (parsedPair.success && isLaunchQuoteAvailable(parsedPair.data) && Number.isFinite(amountUi) && amountUi >= 0) {
+    if (searchParams.has("previewQuoteAsset") || searchParams.has("amountUi")) {
+      const preview = quoteQuery.safeParse(Object.fromEntries(searchParams));
+      if (!preview.success) {
+        return NextResponse.json({ ok: false, error: "Invalid launch quote parameters" }, { status: 400 });
+      }
+      const { previewQuoteAsset, amountUi, raisedUi, feeBps, side, refDiscount } = preview.data;
+      if (isLaunchQuoteAvailable(previewQuoteAsset)) {
         curvePreview = computeLaunchQuote({
-          quoteAsset: parsedPair.data,
-          amountUi,
-          side: searchParams.get("side") === "sell" ? "sell" : "buy",
-          currentQuoteRaisedUi: Number(searchParams.get("raisedUi") ?? 0),
-          transferFeeBps: searchParams.get("feeBps")
-            ? Number(searchParams.get("feeBps"))
-            : undefined,
-          hasReferralDiscount: searchParams.get("refDiscount") === "true",
+          quoteAsset: previewQuoteAsset, amountUi, side, currentQuoteRaisedUi: raisedUi,
+          transferFeeBps: feeBps, hasReferralDiscount: refDiscount === "true",
         });
       }
     }

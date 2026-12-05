@@ -184,7 +184,7 @@ export async function cgFetchJson<T>(
       status: 200,
       cacheHit: false,
       rateLimited: false,
-      error: "COINGECKO_API_KEY not configured",
+      error: "Live market data is unavailable",
     };
   }
 
@@ -258,7 +258,7 @@ export async function runWithFallback<T>(
       data: fallbackLoader(),
       dataFreshness: "saved_sample",
       cacheHit: false,
-      error: "COINGECKO_API_KEY not configured",
+      error: "Live market data is unavailable",
     };
   }
 
