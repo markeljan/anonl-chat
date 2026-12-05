@@ -265,7 +265,10 @@ function tapePollHint(tape: RwaLiveTradeState): string {
     return "paused";
   }
   if (tape.status === "retrying") return "retrying · pauses when this tab is hidden or idle 3 min";
-  if (tape.status === "empty") return "no Solana mint to poll";
+  if (tape.status === "empty") {
+    if (tape.dataFreshness === "saved_sample") return "";
+    return "no Solana mint to poll";
+  }
   return "5s poll · pauses when this tab is hidden or idle 3 min";
 }
 
@@ -284,6 +287,7 @@ function RwaLiveTradeTape({
   const partlySaved = tape.dataFreshness === "partly_saved";
   const visibleTrades = tapeExpanded ? tape.trades : tape.trades.slice(0, LIVE_TRADE_TAPE_ROWS);
   const hiddenTradeCount = Math.max(0, tape.trades.length - LIVE_TRADE_TAPE_ROWS);
+  const pollHint = tapePollHint(tape);
 
   return (
     <section
@@ -394,7 +398,7 @@ function RwaLiveTradeTape({
         >
           Data by CoinGecko API
         </a>
-        <span className="ml-2">{tapePollHint(tape)}</span>
+        {pollHint ? <span data-testid="rwa-live-tape-hint">{` · ${pollHint}`}</span> : null}
       </p>
     </section>
   );
