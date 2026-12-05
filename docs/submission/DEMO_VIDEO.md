@@ -60,6 +60,8 @@ Times match the caption track. "Live" marks shots whose card or output says the 
 | 2:17–2:28 | Live | `bun run demo:agent --read-only` output: discovery, `tools/list` and "Circle RWA · 11 issuers · live" | A read-only agent discovers the tools and checks the Circle snapshot. |
 | 2:28–2:42 | Live | `bun run agent:scout --once --no-state` output: MCP discovery, `anonl_scan_pools` with `live` freshness, and the "dry-run post (not sent …)" note with quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | Scout agent dry run: the live scan becomes a draft Board note, not sent. |
 
+In the current film the 1:31–1:41 Blink shot still carries the "Local build · live CoinGecko data" tag, although that quote comes from Jupiter, not CoinGecko; the recorder now tags that shot "Local build · live Jupiter quote, not CoinGecko", and the card shows its own "Live quote from Jupiter · not CoinGecko data" label, so the next recording will show both.
+
 The Scout log caption follows the live run: this recording's server had compared three scans and logged no findings. The holders chart's percentage change is computed by the app from CoinGecko's holders chart over its short window, so it can be very large for a pool only hours old.
 
 ## Optional narration

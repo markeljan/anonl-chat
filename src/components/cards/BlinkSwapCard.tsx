@@ -194,6 +194,16 @@ export function BlinkSwapCard({
             <span>{validAmount ? estimate.output : "—"}</span>
           </div>
           <p data-testid="blink-quote-source" className="mt-1 text-xs leading-snug text-slate-300" title={estimate.label}>{estimate.label}</p>
+          <span
+            data-testid="blink-quote-origin"
+            className={`mt-1.5 inline-flex w-fit max-w-full rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-snug ${
+              estimate.origin === "jupiter_live" || estimate.origin === "jupiter_scaled"
+                ? "border-cyan-400/40 bg-cyan-500/10 text-cyan-100"
+                : "border-amber-400/50 bg-amber-500/15 text-amber-100"
+            }`}
+          >
+            {estimate.originLabel}
+          </span>
           {estimate.scaledFromJupiter &&
             <p className="text-xs text-slate-400">Scaled locally from the original Jupiter quote.</p>}
         </div>

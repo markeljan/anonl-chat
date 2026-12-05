@@ -92,6 +92,8 @@ try {
     live: "LOCAL BUILD · LIVE COINGECKO DATA",
     sample: "LOCAL BUILD · SAVED SAMPLE DATA",
     static: "LOCAL BUILD · FIXED UI, NO MARKET DATA",
+    // A Jupiter quote is live on any server, keyed or not, and is not CoinGecko data.
+    jupiter: "LOCAL BUILD · LIVE JUPITER QUOTE, NOT COINGECKO",
   };
 
   async function shot({ id, caption, seconds, data }, prepare) {

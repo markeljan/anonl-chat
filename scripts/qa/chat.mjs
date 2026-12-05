@@ -51,12 +51,26 @@ try {
       for (const link of await links.all()) assert.equal(await link.getAttribute("href"), "https://www.coingecko.com");
       await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
     }
+    // The quote's own source pill must agree with its source line: Jupiter only when the
+    // amount comes from a Jupiter quote, a sample label otherwise. Never CoinGecko.
+    async function quoteOrigin(card) {
+      const source = await card.getByTestId("blink-quote-source").innerText();
+      const origin = await card.getByTestId("blink-quote-origin").innerText();
+      if (/^Live Jupiter quote/.test(source)) assert.equal(origin, "Live quote from Jupiter · not CoinGecko data");
+      else if (/^Scaled estimate/.test(source)) assert.equal(origin, "Scaled from a Jupiter quote · not CoinGecko data");
+      else if (/^Saved-sample estimate/.test(source)) assert.equal(origin, "Saved sample · not a live quote");
+      else assert.equal(origin, "Source unknown · not a live quote");
+      const box = await card.getByTestId("blink-quote-origin").evaluate(el => [el.scrollWidth, el.clientWidth]);
+      assert.ok(box[0] <= box[1] + 1, "quote source pill overflows");
+    }
     async function swap(card) {
+      await quoteOrigin(card);
       await card.getByRole("spinbutton").fill("");
       assert.equal(await button(card, "Review swap options").isEnabled(), false);
       for (const amount of ["0.1","0.5","1","2.5"]) {
         await button(card, amount).click();
         assert.equal(await card.getByRole("spinbutton").inputValue(), amount);
+        await quoteOrigin(card);
       }
       const href = await copy(card, "Copy Blink URL");
       const shared = await page.request.get(href);

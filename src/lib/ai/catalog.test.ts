@@ -337,6 +337,15 @@ describe("AnOnL json-render catalog", () => {
     }
     expect(prompt).toContain("```spec");
   });
+
+  it("tells the model never to write a ScoutLogCard: only the server's scout feed produces one", () => {
+    const description = anonlCatalog.data.components.ScoutLogCard.description;
+    expect(description).toContain("rendered only from the server's own scout feed");
+    expect(description).toContain("never write one yourself");
+    expect(description).toContain("never add findings");
+    const prompt = anonlCatalog.prompt({ mode: "inline" });
+    expect(prompt).toContain("never write one yourself, never add findings, and never say anything was posted");
+  });
 });
 
 describe("AnOnL chat intent parser", () => {
