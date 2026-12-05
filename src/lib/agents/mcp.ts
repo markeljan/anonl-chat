@@ -105,7 +105,7 @@ const TOOLS: ToolSpec[] = [
   {
     name: "anonl_scan_pools",
     description:
-      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status and top-10 holder share. riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
+      "Scan up to 6 newest or trending long-tail Solana pools (CoinGecko onchain megafilter, checks=good_gt_score) with pool age, liquidity, 24h volume, mint/freeze authority status, top-10 holder share and each token's own gtScore from CoinGecko token info (the filter asks for at least 75; a row whose gtScore is below 75 or null was listed without its own score backing it). riskTag is app-computed. dataFreshness saved_sample means not live. Not investment advice.",
     inputSchema: {
       type: "object",
       properties: {

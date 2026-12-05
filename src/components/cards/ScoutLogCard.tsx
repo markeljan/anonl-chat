@@ -92,6 +92,7 @@ function WatchedRow({ row, saved }: { row: ScoutLogWatched; saved: boolean }) {
           ? "sample · no figures"
           : `age ${row.age} · liq ${formatUsd(row.liquidityUsd, true).replace("—", "n/a")} · vol ${formatUsd(row.volume24hUsd, true).replace("—", "n/a")} · ${row.tag}*`}
       </span>
+      {row.note ? <span className="w-full text-[11px] leading-snug text-amber-200">{row.note}</span> : null}
     </li>
   );
 }

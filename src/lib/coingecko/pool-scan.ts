@@ -114,6 +114,8 @@ export interface TokenSafetyFacts {
   isHoneypot: boolean;
   top10HoldersPct: number | null;
   holdersCount: number | null;
+  /** Token Info `gt_score` as returned (0-100), else null. */
+  gtScore: number | null;
 }
 
 export const UNKNOWN_SAFETY_FACTS: TokenSafetyFacts = {
@@ -123,6 +125,7 @@ export const UNKNOWN_SAFETY_FACTS: TokenSafetyFacts = {
   freezeAuthority: "unknown",
   top10HoldersPct: null,
   holdersCount: null,
+  gtScore: null,
 };
 
 /**
@@ -145,7 +148,13 @@ export function extractSafetyFacts(info: InfoGetResponse): TokenSafetyFacts {
     freezeAuthority: parseAuthorityStatus(a.freeze_authority),
     top10HoldersPct: parsePct(a.holders?.distribution_percentage?.top_10),
     holdersCount: typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : null,
+    gtScore: parseGtScore(a.gt_score),
   };
+}
+
+/** GT Score is documented as 0-100; anything else (missing, string, out of range) is null. */
+export function parseGtScore(raw: unknown): number | null {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : null;
 }
 
 /** USD amount from the raw payload; missing or malformed stays null instead of becoming $0. */
@@ -190,6 +199,7 @@ export function shapeScanRow(
     freezeAuthority: facts.freezeAuthority,
     top10HoldersPct: facts.top10HoldersPct,
     holdersCount: facts.holdersCount,
+    gtScore: facts.gtScore,
     riskTag,
     flags,
   };
@@ -232,7 +242,9 @@ function sampleResult(mode: PoolScanMode, checksUsed: string, limit: number, err
 
 /**
  * Long-tail Solana pool scan: one megafilter call (`checks=good_gt_score`, never `no_honeypot`
- * on Solana) plus at most `limit` (<= 6) token info calls, all cached for 60s.
+ * on Solana) plus at most `limit` (<= 6) token info calls, all cached for 60s. Each row carries its
+ * token's own GT Score from that same token info call (no extra request), because the filtered
+ * list and the score can disagree.
  */
 export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}): Promise<SolanaPoolScanResult> {
   const mode = opts.mode ?? "new";

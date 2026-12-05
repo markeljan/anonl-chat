@@ -120,3 +120,37 @@ describe("ScoutTeaserStrip", () => {
     expect(SCOUT_TEASER_LOG_PROMPT).toBe("/scout");
   });
 });
+
+describe("scout teaser with an unconfirmed pool", () => {
+  it("counts it among the scan's pools like the /scan card, but never as a finding until a second scan confirms it", () => {
+    const t1 = T0 + 600_000;
+    const t2 = T0 + 1_200_000;
+    let feed = advanceScoutFeed(createScoutFeed("new"), live([row(1), row(2)], T0), T0).feed;
+    // T3 is first seen with its own GT Score below 75: unconfirmed, no event.
+    const low = row(3, { gtScore: 58.17, flags: ["Top 10 holders own 97.7%"], riskTag: "caution" });
+    feed = advanceScoutFeed(feed, live([row(1), row(2), low], t1), t1).feed;
+    const pending = scoutTeaserFromFeed(feed, t1 + 60_000)!;
+    expect(pending.pools).toBe(3);
+    expect(pending.flagged).toBe(1);
+    expect(pending.findings).toBe(0);
+    expect(pending.latest).toBeNull();
+    // Listed again: now a confirmed new pool, the strip's newest finding.
+    feed = advanceScoutFeed(feed, live([row(1), row(2), low], t2), t2).feed;
+    const confirmed = scoutTeaserFromFeed(feed, t2 + 60_000)!;
+    expect(confirmed.findings).toBe(1);
+    expect(confirmed.latest).toContain("New pool");
+    expect(confirmed.latest).toContain("T3 / SOL");
+  });
+
+  it("drops a pool that was unconfirmed and missing from the next scan from the count, with no finding", () => {
+    const t1 = T0 + 600_000;
+    const t2 = T0 + 1_200_000;
+    let feed = advanceScoutFeed(createScoutFeed("new"), live([row(1), row(2)], T0), T0).feed;
+    feed = advanceScoutFeed(feed, live([row(1), row(2), row(3, { gtScore: null })], t1), t1).feed;
+    feed = advanceScoutFeed(feed, live([row(1), row(2)], t2), t2).feed;
+    const t = scoutTeaserFromFeed(feed, t2 + 60_000)!;
+    expect(t.pools).toBe(2);
+    expect(t.findings).toBe(0);
+    expect(t.latest).toBeNull();
+  });
+});

@@ -12,13 +12,17 @@ import {
   changeNotes,
   changedPools,
   diffScan,
+  rowKey,
   type ScoutMemory,
 } from "@/lib/agents/scout-diff";
 import { cleanFlag, formatCompactUsd, quotedPoolName, shortMint } from "@/lib/agents/scout-text";
 import {
   POOL_SCAN_COMPUTED_DISCLAIMER,
+  GOOD_GT_SCORE_FLOOR,
+  formatGtScore,
   formatPoolAge,
   formatPoolRiskTag,
+  gtScoreStatus,
   type PoolScanCardProps,
   type PoolScanMode,
   type PoolScanRow,
@@ -64,6 +68,8 @@ export const ScoutLogWatchedSchema = z.object({
   liquidityUsd: z.number().nonnegative().nullable(),
   volume24hUsd: z.number().nonnegative().nullable(),
   age: z.string().max(24),
+  /** Set when the row's own GT Score does not back the good_gt_score listing, or the pool is unconfirmed. */
+  note: z.string().max(200).optional(),
 });
 export type ScoutLogWatched = z.infer<typeof ScoutLogWatchedSchema>;
 
@@ -136,12 +142,33 @@ function fullMint(mint: string | null): string | null {
   return mint && MINT_RE.test(mint) ? mint : null;
 }
 
-function newPoolNotes(row: PoolScanRow, asOf: string | null): string[] {
+/** Short GT Score fact for a row, or null when the score is not recorded. */
+export function gtScoreFact(row: Pick<PoolScanRow, "gtScore">): string | null {
+  switch (gtScoreStatus(row)) {
+    case "meets_floor":
+      return `GT Score ${formatGtScore(row.gtScore)}`;
+    case "below_floor":
+      return `GT Score ${formatGtScore(row.gtScore)}, below the ${GOOD_GT_SCORE_FLOOR} good_gt_score asks for`;
+    case "missing":
+      return "no GT Score from CoinGecko";
+    default:
+      return null;
+  }
+}
+
+export const SCOUT_UNCONFIRMED_NOTE =
+  "Unconfirmed: listed once and its own GT Score does not back the listing; logged as new only if the next scan lists it again." as const;
+
+function newPoolNotes(row: PoolScanRow, asOf: string | null, confirmedBySecondScan = false): string[] {
   const flags = row.flags.map(cleanFlag);
+  const gt = gtScoreFact(row);
   return [
-    `first seen · age ${formatPoolAge(row.poolCreatedAt, asOf)}`,
+    confirmedBySecondScan
+      ? `listed in two consecutive scans · age ${formatPoolAge(row.poolCreatedAt, asOf)}`
+      : `first seen · age ${formatPoolAge(row.poolCreatedAt, asOf)}`,
     `liq ${formatCompactUsd(row.liquidityUsd)} · 24h vol ${formatCompactUsd(row.volume24hUsd)}`,
     flags.length ? `${formatPoolRiskTag(row)}: ${flags.join("; ")}` : formatPoolRiskTag(row),
+    ...(gt ? [gt] : []),
   ];
 }
 
@@ -156,6 +183,18 @@ export function isNewerScan(asOf: string | null, lastScanAt: string | null): boo
   const b = Date.parse(lastScanAt);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return true;
   return a > b;
+}
+
+function wasPending(memory: ScoutMemory | null, row: PoolScanRow): boolean {
+  const key = rowKey(row);
+  return Boolean(memory && Object.prototype.hasOwnProperty.call(memory.pools, key) && memory.pools[key]?.pending);
+}
+
+/** Watched-row note: unconfirmed first, else a GT Score that does not back the listing. */
+function watchedNote(memory: ScoutMemory | null, row: PoolScanRow): string | undefined {
+  if (wasPending(memory, row)) return SCOUT_UNCONFIRMED_NOTE;
+  const status = gtScoreStatus(row);
+  return status === "below_floor" || status === "missing" ? (gtScoreFact(row) ?? undefined) : undefined;
 }
 
 export function advanceScoutFeed(
@@ -187,7 +226,7 @@ export function advanceScoutFeed(
     notes: notes.slice(0, 6),
   });
   const fresh: ScoutLogEvent[] = [
-    ...diff.newRows.map((row) => event(row, "new_pool", newPoolNotes(row, scan.asOf))),
+    ...diff.newRows.map((row) => event(row, "new_pool", newPoolNotes(row, scan.asOf, wasPending(feed.memory, row)))),
     ...changedPools(diff).map(({ row, flag, metric }) => event(row, flag ? "flag_change" : "metric_move", changeNotes(flag, metric))),
   ];
   return {
@@ -247,6 +286,10 @@ export function buildScoutLogProps(
       liquidityUsd: row.liquidityUsd,
       volume24hUsd: row.volume24hUsd,
       age: saved ? "sample" : formatPoolAge(row.poolCreatedAt, scan.asOf).slice(0, 24),
+      ...(saved ? {} : (() => {
+        const note = watchedNote(feed.memory, row);
+        return note ? { note } : {};
+      })()),
     })),
     note,
     readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
