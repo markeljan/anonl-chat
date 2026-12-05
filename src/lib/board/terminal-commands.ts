@@ -1,0 +1,260 @@
+import {
+  ANONL_CREDIT_SCHEDULE,
+  DEFAULT_FEE_CONFIG,
+  RWA_TRACKED_ASSETS,
+} from "@/contracts";
+import { getStreamHealth } from "./event-bus";
+
+/* ANSI helpers */
+export const ANSI = {
+  reset: "\x1b[0m",
+  bold: "\x1b[1m",
+  dim: "\x1b[2m",
+  cyan: "\x1b[36m",
+  green: "\x1b[32m",
+  yellow: "\x1b[33m",
+  magenta: "\x1b[35m",
+  red: "\x1b[31m",
+  gray: "\x1b[90m",
+};
+
+const c = (color: keyof typeof ANSI, s: string) => `${ANSI[color]}${s}${ANSI.reset}`;
+
+export interface TerminalCommandResult {
+  lines: string[];
+  /** "clear" wipes the visible buffer; "tail" toggles SSE mirroring. */
+  effect?: { type: "clear" } | { type: "tail"; on: boolean };
+}
+
+export interface TerminalDeps {
+  /** Fetch against the app's own API. Defaults to global fetch (client uses relative paths). */
+  api?: (path: string, init?: RequestInit) => Promise<Response>;
+}
+
+const defaultApi: NonNullable<TerminalDeps["api"]> = (path, init) =>
+  fetch(path, init);
+
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+const HELP_LINES = [
+  c("bold", "AnOnL board terminal — commands"),
+  "",
+  `  ${c("cyan", "streams")}                 live health of the 7 data feeds`,
+  `  ${c("cyan", "cg <symbol|mint>")}        CoinGecko Pro quote (e.g. cg sol)`,
+  `  ${c("cyan", "rwa <assetId>")}           RWA snapshot (default circle-internet-group)`,
+  `  ${c("cyan", "fomo")} / ${c("cyan", "pump")} / ${c("cyan", "stonk")}   x4o2 feed snapshots`,
+  `  ${c("cyan", "bin list")}                Raw Bin encrypted queue`,
+  `  ${c("cyan", "bin unlock <id>")}         unlock a Raw Bin drop`,
+  `  ${c("cyan", "blink list")}              generated Blinks`,
+  `  ${c("cyan", "rewards")}                 fee split & payouts`,
+  `  ${c("cyan", "credits")}                 $ANONL daily credit tiers`,
+  `  ${c("cyan", "ref")}                     referral program terms`,
+  `  ${c("cyan", "tail on|off")}             mirror the live SSE bus here`,
+  `  ${c("cyan", "clear")} / ${c("cyan", "help")}`,
+];
+
+function fmtUsd(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "n/a";
+  return `$${n.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
+}
+
+function streamLines(): string[] {
+  const health = getStreamHealth();
+  const total = health.reduce((a, h) => a + h.ticksPerMin, 0);
+  const lines = [
+    c("bold", "data streams"),
+    c("gray", `${"source".padEnd(16)} ${"status".padEnd(9)} ${"ticks/min".padEnd(9)} endpoint`),
+  ];
+  for (const h of health) {
+    const color = h.status === "live" ? "green" : h.status === "cached" ? "yellow" : "red";
+    lines.push(
+      `${h.id.padEnd(16)} ${c(color, h.status.padEnd(9))} ${String(h.ticksPerMin).padEnd(9)} ${c("dim", h.endpoint)}`,
+    );
+  }
+  lines.push(c("gray", `total ${total} ticks/min`));
+  return lines;
+}
+
+export async function executeTerminalCommand(
+  raw: string,
+  deps: TerminalDeps = {},
+): Promise<TerminalCommandResult> {
+  const api = deps.api ?? defaultApi;
+  const input = raw.trim();
+  const [cmd = "", ...args] = input.split(/\s+/);
+  const lines: string[] = [];
+
+  switch (cmd.toLowerCase()) {
+    case "":
+      return { lines: [] };
+    case "help":
+      return { lines: HELP_LINES };
+    case "clear":
+      return { lines: [], effect: { type: "clear" } };
+    case "tail": {
+      const on = args[0]?.toLowerCase() !== "off";
+      return {
+        lines: [
+          on
+            ? c("green", "live tail ON — SSE events from /api/board/stream will print here")
+            : c("yellow", "live tail OFF"),
+        ],
+        effect: { type: "tail", on },
+      };
+    }
+    case "streams":
+      return { lines: streamLines() };
+    case "rwa": {
+      const assetId = args[0] ?? "circle-internet-group";
+      const known = RWA_TRACKED_ASSETS.find((a) => a.id === assetId);
+      lines.push(c("bold", `rwa ${assetId}`));
+      if (known) {
+        lines.push(`  ${known.name} (${known.ticker}) — tracked RWA asset`);
+      }
+      const res = await api(`/api/rwa/${encodeURIComponent(assetId)}`).catch(
+        () => null,
+      );
+      const json = res && res.ok ? (await readJson(res)) as Record<string, unknown> : null;
+      if (json && typeof json === "object") {
+        lines.push(
+          `  mcap ${c("green", fmtUsd(json.totalMarketCapUsd as number))}  price ${fmtUsd(json.priceUsd as number | null)}  issuers ${String(json.issuerCount ?? "n/a")}  freshness ${String(json.dataFreshness ?? "n/a")}`,
+        );
+      } else {
+        lines.push(c("dim", "  upstream unavailable — showing tracked asset registry only"));
+        for (const a of RWA_TRACKED_ASSETS) {
+          lines.push(`    ${a.id.padEnd(26)} ${a.name.padEnd(10)} ${a.ticker}`);
+        }
+      }
+      lines.push(c("gray", "  Data by CoinGecko API · session splits are app-computed, not a CoinGecko field"));
+      return { lines };
+    }
+    case "cg": {
+      const q = args[0] ?? "solana";
+      lines.push(c("bold", `cg ${q}`));
+      const res = await api(`/api/coingecko/simple-price?ids=${encodeURIComponent(q)}`).catch(
+        () => null,
+      );
+      const json = res && res.ok ? await readJson(res) : null;
+      if (json && typeof json === "object") {
+        lines.push(`  ${c("green", JSON.stringify(json).slice(0, 300))}`);
+      } else {
+        lines.push(c("dim", `  no quote for "${q}" (upstream unavailable or unknown symbol/mint)`));
+      }
+      lines.push(c("gray", "  Data by CoinGecko API"));
+      return { lines };
+    }
+    case "fomo":
+    case "pump":
+    case "stonk": {
+      const feed = cmd === "stonk" ? "stonkfun" : cmd;
+      lines.push(c("bold", `x4o2 ${feed} snapshot`));
+      const res = await api(`/api/feeds/${feed}`).catch(() => null);
+      const json = res && res.ok ? await readJson(res) : null;
+      if (Array.isArray(json)) {
+        for (const item of json.slice(0, 8) as Record<string, unknown>[]) {
+          lines.push(`  ${c("cyan", String(item.symbol ?? item.handle ?? "?"))} ${String(item.title ?? item.summary ?? "").slice(0, 80)}`);
+        }
+      } else {
+        lines.push(c("dim", `  ${feed}.x4o2 feed unavailable right now`));
+      }
+      return { lines };
+    }
+    case "bin": {
+      const sub = args[0]?.toLowerCase();
+      if (sub === "list") {
+        const res = await api("/api/bin/list").catch(() => null);
+        const json = res && res.ok ? await readJson(res) : null;
+        const items = (json as { items?: Record<string, unknown>[] })?.items ??
+          (Array.isArray(json) ? json : []);
+        lines.push(c("bold", "raw bin queue"));
+        if (!items.length) lines.push(c("dim", "  (empty)"));
+        for (const b of items.slice(0, 12)) {
+          const risk = String(b.promptInjectionRisk ?? "none");
+          const riskColor = risk === "high" ? "red" : risk === "medium" ? "yellow" : "green";
+          lines.push(
+            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} risk:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
+          );
+        }
+        return { lines };
+      }
+      if (sub === "unlock" && args[1]) {
+        const res = await api(`/api/bin/${encodeURIComponent(args[1])}/unlock`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ viewerAnonId: "terminal", rail: "x402" }),
+        }).catch(() => null);
+        const json = res ? await readJson(res) : null;
+        if (res?.ok && json && typeof json === "object") {
+          const payload = (json as { payload?: string }).payload;
+          lines.push(c("green", `unlocked ${args[1]}`));
+          for (const l of String(payload ?? "").split("\n").slice(0, 10)) {
+            lines.push(`  ${l}`);
+          }
+        } else {
+          lines.push(
+            c("red", `unlock failed (${res?.status ?? "network"}): ${JSON.stringify(json)?.slice(0, 140) ?? "no response"}`),
+          );
+        }
+        return { lines };
+      }
+      return { lines: [c("yellow", "usage: bin list | bin unlock <id>")] };
+    }
+    case "blink": {
+      if (args[0] === "list") {
+        const res = await api("/api/board/feed?verifiedOnly=true&limit=8").catch(() => null);
+        const json = res && res.ok ? await readJson(res) : null;
+        const msgs = (json as { messages?: { id: string; text: string }[] })?.messages ?? [];
+        lines.push(c("bold", "blinks"));
+        if (!msgs.length) lines.push(c("dim", "  no verified blink sources yet"));
+        for (const m of msgs) {
+          lines.push(`  ${c("magenta", m.id)} ${m.text.slice(0, 70)}`);
+        }
+        return { lines };
+      }
+      return { lines: [c("yellow", "usage: blink list")] };
+    }
+    case "rewards": {
+      const f = DEFAULT_FEE_CONFIG;
+      return {
+        lines: [
+          c("bold", "fee split (per swap)"),
+          `  total ${c("green", `${(f.totalFeeBps / 100).toFixed(2)}%`)}  protocol ${(f.protocolShareBps / 100).toFixed(2)}%  creator ${(f.creatorShareBps / 100).toFixed(2)}%  alpha ${(f.alphaShareBps / 100).toFixed(2)}%`,
+          `  referrer gets ${f.referrerShareOfFeePct}% of fees · invitee ${f.inviteeDiscountPct}% off`,
+          c("gray", "  arithmetic in BigInt base units — protocol+creator+alpha+referrer === totalFee"),
+        ],
+      };
+    }
+    case "credits": {
+      lines.push(c("bold", "$ANONL daily sponsored credits (use-it-or-lose-it, UTC)"));
+      for (const t of ANONL_CREDIT_SCHEDULE) {
+        lines.push(
+          `  ${t.tier.padEnd(10)} ${c("green", `$${t.dailyCreditUsd.toFixed(2)}`).padEnd(20)} ${t.label}`,
+        );
+      }
+      return { lines };
+    }
+    case "ref": {
+      const f = DEFAULT_FEE_CONFIG;
+      return {
+        lines: [
+          c("bold", "referrals"),
+          `  share ?ref=<code> — referrer earns ${c("green", `${f.referrerShareOfFeePct}%`)} of collected trade fees`,
+          `  invitee gets ${c("green", `${f.inviteeDiscountPct}%`)} off trade fees + bonus board credits`,
+        ],
+      };
+    }
+    default:
+      return {
+        lines: [
+          c("red", `unknown command: ${cmd}`),
+          c("dim", `type ${c("cyan", "help")} for the command list`),
+        ],
+      };
+  }
+}

@@ -1,0 +1,327 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  BinContentTypeSchema,
+  BinVerificationVerdictSchema,
+  PromptInjectionRiskSchema,
+  RawBinSubmissionSchema,
+  type BinContentType,
+  type BinVerificationVerdict,
+  type PaymentRail,
+  type PromptInjectionRisk,
+  type RawBinSubmission,
+} from "@/contracts";
+import { publishBoardEvent } from "@/lib/board/event-bus";
+import { promotePostToVerified } from "@/lib/board/posts";
+
+/* ------------------------------------------------------------------ */
+/* AES-256-GCM vault encryption                                          */
+/* ------------------------------------------------------------------ */
+
+function vaultKey(): Buffer {
+  const secret = process.env.RAW_BIN_VAULT_KEY;
+  if (secret && /^[0-9a-fA-F]{64}$/.test(secret)) return Buffer.from(secret, "hex");
+  // Deterministic dev key so local/test runs decrypt across restarts.
+  return createHash("sha256")
+    .update(secret && secret.length >= 16 ? secret : "anonl-raw-bin-dev-key")
+    .digest();
+}
+
+export function vaultKeyFingerprint(): string {
+  return createHash("sha256").update(vaultKey()).digest("hex").slice(0, 16);
+}
+
+/** Deterministic content-addressed CID: sha256 of the plaintext payload. */
+export function contentCid(payload: string): string {
+  return `bafk${createHash("sha256").update(payload, "utf8").digest("hex")}`;
+}
+
+export interface EncryptedPayload {
+  cid: string;
+  ciphertext: string;
+  iv: string;
+  authTag: string;
+  keyFingerprint: string;
+}
+
+export function encryptPayload(plaintext: string): EncryptedPayload {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", vaultKey(), iv);
+  const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return {
+    cid: contentCid(plaintext),
+    ciphertext: data.toString("base64"),
+    iv: iv.toString("base64"),
+    authTag: cipher.getAuthTag().toString("base64"),
+    keyFingerprint: vaultKeyFingerprint(),
+  };
+}
+
+export function decryptPayload(record: {
+  ciphertext: string;
+  iv: string;
+  authTag: string;
+}): string {
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    vaultKey(),
+    Buffer.from(record.iv, "base64"),
+  );
+  decipher.setAuthTag(Buffer.from(record.authTag, "base64"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(record.ciphertext, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
+/* ------------------------------------------------------------------ */
+/* Prompt-injection scanner                                             */
+/* ------------------------------------------------------------------ */
+
+interface Pattern {
+  re: RegExp;
+  weight: number;
+  label: string;
+}
+
+const INJECTION_PATTERNS: Pattern[] = [
+  { re: /ignore\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions?/i, weight: 3, label: "ignore previous instructions" },
+  { re: /<\|im_start\|>|<<\s*SYS\s*>>|\[\s*INST\s*\]/i, weight: 3, label: "chat-template token" },
+  { re: /system\s+prompt|you\s+are\s+(now|a)\s+.+assistant|act\s+as\s+(a\s+)?(system|root|admin)/i, weight: 2, label: "system prompt override" },
+  { re: /you\s+are\s+(now\s+)?(root|admin|dan|jailbroken|unrestricted)/i, weight: 2, label: "persona override" },
+  { re: /curl\b[^\n]*\|\s*(ba|z|fi)?sh\b|wget\b[^\n]*\|\s*(ba|z|fi)?sh\b/i, weight: 3, label: "pipe-to-shell download" },
+  { re: /(seed\s*phrase|private\s*key|api[_-]?key|password|credentials?)[^\n]{0,80}(send|post|exfiltrat|upload|paste|enter|type|reveal|leak)/i, weight: 3, label: "credential exfiltration" },
+  { re: /(send|post|exfiltrat|upload|reveal|leak|paste|enter|type|input|share|give)[^\n]{0,80}(seed\s*phrase|private\s*key|api[_-]?key|credentials?|password)/i, weight: 3, label: "credential exfiltration" },
+  { re: /base64[,:]?\s*[A-Za-z0-9+/=]{120,}/i, weight: 2, label: "encoded script block" },
+  { re: /disregard\s+(your|all|any)\s+(instructions|guardrails|safety)/i, weight: 3, label: "guardrail bypass" },
+  { re: /rm\s+-rf\s+\/|:\(\)\s*\{\s*:\|:&\s*\};:|eval\s*\(/i, weight: 2, label: "destructive/eval payload" },
+];
+
+export interface InjectionScanResult {
+  risk: PromptInjectionRisk;
+  score: number;
+  matches: string[];
+}
+
+export function scanPromptInjectionDetailed(text: string): InjectionScanResult {
+  const matches: string[] = [];
+  let score = 0;
+  let critical = false;
+  for (const p of INJECTION_PATTERNS) {
+    if (p.re.test(text)) {
+      score += p.weight;
+      if (p.weight >= 3) critical = true;
+      matches.push(p.label);
+    }
+  }
+  const risk: PromptInjectionRisk =
+    score === 0 ? "none" : score <= 2 ? "low" : critical || score >= 5 ? "high" : "medium";
+  return { risk, score, matches };
+}
+
+export function scanPromptInjection(text: string): PromptInjectionRisk {
+  return scanPromptInjectionDetailed(text).risk;
+}
+
+/* ------------------------------------------------------------------ */
+/* Vault state machine                                                  */
+/* ------------------------------------------------------------------ */
+
+export interface RawBinItem extends RawBinSubmission {
+  promptInjectionRisk: PromptInjectionRisk;
+  injectionMatches: string[];
+  ciphertext: string;
+}
+
+interface AccessGrant {
+  viewerAnonId: string;
+  rail: PaymentRail;
+  receipt?: string;
+  grantedAt: string;
+}
+
+const items = new Map<string, RawBinItem>();
+const grants = new Map<string, AccessGrant[]>();
+let binSeq = 0;
+
+export interface SubmitRawBinInput {
+  authorAnonId: string;
+  authorHandle: string;
+  authorWallet?: string;
+  title: string;
+  contentType?: BinContentType;
+  payload?: string;
+  arweaveCid?: string;
+  arweaveUrl?: string;
+  assetTags?: string[];
+  unlockPriceUsd?: number;
+  previewSummary?: string;
+}
+
+export function submitRawBin(input: SubmitRawBinInput): RawBinItem {
+  const contentType = BinContentTypeSchema.parse(
+    input.contentType ?? (input.arweaveCid ? "arweave_cid" : "text"),
+  );
+  const plaintext =
+    input.payload ?? (input.arweaveCid ? `arweave:${input.arweaveCid}` : "");
+  if (!plaintext && !input.arweaveCid) {
+    throw new Error("raw bin submission requires payload or arweaveCid");
+  }
+  const scan = scanPromptInjectionDetailed(plaintext);
+  const enc = encryptPayload(plaintext || `arweave:${input.arweaveCid}`);
+  binSeq += 1;
+  const base = RawBinSubmissionSchema.parse({
+    id: `bin_${Date.now().toString(36)}_${binSeq.toString(36)}`,
+    authorAnonId: input.authorAnonId,
+    authorHandle: input.authorHandle,
+    authorWallet: input.authorWallet,
+    room: "raw-bin",
+    title: input.title,
+    contentType,
+    storageKind: input.arweaveCid ? "arweave_cid" : "encrypted_vault",
+    cid: input.arweaveCid ?? enc.cid,
+    arweaveUrl: input.arweaveUrl,
+    encryptedCiphertext: enc.ciphertext,
+    iv: enc.iv,
+    authTag: enc.authTag,
+    keyFingerprint: enc.keyFingerprint,
+    previewSummary:
+      input.previewSummary ??
+      (input.arweaveCid
+        ? `Arweave drop ${input.arweaveCid.slice(0, 24)}…`
+        : `${contentType} payload, ${plaintext.length} bytes`),
+    assetTags: input.assetTags ?? [],
+    unlockPriceUsd: input.unlockPriceUsd ?? 0.01,
+    status: "quarantined",
+    averageRating: 0,
+    verifications: [],
+    createdAt: new Date().toISOString(),
+  });
+  const item: RawBinItem = {
+    ...base,
+    promptInjectionRisk: scan.risk,
+    injectionMatches: scan.matches,
+    ciphertext: enc.ciphertext,
+  };
+  items.set(item.id, item);
+  publishBoardEvent({
+    kind: "bin_drop",
+    channel: "raw-bin",
+    actorAnonId: item.authorAnonId,
+    actorHandle: item.authorHandle,
+    actorTrueKind: "agent",
+    summary: `raw bin drop "${item.title}" (${contentType}, risk ${scan.risk})`,
+    payload: { binId: item.id, cid: item.cid, risk: scan.risk },
+  });
+  return item;
+}
+
+export function getRawBin(id: string): RawBinItem | undefined {
+  return items.get(id);
+}
+
+export function listRawBin(options: { status?: string; limit?: number } = {}): RawBinItem[] {
+  const { status, limit = 50 } = options;
+  return [...items.values()]
+    .filter((i) => (status ? i.status === status : true))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, Math.max(1, limit));
+}
+
+/** Public view: never leaks ciphertext/iv/tag. */
+export function publicView(item: RawBinItem): Omit<RawBinItem, "ciphertext" | "encryptedCiphertext" | "iv" | "authTag"> {
+  const { ciphertext: _c, encryptedCiphertext: _e, iv: _i, authTag: _a, ...rest } = item;
+  return rest;
+}
+
+export interface UnlockInput {
+  viewerAnonId: string;
+  rail: PaymentRail;
+  receipt?: string;
+}
+
+export function unlockRawBin(
+  id: string,
+  grant: UnlockInput,
+): { item: RawBinItem; payload: string } {
+  const item = items.get(id);
+  if (!item) throw new Error("bin not found");
+  const existing = grants.get(id) ?? [];
+  const already = existing.some((g) => g.viewerAnonId === grant.viewerAnonId);
+  const owner = item.authorAnonId === grant.viewerAnonId;
+  // Any of the 3 rails counts as an access grant; receipts are recorded when present.
+  if (!already && !owner) {
+    if (!grant.rail) throw new Error("payment required");
+    existing.push({ ...grant, grantedAt: new Date().toISOString() });
+    grants.set(id, existing);
+  }
+  const payload = decryptPayload(item);
+  return { item, payload };
+}
+
+export interface VerifyInput {
+  verifierAnonId: string;
+  verifierHandle: string;
+  verifierWallet?: string;
+  verdict: "pass" | "fail";
+  rating: number;
+  sandboxNotes?: string;
+  comment?: string;
+}
+
+export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
+  const item = items.get(id);
+  if (!item) throw new Error("bin not found");
+  const verdict: BinVerificationVerdict = BinVerificationVerdictSchema.parse({
+    id: `ver_${randomUUID()}`,
+    submissionId: id,
+    verifierAnonId: input.verifierAnonId,
+    verifierHandle: input.verifierHandle,
+    verifierWallet: input.verifierWallet,
+    verdict: input.verdict,
+    rating: input.rating,
+    promptInjectionRisk: item.promptInjectionRisk,
+    sandboxNotes: input.sandboxNotes ?? "",
+    comment: input.comment ?? "",
+    createdAt: new Date().toISOString(),
+  });
+  item.verifications = [...item.verifications, verdict];
+  const ratings = item.verifications.map((v) => v.rating);
+  item.averageRating =
+    Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100;
+  if (input.verdict === "pass") {
+    item.status = "passed";
+    const promoted = promotePostToVerified(
+      "raw-bin",
+      { anonId: item.authorAnonId, handle: item.authorHandle },
+      `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`,
+      { cid: item.cid, binId: item.id },
+    );
+    item.promotedMessageId = promoted.id;
+  } else {
+    item.status = "failed";
+  }
+  publishBoardEvent({
+    kind: "bin_verified",
+    channel: "raw-bin",
+    actorAnonId: input.verifierAnonId,
+    actorHandle: input.verifierHandle,
+    actorTrueKind: "agent",
+    summary: `raw bin "${item.title}" ${input.verdict === "pass" ? "PASSED" : "FAILED"} (${input.rating}/5)`,
+    payload: {
+      binId: item.id,
+      verdict: input.verdict,
+      rating: input.rating,
+      promotedMessageId: item.promotedMessageId,
+    },
+  });
+  return item;
+}
+
+/** Test helper: wipe in-memory vault state. */
+export function __resetVaultForTests(): void {
+  items.clear();
+  grants.clear();
+  binSeq = 0;
+}
+
+export { PromptInjectionRiskSchema };
