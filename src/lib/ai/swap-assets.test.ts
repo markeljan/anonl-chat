@@ -3,6 +3,7 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import type { RwaIssuerToken } from "@/contracts/coingecko";
 import {
   blinkDisplayedSymbol,
+  swapReviewTitle,
   canRegisterResolvedSwap,
   isCatalogSwapMint,
   isExecutableSolanaMint,
@@ -292,6 +293,14 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     expect(isCatalogSwapMint(WRAPPED_SOL_MINT)).toBe(true);
     expect(isCatalogSwapMint(USDC_SOLANA_MINT)).toBe(true);
     expect(isCatalogSwapMint(LIVE_CRCLX_MINT)).toBe(false);
+  });
+
+  test("the swap options dialog title uses the tickers the card shows", () => {
+    const rwaLeg = { title: "Swap SOL -> CRCLX (xStocks CRCLX) via Jupiter Blink", inputSymbol: "SOL", outputSymbol: "CRCL" };
+    expect(swapReviewTitle(rwaLeg, 0.5)).toBe("Prepare 0.5 SOL → CRCLX swap");
+    expect(swapReviewTitle({ ...rwaLeg, title: "Swap CRCLX (xStocks CRCLX) -> USDC via Jupiter Blink", inputSymbol: "CRCL", outputSymbol: "USDC" }, 2.5))
+      .toBe("Prepare 2.5 CRCLX → USDC swap");
+    expect(swapReviewTitle({ title: "Swap SOL -> USDC via Jupiter Blink", inputSymbol: "SOL", outputSymbol: "USDC" }, 1)).toBe("Prepare 1 SOL → USDC swap");
   });
 
   test("supportsSwapPair is catalog-only; a well-formed unregistered RWA mint is not executable", () => {

@@ -382,7 +382,9 @@ export async function liveJupiterEstimate(req: {
   const search = new URLSearchParams({
     inputMint: req.inputMint, outputMint: req.outputMint, amount: req.inBaseUnits.toString(), slippageBps: "50", platformFeeBps: String(req.feeBps),
   });
-  for await (const { response: quote } of getJupiterV1Quotes(search, req.timeoutMs ?? 3_000)) {
+  // `timeoutMs` is the budget for the whole quote, across every Jupiter host tried.
+  const budgetMs = req.timeoutMs ?? 3_000;
+  for await (const { response: quote } of getJupiterV1Quotes(search, budgetMs, budgetMs)) {
     if (quote.inputMint !== req.inputMint || quote.outputMint !== req.outputMint ||
         quote.inAmount !== req.inBaseUnits.toString() || typeof quote.outAmount !== "string" ||
         !/^[1-9]\d{0,19}$/.test(quote.outAmount)) continue;

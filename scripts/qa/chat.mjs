@@ -87,6 +87,15 @@ try {
         await escape();
         assert.doesNotMatch(await card.innerText(), /Dispatched/);
       }
+      // The close button returns focus to the opener too (the modal is re-keyed on close, so no
+      // native "close" event fires), and the title repeats the card's amount and tickers.
+      const review = button(card, "Review swap options");
+      await review.click();
+      const options = page.locator("dialog[open]");
+      await options.getByRole("heading", { name: "Prepare 2.5 SOL → USDC swap", exact: true }).waitFor();
+      await options.getByRole("button", { name: "Close payment modal" }).click();
+      await options.waitFor({ state: "hidden" });
+      assert.ok(await review.evaluate(el => el === document.activeElement), "focus returns after the close button");
       await attribution(card);
     }
     async function verifyRecap(card) {

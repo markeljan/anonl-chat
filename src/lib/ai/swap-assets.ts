@@ -136,6 +136,16 @@ export function blinkDisplayedSymbol(
   return value || fallback;
 }
 
+/** Title of the "Review swap options" dialog: same amount and tickers the card shows (CRCLX, not CRCL). */
+export function swapReviewTitle(
+  card: { title: string; inputSymbol: string; outputSymbol: string },
+  amount: number,
+): string {
+  const pay = blinkDisplayedSymbol(card.title, "input", card.inputSymbol);
+  const receive = blinkDisplayedSymbol(card.title, "output", card.outputSymbol);
+  return `Prepare ${amount} ${pay} → ${receive} swap`;
+}
+
 export function supportsSwapPair(
   inputSymbol: string,
   inputMint: string,

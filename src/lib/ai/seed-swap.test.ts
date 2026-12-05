@@ -1,4 +1,4 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
@@ -125,6 +125,63 @@ describe("seed quote fetch", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ live: false, error: "unsupported_fee" });
   });
+});
+
+describe("seed quote route with Jupiter out of reach (real liveJupiterEstimate, network mocked)", () => {
+  const savedV1 = process.env.JUPITER_V1_URL;
+  afterEach(() => {
+    mock.restore();
+    resetSeedQuoteCache();
+    if (savedV1 === undefined) delete process.env.JUPITER_V1_URL;
+    else process.env.JUPITER_V1_URL = savedV1;
+  });
+
+  async function seedRoute() {
+    const { GET } = await import("@/app/api/quote/seed/route");
+    const { NextRequest } = await import("next/server");
+    const started = performance.now();
+    const res = await GET(new NextRequest("http://localhost/api/quote/seed?feeBps=200"));
+    return { res, ms: performance.now() - started };
+  }
+
+  function network(answer: (url: URL, signal?: AbortSignal | null) => Promise<Response>) {
+    const hosts: string[] = [];
+    spyOn(globalThis, "fetch").mockImplementation(Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        hosts.push(url.origin);
+        return answer(url, init?.signal);
+      }, { preconnect: globalThis.fetch.preconnect },
+    ));
+    return hosts;
+  }
+
+  it("answers live: false at once when every host refuses the connection", async () => {
+    resetSeedQuoteCache();
+    const hosts = network(async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    });
+    const { res, ms } = await seedRoute();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ live: false });
+    expect(hosts).toEqual(["https://lite-api.jup.ag", "https://api.jup.ag"]);
+    expect(ms).toBeLessThan(500);
+  });
+
+  it("gives up within the 2.5 s seed budget when Jupiter never answers, however many hosts there are", async () => {
+    process.env.JUPITER_V1_URL = "http://127.0.0.1:9/swap/v1";
+    resetSeedQuoteCache();
+    // A host that accepts the request and never answers: only the abort signal ends it.
+    const hosts = network((_url, signal) => new Promise<Response>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const { res, ms } = await seedRoute();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ live: false });
+    expect(hosts[0]).toBe("http://127.0.0.1:9");
+    expect(ms).toBeGreaterThanOrEqual(2_400);
+    expect(ms).toBeLessThan(3_000);
+  }, 10_000);
 });
 
 describe("RWA tape times", () => {
