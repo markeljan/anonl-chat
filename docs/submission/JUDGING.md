@@ -33,11 +33,8 @@ export B=https://anonl.fun
 | Endpoint (Pro v3) | Code | Live route that exercises it |
 | --- | --- | --- |
 | `/onchain/networks/solana/trending_pools` | `src/lib/coingecko/solana.ts:292` | `curl -s $B/api/coingecko/solana/trending` → `dataFreshness: live`, 20 pools |
-| `/onchain/networks/solana/new_pools` | `solana.ts:320` | `curl -s $B/api/coingecko/solana/new-pools` |
-| `/onchain/pools/megafilter` (`checks=good_gt_score`, `no_honeypot` stripped on Solana) | `solana.ts:367`, sanitiser `client.ts:75` (`sanitizeMegafilterChecksForNetworks`) | `curl -s $B/api/coingecko/solana/megafilter` |
-| `/onchain/networks/solana/tokens/{addr}/info`, `/pools`, `/trades` | `solana.ts:387,442,471` | `curl -s $B/api/coingecko/solana/token/So11111111111111111111111111111111111111112` → `info`, 20 pools, 20 trades, `live` |
-| `/onchain/wallets/{addr}/balances`, `/onchain/wallets/{addr}/pnl`, `/onchain/networks/solana/wallets/{addr}/trades` | `solana.ts:498,562,609` | `GET $B/api/coingecko/solana/wallet/<address>` |
-| `/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers` | `src/lib/coingecko/rwa.ts:179,201,246,253,260,267` | `curl -s $B/api/rwa/circle-internet-group` · `curl -s $B/api/coingecko/rwas/overview` (6 assets, `live`) |
+| `/onchain/networks/solana/tokens/{addr}/trades` | `src/lib/coingecko/solana.ts` | `curl -s $B/api/cg-live/onchain/networks/solana/tokens/So11111111111111111111111111111111111111112/trades` |
+| `/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers` | `src/lib/coingecko/rwa.ts:179,201,246,253,260,267` | `curl -s $B/api/rwa/circle-internet-group` · `curl -s $B/api/rwa/overview` (6 assets, `live`) |
 | `/coins/markets` (issuer caps + quote logos, ≤40 IDs) | `rwa.ts:294,320` (`extractCappedQuoteCoinIds`) | same as above (`quoteCoinLogos`) |
 | `/news`, `/search/trending` | `client.ts:301,308`; `src/lib/alpha/news-feed.ts:424-425` | `curl -s $B/api/feeds/unified` · `curl -s $B/api/alpha/feed` |
 | `/coins/top_gainers_losers` | `news-feed.ts:426` | `curl -s $B/api/alpha/feed` |

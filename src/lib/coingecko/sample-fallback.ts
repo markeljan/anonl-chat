@@ -1320,6 +1320,13 @@ export function resolveSampleFallbackForPath(
     });
   }
 
+  if (path === "simple/token_price/solana") {
+    const mint = query?.contract_addresses;
+    if (mint === WRAPPED_SOL_MINT) return { [mint]: { usd: SAMPLE_QUOTE_COIN_LOGOS.solana.currentPriceUsd } };
+    if (mint === USDC_SOLANA_MINT) return { [mint]: { usd: 1 } };
+    return null;
+  }
+
   if (path === "simple/price") {
     return {
       solana: { usd: 218.42, usd_24h_change: 7.84 },

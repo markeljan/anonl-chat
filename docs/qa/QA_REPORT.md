@@ -1,8 +1,8 @@
-# AnOnL.chat QA report
+# AnOnL.fun QA report
 
 The keyless app completed the desktop and mobile judge flows after fixes. The most consequential failures were false payment and registration confirmations, unprotected Board and Raw Bin reads, and links that opened the wrong swap pair. The fixes were tested locally. The hosted site was used for comparison.
 
-**Final gate passed.** Bun installed dependencies, 89 tests passed across 18 files, and typecheck, lint and the production build exited successfully. All four Playwright scripts passed at both widths against the final local production build with Google Chrome 158.
+**Final gate passed.** Bun installed dependencies, 98 tests passed across 21 files, and typecheck, lint and the production build exited successfully. All four Playwright scripts passed at both widths against the final local production build with Google Chrome 158.
 
 ## Coverage
 
@@ -15,6 +15,17 @@ The keyless app completed the desktop and mobile judge flows after fixes. The mo
 | Board writes | Changed the active channel, rejected a flag and Raw Bin submission, edited two independent reviews, rejected a review, opened each unlock rail | Correct room shown, errors visible, drafts preserved, payment rail preselected. Writes in these error checks were intercepted by Playwright. |
 | HTTP API | All 27 route files, including invalid inputs, Actions errors and preflights, SSE and decoded x402 challenges | 69 local requests, zero 500s. A synthetic Raw Bin submission was readable across routes on both the dev server and local production build. [API matrix](API_QA.md) |
 | Production comparison | Opened anonl.fun at 1280px and 390px. Switched through all six rooms, opened all five quick-action dialogs and inspected the locked Board. | HTTP 200 at both widths. Production offered a Solana wallet connection and emitted React hydration error 418 on both loads. The keyless local app showed an anonymous session and hydrated cleanly after the fix. |
+
+## CoinGecko proxy quota protection
+
+The two public proxies admit GET requests for the following paths. Other paths return 404. Unsupported methods return 405 with `Allow: GET`. Errors use JSON. HTTP HEAD omits the response body.
+
+| Proxy | Accepted paths | Consumer |
+| --- | --- | --- |
+| `/api/coingecko` | `chart`, `simple/price`, `simple/token_price/solana`, `solana/trending` | Chart picker, terminal price command and trending-pool telemetry |
+| `/api/cg-live` | `rwa/{trackedAsset}/trades`, `onchain/networks/solana/tokens/{mint}/trades` | Dedicated trade polling contract. The current browser UI does not poll it. |
+
+Both handlers cap the encoded search string at 1,024 bytes (414) and validate query keys and values before upstream work. A shared in-memory fixed window admits 60 requests per minute per Vercel ingress IP per running instance. A 429 includes `Retry-After`. Direct local requests share a fallback bucket. The table is bounded to 4,096 clients per window. Tests cover route and query rejection, separate IP budgets, and exhaustion across both handlers. This limit applies to the two public proxies. Other application data paths and other server instances have independent budgets. [Vercel request headers](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)
 
 ## Additional findings
 
@@ -55,5 +66,7 @@ Local production-build screenshots show the same saved SOL chart at [1280px](cha
 ## Boundaries and follow-ups
 
 Live wallet signatures, on-chain sends, paid settlement, token creation, account provisioning and deployment were outside this run. The keyless server returned x402 v2 challenges with an empty list of payable offers. Live provider credentials, a configured payee and a funded wallet are outside the evidence for this PR.
+
+The recap sample badge, flagship $ANONL reference price and mint constants, and the internal chart fetch in `fetchChartCardProps` are assigned to a separate change.
 
 Durable storage across deployment instances and authenticated moderator identities remain broader design work. The local production-build check covered one server process.
