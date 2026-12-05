@@ -280,6 +280,11 @@ export function unlockRawBin(
   return { item, payload };
 }
 
+/** Text of the Verified Board post created when a drop passes review. */
+export function verifiedDropPostText(item: Pick<RawBinItem, "title" | "contentType" | "averageRating" | "cid">): string {
+  return `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`;
+}
+
 export interface VerifyInput {
   verifierAnonId: string;
   verifierHandle: string;
@@ -315,7 +320,7 @@ export function verifyRawBin(id: string, input: VerifyInput): RawBinItem {
     const promoted = promotePostToVerified(
       "raw-bin",
       { anonId: item.authorAnonId, handle: item.authorHandle },
-      `✅ verified Raw Bin drop "${item.title}" (${item.contentType}, rating ${item.averageRating}/5) — cid ${item.cid}`,
+      verifiedDropPostText(item),
       { cid: item.cid, binId: item.id },
     );
     item.promotedMessageId = promoted.id;

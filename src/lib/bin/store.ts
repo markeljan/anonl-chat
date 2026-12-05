@@ -5,6 +5,8 @@ import {
   RawBinSubmissionSchema,
 } from "@/contracts";
 import { getReadySqlClient, type SqlClient, type StorageBackend } from "@/lib/db/neon";
+import { persistBoardPost } from "@/lib/board/message-db";
+import { getBoardPost } from "@/lib/board/posts";
 import { SAMPLE_BIN_CARD } from "./sample-card";
 import {
   getRawBin,
@@ -259,6 +261,10 @@ export async function verifyRawBinDurable(id: string, input: VerifyInput): Promi
   const loaded = await getRawBinDurable(id);
   if (!loaded.item) throw new Error("bin not found");
   const item = verifyRawBin(id, input);
+  // A pass creates a Verified Board post; persist it so it survives a cold start. If this fails,
+  // the post store rebuilds it from the passed drop on read.
+  const promoted = input.verdict === "pass" && item.promotedMessageId ? getBoardPost(item.promotedMessageId) : undefined;
+  if (promoted) await persistBoardPost(promoted);
   if (loaded.storageBackend !== "neon_postgres") return { item, storageBackend: "memory" };
   const verdict = item.verifications[item.verifications.length - 1];
   try {

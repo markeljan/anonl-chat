@@ -1,10 +1,18 @@
+import "server-only";
 import { createHash } from "node:crypto";
 import { paidResponse, requirePayment } from "@/lib/x402/payment-engine";
 import { boardStorageUnavailable, currentBoardGrant, requireBoardGrant } from "@/lib/board/access";
 import { ReceiptStoreUnavailable } from "@/lib/rewards/store";
 import { readJsonObject } from "@/lib/http/read-json-object";
-import { getBoardTeam, checkPostGate, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
-import { addBoardPost, BOARD_CHANNELS, flagBoardPost, listBoardPosts, publishPaidPost } from "@/lib/board/posts";
+import { getBoardTeam, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
+import { BOARD_CHANNELS } from "@/lib/board/posts";
+import {
+  addBoardPostDurable,
+  checkPostGateDurable,
+  flagBoardPostDurable,
+  listBoardPostsDurable,
+  publishPaidPostDurable,
+} from "@/lib/board/post-store";
 
 export const dynamic = "force-dynamic";
 
@@ -41,15 +49,19 @@ async function handleCustom(
     const verifiedOnly = url.searchParams.get("verifiedOnly") === "true";
     const limit = Number(url.searchParams.get("limit") ?? 100);
     const viewer = url.searchParams.get("viewer") ?? "anon";
-    const gate = checkPostGate(viewer);
-    return Response.json({
-      messages: listBoardPosts({
+    const [{ gate }, { posts, storageBackend }] = await Promise.all([
+      checkPostGateDurable(viewer),
+      listBoardPostsDurable({
         channel,
         includeUnranked,
         includeFlagged,
         verifiedOnly,
         limit: Number.isFinite(limit) ? limit : 100,
       }),
+    ]);
+    return Response.json({
+      messages: posts,
+      storageBackend,
       channels: BOARD_CHANNELS,
       gate: {
         freePostsRemaining: gate.freePostsRemaining,
@@ -69,7 +81,7 @@ async function handleCustom(
     if (!text) return json({ error: "text_required" }, 400);
 
     if (!BOARD_CHANNELS.includes(channel)) return json({ error: "unknown_channel" }, 400);
-    const gate = checkPostGate(authorAnonId);
+    const { gate } = await checkPostGateDurable(authorAnonId);
     const postInput = {
       channel,
       authorAnonId,
@@ -89,16 +101,16 @@ async function handleCustom(
         const payment = await requirePayment(request, { scope, usd: gate.feeUsd, description: "Board posting fee" });
         if (payment instanceof Response) return payment;
         const paidPostId = "post_paid_" + createHash("sha256").update(payment.grant.grantId).digest("hex");
-        const { post, created } = publishPaidPost(postInput, paidPostId);
+        const { post, created, storageBackend } = await publishPaidPostDurable(postInput, paidPostId);
         if (created) recordPostForGate(authorAnonId);
-        return paidResponse(payment, { post, gate });
+        return paidResponse(payment, { post, gate, storageBackend });
       } catch {
         return json({ error: "Payment service unavailable" }, 503);
       }
     }
-    const post = addBoardPost(postInput);
+    const { post, storageBackend } = await addBoardPostDurable(postInput);
     recordPostForGate(authorAnonId);
-    return json({ post, gate }, 201);
+    return json({ post, gate, storageBackend }, 201);
   }
 
   if (head === "flag" && request.method === "POST") {
@@ -106,12 +118,12 @@ async function handleCustom(
     if (!body) return json({ error: "invalid_json" }, 400);
     const postId = String(body.postId ?? "");
     if (!postId) return json({ error: "postId_required" }, 400);
-    const post = flagBoardPost(
+    const { post, storageBackend } = await flagBoardPostDurable(
       postId,
       typeof body.reporterAnonId === "string" ? body.reporterAnonId : undefined,
     );
-    if (!post) return json({ error: "post_not_found" }, 404);
-    return json({ post });
+    if (!post) return json({ error: "post_not_found", storageBackend }, 404);
+    return json({ post, storageBackend });
   }
 
   return null;
