@@ -56,7 +56,7 @@ export interface DualModeShellProps {
 }
 
 /**
- * The whole AnOnL.chat frame: top bar, one of the two mode workspaces, and
+ * The whole AnOnL.fun frame: top bar, one of the two mode workspaces, and
  * the CoinGecko attribution footer. Purely presentational — data, wallet,
  * chat and board content all arrive through props and slots.
  */

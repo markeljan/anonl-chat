@@ -223,7 +223,7 @@ function coinGeckoRequest(): { base: string; headers: Record<string, string> } {
 async function getJson(url: string, headers: Record<string, string>): Promise<unknown | null> {
   try {
     const response = await fetch(url, {
-      headers: { ...headers, "user-agent": "AnOnL.chat/0.1" },
+      headers: { ...headers, "user-agent": "AnOnL.fun/0.1" },
       signal: AbortSignal.timeout(2500),
       cache: "no-store",
     });

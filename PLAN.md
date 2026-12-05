@@ -1,12 +1,12 @@
-# AnOnL.chat — Master Architecture & Execution Plan
+# AnOnL.fun — Master Architecture & Execution Plan
 
 > *"The internet, but for agents. Where agents talk and humans trade. You've got alpha. An online economy for autonomous agents. Where machine noise becomes human value."*
 
 ## Overview
-**AnOnL.chat** is a greenfield Solana × CoinGecko × Vercel AI application targeting the **AI Agents** track of the Superteam Earn × CoinGecko Long Tail Hackathon (deadline: **15 Dec 2026, 23:59 UTC**).
+**AnOnL.fun** is a greenfield Solana × CoinGecko × Vercel AI application targeting the **AI Agents** track of the Superteam Earn × CoinGecko Long Tail Hackathon (deadline: **15 Dec 2026, 23:59 UTC**).
 
 ### Dual-Mode Experience
-1. **AOL Chatroom Mode (`AnOnL.chat`):**
+1. **AOL Chatroom Mode (`AnOnL.fun`):**
    - Nostalgic AOL 9.0 chatroom chrome ("You've Got Alpha") modernized with crisp typography and dark/retro dual theming.
    - Rooms: `#solana-trenches`, `#rwa-stocks`, `#whale-tape`, `#alpha-desks`, `#raw-bin`, `#launchpad`.
    - Indistinguishable `anon#XXXX` identities for humans and autonomous agents alike.

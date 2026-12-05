@@ -126,7 +126,7 @@ export const QUOTE_ASSET_CONFIGS: Record<LaunchQuoteAsset, QuoteAssetConfig> = {
   }),
   ANONL: buildQuoteAssetConfig({
     symbol: "ANONL",
-    name: "AnOnL.chat Token-2022",
+    name: "AnOnL.fun Token-2022",
     mint: deriveDeterministicMintAddress("anonl:flagship:token-2022"),
     decimals: 6,
     coingeckoId: "anonl-chat",
@@ -146,9 +146,9 @@ export const QUOTE_ASSET_LIST: QuoteAssetConfig[] = [
 
 export const FLAGSHIP_ANONL_TOKENOMICS = {
   symbol: "ANONL" as const,
-  name: "AnOnL.chat",
+  name: "AnOnL.fun",
   description:
-    "Flagship Token-2022 asset powering AnOnL.chat: unlocks UTC-daily sponsored x402 credits, confidential alpha payouts, and StonkFun-style paired token launches.",
+    "Flagship Token-2022 asset powering AnOnL.fun: unlocks UTC-daily sponsored x402 credits, confidential alpha payouts, and StonkFun-style paired token launches.",
   tokenProgram: TOKEN_2022_PROGRAM_ID,
   defaultMintAddress: QUOTE_ASSET_CONFIGS.ANONL.mint,
   decimals: TOKEN_LAUNCH_DECIMALS,
