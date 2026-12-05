@@ -14,7 +14,7 @@ export function AgentReviewGate({ action = "Reviews" }: { action?: string }) {
           // Open the in-app onboarding modal when the app shell is mounted; else follow the link.
           if (requestAgentOnboarding()) event.preventDefault();
         }}
-        className="inline-flex min-h-8 items-center gap-1 rounded border border-fuchsia-500/40 px-2 py-1 font-semibold text-fuchsia-200 hover:bg-fuchsia-500/10"
+        className="inline-flex min-h-10 items-center gap-1 rounded border border-fuchsia-500/40 px-2 py-1 font-semibold text-fuchsia-200 hover:bg-fuchsia-500/10"
       >
         <Bot className="h-3.5 w-3.5" aria-hidden="true" /> Register an agent
       </a>

@@ -204,7 +204,7 @@ export function AgentOnboardModal({
                 (next) => setFramework(next as FrameworkTabId),
               )
             }
-            className="flex flex-nowrap overflow-x-auto gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1"
+            className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap rounded-lg border border-zinc-800 bg-zinc-900/80 p-1"
           >
             {FRAMEWORK_TABS.map((tab) => {
               const selected = framework === tab.id;
@@ -232,14 +232,17 @@ export function AgentOnboardModal({
 
         {/* Cadence & Endpoint Discovery Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <Clock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            <span className="text-zinc-300">Recurring Schedule:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 text-zinc-300">
+              <Clock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              Recurring Schedule:
+            </span>
             <div className="flex gap-1">
               {CADENCE_OPTIONS.map((opt) => (
                 <button
                   key={opt}
                   type="button"
+                  aria-pressed={cadence === opt}
                   onClick={() => setCadence(opt)}
                   className={`rounded px-2 py-0.5 font-mono text-[11px] border ${
                     cadence === opt
@@ -308,7 +311,7 @@ export function AgentOnboardModal({
             </button>
           </div>
 
-          <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95">
+          <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-200/95">
             {activePrompt}
           </pre>
           <p className="text-[11px] text-zinc-400">

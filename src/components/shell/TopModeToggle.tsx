@@ -107,12 +107,15 @@ export function TopModeToggle({
             key={action.id}
             type="button"
             className="quick-action"
+            aria-haspopup="dialog"
             disabled={!interactive || !action.onSelect}
             onClick={action.onSelect}
           >
             <action.icon size={15} aria-hidden="true" />
-            <span>{action.label}</span>
-            {action.tag ? <span className="quick-action__tag">{action.tag}</span> : null}
+            <span>
+              {action.label}
+              {action.tag ? <> <span className="quick-action__tag">{action.tag}</span></> : null}
+            </span>
           </button>
         ))}
         <span className="topbar__tagline hidden lg:inline">{TAGLINE}</span>

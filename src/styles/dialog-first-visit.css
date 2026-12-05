@@ -1,0 +1,52 @@
+/* The native dialogs share touch and keyboard affordances across both app modes. */
+dialog[open] :is(button, input:not([type="checkbox"]):not([type="radio"]), select) {
+  min-block-size: 40px;
+  min-inline-size: 40px;
+}
+
+dialog[open] label:has(> input[type="checkbox"]) {
+  min-block-size: 40px;
+}
+
+dialog[open] button[aria-label^="Close"] {
+  flex-shrink: 0;
+}
+
+dialog[open] a[href] {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 40px;
+}
+
+dialog[open] .text-zinc-500 {
+  color: var(--color-zinc-400);
+}
+
+dialog[open]:has([aria-label="Agent frameworks"]) {
+  scroll-padding-block-start: 6rem;
+}
+
+dialog[open]:has([aria-label="Agent frameworks"]) > :first-child {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background-color: var(--color-zinc-950);
+}
+
+@media (max-width: 40rem) {
+  /* The browser's default dialog max-width can narrow the edge-to-edge drawer. */
+  dialog[open]:has([aria-label="Launchpad sections"]) {
+    max-inline-size: 100%;
+  }
+
+  /* Show the whole referral URL field or its empty-state instruction. */
+  dialog[open] div:has(> input[aria-label="Referral invite URL"]) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+dialog[open] input[aria-label="Referral invite URL"] + button:disabled {
+  background-color: var(--color-zinc-800);
+  color: var(--color-zinc-400);
+}

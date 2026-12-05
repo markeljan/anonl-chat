@@ -118,7 +118,7 @@ export function BlinkSwapCard({
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-400">
             <label htmlFor={amountInputId} className="font-medium text-slate-300">
               Pay ({props.inputSymbol})
             </label>
@@ -129,7 +129,7 @@ export function BlinkSwapCard({
                   type="button"
                   aria-pressed={amount === preset}
                   onClick={() => setAmountText(String(preset))}
-                  className={`min-h-6 rounded px-1.5 text-[11px] font-medium tabular-nums transition ${
+                  className={`min-h-10 min-w-10 rounded px-1.5 text-[11px] font-medium tabular-nums transition ${
                     amount === preset
                       ? "bg-cyan-500/25 text-cyan-200"
                       : "bg-slate-800 text-slate-400 hover:text-slate-200"
@@ -148,7 +148,7 @@ export function BlinkSwapCard({
             value={amountText}
             aria-invalid={!validAmount}
             onChange={(e) => setAmountText(e.target.value)}
-            className="mt-1.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm font-semibold tabular-nums text-white focus:border-cyan-400 focus:outline-none"
+            className="mt-1.5 min-h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm font-semibold tabular-nums text-white focus:border-cyan-400 focus:outline-none"
           />
         </div>
 
@@ -217,7 +217,7 @@ export function BlinkSwapCard({
               type="button"
               aria-pressed={rail === option}
               onClick={() => setRail(option)}
-              className={`min-h-7 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              className={`min-h-10 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
                 rail === option
                   ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
                   : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
@@ -243,7 +243,7 @@ export function BlinkSwapCard({
             type="button"
             disabled={submitting || !validAmount || !shareable || !onExecuteSwap}
             onClick={handleExecute}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow transition hover:brightness-110 disabled:opacity-60"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow transition hover:brightness-110 disabled:opacity-60"
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>

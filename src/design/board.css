@@ -37,7 +37,7 @@
 }
 
 .board-crumb > i {
-  color: var(--void-500);
+  color: var(--void-300);
   font-style: normal;
 }
 
@@ -91,13 +91,18 @@
   display: none;
 }
 
+.board-channels {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
 .board-tab {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  min-height: 40px;
   padding: 0 9px;
   color: var(--void-300);
   font-family: var(--ff-mono);
@@ -184,7 +189,7 @@
 
 .board-pane__head > span:last-child {
   margin-left: auto;
-  color: var(--void-400);
+  color: var(--void-300);
   letter-spacing: 0.04em;
   text-transform: none;
 }
@@ -215,12 +220,17 @@
 
 .board-preview-icon { color: var(--sol-green); }
 
+.board-preview-banner summary {
+  min-height: 40px;
+  align-content: center;
+}
+
 .board-unlock {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 40px;
   margin-left: auto;
   padding: 0 12px;
   border: 1px solid #427466;

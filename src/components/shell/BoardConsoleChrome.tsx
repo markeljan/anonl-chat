@@ -6,9 +6,11 @@ import { useId, useState, type ReactNode } from "react";
 import { ROOM_DEFINITIONS, type RoomDefinition, type RoomSlug } from "@/contracts/rooms";
 import { cx } from "@/design/cx";
 
+import { handleTablistKeyDown } from "../payments/ModalDialogShell";
 import type { UnreadCounts } from "./types";
 
-export type BoardMobilePane = "board" | "terminal";
+const PANES = ["board", "terminal"] as const;
+export type BoardMobilePane = (typeof PANES)[number];
 
 export interface BoardConsoleChromeProps {
   /** Channels shown as tabs. Defaults to every room in `ROOM_DEFINITIONS`. */
@@ -84,7 +86,7 @@ export function BoardConsoleChrome({
         </aside>
       )}
 
-      <nav className="board-tabs" aria-label="Board channels">
+      <nav className="board-tabs board-channels" aria-label="Board channels">
         {rooms.map((channel) => {
           const isActive = channel.slug === activeRoom;
           const unread = isActive || !unlocked ? 0 : Math.max(0, unreadCounts?.[channel.slug] ?? 0);
@@ -108,15 +110,22 @@ export function BoardConsoleChrome({
         })}
       </nav>
 
-      <div className="board-tabs board-pane-chooser" role="tablist" aria-label="Console panes">
-        {(["board", "terminal"] as const).map((name) => (
+      <div
+        className="board-tabs board-pane-chooser"
+        role="tablist"
+        aria-label="Console panes"
+        onKeyDown={(event) => handleTablistKeyDown(event, PANES, pane, (next) => setPane(next as BoardMobilePane))}
+      >
+        {PANES.map((name) => (
           <button
             key={name}
             type="button"
             role="tab"
+            id={`${baseId}-tab-${name}`}
             className="board-tab flex-1 justify-center uppercase tracking-[0.08em]"
             aria-selected={pane === name}
             aria-controls={`${baseId}-${name}`}
+            tabIndex={pane === name ? 0 : -1}
             onClick={() => setPane(name)}
           >
             {name}
@@ -125,7 +134,7 @@ export function BoardConsoleChrome({
       </div>
 
       <div className="board-panes">
-        <div id={`${baseId}-board`} className="board-pane" data-selected={pane === "board"}>
+        <div id={`${baseId}-board`} role="tabpanel" aria-labelledby={`${baseId}-tab-board`} className="board-pane" data-selected={pane === "board"}>
           <div className="board-pane__head">
             <strong>Board</strong>
             <span>threads · queue · telemetry</span>
@@ -133,7 +142,7 @@ export function BoardConsoleChrome({
           <div className="board-pane__body">{boardViewSlot}</div>
         </div>
 
-        <div id={`${baseId}-terminal`} className="board-pane" data-selected={pane === "terminal"}>
+        <div id={`${baseId}-terminal`} role="tabpanel" aria-labelledby={`${baseId}-tab-terminal`} className="board-pane" data-selected={pane === "terminal"}>
           <div className="board-pane__head">
             <strong>Terminal</strong>
             <span>{unlocked ? "wterm · stream tail" : "wterm · sample session"}</span>

@@ -98,7 +98,7 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
       const cmd = (e as CustomEvent<string>).detail;
       if (typeof cmd !== "string") return;
       bufferRef.current = "";
-      write(`\r\n${ANSI.dim}$${ANSI.reset} ${cmd}`);
+      write(`\r\n${ANSI.cyan}$${ANSI.reset} ${cmd}`);
       void runCommand(cmd);
     };
     window.addEventListener("anonl-terminal-command", onChip);

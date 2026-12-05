@@ -207,7 +207,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  min-height: 40px;
   margin-bottom: -1px;
   border: 1px solid var(--chrome-600);
   border-radius: 4px 4px 0 0;
@@ -453,7 +453,8 @@
 }
 
 .aol-pill {
-  height: 22px;
+  min-height: 40px;
+  min-width: 40px;
   padding: 0 8px;
   border: 1px solid var(--chrome-700);
   border-radius: 11px;
@@ -619,24 +620,20 @@ button.aol-anon:hover {
 .aol-toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-height: 30px;
   padding: 3px 5px;
-  overflow-x: auto;
   border: 1px solid var(--chrome-500);
   background: linear-gradient(180deg, var(--chrome-100), var(--chrome-300));
   box-shadow: inset 1px 1px 0 var(--chrome-0);
-  scrollbar-width: none;
-}
-
-.aol-toolbar::-webkit-scrollbar {
-  display: none;
 }
 
 .aol-cmd {
   flex: none;
-  height: 22px;
+  min-height: 40px;
+  min-width: 40px;
   padding: 0 7px;
   border: 1px solid var(--chrome-600);
   border-radius: 3px;
@@ -668,6 +665,16 @@ button.aol-cmd:active {
 
 .aol-composer {
   flex: none;
+}
+
+.aol-msg button,
+.aol-composer button,
+.aol-composer input {
+  min-height: 40px;
+}
+
+.aol-composer input {
+  min-width: 0;
 }
 
 /* ------------------------------------------------------------ status bar */
