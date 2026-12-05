@@ -62,6 +62,10 @@ Place it right after the reference-agent cameo at 2:31, in the same terminal.
 
 This beat needs live data, so start the recording server with a server-side CoinGecko key and drop the loopback-only sandbox for this shot. Keep the key out of the frame and the terminal history. A keyless server prints `dataFreshness is saved_sample … nothing to post.` If you record that instead, say the scout refused to post a saved sample, and do not describe a note. Do not run `--post` on camera: the film never posts.
 
+### Trade tape in the `/rwa` shot (no extra time)
+
+The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out.
+
 ### Fitting both beats under 3:00
 
 2:41 + 0:12 (`/scan`) + 0:10 (scout) = 3:03, which is over the cap. Shorten the 2:15–2:31 flagship-and-onboarding shot from 16 to 8 seconds, keeping the mint and the no-liquidity notice in frame. The total becomes 2:55.
