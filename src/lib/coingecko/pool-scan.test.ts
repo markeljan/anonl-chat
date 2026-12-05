@@ -13,6 +13,7 @@ const {
   parseHoneypot,
   parseUsdOrNull,
   pickScannedToken,
+  UPSTREAM_FAILURE_TTL_MS,
   scanSolanaLongTailPools,
 } = await import("./pool-scan");
 const { buildPoolScanCardProps, fetchPoolScanProps, verifiedSwapSymbol } = await import("@/lib/ai/pool-scan-props");
@@ -269,6 +270,45 @@ describe("live scan shaping", () => {
     expect(result.missingSafetyFacts).toBe(1);
     expect(result.rows[0]).toMatchObject({ mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, riskTag: "unchecked" });
     expect(buildPoolScanCardProps(result).note).toContain("Safety facts unavailable for 1 row(s)");
+  });
+});
+
+describe("scanner follow-ups", () => {
+  it("skips pools where both sides are SOL/USDC/USDT instead of scanning wSOL as the token", async () => {
+    const solUsdc = pool("q", "TestPoolQuoteqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", "SOL / USDC", WRAPPED_SOL_MINT, USDC_SOLANA_MINT, "9000000", "50000000", "2023-03-01T00:00:00Z");
+    const withQuotePool = { ...MEGAFILTER_FIXTURE, data: [solUsdc, ...MEGAFILTER_FIXTURE.data] };
+    const infoCalls: string[] = [];
+    const client = {
+      onchain: {
+        pools: { megafilter: { get: async () => withQuotePool } },
+        networks: { tokens: { info: { get: async (mint: string) => { infoCalls.push(mint); return tokenInfo(mint, "no", "no", "10"); } } } },
+      },
+    } as unknown as Coingecko;
+    const { rows } = await scanSolanaLongTailPools({ client, mode: "trending", limit: 2 });
+    expect(rows.map((r) => r.pair)).toEqual(["AAA / SOL", "USDC / BBB"]);
+    expect(infoCalls).not.toContain(WRAPPED_SOL_MINT);
+    expect(infoCalls).not.toContain(USDC_SOLANA_MINT);
+  });
+
+  it("caches an upstream megafilter failure for ~15s so a 429 is not re-fired", async () => {
+    const err = Object.assign(new Error("429 Too Many Requests"), { status: 429 });
+    const { client, megafilterCalls } = mockClient({ megafilterError: err });
+    const first = await scanSolanaLongTailPools({ client });
+    const second = await scanSolanaLongTailPools({ client });
+    expect(first.dataFreshness).toBe("saved_sample");
+    expect(second.dataFreshness).toBe("saved_sample");
+    expect(second.error).toContain("429");
+    expect(megafilterCalls).toHaveLength(1);
+    expect(UPSTREAM_FAILURE_TTL_MS).toBe(15_000);
+  });
+
+  it("caches token info failures too, so a repeat scan makes only the megafilter call (cached)", async () => {
+    const { client, megafilterCalls, infoCalls } = mockClient({ failInfoFor: [TOKEN_A, TOKEN_B] });
+    await scanSolanaLongTailPools({ client, limit: 2 });
+    const again = await scanSolanaLongTailPools({ client, limit: 2 });
+    expect(megafilterCalls).toHaveLength(1);
+    expect(infoCalls).toHaveLength(2);
+    expect(again.missingSafetyFacts).toBe(2);
   });
 });
 

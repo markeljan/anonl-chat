@@ -47,6 +47,31 @@ const POOL_LIST_TTL_MS = 60_000;
 /** CoinGecko caches token info for 60s, so a shorter TTL only spends credits. */
 const TOKEN_INFO_TTL_MS = 60_000;
 const MIN_RESERVE_USD = 5_000;
+/**
+ * After an upstream failure (429, 5xx, timeout) the same request is not retried for this long,
+ * so a burst of /scan or MCP calls cannot re-fire up to 1 + 6 CoinGecko requests each time.
+ */
+export const UPSTREAM_FAILURE_TTL_MS = 15_000;
+
+function failureKey(key: string): string {
+  return `${key}:failed`;
+}
+
+function recentlyFailed(key: string, bypassCache?: boolean): boolean {
+  return !bypassCache && getCoinGeckoCache().get<string>(failureKey(key)) !== undefined;
+}
+
+function rememberFailure(key: string, message: string): void {
+  getCoinGeckoCache().set(failureKey(key), message, UPSTREAM_FAILURE_TTL_MS);
+}
+
+/** Pools where both sides are SOL/USDC/USDT carry no long-tail token to scan. */
+export function isQuoteOnlyPool(pool: Pick<SolanaPoolSummary, "baseTokenAddress" | "quoteTokenAddress">): boolean {
+  return (
+    pool.baseTokenAddress !== null && QUOTE_MINTS.has(pool.baseTokenAddress) &&
+    pool.quoteTokenAddress !== null && QUOTE_MINTS.has(pool.quoteTokenAddress)
+  );
+}
 
 /** Quote assets: the scanned token is the other side of the pair. */
 const QUOTE_MINTS = new Set<string>([
@@ -165,15 +190,18 @@ async function loadTokenSafetyFacts(
   mint: string,
   bypassCache?: boolean,
 ): Promise<TokenSafetyFacts | null> {
+  const key = `cg:sol:scan-token-info:${mint}`;
+  if (recentlyFailed(key, bypassCache)) return null;
   try {
     const { value } = await getCoinGeckoCache().getOrLoad(
-      `cg:sol:scan-token-info:${mint}`,
+      key,
       TOKEN_INFO_TTL_MS,
       () => client.onchain.networks.tokens.info.get(mint, { network: "solana" }),
       { bypassCache },
     );
     return extractSafetyFacts(value);
-  } catch {
+  } catch (err) {
+    rememberFailure(key, redactErrorMessage(err));
     // Never substitute sample facts for a real token: unknown is the honest answer.
     return null;
   }
@@ -234,9 +262,13 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
 
   let pools: SolanaPoolSummary[];
   let amounts: ReturnType<typeof rawPoolAmounts>;
+  const listKey = `cg:sol:scan:${sort}:${checksUsed}:${MIN_RESERVE_USD}`;
+  if (recentlyFailed(listKey, opts.bypassCache)) {
+    return sampleResult(mode, checksUsed, limit, getCoinGeckoCache().get<string>(failureKey(listKey)));
+  }
   try {
     const { value } = await getCoinGeckoCache().getOrLoad<MegafilterGetResponse>(
-      `cg:sol:scan:${sort}:${checksUsed}:${MIN_RESERVE_USD}`,
+      listKey,
       POOL_LIST_TTL_MS,
       () => client.onchain.pools.megafilter.get(params),
       { bypassCache: opts.bypassCache },
@@ -244,10 +276,13 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
     pools = normalizeSolanaPools(value);
     amounts = rawPoolAmounts(value);
   } catch (err) {
-    return sampleResult(mode, checksUsed, limit, redactErrorMessage(err));
+    const message = redactErrorMessage(err);
+    rememberFailure(listKey, message);
+    return sampleResult(mode, checksUsed, limit, message);
   }
 
-  const picked = pools.slice(0, limit);
+  // Trending lists often lead with SOL/USDC-style pools; they have no long-tail side to scan.
+  const picked = pools.filter((pool) => !isQuoteOnlyPool(pool)).slice(0, limit);
   const facts = await Promise.all(
     picked.map((pool) => {
       const mint = pickScannedToken(pool).mint;

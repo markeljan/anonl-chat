@@ -6,6 +6,7 @@ import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
+  formatPoolAge,
   formatPoolRiskTag,
   type AuthorityStatus,
   type PoolRiskTag,
@@ -18,21 +19,7 @@ export interface PoolScanCardInteractiveProps extends PoolScanCardProps {
   onBuildBlink?: (info: { symbol: string; coinId: string; solanaMint?: string }) => void;
 }
 
-/** Age relative to the scan time (not the viewer's clock) so SSR and hydration agree. */
-export function formatPoolAge(createdAt: string | null, asOf: string | null): string {
-  if (!createdAt || !asOf) return "—";
-  const ms = Date.parse(asOf) - Date.parse(createdAt);
-  if (!Number.isFinite(ms) || ms < 0) return "—";
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return `${Math.max(1, minutes)}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 60) return `${days}d`;
-  const months = Math.floor(days / 30);
-  if (months < 24) return `${months}mo`;
-  return `${Math.floor(days / 365)}y`;
-}
+export { formatPoolAge };
 
 const AUTHORITY_LABEL: Record<AuthorityStatus, string> = {
   revoked: "Revoked",
