@@ -10,11 +10,12 @@ import type {
   TokenLaunchCardProps,
   TradeRecapCardProps,
 } from "@/contracts/cards";
-import { rwaSnapshotCard } from "./rwa-card";
+import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
-import { SWAP_ASSETS, supportsSwapPair } from "./swap-assets";
+import { SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
+import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
 import { cgFetchJson } from "@/lib/coingecko/client";
@@ -33,13 +34,6 @@ import {
 } from "./sample-labels";
 
 const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
-
-
-const SYMBOL_MINTS: Record<string, { mint: string; decimals: number; fallbackUsd: number }> = {
-  ...SWAP_ASSETS,
-  CRCL: { mint: "CrCLxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 86.4 },
-  NVDA: { mint: "NvDAxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 138.9 },
-};
 
 /** Shown on BlinkSwapCard.estimatedOutUi when a pair has no pool to quote from. */
 export const NO_LIQUIDITY_ESTIMATE = "No liquidity pool yet";
@@ -97,160 +91,40 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
     symbol: "CRCL",
     price: 86.4,
     change24h: 3.85,
-    solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
   },
   nvidia: {
     name: "NVIDIA",
     symbol: "NVDA",
     price: 138.9,
     change24h: 2.41,
-    solanaMint: "NvDAxRwaSolanaMintDemo1111111111111111111111",
   },
   tesla: {
     name: "Tesla",
     symbol: "TSLA",
     price: 356.2,
     change24h: -1.18,
-    solanaMint: "TsLAxRwaSolanaMintDemo1111111111111111111111",
   },
   "spdr-s-p-500-etf-trust": {
     name: "SPDR S&P 500 ETF",
     symbol: "SPY",
     price: 604.15,
     change24h: 0.72,
-    solanaMint: "SpYxRwaSolanaMintDemo11111111111111111111111",
   },
   "invesco-qqq-etf": {
     name: "Invesco QQQ Trust",
     symbol: "QQQ",
     price: 518.4,
     change24h: 1.15,
-    solanaMint: "QqQxRwaSolanaMintDemo11111111111111111111111",
   },
   gold: {
     name: "Gold",
     symbol: "XAU",
     price: 2648.3,
     change24h: 0.44,
-    solanaMint: "XaUxRwaSolanaMintDemo11111111111111111111111",
   },
 };
 
-const SAMPLE_RWA_DATA: Record<string, RwaBreakdownCardProps> = {
-  "circle-internet-group": {
-    assetId: "circle-internet-group",
-    name: "Circle Internet Group",
-    symbol: "CRCL",
-    priceUsd: 86.4,
-    change24hPct: 3.85,
-    totalMarketCapUsd: 184_500_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bCRCL", marketCapUsd: 98_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "CRCL.d", marketCapUsd: 46_800_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "CRCLon", marketCapUsd: 27_400_000, hasSolanaMint: false },
-      { issuer: "Swarm Markets", symbol: "sCRCL", marketCapUsd: 12_100_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 1.42,
-    nyseOffHoursPct: 2.43,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  nvidia: {
-    assetId: "nvidia",
-    name: "NVIDIA",
-    symbol: "NVDA",
-    priceUsd: 138.9,
-    change24hPct: 2.41,
-    totalMarketCapUsd: 412_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bNVDA", marketCapUsd: 188_500_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "NVDAon", marketCapUsd: 112_000_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "NVDA.d", marketCapUsd: 64_500_000, hasSolanaMint: true },
-      { issuer: "Synthetix RWA", symbol: "sNVDA", marketCapUsd: 47_000_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 1.15,
-    nyseOffHoursPct: 1.26,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  tesla: {
-    assetId: "tesla",
-    name: "Tesla",
-    symbol: "TSLA",
-    priceUsd: 356.2,
-    change24hPct: -1.18,
-    totalMarketCapUsd: 228_400_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bTSLA", marketCapUsd: 109_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "TSLA.d", marketCapUsd: 63_100_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "TSLAon", marketCapUsd: 39_800_000, hasSolanaMint: false },
-      { issuer: "Swarm Markets", symbol: "sTSLA", marketCapUsd: 16_300_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: -1.64,
-    nyseOffHoursPct: 0.46,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  "spdr-s-p-500-etf-trust": {
-    assetId: "spdr-s-p-500-etf-trust",
-    name: "SPDR S&P 500 ETF Trust",
-    symbol: "SPY",
-    priceUsd: 604.15,
-    change24hPct: 0.72,
-    totalMarketCapUsd: 315_600_000,
-    issuerCount: 4,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bCSPX", marketCapUsd: 162_400_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "SPYon", marketCapUsd: 84_200_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "SPY.d", marketCapUsd: 48_900_000, hasSolanaMint: false },
-      { issuer: "Matrixdock", symbol: "mSPY", marketCapUsd: 20_100_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.51,
-    nyseOffHoursPct: 0.21,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  "invesco-qqq-etf": {
-    assetId: "invesco-qqq-etf",
-    name: "Invesco QQQ Trust",
-    symbol: "QQQ",
-    priceUsd: 518.4,
-    change24hPct: 1.15,
-    totalMarketCapUsd: 149_200_000,
-    issuerCount: 3,
-    solanaIssuerCount: 2,
-    topIssuers: [
-      { issuer: "Backed Finance", symbol: "bQQQ", marketCapUsd: 79_600_000, hasSolanaMint: true },
-      { issuer: "Dinari", symbol: "QQQ.d", marketCapUsd: 44_100_000, hasSolanaMint: true },
-      { issuer: "Ondo Global Markets", symbol: "QQQon", marketCapUsd: 25_500_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.68,
-    nyseOffHoursPct: 0.47,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-  gold: {
-    assetId: "gold",
-    name: "Gold",
-    symbol: "XAU",
-    priceUsd: 2648.3,
-    change24hPct: 0.44,
-    totalMarketCapUsd: 1_420_000_000,
-    issuerCount: 5,
-    solanaIssuerCount: 3,
-    topIssuers: [
-      { issuer: "Tether Gold", symbol: "XAUt", marketCapUsd: 710_000_000, hasSolanaMint: true },
-      { issuer: "Paxos Gold", symbol: "PAXG", marketCapUsd: 540_000_000, hasSolanaMint: true },
-      { issuer: "Backed Gold", symbol: "bGOLD", marketCapUsd: 95_000_000, hasSolanaMint: true },
-      { issuer: "ComTech Gold", symbol: "CGO", marketCapUsd: 75_000_000, hasSolanaMint: false },
-    ],
-    nyseRegularPct: 0.19,
-    nyseOffHoursPct: 0.25,
-    attribution: "RWA & Solana data by CoinGecko API",
-  },
-};
+const SAMPLE_RWA_DATA: Record<string, RwaBreakdownCardProps> = SAMPLE_RWA_CARDS;
 
 function getAppBaseUrl(origin?: string): string {
   return (
@@ -508,10 +382,12 @@ export async function fetchBlinkSwapProps(params: {
   if (isAnonlSwapWithoutLiquidity({ ...params, inputSymbol, outputSymbol })) {
     return buildAnonlNoLiquiditySwapProps({ ...params, inputSymbol, outputSymbol });
   }
-  const inInfo = SWAP_ASSETS[inputSymbol];
-  const outInfo = SWAP_ASSETS[outputSymbol];
-  const inputMint = params.inputMint || inInfo?.mint || "";
-  const outputMint = params.outputMint || outInfo?.mint || "";
+  const [inLeg, outLeg] = await Promise.all([
+    resolveSwapLeg(inputSymbol, params.inputMint),
+    resolveSwapLeg(outputSymbol, params.outputMint),
+  ]);
+  const inputMint = inLeg?.mint ?? "";
+  const outputMint = outLeg?.mint ?? "";
   const suggestedAmount = Math.max(0.01, params.suggestedAmount ?? 0.5);
 
   const referralApplied = Boolean(params.referralCode && params.referralCode.trim().length >= 3);
@@ -531,9 +407,10 @@ export async function fetchBlinkSwapProps(params: {
 
   const contextSources = toContextSources(params.citedMessages);
 
+  const outUnit = outLeg?.tokenSymbol || outputSymbol;
   const blinkProps: BlinkSwapCardProps = {
     cardId,
-    title: `Swap ${inputSymbol} -> ${outputSymbol} via Jupiter Blink`,
+    title: swapCardTitle({ inputSymbol, outputSymbol, inputLeg: inLeg, outputLeg: outLeg }),
     inputMint,
     outputMint,
     inputSymbol,
@@ -551,9 +428,11 @@ export async function fetchBlinkSwapProps(params: {
     referralApplied,
   };
 
-  if (!supportsSwapPair(inputSymbol, inputMint, outputSymbol, outputMint)) return blinkProps;
+  if (!inLeg || !outLeg || !canRegisterResolvedSwap(inLeg, outLeg)) {
+    return blinkProps;
+  }
 
-  const scaleIn = BigInt(10) ** BigInt(inInfo.decimals);
+  const scaleIn = BigInt(10) ** BigInt(inLeg.decimals);
   const inBaseUnits = BigInt(Math.round(suggestedAmount * Number(scaleIn)));
 
   let estimatedOutUi = "";
@@ -570,17 +449,19 @@ export async function fetchBlinkSwapProps(params: {
     const fraction = typeof impact === "string" && /^(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(impact.trim())
       ? Number(impact) : impact;
     const hasImpact = typeof fraction === "number" && fraction >= 0 && fraction <= 1;
-    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(outUnits, outInfo.decimals)} ${outputSymbol}`, hasImpact ? "jupiter" : "jupiterWithoutImpact");
+    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(outUnits, outLeg.decimals)} ${outUnit}`, hasImpact ? "jupiter" : "jupiterWithoutImpact");
     priceImpactPct = hasImpact ? fraction : 0;
     break;
   }
   if (!estimatedOutUi) {
-    // Compute deterministic BigInt quote from spot prices minus feeBps
-    const ratioScaled = BigInt(Math.max(1, Math.round((inInfo.fallbackUsd / outInfo.fallbackUsd) * 1_000_000)));
-    const outScale = BigInt(10) ** BigInt(outInfo.decimals);
+    if (inLeg.fallbackUsd <= 0 || outLeg.fallbackUsd <= 0) {
+      return blinkProps;
+    }
+    const ratioScaled = BigInt(Math.max(1, Math.round((inLeg.fallbackUsd / outLeg.fallbackUsd) * 1_000_000)));
+    const outScale = BigInt(10) ** BigInt(outLeg.decimals);
     const grossOut = (inBaseUnits * ratioScaled * outScale) / (scaleIn * BigInt(1_000_000));
     const netOut = (grossOut * BigInt(10_000 - feeBps)) / BigInt(10_000);
-    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(netOut, outInfo.decimals)} ${outputSymbol}`, "sample");
+    estimatedOutUi = markBlinkOutput(`${formatBaseUnitsToUi(netOut, outLeg.decimals)} ${outUnit}`, "sample");
   }
 
   blinkProps.blinkUrl = blinkUrl;
@@ -629,7 +510,7 @@ export function buildAnonlNoLiquiditySwapProps(params: {
   const inputSymbol = (params.inputSymbol || "SOL").toUpperCase();
   const outputSymbol = (params.outputSymbol || "ANONL").toUpperCase();
   const mintFor = (symbol: string, given?: string) =>
-    symbol === "ANONL" ? anonlMint : given || SYMBOL_MINTS[symbol]?.mint || WRAPPED_SOL_MINT;
+    symbol === "ANONL" ? anonlMint : given || SWAP_ASSETS[symbol]?.mint || WRAPPED_SOL_MINT;
   return {
     cardId: `blink-${inputSymbol.toLowerCase()}-${outputSymbol.toLowerCase()}-no-liquidity`,
     title: `${inputSymbol} -> ${outputSymbol}: no liquidity pool yet`,

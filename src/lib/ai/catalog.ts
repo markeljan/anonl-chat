@@ -12,6 +12,7 @@ import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
 import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
 import {
@@ -166,7 +167,7 @@ export const anonlCatalog = defineCatalog(schema, {
         headline: "Circle CRCL tokenized equity liquidity surges on Solana DEX pools",
         body: "Off-hours CRCL Mint volume crossed $14.2M with tight spreads on Meteora & Jupiter routing.",
         relatedCoinIds: ["circle-internet-group", "solana"],
-        solanaMint: "CrCLxRwaSolanaMintDemo1111111111111111111111",
+        solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
         symbol: "CRCL",
         priceDeltaSincePostPct: 4.65,
         convictionScore: 84,
@@ -180,27 +181,7 @@ export const anonlCatalog = defineCatalog(schema, {
       slots: [],
       description:
         "Tokenized equities and RWA breakdown card (defaulting to Circle CRCL, plus NVDA, TSLA, SPY, QQQ, Gold) with Solana issuer counts and NYSE session split.",
-      example: {
-        assetId: "circle-internet-group",
-        name: "Circle Internet Group",
-        symbol: "CRCL",
-        priceUsd: 86.4,
-        change24hPct: 3.85,
-        totalMarketCapUsd: 184500000,
-        issuerCount: 4,
-        solanaIssuerCount: 2,
-        topIssuers: [
-          {
-            issuer: "Backed Finance",
-            symbol: "bCRCL",
-            marketCapUsd: 98200000,
-            hasSolanaMint: true,
-          },
-        ],
-        nyseRegularPct: 1.42,
-        nyseOffHoursPct: 2.43,
-        attribution: "RWA & Solana data by CoinGecko API",
-      },
+      example: SAMPLE_RWA_CARDS["circle-internet-group"],
     },
     ConfidentialVaultCard: {
       props: GEN_UI_CARD_SCHEMAS.ConfidentialVaultCard,

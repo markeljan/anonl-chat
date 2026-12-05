@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { RwaAnalyticsSnapshot } from "@/contracts/coingecko";
-import { rwaSnapshotCard } from "./rwa-card";
+import { RwaBreakdownCard } from "@/components/cards/RwaBreakdownCard";
+import {
+  isLiveRwaAttribution,
+  rwaSnapshotCard,
+  rwaSolanaMintAvailabilityCopy,
+  SAMPLE_RWA_CARDS,
+} from "./rwa-card";
 
 test("a partially saved asset with missing measurements keeps its gaps and issuer ordering", () => {
   const token = {
@@ -24,4 +32,135 @@ test("a partially saved asset with missing measurements keeps its gaps and issue
   });
   expect(card.topIssuers.map(issuer => issuer.issuer)).toEqual(["Large", "Small"]);
   expect(card.attribution).toContain("partly saved");
+});
+
+test("saved-sample mint copy omits live unless attribution is live", () => {
+  expect(isLiveRwaAttribution("Data by CoinGecko API")).toBe(true);
+  expect(isLiveRwaAttribution("Data by CoinGecko API · saved sample")).toBe(false);
+  expect(isLiveRwaAttribution("Data by CoinGecko API · partly saved")).toBe(false);
+  expect(rwaSolanaMintAvailabilityCopy(2, "Data by CoinGecko API")).toBe("2 live on Solana");
+  expect(rwaSolanaMintAvailabilityCopy(1, "Data by CoinGecko API · saved sample")).toBe(
+    "1 with a Solana mint",
+  );
+  expect(rwaSolanaMintAvailabilityCopy(0, "Data by CoinGecko API · partly saved")).toBe(
+    "0 with a Solana mint",
+  );
+});
+
+test("SAMPLE_RWA_CARDS matches the CoinGecko saved-sample issuer counts", () => {
+  const expected = [
+    ["circle-internet-group", 3, 1],
+    ["nvidia", 2, 1],
+    ["tesla", 2, 1],
+    ["spdr-s-p-500-etf-trust", 2, 1],
+    ["invesco-qqq-etf", 2, 1],
+    ["gold", 2, 0],
+  ] as const;
+  for (const [assetId, issuers, solana] of expected) {
+    const card = SAMPLE_RWA_CARDS[assetId];
+    expect(card.issuerCount).toBe(issuers);
+    expect(card.solanaIssuerCount).toBe(solana);
+    expect(card.topIssuers.filter((row) => row.hasSolanaMint)).toHaveLength(solana);
+    expect(card.attribution).toContain("saved sample");
+  }
+});
+
+test("a CRCL snapshot card keeps one of three issuers on Solana", () => {
+  const snapshot: RwaAnalyticsSnapshot = {
+    assetId: "circle-internet-group",
+    name: "Circle",
+    symbol: "CRCL",
+    assetClass: "stock",
+    issuerCount: 3,
+    totalMarketCapUsd: 78_500_000,
+    priceUsd: 142.85,
+    change24hPct: 6.41,
+    nyseSplit: null,
+    solTokens: [
+      {
+        id: "backed-circle-xstock",
+        issuer: "Backed Finance (xStocks)",
+        symbol: "CRCLX",
+        chains: ["solana", "ethereum"],
+        solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+        marketCapUsd: 42_855_000,
+        priceUsd: 142.85,
+        dupSymbol: false,
+      },
+    ],
+    solPools: [],
+    recentTrades: [],
+    chartSeries: [],
+    tokens: [
+      {
+        id: "backed-circle-xstock",
+        issuer: "Backed Finance (xStocks)",
+        symbol: "CRCLX",
+        chains: ["solana", "ethereum"],
+        solanaMint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+        marketCapUsd: 42_855_000,
+        priceUsd: 142.85,
+        dupSymbol: false,
+      },
+      {
+        id: "ondo-circle-tokenized",
+        issuer: "Ondo Finance",
+        symbol: "CRCLON",
+        chains: ["ethereum"],
+        solanaMint: null,
+        marketCapUsd: 29_445_000,
+        priceUsd: 142.78,
+        dupSymbol: false,
+      },
+      {
+        id: "dinari-circle-dshare",
+        issuer: "Dinari",
+        symbol: "CRCLX",
+        chains: ["arbitrum"],
+        solanaMint: null,
+        marketCapUsd: 6_200_000,
+        priceUsd: 142.9,
+        dupSymbol: true,
+      },
+    ],
+    dataFreshness: "saved_sample",
+    attribution: {
+      provider: "CoinGecko",
+      url: "https://www.coingecko.com",
+      sourceLabel: "Data by CoinGecko API",
+    },
+  };
+  const card = rwaSnapshotCard(snapshot);
+  expect(card.issuerCount).toBe(3);
+  expect(card.solanaIssuerCount).toBe(1);
+  expect(card.attribution).toContain("saved sample");
+  expect(card.topIssuers.map((row) => row.hasSolanaMint)).toEqual([true, false, false]);
+});
+
+test("saved-sample CRCL card copy matches /rwa CRCL (1 of 3) and omits live", () => {
+  const html = renderToStaticMarkup(
+    createElement(RwaBreakdownCard, SAMPLE_RWA_CARDS["circle-internet-group"]),
+  );
+  expect(html).toContain("3 issuers · 1 with a Solana mint");
+  expect(html).not.toContain("live on Solana");
+  expect(html).toMatch(/saved sample/i);
+  expect(html).toContain("last 30 days, cumulative");
+  expect(html).toContain("App-computed — not a CoinGecko field.");
+  expect(html).toContain("min-h-10");
+  expect(html).toContain("min-w-10");
+  expect(html).toContain("data-testid=\"rwa-issuer-table\"");
+  expect(html).toContain("overflow-x-hidden");
+  expect(html).toContain("table-fixed");
+  expect(html).not.toContain("overflow-x-auto");
+  expect(html).not.toContain("min-h-7");
+});
+
+test("live CRCL attribution still says live on Solana", () => {
+  const html = renderToStaticMarkup(
+    createElement(RwaBreakdownCard, {
+      ...SAMPLE_RWA_CARDS["circle-internet-group"],
+      attribution: "Data by CoinGecko API",
+    }),
+  );
+  expect(html).toContain("3 issuers · 1 live on Solana");
 });

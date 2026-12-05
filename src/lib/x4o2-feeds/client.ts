@@ -3,6 +3,7 @@ import "server-only";
 import { type DataSourceHealth, DataSourceHealthSchema } from "@/contracts/board";
 import { type UnifiedAlphaFeedItem, UnifiedAlphaFeedItemSchema } from "@/contracts/coingecko";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { SAMPLE_CRCLX_SOLANA_MINT } from "@/lib/coingecko/sample-fallback";
 import { getX4o2Cache } from "@/lib/coingecko/cache";
 import type { DataFreshness, FetchLike } from "@/lib/coingecko/client";
 
@@ -184,7 +185,7 @@ const SAMPLE_FOMO_FEED: RawFomoFeedResponse = {
       },
       {
         id: "fomo-sample-2",
-        tokenAddress: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
+        tokenAddress: SAMPLE_CRCLX_SOLANA_MINT,
         networkId: 1399811149,
         createdAt: "2026-12-04T19:38:00.000Z",
         type: "thesis",
@@ -312,7 +313,7 @@ const SAMPLE_STONKFUN_LAUNCHES: RawStonkFunLaunchesResponse = {
         pool: "StonkPoolCrcl2222222222222222222222222222222",
         curvePool: "StonkPoolCrcl2222222222222222222222222222222",
         mint: "TapeMint333333333333333333333333333333333",
-        quoteMint: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
+        quoteMint: SAMPLE_CRCLX_SOLANA_MINT,
         kind: "launchlab",
         lifecycle: "graduated",
         creator: "AnOnLCreator444444444444444444444444444444",
