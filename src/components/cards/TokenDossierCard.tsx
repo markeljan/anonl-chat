@@ -16,6 +16,9 @@ import {
   type DossierHolderPoint,
   type DossierHoldersTraders,
   type DossierTrade,
+  type HoldersPartStatus,
+  PART_NOT_ON_PLAN_TEXT,
+  TRADERS_NOT_COVERED_TEXT,
   type TokenDossierCardProps,
 } from "@/lib/ai/token-dossier-card";
 import { CardShell, CoinGeckoAttributionFooter, CopyPillButton, formatSignedPct, formatUsd, truncateMiddle } from "./CardChrome";
@@ -151,9 +154,9 @@ const MISSING_TEXT: Record<TokenDossierCardProps["missing"][number], string> = {
   pool: "No pool returned",
   candles: "Candles unavailable",
   trades: "Trades unavailable",
-  holders: "Top holders unavailable",
-  top_traders: "Top traders unavailable",
-  holders_chart: "Holders chart unavailable",
+  holders: "Top holders unavailable right now",
+  top_traders: "Top traders unavailable right now",
+  holders_chart: "Holders chart unavailable right now",
 };
 
 /** Signed compact USD for CoinGecko PnL fields, shown as given. */
@@ -172,7 +175,7 @@ function pnlTone(value: number | null): string {
 function CoinGeckoLabel({ label }: { label: string | null }) {
   if (!label) return null;
   return (
-    <span className="shrink-0 rounded border border-slate-600 px-1 text-[10px] text-slate-300" title="Address label from CoinGecko">
+    <span className="min-w-0 max-w-full rounded border border-slate-600 px-1 text-[10px] text-slate-300 [overflow-wrap:anywhere]" title="Address label from CoinGecko">
       CoinGecko label: {label}
     </span>
   );
@@ -215,23 +218,29 @@ export function HoldersTrend({ points }: { points: DossierHolderPoint[] }) {
   );
 }
 
-export function HoldersTradersSection({
-  data,
-  missing,
-  disclaimer,
-}: {
-  data: DossierHoldersTraders | null;
-  missing: TokenDossierCardProps["missing"];
-  disclaimer: string;
-}) {
-  const sections = ["holders", "top_traders", "holders_chart"] as const;
-  const gone = sections.filter((s) => missing.includes(s));
-  if (!data && gone.length === 0) return null;
-  const holders = data?.holders ?? [];
-  const traders = data?.traders ?? [];
-  const trend = data?.holdersTrend ?? [];
-  const computed = data?.computed;
-  const hasComputed = computed && (computed.tradersInProfit !== null || computed.holderChangePct !== null);
+/** "7h 11m", "2d 4h", "45m": the span the holder change is measured over. */
+export function formatChartWindow(minutes: number): string {
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+const PART_NAME = { holders: "Top holders", topTraders: "Top traders", holdersChart: "Holders chart" } as const;
+const PART_SECTION = { holders: "holders", topTraders: "top_traders", holdersChart: "holders_chart" } as const;
+
+/** Why a part has no rows. "unavailable" is a gap (amber); the others are neutral facts. */
+function PartNotice({ part, status }: { part: keyof typeof PART_NAME; status: HoldersPartStatus }) {
+  if (status === "ok") return null;
+  if (status === "unavailable") return <p className="mt-2 text-[11px] text-amber-200">{MISSING_TEXT[PART_SECTION[part]]}</p>;
+  const text = status === "not_covered" ? TRADERS_NOT_COVERED_TEXT : `${PART_NAME[part]}: ${PART_NOT_ON_PLAN_TEXT}.`;
+  return <p className="mt-2 text-[11px] text-slate-400">{text}</p>;
+}
+
+export function HoldersTradersSection({ data, disclaimer }: { data: DossierHoldersTraders | null; disclaimer: string }) {
+  if (!data) return null;
+  const { holders, traders, holdersTrend: trend, computed, status } = data;
   return (
     <section aria-label="Holders and traders" className="mt-3 min-w-0 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
       <h4 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Holders and traders · CoinGecko onchain (beta)</h4>
@@ -239,14 +248,27 @@ export function HoldersTradersSection({
       {trend.length >= 2 ? (
         <div className="mt-2">
           <HoldersTrend points={trend} />
+          {computed.holderChangePct !== null && computed.holderChangeWindowMinutes !== null ? (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
+              <span>
+                Holders {formatSignedPct(computed.holderChangePct)} over the last {formatChartWindow(computed.holderChangeWindowMinutes)} of
+                CoinGecko&apos;s holders chart
+              </span>
+              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">{disclaimer}</span>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      ) : status.holdersChart === "ok" ? (
+        <p className="mt-2 text-xs text-slate-400">CoinGecko returned too few holders chart points to draw.</p>
+      ) : (
+        <PartNotice part="holdersChart" status={status.holdersChart} />
+      )}
 
       {holders.length > 0 ? (
         <div className="mt-2">
           <p className="text-[10px] text-slate-500">
             Top holders · share of total supply
-            {data?.holdersUpdatedAt ? ` · updated ${data.holdersUpdatedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
+            {data.holdersUpdatedAt ? ` · updated ${data.holdersUpdatedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
           </p>
           <ol aria-label="Top holders" className="divide-y divide-slate-800">
             {holders.map((h) => (
@@ -266,9 +288,11 @@ export function HoldersTradersSection({
             ))}
           </ol>
         </div>
-      ) : data && !missing.includes("holders") ? (
+      ) : status.holders === "ok" ? (
         <p className="mt-2 text-xs text-slate-400">CoinGecko returned no top holders.</p>
-      ) : null}
+      ) : (
+        <PartNotice part="holders" status={status.holders} />
+      )}
 
       {traders.length > 0 ? (
         <div className="mt-2">
@@ -294,28 +318,14 @@ export function HoldersTradersSection({
           </ol>
           <p className="mt-0.5 text-[10px] text-slate-500">R = realized PnL, U = unrealized PnL (CoinGecko fields).</p>
         </div>
-      ) : data && !missing.includes("top_traders") ? (
+      ) : status.topTraders === "ok" ? (
         <p className="mt-2 text-xs text-slate-400">CoinGecko returned no top traders.</p>
-      ) : null}
+      ) : (
+        <PartNotice part="topTraders" status={status.topTraders} />
+      )}
 
-      {hasComputed ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
-          {computed.tradersInProfit !== null ? (
-            <span>
-              {computed.tradersInProfit} of {computed.tradersWithPnl} top traders in profit
-            </span>
-          ) : null}
-          {computed.holderChangePct !== null ? <span>Holders {formatSignedPct(computed.holderChangePct)} over the chart</span> : null}
-          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">{disclaimer}</span>
-          <span className="w-full text-[10px] text-slate-500">{computed.note}</span>
-        </div>
-      ) : null}
-
-      {gone.length > 0 ? (
-        <p className="mt-2 text-[11px] text-amber-200">
-          {gone.map((m) => MISSING_TEXT[m]).join(" · ")}
-          {gone.includes("top_traders") ? ". CoinGecko does not cover top traders for stablecoins, wrapped SOL or tokens created before September 2023." : ""}
-        </p>
+      {holders.length > 0 || traders.length > 0 ? (
+        <p className="mt-2 text-[10px] text-slate-500">Addresses are shortened here; full addresses are in the anonl_token_dossier JSON.</p>
       ) : null}
     </section>
   );
@@ -449,7 +459,7 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
         )}
       </section>
 
-      <HoldersTradersSection data={props.holdersTraders ?? null} missing={props.missing} disclaimer={props.computedDisclaimer} />
+      <HoldersTradersSection data={props.holdersTraders ?? null} disclaimer={props.computedDisclaimer} />
 
       {links.length > 0 ? (
         <section aria-label="Deployer links" className="mt-3">

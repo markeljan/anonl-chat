@@ -23,6 +23,7 @@ import {
   type DossierHolderPoint,
   type DossierHoldersTraders,
   type DossierTrader,
+  type HoldersPartStatus,
   type DossierPool,
   type DossierSection,
   type DossierSocials,
@@ -149,10 +150,18 @@ export const DOSSIER_NEW_MINTS_PER_CALLER_PER_MINUTE = 15;
 /** Caller buckets kept per window; beyond this, new callers share the global budget only. */
 const MAX_CALLER_BUCKETS = 5_000;
 
-type DossierGuards = { breakerUntil: number; windowUntil: number; mints: Set<string>; callers: Map<string, Set<string>> };
+type OptionalEndpoint = "top_holders" | "top_traders" | "holders_chart";
+type DossierGuards = {
+  breakerUntil: number;
+  windowUntil: number;
+  mints: Set<string>;
+  callers: Map<string, Set<string>>;
+  /** Endpoints this server's CoinGecko plan refused (401/403): skipped for every mint until then. */
+  notOnPlanUntil: Partial<Record<OptionalEndpoint, number>>;
+};
 const guardStore = globalThis as typeof globalThis & { __anonlDossierGuards?: DossierGuards };
 function freshGuards(): DossierGuards {
-  return { breakerUntil: 0, windowUntil: 0, mints: new Set(), callers: new Map() };
+  return { breakerUntil: 0, windowUntil: 0, mints: new Set(), callers: new Map(), notOnPlanUntil: {} };
 }
 function guards(): DossierGuards {
   guardStore.__anonlDossierGuards ??= freshGuards();
@@ -215,6 +224,7 @@ async function loadWithFailureCache<T>(
   loader: () => Promise<T>,
   bypassCache?: boolean,
   peekShared?: string,
+  failureTtlMs: number = DOSSIER_FAILURE_TTL_MS,
 ): Promise<T> {
   const cache = getTokenDossierCache();
   const failKey = `${key}:failed`;
@@ -237,8 +247,10 @@ async function loadWithFailureCache<T>(
     // Rejected by the open breaker: no upstream call happened, so nothing to remember or extend.
     if (err instanceof BreakerOpenError) throw new DossierUpstreamError(429);
     const status = statusOf(err);
+    // On purpose: a 429 from any dossier endpoint, the beta holders/traders ones included, opens the
+    // shared breaker, because CoinGecko's rate limit is account-wide, not per endpoint.
     if (status === 429) guards().breakerUntil = Math.max(guards().breakerUntil, Date.now() + DOSSIER_BREAKER_MS);
-    cache.set<CachedFailure>(failKey, { status }, DOSSIER_FAILURE_TTL_MS);
+    cache.set<CachedFailure>(failKey, { status }, failureTtlMs);
     throw new DossierUpstreamError(status);
   }
 }
@@ -333,10 +345,17 @@ function attributesOf(response: unknown): Record<string, unknown> | null {
   return attrs && typeof attrs === "object" ? (attrs as Record<string, unknown>) : null;
 }
 
+/** A non-negative safe integer, or null (1e20 would fail the card schema's .int()). */
 function intOrNull(raw: unknown): number | null {
   const n = finiteOrNull(raw);
-  return n !== null && n >= 0 ? Math.floor(n) : null;
+  if (n === null || n < 0) return null;
+  const int = Math.floor(n);
+  return Number.isSafeInteger(int) ? int : null;
 }
+
+/** Chart timestamps outside this range are dropped (toISOString throws past year 275760). */
+const MIN_CHART_MS = Date.UTC(2015, 0, 1);
+const MAX_CHART_SKEW_MS = 86_400_000;
 
 /** CoinGecko top_holders. null when the payload is malformed (the section is then missing). */
 export function mapTopHolders(response: TopHolderGetResponse | null): { holders: DossierHolder[]; updatedAt: string | null } | null {
@@ -347,9 +366,12 @@ export function mapTopHolders(response: TopHolderGetResponse | null): { holders:
     if (!raw || typeof raw !== "object") continue;
     const h = raw as Record<string, unknown>;
     if (!isValidSolanaMint(h.address)) continue;
+    const rank = intOrNull(h.rank);
+    // No usable CoinGecko rank (missing, 0, or not a safe integer): drop the row rather than guess one.
+    if (!rank) continue;
     const share = finiteOrNull(h.percentage);
     holders.push({
-      rank: intOrNull(h.rank) || holders.length + 1,
+      rank,
       address: h.address,
       label: cleanText(h.label, 40),
       sharePct: share !== null && share >= 0 && share <= 100 ? share : null,
@@ -400,7 +422,7 @@ export function mapHoldersChart(response: HoldersChartGetResponse | null): Dossi
     const [rawT, rawCount] = row;
     const ms = typeof rawT === "string" ? Date.parse(rawT) : typeof rawT === "number" ? rawT * (rawT < 1e12 ? 1000 : 1) : Number.NaN;
     const count = intOrNull(rawCount);
-    if (!Number.isFinite(ms) || count === null) continue;
+    if (!Number.isFinite(ms) || ms < MIN_CHART_MS || ms > Date.now() + MAX_CHART_SKEW_MS || count === null) continue;
     points.push({ t: new Date(ms).toISOString(), count, ms });
   }
   points.sort((a, b) => a.ms - b.ms);
@@ -412,19 +434,61 @@ export function mapHoldersChart(response: HoldersChartGetResponse | null): Dossi
   return thinned.map(({ t, count }) => ({ t, count }));
 }
 
-/** App-computed figures over CoinGecko's lists (labelled as such wherever shown). */
-export function computeHoldersTraders(traders: DossierTrader[], trend: DossierHolderPoint[]): DossierHoldersTraders["computed"] {
-  const withPnl = traders.filter((t) => t.realizedPnlUsd !== null || t.unrealizedPnlUsd !== null);
-  const inProfit = withPnl.filter((t) => (t.realizedPnlUsd ?? 0) + (t.unrealizedPnlUsd ?? 0) > 0).length;
-  const first = trend[0]?.count;
-  const last = trend[trend.length - 1]?.count;
+/** App-computed holder change over the span the chart points actually cover (labelled where shown). */
+export function computeHoldersTraders(trend: DossierHolderPoint[]): DossierHoldersTraders["computed"] {
+  const first = trend[0];
+  const last = trend[trend.length - 1];
+  const windowMs = first && last ? Date.parse(last.t) - Date.parse(first.t) : Number.NaN;
+  const ok = trend.length >= 2 && first.count > 0 && Number.isFinite(windowMs) && windowMs > 0;
   return {
-    tradersInProfit: withPnl.length > 0 ? inProfit : null,
-    tradersWithPnl: withPnl.length,
-    holderChangePct: trend.length >= 2 && first ? ((last - first) / first) * 100 : null,
+    holderChangePct: ok ? ((last.count - first.count) / first.count) * 100 : null,
+    holderChangeWindowMinutes: ok ? Math.round(windowMs / 60_000) : null,
     note: HOLDERS_TRADERS_COMPUTED_NOTE,
   };
 }
+
+/** Plan refusals (401/403) are remembered for an hour, for every mint. */
+const NOT_ON_PLAN_MS = 3_600_000;
+
+type OptionalPart<T> = { status: "ok"; value: T } | { status: Exclude<HoldersPartStatus, "ok"> };
+
+/**
+ * One holders/traders call. Failures are failure-cached as long as a success (60s), so a cached
+ * dossier never re-fires them early. 404 on top_traders means CoinGecko does not cover the token.
+ */
+async function loadOptionalPart<T>(
+  endpoint: OptionalEndpoint,
+  key: string,
+  loader: () => Promise<T>,
+  bypassCache: boolean | undefined,
+): Promise<OptionalPart<T>> {
+  const g = guards();
+  if ((g.notOnPlanUntil[endpoint] ?? 0) > Date.now()) return { status: "not_on_plan" };
+  try {
+    return { status: "ok", value: await loadWithFailureCache<T>(key, HOLDERS_TTL_MS, loader, bypassCache, undefined, HOLDERS_TTL_MS) };
+  } catch (err) {
+    const status = err instanceof DossierUpstreamError ? err.status : undefined;
+    if (status === 401 || status === 403) {
+      g.notOnPlanUntil[endpoint] = Date.now() + NOT_ON_PLAN_MS;
+      return { status: "not_on_plan" };
+    }
+    if (status === 404 && endpoint === "top_traders") return { status: "not_covered" };
+    return { status: "unavailable" };
+  }
+}
+
+/** Runs a mapper; a throw or a malformed payload (null) marks the part unavailable. */
+function mapPart<T, R>(part: OptionalPart<T>, mapper: (value: T) => R | null): { status: HoldersPartStatus; value: R | null } {
+  if (part.status !== "ok") return { status: part.status, value: null };
+  try {
+    const value = mapper(part.value);
+    return value === null ? { status: "unavailable", value: null } : { status: "ok", value };
+  } catch {
+    return { status: "unavailable", value: null };
+  }
+}
+
+const UNAVAILABLE_PART = { status: "unavailable" } as const;
 
 const DAY_MS = 86_400_000;
 
@@ -589,29 +653,33 @@ export async function loadSolanaTokenDossier(
     };
   }
 
-  // Holders and traders start only once the mint is known to CoinGecko (no credits spent on a
-  // not-found or sample result) and run beside OHLCV, so the dossier is not slower. Same cache,
-  // failure cache, breaker and per-mint budget; optional: a failure only marks them missing.
-  const holdersTradersCalls = Promise.allSettled([
-    loadWithFailureCache<TopHolderGetResponse>(
-      `cg:sol:dossier-top-holders:${mint}`,
-      HOLDERS_TTL_MS,
-      () => client.onchain.networks.tokens.topHolders.get(mint, { network: "solana", holders: String(TOKEN_DOSSIER_MAX_HOLDERS), include_pnl_details: true }),
-      opts.bypassCache,
-    ),
-    loadWithFailureCache<TopTraderGetResponse>(
-      `cg:sol:dossier-top-traders:${mint}`,
-      HOLDERS_TTL_MS,
-      () => client.onchain.networks.tokens.topTraders.get(mint, { network_id: "solana", traders: String(TOKEN_DOSSIER_MAX_TRADERS), include_address_label: true }),
-      opts.bypassCache,
-    ),
-    loadWithFailureCache<HoldersChartGetResponse>(
-      `cg:sol:dossier-holders-chart:${mint}:7`,
-      HOLDERS_TTL_MS,
-      () => client.onchain.networks.tokens.holdersChart.get(mint, { network: "solana", days: "7" }),
-      opts.bypassCache,
-    ),
-  ]);
+  // Holders and traders start only once info or pools returned real data for the mint (no credits
+  // on a not-found, sample or unknown result) and run beside OHLCV, so the dossier is not slower.
+  // Same cache, breaker and per-mint budget; optional: only an "unavailable" part marks it missing.
+  const mintKnown = Boolean(info?.data?.attributes) || Boolean(topPool);
+  const holdersTradersCalls: Promise<[OptionalPart<TopHolderGetResponse>, OptionalPart<TopTraderGetResponse>, OptionalPart<HoldersChartGetResponse>]> =
+    mintKnown
+      ? Promise.all([
+          loadOptionalPart(
+            "top_holders",
+            `cg:sol:dossier-top-holders:${mint}`,
+            () => client.onchain.networks.tokens.topHolders.get(mint, { network: "solana", holders: String(TOKEN_DOSSIER_MAX_HOLDERS), include_pnl_details: true }),
+            opts.bypassCache,
+          ),
+          loadOptionalPart(
+            "top_traders",
+            `cg:sol:dossier-top-traders:${mint}`,
+            () => client.onchain.networks.tokens.topTraders.get(mint, { network_id: "solana", traders: String(TOKEN_DOSSIER_MAX_TRADERS), include_address_label: true }),
+            opts.bypassCache,
+          ),
+          loadOptionalPart(
+            "holders_chart",
+            `cg:sol:dossier-holders-chart:${mint}:7`,
+            () => client.onchain.networks.tokens.holdersChart.get(mint, { network: "solana", days: "7" }),
+            opts.bypassCache,
+          ),
+        ])
+      : Promise.resolve([UNAVAILABLE_PART, UNAVAILABLE_PART, UNAVAILABLE_PART]);
   const tf = pickCandleTimeframe(pool?.createdAt ?? null, nowMs);
   let candles: DossierCandle[] = [];
   if (pool?.address) {
@@ -644,22 +712,21 @@ export async function loadSolanaTokenDossier(
   const trades = tradesRes.status === "fulfilled" ? mapTrades(tradesRes.value, mint) : [];
   if (tradesRes.status === "rejected") missing.push("trades");
 
-  const holderList = holdersRes.status === "fulfilled" ? mapTopHolders(holdersRes.value) : null;
-  const traderList = tradersRes.status === "fulfilled" ? mapTopTraders(tradersRes.value) : null;
-  const trend = chartRes.status === "fulfilled" ? mapHoldersChart(chartRes.value) : null;
-  if (!holderList) missing.push("holders");
-  if (!traderList) missing.push("top_traders");
-  if (!trend) missing.push("holders_chart");
-  const holdersTraders: DossierHoldersTraders | null =
-    holderList || traderList || trend
-      ? {
-          holders: holderList?.holders ?? [],
-          holdersUpdatedAt: holderList?.updatedAt ?? null,
-          traders: traderList ?? [],
-          holdersTrend: trend ?? [],
-          computed: computeHoldersTraders(traderList ?? [], trend ?? []),
-        }
-      : null;
+  const holderPart = mapPart(holdersRes, mapTopHolders);
+  const traderPart = mapPart(tradersRes, mapTopTraders);
+  const chartPart = mapPart(chartRes, mapHoldersChart);
+  if (holderPart.status === "unavailable") missing.push("holders");
+  if (traderPart.status === "unavailable") missing.push("top_traders");
+  if (chartPart.status === "unavailable") missing.push("holders_chart");
+  const trend = chartPart.value ?? [];
+  const holdersTraders: DossierHoldersTraders = {
+    holders: holderPart.value?.holders ?? [],
+    holdersUpdatedAt: holderPart.value?.updatedAt ?? null,
+    traders: traderPart.value ?? [],
+    holdersTrend: trend,
+    status: { holders: holderPart.status, topTraders: traderPart.status, holdersChart: chartPart.status },
+    computed: computeHoldersTraders(trend),
+  };
 
   const { riskTag, flags } = computePoolRisk({
     ...facts,
