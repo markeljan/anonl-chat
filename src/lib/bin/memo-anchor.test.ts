@@ -5,7 +5,7 @@ import { getBase58Decoder, getCompiledTransactionMessageDecoder, getTransactionD
 mock.module("server-only", () => ({}));
 
 const { POST: submit } = await import("@/app/api/bin/submit/route");
-const { POST: anchor } = await import("@/app/api/bin/[id]/anchor/route");
+const { GET: anchorStatus, POST: anchor } = await import("@/app/api/bin/[id]/anchor/route");
 const { GET: list } = await import("@/app/api/bin/list/route");
 
 const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
@@ -42,7 +42,9 @@ beforeEach(() => {
     calls.push(method);
     if (offline) throw new Error("offline");
     let result: unknown;
-    if (method === "getLatestBlockhash") {
+    if (method === "getGenesisHash") {
+      result = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+    } else if (method === "getLatestBlockhash") {
       result = { context: { slot: 11 }, value: { blockhash: payer, lastValidBlockHeight: 300 } };
     } else if (method === "getTransaction") {
       lookup = params;
@@ -59,7 +61,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
   if (databaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = databaseUrl;
-  expect(calls.every(method => ["getLatestBlockhash", "getTransaction"].includes(method))).toBe(true);
+  expect(calls.every(method => ["getGenesisHash", "getLatestBlockhash", "getTransaction"].includes(method))).toBe(true);
 });
 
 function post(path: string, body: unknown) {
@@ -217,6 +219,63 @@ test("anchor POST caps the streamed body and limits requests across drop IDs", a
   expect(limited.status).toBe(429);
   expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
   expect(calls).toHaveLength(0);
+});
+
+test.each([false, true])("anchor GET and POST enforce separate 30/minute quotas (Vercel: %s)", async vercel => {
+  const original = process.env.VERCEL;
+  process.env.VERCEL = vercel ? "1" : "0";
+  try {
+    const id = await drop();
+    const ctx = { params: Promise.resolve({ id }) };
+    const endpoint = origin + "/api/bin/" + id + "/anchor";
+    const headers = { "x-vercel-forwarded-for": "192.0.2.1" };
+    const status = () => anchorStatus(new Request(endpoint, { headers }), ctx);
+    const plan = () => anchor(new Request(endpoint, { headers, method: "POST", body: "{}" }), ctx);
+    for (let i = 0; i < 30; i++) {
+      expect((await status()).status).toBe(200);
+      expect((await plan()).status).toBe(400);
+    }
+    for (const limited of [await status(), await plan()]) {
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+    }
+    // Only the trusted Vercel ingress header isolates a second IP.
+    headers["x-vercel-forwarded-for"] = "192.0.2.2";
+    expect((await status()).status).toBe(vercel ? 200 : 429);
+    expect((await plan()).status).toBe(vercel ? 400 : 429);
+    expect(calls).toHaveLength(0);
+  } finally {
+    if (original === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = original;
+  }
+});
+
+test("a wrong-cluster RPC cannot issue a plan or validate a matching receipt", async () => {
+  const id = await drop();
+  const previous = process.env.SOLANA_RPC_URL;
+  const endpoint = "https://wrong-cluster.example.invalid";
+  process.env.SOLANA_RPC_URL = endpoint;
+  const wrongClusterMethods: string[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (new URL(String(input)).origin !== endpoint) throw new Error("fallback offline");
+    const { method, id: rpcId } = JSON.parse(String(init?.body));
+    wrongClusterMethods.push(method);
+    const result = method === "getGenesisHash"
+      ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+      : transaction(hashMemo(id));
+    return Response.json({ jsonrpc: "2.0", id: rpcId, result });
+  }) as typeof fetch;
+  try {
+    expect((await requestAnchor(id, { publicKey: payer })).status).toBe(503);
+    expect((await requestAnchor(id, { signature })).status).toBe(503);
+    expect(await recorded(id)).toBeUndefined();
+    expect(wrongClusterMethods).toContain("getGenesisHash");
+    expect(wrongClusterMethods).not.toContain("getLatestBlockhash");
+    expect(wrongClusterMethods).not.toContain("getTransaction");
+  } finally {
+    if (previous === undefined) delete process.env.SOLANA_RPC_URL;
+    else process.env.SOLANA_RPC_URL = previous;
+  }
 });
 
 test("RPC outage leaves a retryable error and no recorded signature", async () => {

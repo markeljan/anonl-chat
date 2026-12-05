@@ -5,7 +5,6 @@ import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 
 interface AnchorState {
   signature?: string;
-  authorWallet?: string;
   eligible: boolean;
 }
 
@@ -13,6 +12,28 @@ interface AnchorPlan {
   transaction: string;
   memo: string;
   payer: string;
+}
+
+interface PendingMemo {
+  signature: string;
+  submittedAt: number;
+}
+
+const pendingWaitMs = 2 * 60_000;
+
+function restorePending(key: string): PendingMemo | undefined {
+  if (typeof window === "undefined") return;
+  try {
+    const saved = sessionStorage.getItem(key);
+    if (!saved) return;
+    if (saved.startsWith("{")) {
+      const receipt = JSON.parse(saved);
+      if (typeof receipt.signature === "string" && Number.isFinite(receipt.submittedAt)) return receipt;
+    } else {
+      // Earlier versions kept only the signature. Start the wait once on first recovery.
+      return { signature: saved, submittedAt: Date.now() };
+    }
+  } catch { /* Tab storage is optional. */ }
 }
 
 const buttonStyle = "rounded border border-cyan-800 px-2 py-1 text-xs text-cyan-200 hover:border-cyan-400 disabled:opacity-50";
@@ -24,13 +45,8 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
   const [loaded, setLoaded] = useState<AnchorState>();
   const [verified, setVerified] = useState<string>();
   const [plan, setPlan] = useState<AnchorPlan>();
-  const [pending, setPending] = useState<string | undefined>(() => {
-    try {
-      return typeof window === "undefined" ? undefined : sessionStorage.getItem(pendingKey) ?? undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  const [pending, setPending] = useState(() => restorePending(pendingKey));
+  const [discardable, setDiscardable] = useState<PendingMemo>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const stored = known ?? loaded;
@@ -47,7 +63,6 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
       if (!abort.signal.aborted) {
         setLoaded({
           eligible: data.eligible === true,
-          authorWallet: data.authorWallet,
           signature: data.status === "anchored" ? data.signature : undefined,
         });
       }
@@ -57,23 +72,38 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
     return () => abort.abort();
   }, [endpoint, needsLookup]);
 
-  function rememberPending(value?: string) {
+  useEffect(() => {
+    if (!pending) return;
+    try {
+      if (sessionStorage.getItem(pendingKey) === pending.signature) {
+        sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+      }
+    } catch { /* Keep the receipt in component state. */ }
+    const delay = Math.max(0, pending.submittedAt + pendingWaitMs - Date.now());
+    const timer = window.setTimeout(() => setDiscardable(pending), delay);
+    return () => clearTimeout(timer);
+  }, [pending, pendingKey]);
+
+  function rememberPending(value?: PendingMemo) {
     setPending(value);
     try {
-      if (value) sessionStorage.setItem(pendingKey, value);
+      if (value) sessionStorage.setItem(pendingKey, JSON.stringify(value));
       else sessionStorage.removeItem(pendingKey);
-    } catch { /* Keep the receipt in component state. */ }
+    } catch { /* Tab storage is optional. */ }
   }
 
-  async function post(body: { publicKey?: string; signature?: string }) {
+  async function post(body: { publicKey?: string; signature?: string }, proofHeaders?: Record<string, string>): Promise<Record<string, unknown>> {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...proofHeaders },
       body: JSON.stringify(body),
     });
     const data = await response.json();
     if (!response.ok) {
       if (response.status === 409 && data.status === "anchored" && typeof data.signature === "string") return data;
+      if (!proofHeaders && body.publicKey && response.status === 403 && data.error === "fee_payer_proof_required") {
+        return post(body, await wallet.authorize(`bin:anchor:${id}`));
+      }
       if (body.signature && response.status === 422) rememberPending();
       throw new Error(typeof data.message === "string" ? data.message : "The anchor request could not be completed.");
     }
@@ -84,11 +114,11 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
     setError("");
     setBusy(true);
     try {
-      let receipt = pending;
+      let receipt = pending?.signature;
       if (!receipt && plan && plan.payer === wallet.address) {
         setPlan(undefined);
         receipt = await wallet.signAndSendBase64Tx(plan.transaction);
-        rememberPending(receipt);
+        rememberPending({ signature: receipt, submittedAt: Date.now() });
       }
       const data = receipt ? await post({ signature: receipt }) : await post({ publicKey: wallet.address ?? undefined });
       if (data.status === "anchored" && typeof data.signature === "string") {
@@ -104,7 +134,7 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
     }
   }
 
-  const canAnchor = stored?.eligible && wallet.connected && wallet.address && (!stored.authorWallet || stored.authorWallet === wallet.address);
+  const canAnchor = stored?.eligible && wallet.connected && wallet.address;
   const reviewPlan = canAnchor && plan?.payer === wallet.address ? plan : undefined;
 
   return (
@@ -132,7 +162,19 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
               {busy ? "Working…" : pending ? "Check signature" : reviewPlan ? "Sign & publish memo" : "Anchor on Solana"}
             </button>
           )}
-          {stored && pending && <p className="text-zinc-400">Wallet submitted. Awaiting verification.</p>}
+          {stored && pending && (
+            <div className="space-y-1 text-zinc-400">
+              {pending === discardable ? (
+                <>
+                  <p>Still unverified after two minutes. Check again or discard this signature to request a fresh plan.</p>
+                  <button type="button" className={buttonStyle} disabled={busy} onClick={() => {
+                    rememberPending();
+                    setError("");
+                  }}>Discard pending signature</button>
+                </>
+              ) : <p>Wallet submitted. Awaiting verification.</p>}
+            </div>
+          )}
           {error && <p role="alert" className="text-amber-300">{error}</p>}
         </>
       )}

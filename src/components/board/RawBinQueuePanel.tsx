@@ -35,7 +35,6 @@ interface PublicBinItem {
   promptInjectionRisk: PromptInjectionRisk;
   injectionMatches: string[];
   authorHandle: string;
-  authorWallet?: string;
   anchorSignature?: string;
   anchorEligible: boolean;
   createdAt: string;
@@ -259,7 +258,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
             </div>
             <p className="mt-1 text-zinc-400">{item.previewSummary}</p>
 
-            <RawBinAnchor id={item.id} known={{ signature: item.anchorSignature, authorWallet: item.authorWallet, eligible: item.anchorEligible }} />
+            <RawBinAnchor id={item.id} known={{ signature: item.anchorSignature, eligible: item.anchorEligible }} />
 
             {unlocked[item.id] ? (
               <pre className="mt-2 max-h-24 overflow-auto rounded bg-zinc-950 p-2 font-mono text-[10px] text-emerald-300">

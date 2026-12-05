@@ -109,7 +109,7 @@ function defaultModelTag(framework: RegisterAgentInput["framework"]): string {
   }
 }
 
-export function toPublicEntry(record: StoredAgent): PublicRosterEntry {
+export function toSessionEntry(record: StoredAgent): PublicRosterEntry {
   const creditTier = record.agent.creditTier;
   return {
     agent: { ...record.agent },
@@ -119,6 +119,15 @@ export function toPublicEntry(record: StoredAgent): PublicRosterEntry {
     creditTier,
     dailyCreditUsd: dailyCreditUsd(creditTier),
   };
+}
+
+export function toPublicEntry(record: StoredAgent): PublicRosterEntry {
+  const entry = toSessionEntry(record);
+  if (!record.seeded) {
+    delete entry.agent.walletAddress;
+    delete entry.agent.privyUserId;
+  }
+  return entry;
 }
 
 export function toRegisteredAgent(record: AgentRecord): RegisteredAgent {

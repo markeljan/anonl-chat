@@ -308,12 +308,20 @@ export function listRawBin(options: { status?: string; limit?: number } = {}): R
 
 /** Public view: never leaks ciphertext/iv/tag. */
 export function publicView(item: RawBinItem) {
-  const { ciphertext, encryptedCiphertext, iv, authTag, ...rest } = item;
+  const { ciphertext, encryptedCiphertext, iv, authTag, authorWallet, verifications, ...rest } = item;
+  void authorWallet;
   void ciphertext;
   void encryptedCiphertext;
   void iv;
   void authTag;
-  return { ...rest, anchorEligible: binAnchorEligible(item) };
+  return {
+    ...rest,
+    verifications: verifications.map(({ verifierWallet, ...verdict }) => {
+      void verifierWallet;
+      return verdict;
+    }),
+    anchorEligible: binAnchorEligible(item),
+  };
 }
 
 export interface UnlockInput {

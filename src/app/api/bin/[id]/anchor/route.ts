@@ -1,16 +1,19 @@
 import "server-only";
 import { isAddress, isSignature } from "@solana/kit";
+import { authenticateAgent } from "@/lib/agents/auth";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { getRawBinDurable, recordVerifiedBinAnchor } from "@/lib/bin/store";
 import { binAnchorEligible, binAnchorProof } from "@/lib/bin/vault";
 import { rateLimited } from "@/lib/http/rate-limit";
+import { authorizeWallet } from "@/lib/solana/wallet-proof";
 import { readJsonObject } from "@/lib/http/read-json-object";
 import { buildMemoAnchorTransaction, memoAnchorText, verifyMemoAnchor } from "@/lib/solana/memo-anchor";
 
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-const anchorLimit = { name: "bin-anchor", limit: 30, windowMs: 60_000 };
+const anchorLimit = { name: "bin-anchor", limit: 30, windowMs: 60_000, scaleDirectBucket: false };
+const statusLimit = { ...anchorLimit, name: "bin-anchor-status" };
 
 function failure(status: number, error: string, message: string) {
   return Response.json({ error, message }, { status });
@@ -20,14 +23,15 @@ function missingDrop() {
   return failure(404, "bin_not_found", "This Raw Bin drop could not be found.");
 }
 
-export async function GET(_request: Request, ctx: Context) {
+export async function GET(request: Request, ctx: Context) {
+  const limited = rateLimited(request, statusLimit);
+  if (limited) return limited;
   const { id } = await ctx.params;
   const { item } = await getRawBinDurable(id);
   if (!item) return missingDrop();
   return Response.json({
     status: item.anchorSignature ? "anchored" : "not_anchored",
     signature: item.anchorSignature,
-    authorWallet: item.authorWallet,
     eligible: binAnchorEligible(item),
   });
 }
@@ -47,9 +51,6 @@ export async function POST(request: Request, ctx: Context) {
   if (publicKey !== undefined && (typeof publicKey !== "string" || !isAddress(publicKey))) {
     return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
   }
-  if (publicKey && item.authorWallet && publicKey !== item.authorWallet) {
-    return failure(403, "fee_payer_mismatch", "Use the fee-payer wallet designated for this drop.");
-  }
   if (signature !== undefined && (typeof signature !== "string" || !isSignature(signature))) {
     return failure(400, "invalid_signature", "Provide a valid Solana transaction signature.");
   }
@@ -68,6 +69,15 @@ export async function POST(request: Request, ctx: Context) {
   }
   if (!signature) {
     if (!publicKey) return failure(400, "invalid_public_key", "Provide a valid Solana fee-payer public key.");
+    if (item.authorWallet) {
+      const auth = await authenticateAgent(request);
+      const agent = auth.kind === "agent" ? auth.agent.agent : undefined;
+      const ownsDrop = agent?.anonId === item.authorAnonId && agent.walletAddress === item.authorWallet;
+      const authorized = ownsDrop || authorizeWallet(request, `bin:anchor:${id}`)?.wallet === publicKey;
+      if (!authorized || publicKey !== item.authorWallet) {
+        return failure(403, "fee_payer_proof_required", "Authorize the designated fee payer to request this plan.");
+      }
+    }
     if (item.anchorSignature) return anchored(item.anchorSignature);
     try {
       const transaction = await buildMemoAnchorTransaction(publicKey, proof);
@@ -83,7 +93,7 @@ export async function POST(request: Request, ctx: Context) {
       return failure(409, verification, "No finalized transaction found. Retry verification after finalization.");
     }
     if (verification !== "verified") {
-      return failure(422, verification, "This transaction does not prove a successful matching memo from the expected wallet.");
+      return failure(422, "invalid_anchor_receipt", "This transaction does not prove a successful matching memo from the expected wallet.");
     }
   } catch {
     return failure(503, "rpc_unavailable", "Solana RPC is unavailable. No anchor was recorded. Please retry.");

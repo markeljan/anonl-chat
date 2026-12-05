@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { address, createNoopSigner, getBase58Decoder, getBase58Encoder, type Signature } from "@solana/kit";
 import { getAddMemoInstruction, MEMO_PROGRAM_ADDRESS } from "@solana-program/memo";
@@ -19,11 +20,11 @@ export function memoAnchorText(proof: AnchorProof) {
 export function buildMemoAnchorTransaction(wallet: string, proof: AnchorProof) {
   return buildUnsignedTransaction(wallet, [getAddMemoInstruction({
     memo: memoAnchorText(proof), signers: [createNoopSigner(address(wallet))],
-  })]);
+  })], mainnetRpc({ verifyGenesis: true }));
 }
 
 export async function verifyMemoAnchor(signature: Signature, memo: string, expectedPayer?: string) {
-  const result = await mainnetRpc().getTransaction(signature, {
+  const result = await mainnetRpc({ verifyGenesis: true }).getTransaction(signature, {
     commitment: "finalized", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
   }).send({ abortSignal: AbortSignal.timeout(7_000) });
   if (!result) return "transaction_not_finalized";
