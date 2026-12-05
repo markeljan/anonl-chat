@@ -1,0 +1,216 @@
+/**
+ * Scout log card (client-safe schema plus the pure feed logic behind it). The server keeps one
+ * feed per scan mode (src/lib/ai/scout-log-props.ts) and advances it from the same scanner code
+ * as /scan, with the same diff rules as the scout CLI (src/lib/agents/scout-diff.ts).
+ *
+ * Read-only: the log never posts anywhere and never says it did.
+ */
+
+import { z } from "zod";
+import {
+  baselineFrom,
+  changeNotes,
+  changedPools,
+  diffScan,
+  type ScoutMemory,
+} from "@/lib/agents/scout-diff";
+import { cleanFlag, formatCompactUsd, quotedPoolName, shortMint } from "@/lib/agents/scout-text";
+import {
+  POOL_SCAN_COMPUTED_DISCLAIMER,
+  formatPoolAge,
+  formatPoolRiskTag,
+  type PoolScanCardProps,
+  type PoolScanMode,
+  type PoolScanRow,
+} from "./pool-scan-card";
+
+export const SCOUT_LOG_MAX_EVENTS = 24;
+export const SCOUT_LOG_READ_ONLY_NOTE = "Read-only log: nothing here is posted to the Board or anywhere else." as const;
+
+const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export const ScoutLogEventSchema = z.object({
+  at: z.string().max(40),
+  kind: z.enum(["new_pool", "flag_change", "metric_move"]),
+  /** `pool name "…"` or the withheld marker: upstream names are quoted data. */
+  pool: z.string().max(80),
+  /** `mint ABCD…WXYZ` or `mint n/a`. */
+  mint: z.string().max(24),
+  /** Full mint for Inspect; base58-checked, else null. */
+  tokenMint: z.string().max(64).nullable(),
+  /** App-composed facts, e.g. "flags 1 → 2", "gained: Liquidity under $10K", "liq $84.2K → $40.1K". */
+  notes: z.array(z.string().max(200)).max(6),
+});
+export type ScoutLogEvent = z.infer<typeof ScoutLogEventSchema>;
+
+export const ScoutLogWatchedSchema = z.object({
+  pool: z.string().max(80),
+  mint: z.string().max(24),
+  tokenMint: z.string().max(64).nullable(),
+  /** "N of 6 flags", "Not checked"… (app-computed). */
+  tag: z.string().max(40),
+  flags: z.array(z.string().max(80)).max(8),
+  liquidityUsd: z.number().nonnegative().nullable(),
+  volume24hUsd: z.number().nonnegative().nullable(),
+  age: z.string().max(24),
+});
+export type ScoutLogWatched = z.infer<typeof ScoutLogWatchedSchema>;
+
+export const ScoutLogCardPropsSchema = z.object({
+  title: z.string().min(1).max(80),
+  mode: z.enum(["new", "trending"]),
+  network: z.literal("solana"),
+  dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
+  /** Time of the scan shown; null for the saved sample. */
+  asOf: z.string().nullable(),
+  /** First live scan this server compared against; null until one arrives. */
+  watchingSince: z.string().nullable(),
+  scansCompared: z.number().int().nonnegative(),
+  /**
+   * baseline: first live look, nothing to compare yet. changes: this scan added events.
+   * no_changes: compared, nothing new. not_live: saved or partly saved data, not compared.
+   */
+  status: z.enum(["baseline", "changes", "no_changes", "not_live"]),
+  events: z.array(ScoutLogEventSchema).max(SCOUT_LOG_MAX_EVENTS),
+  watched: z.array(ScoutLogWatchedSchema).max(6),
+  note: z.string().max(400),
+  readOnlyNote: z.literal(SCOUT_LOG_READ_ONLY_NOTE),
+  attribution: z.string().max(80),
+  computedDisclaimer: z.literal(POOL_SCAN_COMPUTED_DISCLAIMER),
+});
+export type ScoutLogCardProps = z.infer<typeof ScoutLogCardPropsSchema>;
+
+/** Server-held feed for one mode. */
+export interface ScoutFeed {
+  mode: PoolScanMode;
+  memory: ScoutMemory | null;
+  events: ScoutLogEvent[];
+  watchingSince: string | null;
+  scansCompared: number;
+}
+
+export function createScoutFeed(mode: PoolScanMode): ScoutFeed {
+  return { mode, memory: null, events: [], watchingSince: null, scansCompared: 0 };
+}
+
+function fullMint(mint: string | null): string | null {
+  return mint && MINT_RE.test(mint) ? mint : null;
+}
+
+function newPoolNotes(row: PoolScanRow, asOf: string | null): string[] {
+  const flags = row.flags.map(cleanFlag);
+  return [
+    `first seen · age ${formatPoolAge(row.poolCreatedAt, asOf)}`,
+    `liq ${formatCompactUsd(row.liquidityUsd)} · 24h vol ${formatCompactUsd(row.volume24hUsd)}`,
+    flags.length ? `${formatPoolRiskTag(row)}: ${flags.join("; ")}` : formatPoolRiskTag(row),
+  ];
+}
+
+/**
+ * Advance the feed with one scan. Only fully live data is compared or becomes the baseline.
+ * The first live scan is the baseline (no events: there is nothing to compare it with).
+ */
+export function advanceScoutFeed(
+  feed: ScoutFeed,
+  scan: Pick<PoolScanCardProps, "mode" | "dataFreshness" | "asOf" | "rows">,
+  now = Date.now(),
+): { feed: ScoutFeed; status: ScoutLogCardProps["status"]; added: number } {
+  if (scan.dataFreshness !== "live") return { feed, status: "not_live", added: 0 };
+  const at = new Date(now).toISOString();
+  if (!feed.memory) {
+    return {
+      feed: { ...feed, memory: baselineFrom(scan.rows, null, now, scan.mode), watchingSince: at, scansCompared: 1 },
+      status: "baseline",
+      added: 0,
+    };
+  }
+  const diff = diffScan(feed.memory, scan.rows, now);
+  const event = (row: PoolScanRow, kind: ScoutLogEvent["kind"], notes: string[]): ScoutLogEvent => ({
+    at,
+    kind,
+    pool: quotedPoolName(row.pair),
+    mint: shortMint(row.tokenMint),
+    tokenMint: fullMint(row.tokenMint),
+    notes: notes.slice(0, 6),
+  });
+  const fresh: ScoutLogEvent[] = [
+    ...diff.newRows.map((row) => event(row, "new_pool", newPoolNotes(row, scan.asOf))),
+    ...changedPools(diff).map(({ row, flag, metric }) => event(row, flag ? "flag_change" : "metric_move", changeNotes(flag, metric))),
+  ];
+  return {
+    feed: {
+      ...feed,
+      memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
+      events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
+      scansCompared: feed.scansCompared + 1,
+    },
+    status: fresh.length ? "changes" : "no_changes",
+    added: fresh.length,
+  };
+}
+
+export function buildScoutLogProps(
+  feed: ScoutFeed,
+  scan: Pick<PoolScanCardProps, "mode" | "dataFreshness" | "asOf" | "rows">,
+  status: ScoutLogCardProps["status"],
+  added = 0,
+): ScoutLogCardProps {
+  const saved = scan.dataFreshness === "saved_sample";
+  const label = scan.mode === "new" ? "newest" : "trending";
+  const note =
+    status === "not_live"
+      ? saved
+        ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Pools listed are well-known Solana tokens, not a scan."
+        : "Partly saved data: some CoinGecko calls failed, so this scan was not compared or used as the baseline."
+      : status === "baseline"
+        ? `First live look on this server: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
+        : status === "no_changes"
+          ? `Compared with the previous scan: no new pools, flag changes or material liquidity/volume moves.`
+          : `This scan added ${added} finding(s) since the previous scan.`;
+  return ScoutLogCardPropsSchema.parse({
+    title: saved ? "Scout log · saved sample" : `Scout log · ${label} Solana pools`,
+    mode: scan.mode,
+    network: "solana",
+    dataFreshness: scan.dataFreshness,
+    asOf: scan.asOf,
+    watchingSince: feed.watchingSince,
+    scansCompared: feed.scansCompared,
+    status,
+    events: feed.events,
+    watched: scan.rows.slice(0, 6).map((row) => ({
+      pool: quotedPoolName(row.pair),
+      mint: shortMint(row.tokenMint),
+      tokenMint: fullMint(row.tokenMint),
+      tag: formatPoolRiskTag(row),
+      flags: row.flags.map(cleanFlag).slice(0, 8),
+      liquidityUsd: row.liquidityUsd,
+      volume24hUsd: row.volume24hUsd,
+      age: saved ? "sample" : formatPoolAge(row.poolCreatedAt, scan.asOf).slice(0, 24),
+    })),
+    note,
+    readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
+    attribution: saved
+      ? "Data by CoinGecko API · saved sample"
+      : scan.dataFreshness === "partly_saved"
+        ? "Data by CoinGecko API · partly saved"
+        : "Data by CoinGecko API",
+    computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+  });
+}
+
+export function scoutLogSummary(props: ScoutLogCardProps): string {
+  if (props.status === "not_live") {
+    return props.dataFreshness === "saved_sample"
+      ? "Live CoinGecko pool data is unavailable, so the scout log shows a saved sample and compares nothing."
+      : "This scan was only partly live, so the scout did not compare it.";
+  }
+  if (props.status === "baseline") return `The scout took its first live look and is watching ${props.watched.length} pool(s). Findings appear as later scans differ. Flags are app-computed, not advice.`;
+  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s). Flags and moves are app-computed, not advice. Nothing was posted.`;
+}
+
+/** "/scout", "/scout trending", "scout log", "what did the scout find". */
+const SCOUT_LOG_PATTERN = /\b(?:scout\s+(?:log|feed|findings?)|what\s+(?:did|has)\s+the\s+scout\s+(?:find|found|seen|see))\b/i;
+
+export function isScoutLogRequest(text: string): boolean {
+  return SCOUT_LOG_PATTERN.test(text);
+}

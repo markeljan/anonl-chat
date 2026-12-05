@@ -31,6 +31,7 @@ import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrativ
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
+import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
@@ -49,6 +50,7 @@ export type AnOnLUIMessage = UIMessage<
     "pool-scan": PoolScanCardProps;
     "token-dossier": TokenDossierCardProps;
     "token-dossier-mint": string;
+    "scout-log": ScoutLogCardProps;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -172,6 +174,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
     if (card.type === "PoolScanCard") chunks.push({ type: "data-pool-scan", data: card.props });
     // Same for the token dossier (see groundTokenDossierSpec).
     if (card.type === "TokenDossierCard") chunks.push({ type: "data-token-dossier", data: card.props });
+    // The scout log renders only from this server part (see groundScoutLogSpec).
+    if (card.type === "ScoutLogCard") chunks.push({ type: "data-scout-log", data: card.props });
   }
   return [...chunks, ...specDataPartsFromSpec(spec)];
 }
@@ -381,7 +385,13 @@ export async function POST(request: Request) {
     execute: async ({ writer }) => {
       // The unavailable mint has no route to discover or Blink to register.
       // `/token` without a valid mint: answer with the fixed hint so no model can pick a mint.
-      if (isAnonlNoLiquidityIntent(intent) || (intent.kind === "token" && !intent.tokenMint) || !hasGatewayCredentials()) {
+      // `/scout` is always the server's own feed: no model writes or narrates scout findings.
+      if (
+        isAnonlNoLiquidityIntent(intent) ||
+        (intent.kind === "token" && !intent.tokenMint) ||
+        intent.kind === "scout" ||
+        !hasGatewayCredentials()
+      ) {
         await runFallback(writer);
         return;
       }

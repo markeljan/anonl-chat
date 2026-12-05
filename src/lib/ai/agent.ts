@@ -26,6 +26,8 @@ import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
+import { scoutLogSummary } from "./scout-log-card";
+import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -205,6 +207,15 @@ export async function generateDeterministicFallback(params: {
         summaryText: poolScanSummary(props),
         spec: specFromCard("PoolScanCard", props),
         cards: [{ type: "PoolScanCard", props }],
+      };
+    }
+
+    case "scout": {
+      const props = await fetchScoutLogProps({ mode: intent.scanMode });
+      return {
+        summaryText: scoutLogSummary(props),
+        spec: specFromCard("ScoutLogCard", props),
+        cards: [{ type: "ScoutLogCard", props }],
       };
     }
 

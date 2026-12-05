@@ -1,6 +1,7 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
+import { isScoutLogRequest } from "./scout-log-card";
 import { extractSolanaMint } from "./token-dossier-card";
 
 export type ChatIntentKind =
@@ -13,7 +14,8 @@ export type ChatIntentKind =
   | "launch"
   | "recap"
   | "scan"
-  | "token";
+  | "token"
+  | "scout";
 
 export interface CitedMessageInput {
   id?: string;
@@ -315,6 +317,9 @@ export function detectChatIntent(
       case "/inspect":
         kind = "token";
         break;
+      case "/scout":
+        kind = "scout";
+        break;
       default:
         break;
     }
@@ -337,6 +342,8 @@ export function detectChatIntent(
       /\b(launch|stonkfun|bonding curve|deploy token|token launch)\b/i.test(lower)
     ) {
       kind = "launch";
+    } else if (isScoutLogRequest(lower)) {
+      kind = "scout";
     } else if (/\b(recap|realized pnl|tx receipt|explorer|filled)\b/i.test(lower)) {
       kind = "recap";
     } else if (tokenDossierMint(text)) {

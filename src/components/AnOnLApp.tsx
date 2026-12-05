@@ -43,6 +43,7 @@ const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
   { label: "/swap Blink", prompt: "/swap 0.5 SOL to USDC" },
   { label: "/chart SOL", prompt: "/chart SOL 7d" },
   { label: "/scan pools", prompt: "/scan new solana pools" },
+  { label: "/scout log", prompt: "/scout" },
   { label: "/alpha", prompt: "/alpha CRCL Solana" },
   { label: "/bin", prompt: "/bin" },
   { label: "/vault", prompt: "/vault" },
@@ -335,6 +336,9 @@ function AnOnLAppInner({
       onInspectToken: (mint) => {
         void currentDispatch.current(tokenDossierPrompt(mint));
       },
+      onOpenScoutLog: (mode) => {
+        void currentDispatch.current(mode === "trending" ? "/scout trending" : "/scout");
+      },
       onExecuteSwap: (card, amount, rail) => {
         openUniversalPay({
           title: `Prepare ${amount} ${card.inputSymbol} → ${card.outputSymbol} swap`,
@@ -501,7 +505,7 @@ function AnOnLAppInner({
         <input
           aria-label="Send message or slash command to AnOnL room"
           className="ui-input min-w-0 flex-1"
-          placeholder="Type alpha or /rwa, /swap, /chart, /scan, /bin, /launch…"
+          placeholder="Type alpha or /rwa, /swap, /chart, /scan, /scout, /bin, /launch…"
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />

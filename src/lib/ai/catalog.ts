@@ -15,6 +15,7 @@ import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
+import { SCOUT_LOG_READ_ONLY_NOTE, ScoutLogCardPropsSchema, type ScoutLogCardProps } from "./scout-log-card";
 import { DOSSIER_UNTRUSTED_TEXT, TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
 import {
   GEN_UI_CARD_SCHEMAS,
@@ -49,6 +50,7 @@ export const ALL_CARD_TYPES = [
   "TokenLaunchCard",
   "PoolScanCard",
   "TokenDossierCard",
+  "ScoutLogCard",
 ] as const;
 
 export type CardType = (typeof ALL_CARD_TYPES)[number];
@@ -64,16 +66,19 @@ export interface CardPropsMap {
   TokenLaunchCard: TokenLaunchCardProps;
   PoolScanCard: PoolScanCardProps;
   TokenDossierCard: TokenDossierCardProps;
+  ScoutLogCard: ScoutLogCardProps;
 }
 
 /**
- * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard, TokenDossierCard).
+ * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard, TokenDossierCard,
+ * ScoutLogCard).
  * Every spec builder and validator in this file reads from this map.
  */
 export const CARD_PROPS_SCHEMAS = {
   ...GEN_UI_CARD_SCHEMAS,
   PoolScanCard: PoolScanCardPropsSchema,
   TokenDossierCard: TokenDossierCardPropsSchema,
+  ScoutLogCard: ScoutLogCardPropsSchema,
 } as const;
 
 export type AnyCardPayload = {
@@ -305,6 +310,28 @@ export const anonlCatalog = defineCatalog(schema, {
         untrustedText: { fields: [...DOSSIER_UNTRUSTED_TEXT.fields], note: DOSSIER_UNTRUSTED_TEXT.note },
         swapSymbol: null,
         note: "Saved sample, not live.",
+        attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
+    ScoutLogCard: {
+      props: ScoutLogCardPropsSchema,
+      slots: [],
+      description:
+        "Read-only scout log for /scout: what changed between the server's live long-tail Solana pool scans (new pools, flags gained or lost, material liquidity or 24h volume moves). It is rendered only from the server's own scout feed; never write one yourself, never add findings, and never say anything was posted.",
+      example: {
+        title: "Scout log · saved sample",
+        mode: "new",
+        network: "solana",
+        dataFreshness: "saved_sample",
+        asOf: null,
+        watchingSince: null,
+        scansCompared: 0,
+        status: "not_live",
+        events: [],
+        watched: [],
+        note: "Saved sample, not live: nothing was compared.",
+        readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
         attribution: "Data by CoinGecko API · saved sample",
         computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
       },

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowLeftRight, ListChecks, Search, ShieldAlert, ShieldQuestion } from "lucide-react";
+import { ArrowLeftRight, ListChecks, Radar, Search, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
   LOW_HOLDER_COUNT,
@@ -19,6 +19,8 @@ export interface PoolScanCardInteractiveProps extends PoolScanCardProps {
   onBuildBlink?: (info: { symbol: string; coinId: string; solanaMint?: string }) => void;
   /** Opens the token dossier (`/token <mint>`) for a row's long-tail token. */
   onInspectToken?: (mint: string) => void;
+  /** Opens the scout log (`/scout`): what changed between scans. */
+  onOpenScoutLog?: (mode: PoolScanCardProps["mode"]) => void;
 }
 
 export { formatPoolAge };
@@ -171,7 +173,7 @@ function PoolRow({
   );
 }
 
-export function PoolScanCard({ onBuildBlink, onInspectToken, ...props }: PoolScanCardInteractiveProps) {
+export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...props }: PoolScanCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
   const freshness = saved ? "Saved sample · not live" : props.dataFreshness === "partly_saved" ? "Partly saved" : "Live";
   return (
@@ -205,6 +207,16 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, ...props }: PoolSca
         </ul>
       )}
       {props.note ? <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.note}</p> : null}
+      {onOpenScoutLog ? (
+        <button
+          type="button"
+          onClick={() => onOpenScoutLog(props.mode)}
+          className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+        >
+          <Radar className="h-3.5 w-3.5" aria-hidden="true" />
+          Scout log: what changed since the last scan
+        </button>
+      ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
         * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}
       </p>

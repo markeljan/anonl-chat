@@ -1201,7 +1201,7 @@ describe("chat entry points", () => {
 describe("MCP tool", () => {
   it("lists anonl_token_dossier", () => {
     expect(listMcpToolNames()).toContain("anonl_token_dossier");
-    expect(listMcpToolNames()).toHaveLength(7);
+    expect(listMcpToolNames()).toHaveLength(8);
   });
 
   it("returns the dossier JSON with freshness, attribution and disclaimer fields", async () => {

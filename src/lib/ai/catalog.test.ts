@@ -197,6 +197,31 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     attribution: "Data by CoinGecko API",
     computedDisclaimer: "App-computed — not a CoinGecko field.",
   },
+  ScoutLogCard: {
+    title: "Scout log · newest Solana pools",
+    mode: "new",
+    network: "solana",
+    dataFreshness: "live",
+    asOf: "2026-12-05T12:00:00.000Z",
+    watchingSince: "2026-12-05T11:00:00.000Z",
+    scansCompared: 4,
+    status: "changes",
+    events: [
+      {
+        at: "2026-12-05T12:00:00.000Z",
+        kind: "flag_change",
+        pool: 'pool name "AAA / SOL"',
+        mint: "mint Test…aaaa",
+        tokenMint: null,
+        notes: ["flags 1 → 2", "gained: Liquidity under $10K"],
+      },
+    ],
+    watched: [],
+    note: "This scan added 1 finding(s) since the previous scan.",
+    readOnlyNote: "Read-only log: nothing here is posted to the Board or anywhere else.",
+    attribution: "Data by CoinGecko API",
+    computedDisclaimer: "App-computed — not a CoinGecko field.",
+  },
 };
 
 describe("AnOnL json-render catalog", () => {
