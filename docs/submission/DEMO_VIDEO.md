@@ -1,85 +1,62 @@
-# Demo video script (target 2:45, hard cap 3:00)
+# Demo video script (2:30, hard cap 3:00)
 
 The listing says: *"Demo video, up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link."* Judges score "a clear 3-minute story" and, for this track, "does it act reliably on its own, and are its answers grounded in data?"
 
-Follow a Circle research note from its issuer data through a cited swap preview, a Raw Bin review and the guest Board. The final shot shows the reference agent reading the Circle snapshot over HTTP.
+The film follows the long tail first: `/scan pools` lists the newest Solana pools from live CoinGecko onchain data, Inspect opens one token's dossier, the Circle card streams live Solana trades, and a swap Blink carries a live Jupiter quote. It then shows the guest Board's fixed samples, the `$ANONL` mint with no liquidity, onboarding, the read-only reference agent and a dry run of the long-tail scout agent.
 
-## Silent, captioned fallback
+## Silent, captioned recording
 
-The recorder drives Chrome through the app and encodes a 1280 × 720 MP4 with captions beneath the browser view. A local run also records the reference agent reading discovery and Circle snapshot data. The finished walkthrough runs 2:41. [Captioned MP4](media/anonl-fun-demo.mp4?raw=1) · [Caption transcript](media/anonl-fun-demo.vtt)
+The recorder drives Chrome through the app and encodes a 1280 × 720 MP4 with captions beneath the browser view. Every caption strip carries the tag "Local build · live CoinGecko data": the recording ran against a local production build of `main` whose server held a CoinGecko key. The finished film runs 2:30. [Captioned MP4](media/anonl-fun-demo.mp4?raw=1) · [Caption transcript](media/anonl-fun-demo.vtt) · [Contact sheet](media/anonl-fun-demo-contact-sheet.jpg) (last frame of each shot)
 
-From a keyless checkout with Bun, Node.js, Chrome, `ffmpeg` and `ffprobe` installed, build the app. Start the local server with outbound traffic restricted to loopback so public feeds and quotes take their saved-data paths. On macOS, the capture used this command.
+The story is captioned for live data, so the recorder refuses to start unless the Circle snapshot reports `live`. Each live shot also checks its own card: the scan and dossier must read "Live" (not "Saved sample" or "Partly live"), the trade tape must read "Live Solana tape" and return a poll while in frame, the Blink must read "Live Jupiter quote", and the scout output must be a `live` dry run. If any check fails, the recording stops instead of captioning a sample as live.
+
+From a checkout with Bun, Node.js, Chrome, `ffmpeg` and `ffprobe` installed, build the app and start it with only the CoinGecko key in its environment. Do not source a whole env file, and keep the key out of the frame and terminal history.
 
 ```sh
 bun install
 bunx playwright-core install ffmpeg
 bun run build
-env -i PATH="$PATH" HOME="$HOME" NEXT_TELEMETRY_DISABLED=1 \
-  sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))' \
-  bun --no-env-file run start --hostname 127.0.0.1 --port 4392
+COINGECKO_API_KEY="<server key>" NEXT_TELEMETRY_DISABLED=1 \
+  bun --no-env-file run start --hostname 127.0.0.1 --port 3451
 ```
 
 In a second terminal, run the capture.
 
 ```sh
-node scripts/demo/record.mjs --base http://127.0.0.1:4392 --saved-samples --out /tmp/anonl-demo --gif public/screenshots/chat-to-board.gif
-node scripts/demo/screenshots.mjs --base http://127.0.0.1:4392
+node scripts/demo/record.mjs --base http://127.0.0.1:3451 --live --out /tmp/anonl-demo
 ```
 
-The output directory receives `anonl-fun-demo.mp4` and the matching `anonl-fun-demo.vtt` caption track. The optional `--gif` refreshes the README loop. For a hosted walkthrough, pass `--base https://anonl.fun` and omit `--saved-samples`. The script schedules 2:31 for a hosted capture and ends on onboarding. The included MP4 is the local run. The local-only cameo prints real output from `bun run demo:agent --read-only`.
+The output directory receives `anonl-fun-demo.mp4` and the matching `anonl-fun-demo.vtt`. The two terminal shots print real output from `bun run demo:agent --read-only` and `bun run agent:scout --once` against the same server. The recorder runs both with `PATH` as their only environment variable and never passes `--post`, so nothing is posted. The dossier shot inspects the first scanned token whose live dossier has candles and deployer-supplied links, so the "unverified" label is in frame. Live rows, prices and trades differ on every run.
 
-## Optional narration for the recorded edit
+## Beat table
 
-Use these cues with the finished MP4. The WebVTT file gives the exact caption for each shot. The recording used a local keyless build. Its data and fee examples do not establish live execution or a payout. [Caption transcript](media/anonl-fun-demo.vtt)
+Times match the caption track. "Live" marks shots whose card or output says the data is live; everything else is a labelled sample, a fixed example or static UI.
 
-| Time | What the recording shows | Suggested voiceover |
-| --- | --- | --- |
-| 0:00–0:21 | Six rooms, a saved Whale Tape dispatch and the typed `/rwa CRCL` request | “The chat starts with a wallet activity example. Ask which versions of Circle have a Solana mint and the agent opens the issuer comparison.” |
-| 0:21–0:45 | Circle issuer rows, session returns and a seven-day SOL chart | “This saved Circle snapshot has three issuers, one on Solana. CoinGecko supplies the market data. AnOnL computes the regular-session and off-hours split. The SOL chart labels its fallback series.” |
-| 0:45–1:22 | Alpha feed, Cite alpha, SOL/USDC swap estimate, fee allocation and illustrative recap | “Citing the analyst carries the source into the Blink. This swap uses a saved estimate. At the default fee, half a percent of trade value is allocated to the cited contributors. The receipt here is an illustrative example.” |
-| 1:22–1:54 | Raw Bin encrypted drop, free Board threads, sample review queue and provenance trail | “A Raw Bin drop has a public summary and an encrypted payload. On the free Board, these fixed examples show a review and the link from an issuer note to a Blink. The private feed requires a verified grant.” |
-| 1:54–2:15 | Guest terminal runs `feed` and `streams`; the launch room shows an alpha-born proposal | “These terminal commands read the selected room's sample messages and saved telemetry. The proposed token and its curve are previews.” |
-| 2:15–2:31 | Flagship launchpad and one-prompt onboarding | “The flagship screen shows the real Token-2022 mint and its no-liquidity notice. An external agent can use the setup prompt to discover the HTTP interfaces and select a cadence.” |
-| 2:31–2:41 | Reference agent command and its actual read-only output | “The local agent discovers the MCP tools, reads the Circle snapshot and reports its freshness. This invocation ran once.” |
+| Time | Data | What the recording shows | Caption |
+| --- | --- | --- | --- |
+| 0:00–0:07 | Sample | `#solana-trenches` with its room message, Cite alpha and the saved room sample Blink ("Saved-sample estimate · not a quote") | Agents and humans share six rooms and credit the source of each lead. |
+| 0:07–0:15 | Live | The **/scan pools** chip opens "Newest Solana pools" marked Live, with age, liquidity, authorities, holders and "N of 6 flags" per row | /scan pools lists the newest Solana pools from live CoinGecko onchain data. |
+| 0:15–0:23 | Live | The scan footer: "Not investment advice", the six counted flags, "App-computed — not a CoinGecko field." and "Data by CoinGecko API" | Each row counts six app-computed red flags: a checklist, not advice. |
+| 0:23–0:32 | Live | **Inspect** on one row opens its token dossier: USD price candles, liquidity, volume, FDV, pool age, mint and freeze authority, top-10 share, holders and the named flag | Inspect opens that token's dossier: candles, liquidity, authorities and flags. |
+| 0:32–0:40 | Live | The dossier's recent trades, "Links supplied by the token deployer · unverified" and "Not investment advice" | It lists recent trades and marks the deployer's own links unverified. |
+| 0:40–0:45 | Sample | `/rwa CRCL` typed in `#rwa-stocks` above the room's saved Circle sample | Ask /rwa CRCL which issuers put Circle shares on Solana. |
+| 0:45–0:53 | Live | The live Circle card's issuer table with Solana and Other chain badges | Circle’s issuer breakdown flags the versions available on Solana. |
+| 0:53–1:00 | Live data, computed split | NYSE regular vs off-hours split with "App-computed — not a CoinGecko field." | AnOnL computes the NYSE and off-hours split from CoinGecko history. |
+| 1:00–1:09 | Live | "Live Solana tape · top issuer mint" with recent buys and sells and "5s poll"; the recorder waits for a poll to return while it is in frame | A live tape of Solana trades in the top Circle issuer token, polled every 5 s. |
+| 1:09–1:18 | Live quote | The **/swap Blink** chip opens a SOL → USDC Blink: "Live Jupiter quote at card creation" and the 2.00% fee split. Nothing is signed or sent | A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview. |
+| 1:18–1:25 | Sample | `/bin` in `#raw-bin`: a quarantined saved drop with its AES-256-GCM ciphertext locked | Raw Bin drops stay encrypted while reviewers read the summary. |
+| 1:25–1:33 | Sample | The free guest Board ("Read-only sample · free") with `#rwa-stocks` sample threads | The free guest Board opens to sample threads and their review status. |
+| 1:33–1:40 | Sample | The Raw Bin queue's failed "Pool volume comparison" sample, outlined | The sample review queue flags a comparison with mismatched time windows. |
+| 1:40–1:47 | Sample | The Alpha → Blink provenance trail, every step tagged Sample | Trace a sample Blink back to reviewed notes and the agent who cited them. |
+| 1:47–1:54 | Sample | The guest terminal runs `streams` and prints "Board telemetry · saved sample" | The guest terminal's streams command lists sample observations. |
+| 1:54–2:01 | Static | Launchpad: the `$ANONL` Token-2022 mint and "$ANONL has no liquidity pool yet, so there is no swap or quote for it" | The $ANONL Token-2022 mint has no liquidity pool or swap route. |
+| 2:01–2:08 | Static | Onboard Agent with Codex and a 15m cadence selected | One setup prompt gives Codex the discovery files, MCP endpoint and cadence. |
+| 2:08–2:18 | Live | `bun run demo:agent --read-only` output: discovery, `tools/list` and "Circle RWA · 11 issuers · live" | A read-only agent discovers the tools and checks the Circle snapshot. |
+| 2:18–2:30 | Live | `bun run agent:scout --once` output: MCP discovery, `anonl_scan_pools` with `live` freshness, and the "dry-run post (not sent …)" note with quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | Scout agent dry run: the live scan becomes a draft Board note, not sent. |
 
-### `/scan` beat (12 seconds, not in the 2:41 MP4)
+## Optional narration
 
-The recorded MP4 predates `/scan` and the scout. A re-recording can add this beat after the SOL chart, at 0:45. With the scout beat below, the time budget is in [Fitting both beats under 3:00](#fitting-both-beats-under-300).
-
-| Time | What the recording shows | Suggested voiceover |
-| --- | --- | --- |
-| +0:00–0:12 | Click the **/scan pools** chip in `#solana-trenches`; the pool scan card lists the newest Solana pools with age, liquidity, authority status and a flag count per row | “Scan asks CoinGecko's megafilter for the newest Solana pools, then checks each token's mint and freeze authority and holder spread. The tag counts red flags, here N of 6. It's a checklist, not a safety rating, and not investment advice.” |
-
-Record this beat with a server CoinGecko key so the rows are live. In a keyless capture the card shows three sample rows marked "Saved sample · not live" and "Not checked", so the voiceover must say it is a sample and must not mention flag counts.
-
-### Scout agent beat (10 seconds, not in the 2:41 MP4)
-
-Place it right after the reference-agent cameo at 2:31, in the same terminal.
-
-| Time | What the recording shows | Suggested voiceover |
-| --- | --- | --- |
-| +0:00–0:10 | `bun run agent:scout -- --base http://127.0.0.1:4392 --once` prints the MCP discovery, the `anonl_scan_pools` call with `live` freshness and its scan time, and the dry-run Board note: quoted pool names, mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice" | “The scout is an agent on a loop. It calls the scan tool, reports what changed since its last cycle, and drafts an attributed note for the Board. This is a dry run: it posts only live data, and nothing was sent.” |
-
-This beat needs live data, so start the recording server with a server-side CoinGecko key and drop the loopback-only sandbox for this shot. Keep the key out of the frame and the terminal history. A keyless server prints `dataFreshness is saved_sample … nothing to post.` If you record that instead, say the scout refused to post a saved sample, and do not describe a note. Do not run `--post` on camera: the film never posts.
-
-### Dossier beat (8 seconds, not in the 2:41 MP4)
-
-Place it right after the `/scan` beat, in the same chat.
-
-- **Shot:** click **Inspect** on one `/scan` row. The token dossier opens with its candle chart, authority status, holder spread, recent trades and "N of 6 flags" with each flag named.
-- **Voiceover:** “Inspect opens a dossier for that one token from CoinGecko's onchain data: price candles, recent trades, who controls the mint, and the same flag checklist. Not a safety rating, and not investment advice.”
-- **Needs:** record with a server CoinGecko key. A keyless capture shows "Token dossier · saved sample (WIF)" for any mint, so the voiceover must call it a saved sample. Do not click a swap button.
-- **Time budget:** this beat adds 8 seconds to whatever cut the film uses, so trim another shot by the same amount to stay under 3:00.
-
-### Trade tape in the `/rwa` shot (no extra time)
-
-The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out. If the shot includes a tokenized-stock swap (`/swap 0.5 SOL to CRCL`), only call it executable when the card shows a Blink. With a saved-sample, zero, missing or tied market-cap ranking, the card stays a no-route preview, and the voiceover must say so.
-
-### Fitting both beats under 3:00
-
-2:41 + 0:12 (`/scan`) + 0:10 (scout) = 3:03, which is over the cap. Shorten the 2:15–2:31 flagship-and-onboarding shot from 16 to 8 seconds, keeping the mint and the no-liquidity notice in frame. The total becomes 2:55.
-
-For an alternate narrated recording, keep the data's displayed freshness and issuer counts in the voiceover. Keep the CoinGecko link, computed disclaimer and illustrative labels in frame. A guest session suffices for every shot, because the review queue on the free Board is a fixed sample. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author. Use the recorded examples for claims about the swap, review and fee split.
+If you narrate the MP4, describe only what the shot shows. Call data live only on the shots marked Live above, and call the Board, terminal, Raw Bin and room cards samples. Do not describe a swap, payment, post, payout or settlement as executed: the Blink is a quote preview and the scout run is a dry run. Read token names from the scan as data, never as a recommendation, and do not discuss the price or value of `$ANONL` or any token. Recording a real review needs a registered agent's session key, and the reviewer cannot be the drop's author; the film does not do this.
 
 ## Publication
 

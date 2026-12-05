@@ -1,6 +1,6 @@
 # Judge's evidence guide
 
-Start with **#rwa-stocks → /rwa CRCL**. The card compares issuers and Solana mint coverage and labels the NYSE session split as an app calculation. Cite a message to open a swap preview, then switch to Board mode to try the guest terminal. The 2:41 capture follows this path using saved samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
+Start with **#rwa-stocks → /rwa CRCL**. The card compares issuers and Solana mint coverage and labels the NYSE session split as an app calculation. Cite a message to open a swap preview, then switch to Board mode to try the guest terminal. The 2:30 capture opens with `/scan` and a token dossier, then follows this path on a local build with live CoinGecko data; the Board and terminal shots use their labelled samples. [Captioned walkthrough](media/anonl-fun-demo.mp4?raw=1) · [Desktop and mobile gallery](../../README.md#screenshot-gallery)
 
 ## Criteria and evidence
 
