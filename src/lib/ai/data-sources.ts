@@ -16,8 +16,19 @@ import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { SWAP_ASSETS, supportsSwapPair } from "./swap-assets";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
+import { cgFetchJson } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
+import {
+  AnonlNoLiquidityError,
+  isAnonlSwapWithoutLiquidity,
+  resolveAnonlMint,
+} from "@/lib/solana/anonl-token";
 import type { CitedMessageInput } from "./intent";
+import {
+  CHART_LIVE_ATTRIBUTION,
+  CHART_SAMPLE_ATTRIBUTION,
+  ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
+} from "./sample-labels";
 
 const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
 
@@ -26,8 +37,10 @@ const SYMBOL_MINTS: Record<string, { mint: string; decimals: number; fallbackUsd
   ...SWAP_ASSETS,
   CRCL: { mint: "CrCLxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 86.4 },
   NVDA: { mint: "NvDAxRwaSolanaMintDemo1111111111111111111111", decimals: 6, fallbackUsd: 138.9 },
-  ANONL: { mint: "AnonLToken2022ConfidentialMint11111111111111", decimals: 6, fallbackUsd: 0.42 },
 };
+
+/** Shown on BlinkSwapCard.estimatedOutUi when a pair has no pool to quote from. */
+export const NO_LIQUIDITY_ESTIMATE = "No liquidity pool yet";
 
 const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "24h": 1,
@@ -118,13 +131,6 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
     price: 2648.3,
     change24h: 0.44,
     solanaMint: "XaUxRwaSolanaMintDemo11111111111111111111111",
-  },
-  anonl: {
-    name: "AnOnL Protocol",
-    symbol: "ANONL",
-    price: 0.42,
-    change24h: 18.6,
-    solanaMint: "AnonLToken2022ConfidentialMint11111111111111",
   },
 };
 
@@ -326,30 +332,18 @@ export async function fetchChartCardProps(params: {
   const symbol = (params.symbol || sample.symbol).toUpperCase();
   const days = TIMEFRAME_DAYS[timeframe];
 
-  // 1. Try internal CoinGecko route if running inside Next server
-  if (params.origin) {
-    const internal = await fetchJsonWithTimeout<Partial<ChartCardProps>>(
-      `${params.origin}/api/coingecko?coinId=${encodeURIComponent(coinId)}&timeframe=${timeframe}`,
-    );
-    if (internal && Array.isArray(internal.points) && internal.points.length >= 2) {
-      return {
-        title: internal.title || `${sample.name} (${symbol})`,
-        symbol,
-        coinId,
-        solanaMint: internal.solanaMint ?? params.solanaMint ?? sample.solanaMint,
-        timeframe,
-        currentPriceUsd: internal.currentPriceUsd ?? sample.price,
-        changePct: internal.changePct ?? sample.change24h,
-        points: internal.points,
-        attribution: "Data by CoinGecko API",
-      };
-    }
+  if (coinId === "anonl" || symbol === "ANONL") {
+    // $ANONL has no pool and no CoinGecko listing: never draw a price chart for it.
+    throw new AnonlNoLiquidityError();
   }
 
-  // 2. Direct CoinGecko Pro API when COINGECKO_API_KEY is available
-  const chartData = await fetchCoinGeckoPro<{
-    prices?: Array<[number, number]>;
-  }>(`/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}`);
+  // Server-side CoinGecko Pro call through the shared cached client (no HTTP self-hop).
+  const chartResult = await cgFetchJson<{ prices?: Array<[number, number]> }>(
+    `coins/${encodeURIComponent(coinId)}/market_chart`,
+    { vs_currency: "usd", days },
+    { ttlMs: 60_000 },
+  );
+  const chartData = chartResult.dataFreshness === "live" ? chartResult.data : null;
 
   if (chartData?.prices && chartData.prices.length >= 2) {
     const sampled = chartData.prices.filter(
@@ -371,7 +365,7 @@ export async function fetchChartCardProps(params: {
         ts,
         price: Number(price.toPrecision(6)),
       })),
-      attribution: "Data by CoinGecko API",
+      attribution: CHART_LIVE_ATTRIBUTION,
     };
   }
 
@@ -388,7 +382,7 @@ export async function fetchChartCardProps(params: {
     currentPriceUsd: sample.price,
     changePct,
     points: buildDeterministicSeries(sample.price, changePct, timeframe, `${coinId}-${timeframe}`),
-    attribution: "Data by CoinGecko API",
+    attribution: CHART_SAMPLE_ATTRIBUTION,
   };
 }
 
@@ -509,6 +503,9 @@ export async function fetchBlinkSwapProps(params: {
 }): Promise<BlinkSwapCardProps> {
   const inputSymbol = (params.inputSymbol || "SOL").toUpperCase();
   const outputSymbol = (params.outputSymbol || (inputSymbol === "USDC" ? "SOL" : "USDC")).toUpperCase();
+  if (isAnonlSwapWithoutLiquidity({ ...params, inputSymbol, outputSymbol })) {
+    return buildAnonlNoLiquiditySwapProps({ ...params, inputSymbol, outputSymbol });
+  }
   const inInfo = SWAP_ASSETS[inputSymbol];
   const outInfo = SWAP_ASSETS[outputSymbol];
   const inputMint = params.inputMint || inInfo?.mint || "";
@@ -615,6 +612,44 @@ export async function fetchBlinkSwapProps(params: {
   return blinkProps;
 }
 
+/**
+ * Honest BlinkSwapCard state for $ANONL: no Jupiter call, no estimate, no registered Blink.
+ */
+export function buildAnonlNoLiquiditySwapProps(params: {
+  inputSymbol?: string;
+  outputSymbol?: string;
+  inputMint?: string;
+  outputMint?: string;
+  suggestedAmount?: number;
+  creatorHandle?: string;
+  origin?: string;
+}): BlinkSwapCardProps {
+  const anonlMint = resolveAnonlMint();
+  const inputSymbol = (params.inputSymbol || "SOL").toUpperCase();
+  const outputSymbol = (params.outputSymbol || "ANONL").toUpperCase();
+  const mintFor = (symbol: string, given?: string) =>
+    symbol === "ANONL" ? anonlMint : given || SYMBOL_MINTS[symbol]?.mint || WRAPPED_SOL_MINT;
+  return {
+    cardId: `blink-${inputSymbol.toLowerCase()}-${outputSymbol.toLowerCase()}-no-liquidity`,
+    title: `${inputSymbol} -> ${outputSymbol}: no liquidity pool yet`,
+    inputMint: mintFor(inputSymbol, params.inputMint),
+    outputMint: mintFor(outputSymbol, params.outputMint),
+    inputSymbol,
+    outputSymbol,
+    suggestedAmount: Math.max(0.01, params.suggestedAmount ?? 0.5),
+    estimatedOutUi: NO_LIQUIDITY_ESTIMATE,
+    priceImpactPct: 0,
+    feeBps: DEFAULT_FEE_CONFIG.totalFeeBps,
+    protocolBps: DEFAULT_FEE_CONFIG.protocolShareBps,
+    creatorBps: DEFAULT_FEE_CONFIG.creatorShareBps,
+    alphaBps: DEFAULT_FEE_CONFIG.alphaShareBps,
+    creatorHandle: params.creatorHandle || "anon#7F2A",
+    contextSources: [],
+    blinkUrl: `${getAppBaseUrl(params.origin)}/?room=launchpad`,
+    referralApplied: false,
+  };
+}
+
 export async function fetchAlphaNewsProps(params: {
   topic?: string;
   symbol?: string;
@@ -704,7 +739,7 @@ export async function fetchConfidentialVaultProps(params: {
   mint?: string;
   origin?: string;
 }): Promise<ConfidentialVaultCardProps> {
-  const mint = params.mint || SYMBOL_MINTS.ANONL.mint;
+  const mint = params.mint || resolveAnonlMint();
   if (params.origin && params.walletAddress) {
     const query = `?wallet=${encodeURIComponent(params.walletAddress)}`;
     const internal = await fetchJsonWithTimeout<Partial<ConfidentialVaultCardProps> & {
@@ -826,10 +861,10 @@ export async function fetchTradeRecapProps(params: {
   const alphaContributorsEarnedUsd = Number(
     (feePaidUsd - referrerEarnedUsd - protocolEarnedUsd - creatorEarnedUsd).toFixed(2),
   );
-  const sig = "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt";
-
+  // Fixed illustrative example, not an executed trade. The sentinel signature makes
+  // TradeRecapCard show an "Illustrative sample" badge and drop the explorer link.
   return {
-    txSignature: sig,
+    txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
     traderHandle: params.traderHandle || "anon#4C19",
     pair,
     inAmountUi,
@@ -840,6 +875,6 @@ export async function fetchTradeRecapProps(params: {
     creatorEarnedUsd,
     alphaContributorsEarnedUsd,
     referrerEarnedUsd,
-    explorerUrl: `https://solscan.io/tx/${sig}`,
+    explorerUrl: "",
   };
 }

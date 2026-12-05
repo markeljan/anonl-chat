@@ -366,3 +366,54 @@ describe("/api/launchpad GET & POST route handlers", () => {
     expect(parsedLaunch.sourceAlphaMessageId).toBe("msg-rwa-spy-004");
   });
 });
+
+describe("$ANONL has no price anywhere in the launchpad API", () => {
+  test("GET publishes no $ANONL price, marks it unavailable, and lists no $ANONL-paired launch", async () => {
+    const res = await launchpadGet(
+      new NextRequest("http://localhost:3000/api/launchpad?previewQuoteAsset=ANONL&amountUi=1000"),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      tokenomics: Record<string, unknown>;
+      launches: { quoteAsset: string }[];
+      pairedMarkets: {
+        quoteAsset: string;
+        referencePriceUsd: number | null;
+        graduationTargetQuoteUi: number | null;
+        quoteAvailable: boolean;
+      }[];
+      curvePreview: unknown;
+      verifiedAlphaPresets: { suggestedQuote: string }[];
+    };
+    expect("referencePriceUsd" in body.tokenomics).toBe(false);
+    expect(body.tokenomics.mintAddress).toBe("CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i");
+    expect(body.tokenomics.hasLiquidityPool).toBe(false);
+    const anonl = body.pairedMarkets.find((m) => m.quoteAsset === "ANONL");
+    expect(anonl?.referencePriceUsd).toBeNull();
+    expect(anonl?.graduationTargetQuoteUi).toBeNull();
+    expect(anonl?.quoteAvailable).toBe(false);
+    expect(body.pairedMarkets.find((m) => m.quoteAsset === "SOL")?.quoteAvailable).toBe(true);
+    expect(body.launches.some((l) => l.quoteAsset === "ANONL")).toBe(false);
+    expect(body.verifiedAlphaPresets.some((p) => p.suggestedQuote === "ANONL")).toBe(false);
+    expect(body.curvePreview).toBeNull();
+    expect(JSON.stringify(body)).not.toContain("0.042");
+  });
+
+  test("POST rejects a launch paired to $ANONL", async () => {
+    const res = await launchpadPost(
+      new NextRequest("http://localhost:3000/api/launchpad", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Paired To Anonl",
+          symbol: "PANL",
+          description: "Should be refused until $ANONL has a pool.",
+          quoteAsset: "ANONL",
+        }),
+      }),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { issues: { message: string }[] };
+    expect(body.issues.some((i) => i.message.includes("no liquidity pool yet"))).toBe(true);
+  });
+});

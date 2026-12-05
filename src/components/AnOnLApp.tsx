@@ -27,6 +27,7 @@ import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bond
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
+import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
@@ -101,19 +102,21 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
       return specFromCard("RawBinDropCard", SAMPLE_BIN_CARD);
     case "launchpad":
       return specFromCard("TokenLaunchCard", {
-        launchId: "launch-anonl-01",
-        name: "AnOnL Protocol ($ANONL)",
-        symbol: "ANONL",
+        // Alpha-born launch preview (placeholder mint, app-computed curve). $ANONL itself is
+        // a live mainnet mint with no pool, so it is never shown on a bonding curve.
+        launchId: "launch-crcl-alpha-1",
+        name: "Circle Alpha Agent Index",
+        symbol: "CRCLAI",
         quoteAsset: "CRCL",
-        mintAddress: "AnOnLToken2022Confidential11111111111111111",
-        bondingCurveProgressPct: 74.2,
-        virtualMarketCapUsd: 184_500,
+        mintAddress: "LaUnChToken2022CrclAi11111111111111111111111",
+        bondingCurveProgressPct: 68.4,
+        virtualMarketCapUsd: 47_250,
         creatorHandle: "anon#0404",
-        blinkUrl: "https://anonl.fun/blink/launch-anonl-01",
+        blinkUrl: "https://anonl.fun/blink/launch-crcl-alpha-1",
       });
     case "alpha-desks":
       return specFromCard("TradeRecapCard", {
-        txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt",
+        txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
         traderHandle: "anon#3133",
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
@@ -124,7 +127,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         creatorEarnedUsd: 2.39,
         alphaContributorsEarnedUsd: 2.38,
         referrerEarnedUsd: 0,
-        explorerUrl: "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOpQrSt",
+        explorerUrl: "",
       });
     case "solana-trenches":
     default: {

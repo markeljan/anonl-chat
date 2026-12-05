@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
+import { isSampleChart } from "@/lib/ai/sample-labels";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
@@ -27,9 +28,10 @@ export function ChartCard({
 }: ChartCardInteractiveProps) {
   const gradientId = useId();
   const [chartState, setChartState] = useState<ChartCardProps>(initialProps);
-  const [failure, setFailure] = useState("");
   const [loadingTf, setLoadingTf] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [timeframeError, setTimeframeError] = useState<string | null>(null);
+  const sampleSeries = isSampleChart(chartState);
 
   const points = useMemo(() => {
     if (chartState.points.length >= 2) return chartState.points;
@@ -84,16 +86,33 @@ export function ChartCard({
   const handleSelectTimeframe = async (tf: ChartCardProps["timeframe"]) => {
     if (tf === chartState.timeframe) return;
     setLoadingTf(tf);
-    setFailure("");
+    setTimeframeError(null);
     try {
-      const res = await fetch(`/api/coingecko/chart?coinId=${encodeURIComponent(chartState.coinId)}&timeframe=${tf}`);
-      if (!res.ok) throw new Error();
-      const next: ChartCardProps = await res.json();
-      if (!Array.isArray(next.points) || next.points.length < 2) throw new Error();
-      setChartState(next);
-      setHoverIdx(null);
+      const query = new URLSearchParams({
+        coinId: chartState.coinId,
+        timeframe: tf,
+        symbol: chartState.symbol,
+      });
+      const res = await fetch(`/api/chart?${query.toString()}`);
+      if (res.ok) {
+        const data = (await res.json()) as Partial<ChartCardProps>;
+        if (Array.isArray(data.points) && data.points.length >= 2) {
+          setChartState((prev) => ({
+            ...prev,
+            timeframe: tf,
+            currentPriceUsd: data.currentPriceUsd ?? prev.currentPriceUsd,
+            changePct: data.changePct ?? prev.changePct,
+            points: data.points as ChartCardProps["points"],
+            attribution: data.attribution ?? prev.attribution,
+          }));
+          setHoverIdx(null);
+          return;
+        }
+      }
+      setTimeframeError(`Could not load ${tf} data. Still showing ${chartState.timeframe}.`);
     } catch {
-      setFailure(`Could not load the ${tf} chart. Try again.`);
+      // Never invent a series: keep the current one and say so.
+      setTimeframeError(`Could not load ${tf} data. Still showing ${chartState.timeframe}.`);
     } finally {
       setLoadingTf(null);
     }
@@ -250,7 +269,20 @@ export function ChartCard({
         ) : null}
       </div>
 
-      {failure && <p role="status">{failure}</p>}
+      {sampleSeries ? (
+        <p
+          data-testid="chart-saved-sample"
+          className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100"
+        >
+          Saved sample, not live: CoinGecko was unavailable, so this series is illustrative.
+        </p>
+      ) : null}
+      {timeframeError ? (
+        <p aria-live="polite" className="mt-2 text-[11px] text-amber-200">
+          {timeframeError}
+        </p>
+      ) : null}
+
       <CoinGeckoAttributionFooter
         attribution={chartState.attribution}
         disclaimer="App-computed — not a CoinGecko field."

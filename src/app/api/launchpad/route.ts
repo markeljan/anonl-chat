@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
   computeLaunchQuote,
+  isLaunchQuoteAvailable,
   type LaunchQuoteAsset,
 } from "@/lib/launchpad/bonding-curve";
 import {
@@ -70,10 +71,12 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Invalid launch quote parameters" }, { status: 400 });
       }
       const { previewQuoteAsset, amountUi, raisedUi, feeBps, side, refDiscount } = preview.data;
-      curvePreview = computeLaunchQuote({
-        quoteAsset: previewQuoteAsset, amountUi, side, currentQuoteRaisedUi: raisedUi,
-        transferFeeBps: feeBps, hasReferralDiscount: refDiscount === "true",
-      });
+      if (isLaunchQuoteAvailable(previewQuoteAsset)) {
+        curvePreview = computeLaunchQuote({
+          quoteAsset: previewQuoteAsset, amountUi, side, currentQuoteRaisedUi: raisedUi,
+          transferFeeBps: feeBps, hasReferralDiscount: refDiscount === "true",
+        });
+      }
     }
 
     return NextResponse.json({

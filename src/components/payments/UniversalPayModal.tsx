@@ -102,7 +102,6 @@ const SPL_ATOMIC_SOURCES = [
   { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", priceUsd: 1.05 },
   { symbol: "CRCLon", name: "Circle RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.CRCL.mint, priceUsd: 142 },
   { symbol: "NVDAon", name: "NVIDIA RWA (Solana)", mint: QUOTE_ASSET_CONFIGS.NVDA.mint, priceUsd: 138 },
-  { symbol: "ANONL", name: "$ANONL Token-2022", mint: QUOTE_ASSET_CONFIGS.ANONL.mint, priceUsd: 0.042 },
 ] as const;
 
 const PURPOSE_META: Record<

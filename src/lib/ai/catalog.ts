@@ -10,6 +10,8 @@ import {
 } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
+import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
+import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
@@ -123,9 +125,9 @@ export const anonlCatalog = defineCatalog(schema, {
       props: GEN_UI_CARD_SCHEMAS.TradeRecapCard,
       slots: [],
       description:
-        "Executed Solana swap receipt showing explorer link, realized PnL delta, and exact fee distribution breakdown.",
+        "Solana swap fee receipt: realized PnL delta and exact fee distribution breakdown. A non-signature txSignature marks an illustrative sample (badge shown, no explorer link).",
       example: {
-        txSignature: "5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+        txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
         traderHandle: "anon#4C19",
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
@@ -136,7 +138,7 @@ export const anonlCatalog = defineCatalog(schema, {
         creatorEarnedUsd: 2.39,
         alphaContributorsEarnedUsd: 2.38,
         referrerEarnedUsd: 0,
-        explorerUrl: "https://solscan.io/tx/5xK9mN3pQrStUvWxYz1234567890AbCdEfGhIjKlMnOp",
+        explorerUrl: "",
       },
     },
     NewsTweetCard: {
@@ -193,7 +195,7 @@ export const anonlCatalog = defineCatalog(schema, {
       description:
         "Token-2022 Confidential Transfers balance card with encrypted pending/available ciphertexts and shielded reward claims.",
       example: {
-        mint: "AnonLToken2022ConfidentialMint11111111111111",
+        mint: ANONL_MAINNET_MINT,
         symbol: "ANONL",
         publicBalanceUi: 12500,
         pendingCiphertextPreview: "0x8f3a91c4...e012b7",

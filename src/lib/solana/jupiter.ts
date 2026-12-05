@@ -13,6 +13,7 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT, type JupiterQuotePreview } from "@/
 import { calculateFeeSplit, effectiveFeeBps, type FeeSplitInput } from "@/lib/rewards/fee-split";
 import { DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
 import { mainnetRpc } from "./tx-bridge";
+import { AnonlNoLiquidityError, isAnonlSwapWithoutLiquidity } from "./anonl-token";
 
 const instructionSchema = z.object({
   programId: z.string(), data: z.string(),
@@ -115,6 +116,8 @@ export interface JupiterSwap {
 const feeTreasury = () => process.env.PROTOCOL_FEE_TREASURY_WALLET;
 
 export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap> {
+  // $ANONL has no pool yet: refuse before any quote, simulation, or sample rate is produced.
+  if (isAnonlSwapWithoutLiquidity(input)) throw new AnonlNoLiquidityError();
   address(input.inputMint);
   address(input.outputMint);
   if (input.account) address(input.account);
