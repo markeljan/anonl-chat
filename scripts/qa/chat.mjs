@@ -49,7 +49,7 @@ try {
     }
     async function swap(card) {
       await card.getByRole("spinbutton").fill("");
-      assert.equal(await button(card, "Swap via Privy / 3-Way Pay").isEnabled(), false);
+      assert.equal(await button(card, "Review swap options").isEnabled(), false);
       for (const amount of ["0.1","0.5","1","2.5"]) {
         await button(card, amount).click();
         assert.equal(await card.getByRole("spinbutton").inputValue(), amount);
@@ -61,7 +61,7 @@ try {
       for (const [label, rail] of [["Crypto (SOL/USDC)","crypto"],["x402 SVM","x402"],["$ANONL Credits","anonl_credits"]]) {
         await button(card, label).click();
         assert.equal(await button(card, label).getAttribute("aria-pressed"), "true");
-        await button(card, "Swap via Privy / 3-Way Pay").click();
+        await button(card, "Review swap options").click();
         await page.locator(`dialog[open] #pay-tab-${rail}[aria-selected="true"]`).waitFor();
         await escape();
         assert.doesNotMatch(await card.innerText(), /Dispatched/);
@@ -146,6 +146,9 @@ try {
     for (const timeframe of ["24h","30d","90d","7d"]) {
       await chart.getByRole("tab",{name:timeframe,exact:true}).click();
       await chart.locator('[role="tab"][aria-selected="true"]').filter({hasText:timeframe}).waitFor();
+      if (timeframe === "90d") {
+        await feed.locator("article").last().getByText(/initial chart for Solana/i).waitFor();
+      }
     }
     await page.route("**/api/chart?**", route => route.fulfill({status:503,json:{error:"temporarily unavailable"}}));
     await chart.getByRole("tab",{name:"24h"}).click();
@@ -161,7 +164,7 @@ try {
     assert.match(await composer.inputValue(), /^\/swap 0\.5 SOL to USDC citing /);
     const citedBlink = await command("", () => composer.press("Enter"));
     await citedBlink.getByText("Cited Alpha Contributors (1)", {exact:true}).waitFor();
-    assert.equal(await button(citedBlink, "Swap via Privy / 3-Way Pay").isEnabled(),true);
+    assert.equal(await button(citedBlink, "Review swap options").isEnabled(),true);
     assert.equal((await page.request.get(await copy(citedBlink, "Copy Blink URL"))).status(),200);
     await button(page,"Clear").click();
     await command("/bin");
@@ -196,7 +199,7 @@ try {
     await preview.getByRole("heading",{name:/SOL -> UNLISTED/}).waitFor();
     assert.equal(await button(preview,"Copy Blink URL").count(),0);
     await preview.getByText("Preview only · No route available for SOL to UNLISTED.").waitFor();
-    assert.equal(await button(preview,"Swap via Privy / 3-Way Pay").count(),0);
+    assert.equal(await button(preview,"Review swap options").count(),0);
     const sample = await command("/recap");
     await verifyRecap(sample);
     // The entered amount survives rendering later messages in the same room.

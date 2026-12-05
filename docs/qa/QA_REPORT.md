@@ -2,7 +2,16 @@
 
 The keyless app completed the desktop and mobile judge flows after fixes. The most consequential failures were false payment and registration confirmations, unprotected Board and Raw Bin reads, and links that opened the wrong swap pair. The fixes were tested locally. The original sweep compared the hosted site. The expanded guest Board was verified on local development and production builds.
 
-**Final gate passed.** Bun installed dependencies, 139 tests passed across 28 files, and typecheck, lint and the production build exited successfully. All five Playwright scripts passed at both widths against the final local production build with Google Chrome 158.
+## Quote provenance and judge checks
+
+The keyless production build passed the six Chrome suites at 1280 × 844 and 390 × 844. The repository gate passed installation, 183 tests across 34 files, typecheck, lint and build. The earlier Board-preview report counted 139 tests at its revision.
+
+| What was checked | Observed result |
+| --- | --- |
+| Jupiter quote, fallback and edited amount | The quote suite substitutes only the upstream HTTP response. A matching response kept its full output and displayed “Live Jupiter quote at card creation”. Changing the input displayed a scaled estimate. A 503 and the seeded room card displayed “Saved-sample estimate · not a quote”. The review dialog carried the input amount and the requirement for a fresh route. |
+| Interactive chart and surrounding reply | Switching to 90d updated the chart. Its chat message identified the initial view and still read correctly after the switch. |
+| Judge instructions | All 22 curl examples in the README quickstart and judging guide ran against local production. Circle returned three issuers, one Solana token and `saved_sample`. MCP listed five tools. The public Board returned 12 threads and the private feed and stream both returned 402. [Commands and expected results](../submission/JUDGING.md#local-http-checks) |
+| Media | The updated 2:41 recording and Blink screenshots show the source beside the estimated output. The walkthrough used a guest session and a keyless server restricted to loopback. [Film](../submission/media/anonl-fun-demo.mp4?raw=1) · [Desktop Blink](../../public/screenshots/aol-chatroom.png) · [Mobile Blink](../../public/screenshots/aol-chatroom-mobile.png) |
 
 ## Wallet-free Board
 
@@ -23,8 +32,8 @@ The payment and vault dialogs previously shared the sibling React key `closed`. 
 | Dialogs and keyboard | All five quick actions, framework and cadence choices, copied onboarding prompt, referral validation, launch tabs, vault plan operations, pay rails, Tab, Escape and return focus | Passed at both widths. [Dialog and terminal matrix](DIALOG_QA.md) |
 | Board and terminal | Free read-only guest feed and telemetry, channel changes, challenge, paused payments, rejected and accepted fixture grants, restored access and expiry. Real wterm WASM, typing, backspace, command execution and tail controls | Passed at both widths. Browser fixtures supplied successful payment or restored access. Handler tests checked scoped receipts. A separate unmocked browser run read the fixed Raw Bin sample through wterm with a local fixture receipt. Clearing the cookie produced the unlock-first instruction. |
 | Board writes | Changed the active channel, rejected a flag and Raw Bin submission, edited two independent reviews, rejected a review, opened each unlock rail | Correct room shown, errors visible, drafts preserved, payment rail preselected. Writes in these error checks were intercepted by Playwright. |
-| HTTP API | All 29 route files, including the guest Board preview, canonical chart endpoint, invalid inputs, Actions errors and preflights, SSE and decoded x402 challenges | 75 requests against the local production build, zero 500s. A synthetic Raw Bin submission was readable across routes on both the dev server and local production build. [API matrix](API_QA.md) |
-| Production comparison | Opened anonl.fun at 1280px and 390px. Switched through all six rooms, opened all five quick-action dialogs and inspected the locked Board. | HTTP 200 at both widths. The hosted site still showed the previous wordmark and unlock veil, offered a wallet connection and emitted a hydration mismatch at both widths. The five native dialogs opened and closed with Escape. The keyless local app showed an anonymous session and hydrated cleanly after the fix. |
+| Historical HTTP sweep | All 29 route files at the Board-preview revision, including the guest Board preview, canonical chart endpoint, invalid inputs, Actions errors and preflights, SSE and decoded x402 challenges | 75 requests against the local production build, zero 500s. A synthetic Raw Bin submission was readable across routes on both the dev server and local production build. [API matrix](API_QA.md) |
+| Historical production comparison | Opened anonl.fun at 1280px and 390px. Switched through all six rooms, opened all five quick-action dialogs and inspected the locked Board. | HTTP 200 at both widths. The hosted site still showed the previous wordmark and unlock veil, offered a wallet connection and emitted a hydration mismatch at both widths. The five native dialogs opened and closed with Escape. The keyless local app showed an anonymous session and hydrated cleanly after the fix. |
 
 ## CoinGecko proxy quota protection
 
@@ -82,14 +91,13 @@ bun test
 bun run typecheck
 bun run lint
 bun run build
+node scripts/qa/quote-provenance.mjs
 ```
 
-Local development screenshots show the same saved SOL chart at [1280px](chat-1280.png) and [390px](chat-390.png).
+Historical local development screenshots show the same saved SOL chart at [1280px](chat-1280.png) and [390px](chat-390.png).
 
 ## Boundaries and follow-ups
 
 Live wallet signatures, on-chain sends, paid settlement, token creation, account provisioning and deployment were outside this run. The keyless server returned x402 v2 challenges with an empty list of payable offers. Live provider credentials, a configured payee and a funded wallet are outside the evidence for this PR.
 
-The merge from main includes the “Illustrative sample” recap, the real flagship mint and its no-liquidity state, the chart endpoint and the saved-series label. The four protected test files match main byte for byte.
-
-Durable storage across deployment instances and authenticated moderator identities remain broader design work. The local production-build check covered one server process.
+The three application stores now support PostgreSQL. Agent registrations use `anonl_agents`, Raw Bin drops and verdicts use `anonl_raw_bin`, and Board posts use `anonl_messages`. They can fall back to process memory. Tests exercised those SQL paths with a mocked Neon client. They do not establish cross-instance persistence on the hosted app. Raw Bin also needs a stable encryption key to decrypt a persisted drop after restart. Authenticating moderator identities remains open. [Deployment checks](../submission/CHECKLIST.md)

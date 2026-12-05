@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
+import type { BlinkSwapCardProps } from "@/contracts/cards";
 
 export const maxDuration = 60;
 
@@ -33,6 +34,7 @@ export type AnOnLUIMessage = UIMessage<
   never,
   {
     [SPEC_DATA_PART]: SpecDataPart;
+    "blink-quote": BlinkSwapCardProps;
   }
 >;
 
@@ -146,11 +148,19 @@ function extractCardFromToolOutput(
 
 type AnOnLChunk = InferUIMessageChunk<AnOnLUIMessage>;
 
+function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateDeterministicFallback>>): AnOnLChunk[] {
+  const chunks: AnOnLChunk[] = [];
+  for (const card of cards) {
+    if (card.type === "BlinkSwapCard") chunks.push({ type: "data-blink-quote", data: card.props });
+  }
+  return [...chunks, ...specDataPartsFromSpec(spec)];
+}
+
 async function prepareVerifiedGatewayStream(
   gatewayStream: ReadableStream<AnOnLChunk>,
   options: {
     slashCommand: string | null;
-    loadFallbackSpec: () => Promise<ReturnType<typeof specDataPartsFromSpec>>;
+    loadFallbackCards: () => Promise<AnOnLChunk[]>;
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
@@ -242,13 +252,8 @@ async function prepareVerifiedGatewayStream(
               }
               sawSpecChunk = true;
             } else if (options.slashCommand) {
-              const fallbackParts = await options.loadFallbackSpec();
-              for (const part of fallbackParts) {
-                controller.enqueue({
-                  type: SPEC_DATA_PART_TYPE,
-                  data: part.data,
-                });
-              }
+              const fallbackParts = await options.loadFallbackCards();
+              for (const part of fallbackParts) controller.enqueue(part);
               sawSpecChunk = true;
             }
           }
@@ -283,7 +288,7 @@ export async function POST(request: Request) {
   const runFallback = async (writer: {
     write: (chunk: AnOnLChunk) => void;
   }) => {
-    const { summaryText, spec } = await generateDeterministicFallback({
+    const fallback = await generateDeterministicFallback({
       promptText,
       room: body.room,
       activeWallet: body.activeWallet,
@@ -297,17 +302,12 @@ export async function POST(request: Request) {
 
     const textId = `anonl-txt-${Date.now().toString(36)}`;
     writer.write({ type: "text-start", id: textId });
-    for (const delta of splitTextForStreaming(summaryText)) {
+    for (const delta of splitTextForStreaming(fallback.summaryText)) {
       writer.write({ type: "text-delta", id: textId, delta });
     }
     writer.write({ type: "text-end", id: textId });
 
-    for (const part of specDataPartsFromSpec(spec)) {
-      writer.write({
-        type: SPEC_DATA_PART_TYPE,
-        data: part.data,
-      });
-    }
+    for (const part of fallbackCardChunks(fallback)) writer.write(part);
 
     writer.write({ type: "finish-step" });
     writer.write({ type: "finish", finishReason: "stop" });
@@ -344,8 +344,8 @@ export async function POST(request: Request) {
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
           slashCommand: intent.slashCommand,
-          loadFallbackSpec: async () => {
-            const { spec } = await generateDeterministicFallback({
+          loadFallbackCards: async () => {
+            const fallback = await generateDeterministicFallback({
               promptText,
               room: body.room,
               activeWallet: body.activeWallet,
@@ -353,7 +353,7 @@ export async function POST(request: Request) {
               citedMessages: body.citedMessages,
               origin,
             });
-            return specDataPartsFromSpec(spec);
+            return fallbackCardChunks(fallback);
           },
         });
 
