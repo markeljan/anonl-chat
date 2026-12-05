@@ -630,6 +630,35 @@ button.aol-anon:hover {
   box-shadow: inset 1px 1px 0 var(--chrome-0);
 }
 
+@media (max-width: 63.99rem) {
+  .aol-desktop {
+    padding: 4px;
+  }
+
+  .aol-body {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .aol-topicbar p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aol-chat {
+    padding: 6px 8px;
+  }
+
+  .aol-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+}
+
 .aol-cmd {
   flex: none;
   min-height: 40px;

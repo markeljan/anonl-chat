@@ -5,7 +5,7 @@ import { baseURL, launch } from "./browser.mjs";
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseURL).hostname));
 const browser = await launch();
 try {
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 768, 390]) {
     const ctx = await browser.newContext({
       viewport: { width, height: 844 },
       permissions: ["clipboard-read", "clipboard-write"],
@@ -19,7 +19,7 @@ try {
     const composer = page.getByRole("textbox", { name: /slash command/ });
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
     async function room(slug) {
-      if (width === 390) await page.getByRole("tab", { name: /Rooms/ }).click();
+      if (width < 1024) await page.getByRole("tab", { name: /Rooms/ }).click();
       await page.getByRole("button", { name: new RegExp("#" + slug) }).click();
       await feed.getByText("*** You are in #" + slug + ".", { exact: false }).waitFor();
     }

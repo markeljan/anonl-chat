@@ -11,6 +11,8 @@ describe("room topic on a keyless server", () => {
     const html = renderToStaticMarkup(createElement(AolChatChrome, { room, savedSamplesOnly: true }));
     expect(html).toContain(room.topic.replace("&", "&amp;"));
     expect(html).toContain(">Saved samples</span>");
+    expect(html).toContain("Saved samples refers to CoinGecko market data");
+    expect(html).toContain("Swap quotes can still be live Jupiter");
   });
 
   test("with a market-data key the topic stands alone", () => {

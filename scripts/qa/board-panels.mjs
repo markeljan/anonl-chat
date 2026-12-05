@@ -3,7 +3,7 @@ import { baseURL, launch } from "./browser.mjs";
 
 const browser = await launch();
 try {
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 768, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     page.setDefaultTimeout(6000);
     let seconds = 120;
