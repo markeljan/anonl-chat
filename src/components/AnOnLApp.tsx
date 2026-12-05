@@ -500,8 +500,8 @@ function AnOnLAppInner({
       >
         <input
           aria-label="Send message or slash command to AnOnL room"
-          className="ui-input flex-1"
-          placeholder="Type alpha or /rwa circle-internet-group, /swap 0.5 SOL to USDC, /chart SOL, /scan, /bin, /launch..."
+          className="ui-input min-w-0 flex-1"
+          placeholder="Type alpha or /rwa, /swap, /chart, /scan, /bin, /launch…"
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />

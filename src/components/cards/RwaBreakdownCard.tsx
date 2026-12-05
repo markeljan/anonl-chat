@@ -356,9 +356,9 @@ function RwaLiveTradeTape({
             tapeExpanded ? "max-h-[10.5rem] overflow-y-auto" : ""
           }`}
         >
-          {visibleTrades.map((trade) => (
+          {visibleTrades.map((trade, i) => (
             <li
-              key={trade.txHash}
+              key={`${trade.txHash}-${i}`}
               className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/70 px-2 py-0.5"
             >
               <span className="text-slate-400">{formatTradeTime(trade.timestamp)}</span>

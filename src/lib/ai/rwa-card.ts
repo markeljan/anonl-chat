@@ -15,6 +15,14 @@ export function rwaSolanaMintAvailabilityCopy(count: number, attribution: string
   return `${count} with a Solana mint`;
 }
 
+/** Desk prose for an RWA card. Saved-sample attribution is named in the first sentence. */
+export function rwaBreakdownSummary(props: RwaBreakdownCardProps): string {
+  const priceLabel = props.priceUsd != null ? `$${props.priceUsd.toFixed(2)}` : "N/A";
+  const core = `Loaded tokenized RWA telemetry for ${props.name} (${props.symbol}) at ${priceLabel} across ${props.issuerCount} issuers (${rwaSolanaMintAvailabilityCopy(props.solanaIssuerCount, props.attribution)}), including app-computed NYSE regular vs off-hours attribution.`;
+  if (isLiveRwaAttribution(props.attribution)) return core;
+  return `Saved sample, not live data. ${core}`;
+}
+
 /**
  * Client-safe RWA card fixtures matching `src/lib/coingecko/sample-fallback.ts`
  * `RWA_SAMPLE_PRESETS` (issuer counts, Solana mint flags, names, caps).

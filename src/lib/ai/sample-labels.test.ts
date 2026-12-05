@@ -126,6 +126,15 @@ describe("/chart data path", () => {
     expect(result.summaryText).toContain("saved sample, not live data");
   });
 
+  test("no key: /rwa desk prose names saved sample, not live telemetry", async () => {
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+    const result = await generateDeterministicFallback({ promptText: "/rwa tesla" });
+    expect(result.summaryText).toContain("Saved sample, not live data");
+    expect(result.summaryText).toContain("Tesla (TSLA)");
+    expect(result.summaryText).not.toContain("live on Solana");
+  });
+
   test("never charts $ANONL", async () => {
     await expect(fetchChartCardProps({ coinId: "anonl", symbol: "ANONL" })).rejects.toBeInstanceOf(
       AnonlNoLiquidityError,

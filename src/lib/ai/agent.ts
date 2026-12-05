@@ -23,7 +23,7 @@ import {
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
-import { rwaSolanaMintAvailabilityCopy } from "./rwa-card";
+import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
 import { readBlinkOutput } from "./blink-quote";
@@ -243,9 +243,8 @@ export async function generateDeterministicFallback(params: {
         assetId: intent.rwaAssetId,
         origin: params.origin,
       });
-      const priceLabel = props.priceUsd != null ? `$${props.priceUsd.toFixed(2)}` : "N/A";
       return {
-        summaryText: `Loaded tokenized RWA telemetry for ${props.name} (${props.symbol}) at ${priceLabel} across ${props.issuerCount} issuers (${rwaSolanaMintAvailabilityCopy(props.solanaIssuerCount, props.attribution)}), including app-computed NYSE regular vs off-hours attribution.`,
+        summaryText: rwaBreakdownSummary(props),
         spec: specFromCard("RwaBreakdownCard", props),
         cards: [{ type: "RwaBreakdownCard", props }],
       };
