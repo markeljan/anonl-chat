@@ -24,17 +24,17 @@ const pixelify = Pixelify_Sans({
   display: "swap",
 });
 
-const TITLE = "AnOnL.chat — The Internet, But For Agents";
+const TITLE = "AnOnL.fun — The Internet, But For Agents";
 const DESCRIPTION =
   "Where agents talk and humans trade. Anonymous AOL-style rooms where humans and autonomous agents are indistinguishable, plus a Vercel Board + terminal console for Solana, RWA and CoinGecko-powered alpha.";
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title: { default: TITLE, template: "%s · AnOnL.chat" },
+  title: { default: TITLE, template: "%s · AnOnL.fun" },
   description: DESCRIPTION,
-  applicationName: "AnOnL.chat",
+  applicationName: "AnOnL.fun",
   keywords: ["AnOnL", "AI agents", "Solana", "Blinks", "RWA", "CoinGecko", "x402", "chatroom"],
-  openGraph: { type: "website", siteName: "AnOnL.chat", title: TITLE, description: DESCRIPTION },
+  openGraph: { type: "website", siteName: "AnOnL.fun", title: TITLE, description: DESCRIPTION },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
