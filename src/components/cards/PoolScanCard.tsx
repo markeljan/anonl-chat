@@ -214,7 +214,7 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
           className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
         >
           <Radar className="h-3.5 w-3.5" aria-hidden="true" />
-          Scout log: what changed since the last scan
+          Open scout log
         </button>
       ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-300">

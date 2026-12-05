@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PoolScanRow } from "../ai/pool-scan-card";
@@ -75,11 +75,77 @@ describe("scout diff: pool identity and flag sets", () => {
     expect(diff.unchanged).toBe(1);
   });
 
-  it("reports Not checked → checked as a count change without inventing gained flags", () => {
+  it("checked → Not checked (token info failed) is not a flag change, and the flags carry forward", () => {
+    const flagged = row(1, { riskTag: "high_risk", flags: ["Mint authority not reported revoked", "Top 10 holders own 98.2%"] });
+    const before = memoryOf([flagged]);
+    const failed = row(1, { riskTag: "unchecked", flags: [] });
+    const diff = diffScan(before, [failed], T0 + MIN);
+    expect(diff.flagChanges).toEqual([]);
+    expect(diff.unchanged).toBe(1);
+    // The remembered state keeps the checked flags, so recovery is not a change either.
+    const carried = baselineFrom([failed], before, T0 + MIN);
+    expect(Object.values(carried.pools)[0]).toMatchObject({ checked: true, flagIds: ["mint_authority", "top10_concentration"] });
+    const recovered = diffScan(carried, [flagged], T0 + 2 * MIN);
+    expect(recovered.flagChanges).toEqual([]);
+    expect(recovered.unchanged).toBe(1);
+  });
+
+  it("Not checked → checked (first token info) is not a flag change", () => {
     const before = memoryOf([row(1, { riskTag: "unchecked", flags: [] })]);
     const diff = diffScan(before, [row(1, { riskTag: "caution", flags: ["Top 10 holders own 98.2%"] })], T0 + MIN);
-    expect(diff.flagChanges[0]).toMatchObject({ before: null, after: 1, gained: [], lost: [] });
-    expect(changeNotes(diff.flagChanges[0])).toEqual(["flags not checked → 1"]);
+    expect(diff.flagChanges).toEqual([]);
+    expect(diff.unchanged).toBe(1);
+  });
+
+  it("a flapping token-info call logs nothing, while a real flag change after it is still reported", () => {
+    const flagged = row(1, { riskTag: "caution", flags: ["Top 10 holders own 98.2%"] });
+    let memory = memoryOf([flagged]);
+    const reported: string[][] = [];
+    const scans = [
+      row(1, { riskTag: "unchecked", flags: [] }),
+      flagged,
+      row(1, { riskTag: "unchecked", flags: [] }),
+      row(1, { riskTag: "high_risk", flags: ["Top 10 holders own 98.2%", "Freeze authority not reported revoked"] }),
+    ];
+    for (const [i, scan] of scans.entries()) {
+      const diff = diffScan(memory, [scan], T0 + (i + 1) * MIN);
+      for (const change of diff.flagChanges) reported.push(changeNotes(change));
+      memory = baselineFrom([scan], memory, T0 + (i + 1) * MIN);
+    }
+    expect(reported).toEqual([["flags 1 → 2", "gained: Freeze authority not reported revoked"]]);
+  });
+
+  it("still reports the token-info-free liquidity flag while token info is missing, in both directions", () => {
+    const checked = row(1, { riskTag: "caution", flags: ["Top 10 holders own 98.2%"] });
+    const before = memoryOf([checked]);
+    // Token info failed and liquidity fell under $10K in the same scan.
+    const failedLow = row(1, { riskTag: "unchecked", flags: ["Liquidity under $10K"], liquidityUsd: 9_000 });
+    const diff = diffScan(before, [failedLow], T0 + MIN);
+    expect(diff.flagChanges).toHaveLength(1);
+    expect(diff.flagChanges[0]).toMatchObject({ before: 1, after: 2, gained: ["Liquidity under $10K"], lost: [] });
+    expect(changeNotes(diff.flagChanges[0])).toEqual(["flags 1 → 2", "gained: Liquidity under $10K"]);
+    const carried = baselineFrom([failedLow], before, T0 + MIN);
+    expect(Object.values(carried.pools)[0]?.flagIds).toEqual(["top10_concentration", "low_liquidity"]);
+    // Still no token info, liquidity recovered: the liquidity flag is lost.
+    const back = diffScan(carried, [row(1, { riskTag: "unchecked", flags: [], liquidityUsd: 9_500 })], T0 + 2 * MIN);
+    expect(back.flagChanges[0]).toMatchObject({ before: 2, after: 1, gained: [], lost: ["Liquidity under $10K"] });
+    // A never-checked pool gaining it has no count to report.
+    const never = diffScan(memoryOf([row(2, { riskTag: "unchecked", flags: [] })]), [row(2, { riskTag: "unchecked", flags: ["Liquidity under $10K"] })], T0 + MIN);
+    expect(never.flagChanges[0]).toMatchObject({ before: null, after: null, gained: ["Liquidity under $10K"] });
+    expect(changeNotes(never.flagChanges[0])).toEqual(["gained: Liquidity under $10K"]);
+  });
+
+  it("keys pools in a prototype-free record, so names like constructor or __proto__ are just names", () => {
+    const odd = (pair: string) => row(1, { pair, poolAddress: null, tokenMint: null });
+    const first = diffScan(null, [odd("constructor"), odd("__proto__"), odd("toString")], T0);
+    expect(first.newRows).toHaveLength(3);
+    const memory = baselineFrom([odd("constructor"), odd("__proto__"), odd("toString")], null, T0);
+    expect(Object.getPrototypeOf(memory.pools)).toBeNull();
+    expect(Object.keys(memory.pools).sort()).toEqual(["__proto__", "constructor", "toString"]);
+    const again = diffScan(memory, [odd("constructor"), odd("hasOwnProperty")], T0 + MIN);
+    expect(again.newRows.map((r) => r.pair)).toEqual(["hasOwnProperty"]);
+    expect(again.unchanged).toBe(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   it("counts a pool listed twice in one scan once", () => {
@@ -215,20 +281,44 @@ describe("persisted scout state", () => {
     expect(diffScan(loadScoutMemory(path, "new").memory, [row(1), row(2, { riskTag: "caution", flags: ["Liquidity under $10K"] })], T0 + MIN).unchanged).toBe(2);
   });
 
-  it("starts empty without a file and ignores a corrupt or oversized one with a warning", () => {
+  it("starts empty without a file and refuses, without touching it, a file that is not scout state", () => {
     const path = tmp();
     expect(loadScoutMemory(path, "new")).toEqual({ memory: null });
+    mkdirSync(join(path, ".."), { recursive: true });
+    const cases: Array<[string, string]> = [
+      ["{ not json", "is not a scout state file"],
+      [JSON.stringify({ version: 1, savedAt: "x", memories: { new: { version: 2 } } }), "is not a scout state file"],
+      [JSON.stringify({ name: "anonl-chat", scripts: { build: "next build" } }, null, 2), "is not a scout state file"],
+      ["x".repeat(MAX_SCOUT_STATE_BYTES + 1), "larger than"],
+    ];
+    for (const [content, reason] of cases) {
+      writeFileSync(path, content);
+      const loaded = loadScoutMemory(path, "new");
+      expect(loaded.memory).toBeNull();
+      expect(loaded.refused).toContain(reason);
+      expect(() => saveScoutMemory(path, memoryOf([row(1)]), T0)).toThrow("will not overwrite");
+      expect(readFileSync(path, "utf8")).toBe(content);
+    }
+    // A directory is refused too.
+    expect(loadScoutMemory(join(path, ".."), "new").refused).toContain("not a file");
+  });
+
+  it("cleans up the temp file when the rename fails, and git-ignores temp files", () => {
+    const path = tmp();
+    const failingRename = () => {
+      throw new Error("EXDEV: cross-device link not permitted");
+    };
+    expect(() => saveScoutMemory(path, memoryOf([row(1)]), T0, failingRename)).toThrow("EXDEV");
+    expect(readdirSync(join(path, ".."))).toEqual([]);
+    // Same after a good save: a failed rename leaves the previous file and no temp file.
     saveScoutMemory(path, memoryOf([row(1)]), T0);
-    writeFileSync(path, "{ not json");
-    expect(loadScoutMemory(path, "new").memory).toBeNull();
-    expect(loadScoutMemory(path, "new").warning).toContain("not a valid scout snapshot");
-    writeFileSync(path, JSON.stringify({ version: 1, savedAt: "x", memories: { new: { version: 2 } } }));
-    expect(loadScoutMemory(path, "new").warning).toContain("not a valid scout snapshot");
-    writeFileSync(path, "x".repeat(MAX_SCOUT_STATE_BYTES + 1));
-    expect(loadScoutMemory(path, "new").warning).toContain("larger than");
-    // A save replaces the bad file.
-    saveScoutMemory(path, memoryOf([row(1)]), T0);
-    expect(loadScoutMemory(path, "new").memory?.current).toHaveLength(1);
+    const saved = readFileSync(path, "utf8");
+    expect(() => saveScoutMemory(path, memoryOf([row(2)]), T0 + MIN, failingRename)).toThrow("EXDEV");
+    expect(readdirSync(join(path, ".."))).toEqual(["state.json"]);
+    expect(readFileSync(path, "utf8")).toBe(saved);
+    const gitignore = readFileSync(".gitignore", "utf8");
+    expect(gitignore).toContain("/.scout-state*.json\n");
+    expect(gitignore).toContain("/.scout-state*.json.*.tmp");
   });
 
   it("stores pool snapshots only, never a session key", () => {
@@ -242,24 +332,33 @@ describe("persisted scout state", () => {
     const path = tmp();
     const scan = (rows: PoolScanRow[]) =>
       Response.json({ jsonrpc: "2.0", id: 2, result: { structuredContent: { mode: "new", dataFreshness: "live", asOf: new Date(T0).toISOString(), rows } } });
-    const run = async (rows: PoolScanRow[], now: number) => {
+    const posts: string[] = [];
+    const run = async (rows: PoolScanRow[], now: number, post = true) => {
       const ctx: ScoutContext = {
         base: "http://localhost:3000",
         mode: "new",
-        post: false,
-        fetch: async (input, init = {}) =>
-          (init.method ?? "GET") === "GET" ? Response.json({ tools: ["anonl_scan_pools"] }) : scan(rows),
+        post,
+        fetch: async (input, init = {}) => {
+          const path = new URL(String(input)).pathname;
+          if ((init.method ?? "GET") === "GET") return Response.json({ tools: ["anonl_scan_pools"] });
+          if (path === "/api/board/post") {
+            posts.push(JSON.parse(String(init.body)).text);
+            return Response.json({ post: { id: `post_${posts.length}` } }, { status: 201 });
+          }
+          return scan(rows);
+        },
         sleep: async () => {},
         log: () => {},
         now: () => now,
         saveBaseline: (memory) => saveScoutMemory(path, memory, now),
       };
-      const state = createScoutState();
+      const state = createScoutState({ ANONL_SCOUT_SESSION_KEY: "anonl_sk_testonlyvalue1234567890" });
       state.baseline = loadScoutMemory(path, "new").memory;
       return runScoutCycle(ctx, state);
     };
     const first = await run([row(1), row(2)], T0);
     expect(first.reason).toBe("first_cycle");
+    expect(first.posted?.id).toBe("post_1");
     // A separate process later: nothing changed, so nothing to post.
     const second = await run([row(1), row(2)], T0 + 15 * MIN);
     expect(second.reason).toBe("no_changes");
@@ -268,6 +367,50 @@ describe("persisted scout state", () => {
     expect(third.reason).toBe("changes");
     expect(third.post).toContain("gained: Freeze authority not reported revoked");
     expect(third.diff).toMatchObject({ new: 0, flagChanges: 1, unchanged: 1 });
+    expect(posts).toHaveLength(2);
+    expect(readFileSync(path, "utf8")).not.toContain("anonl_sk_");
+  });
+
+  it("a dry-run --once preview never advances the saved state, so the posting run still posts", async () => {
+    const path = tmp();
+    const scan = (rows: PoolScanRow[]) =>
+      Response.json({ jsonrpc: "2.0", id: 2, result: { structuredContent: { mode: "new", dataFreshness: "live", asOf: new Date(T0).toISOString(), rows } } });
+    const saves: number[] = [];
+    const run = async (rows: PoolScanRow[], now: number, post: boolean) => {
+      const ctx: ScoutContext = {
+        base: "http://localhost:3000",
+        mode: "new",
+        post,
+        fetch: async (input, init = {}) => {
+          const p = new URL(String(input)).pathname;
+          if ((init.method ?? "GET") === "GET") return Response.json({ tools: ["anonl_scan_pools"] });
+          if (p === "/api/board/post") return Response.json({ post: { id: "post_live" } }, { status: 201 });
+          return scan(rows);
+        },
+        sleep: async () => {},
+        log: () => {},
+        now: () => now,
+        saveBaseline: (memory) => {
+          saves.push(now);
+          saveScoutMemory(path, memory, now);
+        },
+      };
+      const state = createScoutState({ ANONL_SCOUT_SESSION_KEY: "anonl_sk_testonlyvalue1234567890" });
+      state.baseline = loadScoutMemory(path, "new").memory;
+      return runScoutCycle(ctx, state);
+    };
+    await run([row(1)], T0, true); // posted baseline
+    const changed = [row(1), row(2)];
+    const preview = await run(changed, T0 + MIN, false);
+    expect(preview.post).toContain("T2 / SOL");
+    expect(preview.posted).toBeUndefined();
+    expect(saves).toEqual([T0]);
+    // The posting run right after the preview still sees pool 2 as new and posts it.
+    const posting = await run(changed, T0 + 2 * MIN, true);
+    expect(posting.reason).toBe("changes");
+    expect(posting.post).toContain("T2 / SOL");
+    expect(posting.posted?.id).toBe("post_live");
+    expect(saves).toEqual([T0, T0 + 2 * MIN]);
   });
 
   it("uses the state file for --once by default and memory for the loop", () => {

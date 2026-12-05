@@ -25,6 +25,17 @@ import {
 } from "./pool-scan-card";
 
 export const SCOUT_LOG_MAX_EVENTS = 24;
+
+/**
+ * Event time for display: "13:21 UTC" when it falls on the same UTC day as `reference` (the scan
+ * time), otherwise "2026-12-04 13:21 UTC", so a finding from yesterday never reads as today's.
+ */
+export function formatScoutEventTime(iso: string | null, reference: string | null): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return "n/a";
+  const at = new Date(iso).toISOString();
+  const ref = reference && Number.isFinite(Date.parse(reference)) ? new Date(reference).toISOString() : null;
+  return ref && ref.slice(0, 10) === at.slice(0, 10) ? `${at.slice(11, 16)} UTC` : `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+}
 export const SCOUT_LOG_READ_ONLY_NOTE = "Read-only log: nothing here is posted to the Board or anywhere else." as const;
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;

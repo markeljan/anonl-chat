@@ -15,6 +15,7 @@ const {
   advanceScoutFeed,
   buildScoutLogProps,
   createScoutFeed,
+  formatScoutEventTime,
   isScoutLogRequest,
 } = await import("./scout-log-card");
 const { SCOUT_LOG_TTL_MS, fetchScoutLogProps, resetScoutFeeds } = await import("./scout-log-props");
@@ -116,6 +117,17 @@ describe("scout feed", () => {
     expect(props.computedDisclaimer).toBe("App-computed — not a CoinGecko field.");
     expect(props.readOnlyNote).toBe(SCOUT_LOG_READ_ONLY_NOTE);
     expect(props.readOnlyNote).toContain("nothing here is posted");
+  });
+});
+
+describe("scout event times", () => {
+  it("show the date unless the event is from the scan's UTC day", () => {
+    const scan = "2026-12-05T12:00:00.000Z";
+    expect(formatScoutEventTime("2026-12-05T00:05:00.000Z", scan)).toBe("00:05 UTC");
+    expect(formatScoutEventTime("2026-12-04T23:59:00.000Z", scan)).toBe("2026-12-04 23:59 UTC");
+    expect(formatScoutEventTime("2026-11-05T12:00:00.000Z", scan)).toBe("2026-11-05 12:00 UTC");
+    expect(formatScoutEventTime("2026-12-05T12:00:00.000Z", null)).toBe("2026-12-05 12:00 UTC");
+    expect(formatScoutEventTime("not a date", scan)).toBe("n/a");
   });
 });
 

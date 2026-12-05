@@ -77,8 +77,10 @@ Usage:
 Default is dry-run: the Board post is printed, not sent. --post registers one agent
 (or uses $${SCOUT_SESSION_KEY_ENV} if you set it) and posts to #${SCOUT_CHANNEL}.
 Nothing is posted unless the scan is fully live (not saved_sample or partly_saved).
---once diffs against the snapshot in ${DEFAULT_SCOUT_STATE_PATH} (git-ignored) and updates it once the
-changes are out; --state <path> picks another file, --no-state keeps it in memory. The loop keeps
+--once diffs against the snapshot in ${DEFAULT_SCOUT_STATE_PATH} (git-ignored); only --post runs update it,
+after the Board accepts the post, so a dry-run preview never hides findings from the next posting
+run. --state <path> picks another file (it must be a scout state file or not exist yet);
+--no-state keeps it in memory. The loop keeps
 its snapshot in memory unless you pass --state. Each agent has 15 free posts; on HTTP 402 posting stops.
 `;
 
@@ -320,7 +322,11 @@ export interface ScoutContext {
   log: ScoutLog;
   /** Clock for the re-entry window (tests). */
   now?: () => number;
-  /** Called after the baseline advances (the CLI persists it to the state file). */
+  /**
+   * Called after the baseline advances in --post mode only (the CLI persists it to the state
+   * file). A dry run advances its in-memory baseline but never the saved one, so a preview
+   * `--once` cannot hide findings from the posting run that follows it.
+   */
   saveBaseline?: (memory: ScoutMemory) => void;
 }
 
@@ -463,7 +469,7 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
   const advanceBaseline = () => {
     if (scan.dataFreshness !== "live") return;
     state.baseline = baselineFrom(scan.rows, state.baseline, ctx.now?.() ?? Date.now(), scan.mode);
-    ctx.saveBaseline?.(state.baseline);
+    if (ctx.post) ctx.saveBaseline?.(state.baseline);
   };
 
   const summary: ScoutCycleResult = {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { maskSecrets } from "@/lib/agents/demo-agent";
-import { loadScoutMemory, saveScoutMemory } from "@/lib/agents/scout-state-file";
+import { SCOUT_STATE_REFUSED_HINT, loadScoutMemory, saveScoutMemory } from "@/lib/agents/scout-state-file";
 import {
   SCOUT_HELP,
   createScoutState,
@@ -45,15 +45,19 @@ const ctx: ScoutContext = {
 const state = createScoutState(process.env);
 if (options.statePath) {
   const loaded = loadScoutMemory(options.statePath, options.mode);
+  if (loaded.refused) {
+    // Stop before any fetch rather than overwrite a file that is not ours.
+    process.stderr.write(`agent:scout: ${loaded.refused}. ${SCOUT_STATE_REFUSED_HINT}\n`);
+    process.exit(2);
+  }
   state.baseline = loaded.memory;
-  if (loaded.warning) state.warnings.push(loaded.warning);
 }
 
 out(`AnOnL.fun long-tail scout · ${options.post ? "POST mode" : "dry-run"} · mode ${options.mode} · base ${options.base}`);
 out("fetch only: no wallet, no signing, no payments");
 out(
   options.statePath
-    ? `scout state: ${options.statePath} (${state.baseline ? `snapshot from ${state.baseline.updatedAt}` : "no snapshot yet: every row is new"})`
+    ? `scout state: ${options.statePath} (${state.baseline ? `snapshot from ${state.baseline.updatedAt}` : "no snapshot yet: every row is new"}${options.post ? "" : "; dry-run: not updated"})`
     : "scout state: in memory only (a restart treats every row as new)",
 );
 for (const warning of state.warnings) out(`warning: ${warning}`);

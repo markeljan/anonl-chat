@@ -3,7 +3,7 @@
 import React from "react";
 import { Eye, Radar, Search } from "lucide-react";
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
-import type { ScoutLogCardProps, ScoutLogEvent, ScoutLogWatched } from "@/lib/ai/scout-log-card";
+import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
 import { CardShell, CoinGeckoAttributionFooter, formatUsd } from "./CardChrome";
 
 export interface ScoutLogCardInteractiveProps extends ScoutLogCardProps {
@@ -24,9 +24,9 @@ const KIND_TONE: Record<ScoutLogEvent["kind"], string> = {
   metric_move: "border-slate-500/50 bg-slate-800/60 text-slate-200",
 };
 
-function hhmm(iso: string | null): string {
-  if (!iso || !Number.isFinite(Date.parse(iso))) return "n/a";
-  return `${new Date(iso).toISOString().slice(11, 16)} UTC`;
+/** Dates are relative to the scan time shown on the card (or now for the saved sample). */
+function when(iso: string | null, reference: string | null): string {
+  return formatScoutEventTime(iso, reference ?? new Date().toISOString());
 }
 
 function InspectButton({ mint, onInspectToken }: { mint: string | null; onInspectToken?: (mint: string) => void }) {
@@ -44,7 +44,15 @@ function InspectButton({ mint, onInspectToken }: { mint: string | null; onInspec
   );
 }
 
-function EventRow({ event, onInspectToken }: { event: ScoutLogEvent; onInspectToken?: (mint: string) => void }) {
+function EventRow({
+  event,
+  reference,
+  onInspectToken,
+}: {
+  event: ScoutLogEvent;
+  reference: string | null;
+  onInspectToken?: (mint: string) => void;
+}) {
   return (
     <li className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -53,7 +61,9 @@ function EventRow({ event, onInspectToken }: { event: ScoutLogEvent; onInspectTo
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${KIND_TONE[event.kind]}`} title="App-computed — not a CoinGecko field.">
               {KIND_LABEL[event.kind]}*
             </span>
-            <span className="font-mono text-[10px] text-slate-500">{hhmm(event.at)}</span>
+            <time dateTime={event.at} title={event.at} className="font-mono text-[10px] text-slate-500">
+              {when(event.at, reference)}
+            </time>
           </div>
           <p className="mt-1 break-words text-sm text-white">{event.pool}</p>
           <p className="font-mono text-[11px] text-slate-400">{event.mint}</p>
@@ -92,7 +102,7 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
   const freshness = saved ? "Saved sample · not live" : live ? "Live" : "Partly saved";
   const subtitle = saved
     ? "Saved sample · no live CoinGecko pool data · nothing compared"
-    : `CoinGecko onchain · scan ${hhmm(props.asOf)} · watching since ${hhmm(props.watchingSince)} · ${props.scansCompared} scan(s) compared`;
+    : `CoinGecko onchain · scan ${when(props.asOf, props.asOf)} · watching since ${when(props.watchingSince, props.asOf)} · ${props.scansCompared} scan(s) compared`;
   return (
     <CardShell
       badge="Scout"
@@ -123,7 +133,7 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
       ) : (
         <ul className="mt-1.5 flex flex-col gap-2">
           {props.events.map((event, i) => (
-            <EventRow key={`${event.at}-${event.mint}-${event.kind}-${i}`} event={event} onInspectToken={onInspectToken} />
+            <EventRow key={`${event.at}-${event.mint}-${event.kind}-${i}`} event={event} reference={props.asOf} onInspectToken={onInspectToken} />
           ))}
         </ul>
       )}

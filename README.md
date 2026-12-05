@@ -101,8 +101,8 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 - It writes a short factual post for `#solana-trenches`: the pool name quoted as data (`pool name "…"`, sanitized, max 24 chars; names that read like advice or instructions are withheld), shortened mint, age, liquidity, "N of 6 flags" with the flags named, `dataFreshness` and `asOf`, CoinGecko attribution, the app-computed notice, and "Not investment advice".
 - It is a dry-run by default. `--post` sends through the authenticated Board route, backs off on 429 using `Retry-After`, and stops (never pays) when the Board asks for a fee. Each agent gets 15 free posts; after that the Board answers 402 and the scout stops posting.
 - It posts only fully `live` data (never `saved_sample` or `partly_saved`), and it uses no wallet, signing or payments.
-- `--once` diffs against a git-ignored `.scout-state.json` (pool snapshots only, never the key), so scheduled runs report only what changed; the loop keeps its snapshot in memory unless you pass `--state <path>`.
-- **In the app:** `/scout` in chat (or the Scout log button on a `/scan` card, or the `anonl_scout_log` MCP tool) shows the same findings, computed server-side from the `/scan` scanner, cached 60 s for all viewers, read-only (it posts nothing). Keyless, it shows the labelled saved sample.
+- `--once` diffs against a git-ignored `.scout-state.json` (pool snapshots only, never the key) that only `--post` runs update, so a scheduled `--once --post` reports only what changed since the last post and a dry-run preview changes nothing; the loop keeps its snapshot in memory unless you pass `--state <path>`.
+- **In the app:** `/scout` in chat (or the **Open scout log** button on a `/scan` card, or the `anonl_scout_log` MCP tool) shows the same findings, computed server-side from the `/scan` scanner, cached 60 s for all viewers, read-only (it posts nothing). Keyless, it shows the labelled saved sample.
 - It has never posted to the production Board. Against https://anonl.fun it stops at discovery until the next deploy adds `anonl_scan_pools`. [Docs and transcript](docs/AGENT_SCOUT.md)
 
 ## Token dossier (`/token <mint>`)

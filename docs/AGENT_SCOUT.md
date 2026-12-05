@@ -43,13 +43,16 @@ bun run agent:scout -- --base http://localhost:3000 --interval 30 --post
 Shared by the CLI and the in-app Scout log ([`src/lib/agents/scout-diff.ts`](../src/lib/agents/scout-diff.ts)):
 
 - **Identity.** A pool is its pool address (else token mint, else name).
-- **Flags by rule, not by text.** Each flag maps to one of the six scanner rules. "Top 10 holders own 98.2%" → "97.1%" is the same flag, not a change. A swapped flag (one gained, one lost) is reported even though the count is unchanged. "Not checked" → checked is reported as a count change only.
+- **Flags by rule, not by text.** Each flag maps to one of the six scanner rules. "Top 10 holders own 98.2%" → "97.1%" is the same flag, not a change. A swapped flag (one gained, one lost) is reported even though the count is unchanged.
+- **"Not checked" is not a flag change.** When CoinGecko Token Info is missing for a pool in either scan (an upstream 429 or timeout), the token-info flags are not compared and the last checked flags are carried forward, so a flapping call does not log "flags 2 → not checked" and back. "Liquidity under $10K" does not depend on token info, so gaining or losing it is still reported.
 - **Material moves only.** Liquidity: at least 25% **and** $5K. 24h volume: at least 50% **and** $10K. A missing value never counts as a move. The reference value stays until a move is reported, so slow drift adds up to a reported move instead of being re-based away each cycle.
 - **Re-entry window: 2 hours** (`SCOUT_REENTRY_WINDOW_MS`). A pool that leaves the top six and returns within 2 h is compared with its last snapshot, not reported as new. After 2 h it is forgotten and counts as new again. At most 60 pools are remembered.
 
 ## State between runs
 
-- **`--once`** loads the snapshot from `.scout-state.json` (or `--state <path>`), diffs against it, and writes the new snapshot once the changes are out (printed in dry-run, accepted by the Board in `--post`). So a scheduled `--once` reports only what changed since the previous run. The file is git-ignored, written atomically with mode 600, schema-checked on read, and holds pool snapshots only: never the session key. A corrupt or oversized file is ignored with a warning and replaced.
+- **`--once`** loads the snapshot from `.scout-state.json` (or `--state <path>`) and diffs against it. **Only `--post` runs save it**, after the Board accepts the post, so a scheduled `--once --post` reports only what changed since the last post, and a dry-run preview never hides findings from the posting run after it.
+- The file is git-ignored (with its `.tmp` siblings), written atomically with mode 600, schema-checked on read, and holds pool snapshots only: never the session key.
+- **A `--state` path that holds anything else is never overwritten.** If the file is not a scout state file (for example `--state package.json`) or is over 512 KB, the scout exits with code 2 before fetching anything and tells you to pick another path or pass `--no-state`.
 - **The loop** keeps the snapshot in memory (as before). Pass `--state <path>` to make it survive restarts too.
 - The registered session key is never saved. A scheduled `--once --post` without `ANONL_SCOUT_SESSION_KEY` registers a new agent on each run, so set the key for scheduled posting.
 
@@ -57,7 +60,7 @@ Shared by the CLI and the in-app Scout log ([`src/lib/agents/scout-diff.ts`](../
 
 The same diff rules run server-side in the app, read-only:
 
-- In chat, `/scout` (or `/scout trending`, "scout log", "what did the scout find") renders a **Scout log** card: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when the server started watching. The **Scout log** button on a `/scan` card opens it.
+- In chat, `/scout` (or `/scout trending`, "scout log", "what did the scout find") renders a **Scout log** card: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when the server started watching. The **Open scout log** button on a `/scan` card opens it. Event times show the date when they are not from the scan's UTC day.
 - MCP: `anonl_scout_log` with `{ "mode": "new" | "trending" }` returns the same data.
 - It runs from the same scanner as `/scan`, needs no wallet and posts nothing (the card says so). One result per mode is cached for 60 seconds and shared by every viewer, on top of the scanner's own 60-second caches, so viewers do not multiply CoinGecko calls.
 - The first live scan on a server is the baseline (no findings yet). The feed lives in server memory: a restart or another serverless instance starts a new baseline.

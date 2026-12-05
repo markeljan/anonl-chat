@@ -179,10 +179,11 @@ describe("diffing", () => {
     expect(post).toContain("(flags 1 → 2)");
   });
 
-  it("treats 'Not checked' as its own state", () => {
+  it("does not report a pool's first token-info check after 'Not checked' as a flag change", () => {
     const before = baselineFrom([row({ riskTag: "unchecked", flags: [] })]);
     const diff = diffScan(before, [row()]);
-    expect(diff.flagChanges[0]).toMatchObject({ before: null, after: 2 });
+    expect(diff.flagChanges).toEqual([]);
+    expect(diff.unchanged).toBe(1);
   });
 });
 

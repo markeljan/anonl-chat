@@ -91,17 +91,41 @@ export interface ScoutDiff {
   reentered: number;
 }
 
-function flagCount(row: PoolScanRow): number | null {
-  return row.riskTag === "unchecked" ? null : row.flags.length;
+function flagEntries(row: PoolScanRow): FlagEntry[] {
+  return row.flags.map((flag) => ({ id: flagRuleId(flag), text: cleanFlag(flag) }));
 }
 
-function flagEntries(row: PoolScanRow): Array<{ id: ScoutFlagId; text: string }> {
-  return row.flags.map((flag) => ({ id: flagRuleId(flag), text: cleanFlag(flag) }));
+/**
+ * Flags the scanner computes without CoinGecko Token Info (computePoolRisk adds "Liquidity under
+ * $10K" even when token info failed). Every other rule needs token info.
+ */
+const TOKEN_INFO_FREE_FLAGS: ReadonlySet<ScoutFlagId> = new Set<ScoutFlagId>(["low_liquidity"]);
+
+type FlagEntry = { id: ScoutFlagId; text: string };
+
+/**
+ * Flag state to remember for a row. When token info is missing this scan ("Not checked") but an
+ * earlier scan checked the pool, the earlier token-info flags are carried forward and only the
+ * token-info-free flags follow the latest scan, so a failed upstream call is not a flag change.
+ */
+function carriedFlags(prev: ScoutPoolSnapshot | null, row: PoolScanRow): { checked: boolean; entries: FlagEntry[] } {
+  const entries = flagEntries(row);
+  if (row.riskTag !== "unchecked") return { checked: true, entries };
+  if (!prev?.checked) return { checked: false, entries };
+  const carried = prev.flagIds
+    .map((id, i) => ({ id, text: prev.flags[i] ?? id }))
+    .filter((f) => !TOKEN_INFO_FREE_FLAGS.has(f.id));
+  return { checked: true, entries: [...carried, ...entries.filter((f) => TOKEN_INFO_FREE_FLAGS.has(f.id))] };
+}
+
+function hasOwn(record: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
 }
 
 /** The remembered snapshot of `key`, if it is in the latest top six or left within the window. */
 function remembered(memory: ScoutMemory | null, key: string, now: number): ScoutPoolSnapshot | null {
-  const snap = memory?.pools[key];
+  // Keys come from upstream strings (a pool name can be "__proto__"): own properties only.
+  const snap = memory && hasOwn(memory.pools, key) ? memory.pools[key] : undefined;
   if (!snap || !memory) return null;
   if (memory.current.includes(key)) return snap;
   const seen = Date.parse(snap.seenAt);
@@ -136,18 +160,20 @@ export function diffScan(previous: ScoutMemory | null, rows: readonly PoolScanRo
     }
     if (previous && !previous.current.includes(key)) diff.reentered += 1;
 
+    // If either scan lacks token info ("Not checked"), only token-info-free flags are compared and
+    // the count is not: a failed token-info call must not read as flags appearing or vanishing.
+    const bothChecked = prev.checked && row.riskTag !== "unchecked";
+    const nowState = carriedFlags(prev, row);
+    const comparable = (id: ScoutFlagId) => bothChecked || TOKEN_INFO_FREE_FLAGS.has(id);
+    const beforeIds = new Set(prev.flagIds.filter(comparable));
+    const afterIds = new Set(nowState.entries.map((f) => f.id).filter(comparable));
+    const gained = nowState.entries.filter((f) => comparable(f.id) && !beforeIds.has(f.id)).map((f) => f.text);
+    const lost = prev.flagIds.flatMap((id, i) => (comparable(id) && !afterIds.has(id) ? [prev.flags[i] ?? id] : []));
+    // Counts: real ones when both scans were checked; the carried ones when only this scan failed;
+    // none (null → null) when the pool has never been checked.
     const before = prev.checked ? prev.flagIds.length : null;
-    const after = flagCount(row);
-    let gained: string[] = [];
-    let lost: string[] = [];
-    if (prev.checked && after !== null) {
-      const entries = flagEntries(row);
-      const beforeIds = new Set(prev.flagIds);
-      const afterIds = new Set(entries.map((f) => f.id));
-      gained = entries.filter((f) => !beforeIds.has(f.id)).map((f) => f.text);
-      lost = prev.flagIds.flatMap((id, i) => (afterIds.has(id) ? [] : [prev.flags[i] ?? id]));
-    }
-    const flagChanged = before !== after || gained.length > 0 || lost.length > 0;
+    const after = prev.checked ? nowState.entries.length : null;
+    const flagChanged = (bothChecked && before !== after) || gained.length > 0 || lost.length > 0;
     if (flagChanged) diff.flagChanges.push({ row, before, after, gained, lost });
 
     const liquidity = materialMove(prev.liquidityUsd, row.liquidityUsd, LIQUIDITY_MOVE_PCT, LIQUIDITY_MOVE_MIN_USD);
@@ -164,7 +190,8 @@ export function hasChanges(diff: ScoutDiff): boolean {
 }
 
 /**
- * The memory after `rows` were reported. Flag state always follows the latest scan. Liquidity and
+ * The memory after `rows` were reported. Flag state follows the latest scan, except that a
+ * "Not checked" scan keeps the previous token-info flags (see carriedFlags). Liquidity and
  * volume keep their reference value until a material move is reported, so slow drift adds up to
  * a reported move instead of being re-based away every cycle. Pools that left are kept until the
  * re-entry window passes.
@@ -176,21 +203,21 @@ export function baselineFrom(
   mode: PoolScanMode = previous?.mode ?? "new",
 ): ScoutMemory {
   const seenAt = new Date(now).toISOString();
-  const pools: Record<string, ScoutPoolSnapshot> = {};
+  const pools: Record<string, ScoutPoolSnapshot> = Object.create(null) as Record<string, ScoutPoolSnapshot>;
   const current: string[] = [];
   for (const row of rows) {
     const key = rowKey(row);
     if (current.includes(key)) continue;
     current.push(key);
     const prev = remembered(previous, key, now);
-    const flags = flagEntries(row);
+    const { checked, entries: flags } = carriedFlags(prev, row);
     const liquidityMoved = materialMove(prev?.liquidityUsd ?? null, row.liquidityUsd, LIQUIDITY_MOVE_PCT, LIQUIDITY_MOVE_MIN_USD);
     const volumeMoved = materialMove(prev?.volume24hUsd ?? null, row.volume24hUsd, VOLUME_MOVE_PCT, VOLUME_MOVE_MIN_USD);
     pools[key] = {
       poolAddress: row.poolAddress,
       tokenMint: row.tokenMint,
       pair: sanitizeUpstreamText(row.pair, 64),
-      checked: row.riskTag !== "unchecked",
+      checked,
       flagIds: flags.map((f) => f.id).slice(0, 8),
       flags: flags.map((f) => f.text).slice(0, 8),
       liquidityUsd: prev && prev.liquidityUsd !== null && !liquidityMoved ? prev.liquidityUsd : row.liquidityUsd,
@@ -200,7 +227,7 @@ export function baselineFrom(
   }
   // Keep departed pools inside the re-entry window, newest first, up to the cap.
   const departed = Object.entries(previous?.pools ?? {})
-    .filter(([key]) => !(key in pools))
+    .filter(([key]) => !hasOwn(pools, key))
     .filter(([key]) => remembered(previous, key, now) !== null)
     .sort(([, a], [, b]) => Date.parse(b.seenAt) - Date.parse(a.seenAt))
     .slice(0, Math.max(0, MAX_REMEMBERED_POOLS - current.length));
