@@ -64,7 +64,7 @@ This beat needs live data, so start the recording server with a server-side Coin
 
 ### Trade tape in the `/rwa` shot (no extra time)
 
-The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out.
+The 2:41 MP4 predates the live Solana trade tape. In a re-recording with a server CoinGecko key, the Circle card at 0:21–0:45 also shows "Live Solana tape · top issuer mint" with recent buys and sells. It polls every 5 seconds, so keep the card in frame for at least one refresh. Suggested addition to that voiceover: “Below the issuers, the card streams recent Solana trades for the top issuer token, straight from CoinGecko's onchain trades.” In a keyless capture the tape shows a note and no trades, so leave that sentence out. If the shot includes a tokenized-stock swap (`/swap 0.5 SOL to CRCL`), only call it executable when the card shows a Blink. With a saved-sample, zero, missing or tied market-cap ranking, the card stays a no-route preview, and the voiceover must say so.
 
 ### Fitting both beats under 3:00
 
