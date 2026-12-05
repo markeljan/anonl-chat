@@ -9,6 +9,7 @@ import type { PaymentRail } from "@/contracts/rewards";
 import { CardShell, CopyPillButton, truncateMiddle } from "./CardChrome";
 import { agentAuthHeaders, setBrowserAgentSession, useBrowserAgentSession } from "@/components/onboarding/agent-session";
 import { AgentReviewGate } from "@/components/onboarding/AgentReviewGate";
+import { isSampleBinDrop } from "@/lib/bin/sample-card";
 
 export interface RawBinDropCardInteractiveProps extends RawBinDropCardProps {
   onUnlockBin?: (submissionId: string, rail: PaymentRail, price?: number, onGrant?: (grantId: string) => void) => Promise<unknown> | void;
@@ -159,15 +160,23 @@ export function RawBinDropCard({
           ))}
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void handleUnlock()}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
-        >
-          <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Unlock (3-Way Pay)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The fixed public sample decrypts sample content; say so beside the paid action. */}
+          {isSampleBinDrop(initialProps) && (
+            <span className="rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+              Sample drop
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleUnlock()}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-400 to-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+          >
+            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isSampleBinDrop(initialProps) ? "Unlock sample (3-Way Pay)" : "Unlock (3-Way Pay)"}</span>
+          </button>
+        </div>
       </div>
 
       <div className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
