@@ -23,9 +23,11 @@ try {
     const feed = page.getByRole("region", { name: "Chat messages" });
     const composer = page.getByRole("textbox", { name: /slash command/ });
     const quoteSource = card => card.getByTestId("blink-quote-source");
+    const quoteOrigin = card => card.getByTestId("blink-quote-origin");
     const roomSample = feed.getByRole("region", { name: /Swap SOL.*USDC/ });
     await quoteSource(roomSample).waitFor();
     assert.match(await quoteSource(roomSample).innerText(), /saved.sample estimate.*not a quote/i);
+    assert.equal(await quoteOrigin(roomSample).innerText(), "Saved sample · not a live quote");
 
     for (const amount of ["0.25", "0.5"]) {
       const before = await feed.locator("article").count();
@@ -36,13 +38,16 @@ try {
       await source.waitFor();
       if (amount === "0.25") {
         assert.match(await source.innerText(), /live Jupiter quote/i);
+        assert.equal(await quoteOrigin(card).innerText(), "Live quote from Jupiter · not CoinGecko data");
         assert.match(await card.innerText(), /41\.234567 USDC/);
         assert.match(await card.innerText(), /Jupiter price impact\s+0\.0275%/);
         await card.getByRole("button", { name: "1", exact: true }).click();
         assert.match(await source.innerText(), /scaled estimate.*not a quote/i);
+        assert.equal(await quoteOrigin(card).innerText(), "Scaled from a Jupiter quote · not CoinGecko data");
         assert.doesNotMatch(await card.innerText(), /Jupiter price impact/);
       } else {
         assert.match(await source.innerText(), /saved.sample estimate.*not a quote/i);
+        assert.equal(await quoteOrigin(card).innerText(), "Saved sample · not a live quote");
         assert.doesNotMatch(await card.innerText(), /Jupiter price impact/);
         const sampleOutput = await card.getByText(/^\d[\d.,]* USDC$/).innerText();
         await card.getByRole("button", { name: "Review swap options" }).click();

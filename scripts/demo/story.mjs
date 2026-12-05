@@ -205,7 +205,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "blink", seconds: 10, data: "live",
+    id: "blink", seconds: 10, data: "jupiter",
     caption: "A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview.",
   }, async () => {
     await enterRoom("solana-trenches");
@@ -213,6 +213,8 @@ export async function playStory(page, base, shot) {
     const source = blink.getByTestId("blink-quote-source");
     await source.waitFor();
     if (!/^Live Jupiter quote/.test(await source.innerText())) throw new Error("The Blink quote is not live");
+    const origin = await blink.getByTestId("blink-quote-origin").innerText();
+    if (origin !== "Live quote from Jupiter · not CoinGecko data") throw new Error("The Blink quote has no Jupiter source label");
     await frame(blink.getByLabel("Pay (SOL)"));
   });
 
