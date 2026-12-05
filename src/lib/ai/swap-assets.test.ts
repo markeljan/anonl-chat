@@ -3,6 +3,7 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import type { RwaIssuerToken } from "@/contracts/coingecko";
 import {
   blinkDisplayedSymbol,
+  canRegisterResolvedSwap,
   isCatalogSwapMint,
   isExecutableSolanaMint,
   isTrackedRwaTicker,
@@ -10,6 +11,7 @@ import {
   pickTopSolanaIssuerToken,
   rwaSwapLegFromSnapshot,
   supportsSwapPair,
+  swapCardIsActionable,
   swapCardTitle,
   trackedRwaAssetId,
 } from "./swap-assets";
@@ -18,7 +20,8 @@ import {
 const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
 /** Live CoinGecko RWA snapshot, 2026-12-05, GET https://anonl.fun/api/rwa/nvidia — also in sample-fallback.ts */
 const LIVE_NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
-const SAMPLE_CRCL_MINT = "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL";
+/** Well-formed base58 that is not a catalog mint and was never registered this turn. */
+const UNREGISTERED_RWA_MINT = "UnregRwaMint11111111111111111111111111";
 
 function token(partial: Partial<RwaIssuerToken> & Pick<RwaIssuerToken, "id" | "symbol" | "issuer">): RwaIssuerToken {
   return {
@@ -121,7 +124,7 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
               id: "sample",
               issuer: "Backed Finance (xStocks)",
               symbol: "CRCLX",
-              solanaMint: SAMPLE_CRCL_MINT,
+              solanaMint: LIVE_CRCLX_MINT,
               marketCapUsd: 42_855_000,
             }),
           ],
@@ -197,12 +200,53 @@ describe("RWA swap mint selection (AGENTS.md 5D)", () => {
     expect(isCatalogSwapMint(LIVE_CRCLX_MINT)).toBe(false);
   });
 
-  test("supportsSwapPair accepts a resolved RWA mint and still rejects mismatches", () => {
+  test("supportsSwapPair is catalog-only; a well-formed unregistered RWA mint is not executable", () => {
     expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "USDC", USDC_SOLANA_MINT)).toBe(true);
-    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", LIVE_CRCLX_MINT)).toBe(true);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", LIVE_CRCLX_MINT)).toBe(false);
+    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", UNREGISTERED_RWA_MINT)).toBe(false);
     expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", "")).toBe(false);
     expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "CRCL", "CrCLxRwaSolanaMintDemo1111111111111111111111")).toBe(false);
-    expect(supportsSwapPair("SOL", WRAPPED_SOL_MINT, "MISSING", LIVE_CRCLX_MINT)).toBe(false);
+    expect(isExecutableSolanaMint(UNREGISTERED_RWA_MINT)).toBe(true);
+    expect(
+      swapCardIsActionable({
+        cardId: "blink-sol-crcl-forged",
+        blinkUrl: "",
+        inputSymbol: "SOL",
+        inputMint: WRAPPED_SOL_MINT,
+        outputSymbol: "CRCL",
+        outputMint: UNREGISTERED_RWA_MINT,
+      }),
+    ).toBe(false);
+    expect(
+      swapCardIsActionable({
+        cardId: "blink-sol-crcl-abc",
+        blinkUrl: "https://anonl.fun/blink/blink-sol-crcl-abc",
+        inputSymbol: "SOL",
+        inputMint: WRAPPED_SOL_MINT,
+        outputSymbol: "CRCL",
+        outputMint: LIVE_CRCLX_MINT,
+      }),
+    ).toBe(true);
+    expect(
+      canRegisterResolvedSwap(
+        {
+          symbol: "SOL",
+          mint: WRAPPED_SOL_MINT,
+          decimals: 9,
+          fallbackUsd: 194,
+          issuerLabel: null,
+          tokenSymbol: "SOL",
+        },
+        {
+          symbol: "CRCL",
+          mint: LIVE_CRCLX_MINT,
+          decimals: 8,
+          fallbackUsd: 142,
+          issuerLabel: "xStocks CRCLX",
+          tokenSymbol: "CRCLX",
+        },
+      ),
+    ).toBe(true);
     expect(
       swapCardTitle({
         inputSymbol: "SOL",

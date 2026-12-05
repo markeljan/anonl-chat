@@ -26,6 +26,7 @@ import {
   buildSampleRwaTickers,
   buildSampleRwaTokenMarkets,
 } from "./sample-fallback";
+import { pickTopSolanaIssuerToken } from "@/lib/ai/swap-assets";
 import { getSolanaTokenPools, getSolanaTokenTrades } from "./solana";
 
 export const MAX_RWA_QUOTE_COIN_LOGOS = 40;
@@ -60,6 +61,11 @@ export interface RwaAnalyticsDetail extends RwaAnalyticsSnapshot {
    * Runtime-only; not a frozen contract field.
    */
   tokenListFreshness: DataFreshness;
+  /**
+   * Freshness of `/coins/markets` used to rank issuer tokens by market cap.
+   * A live token list can still carry saved-sample caps when this endpoint falls back.
+   */
+  marketCapFreshness: DataFreshness;
   tickers: RwaTickerSummary[];
   quoteCoinLogos: Record<string, QuoteCoinLogoInfo>;
   issuers: Array<{ id: string; name: string }>;
@@ -175,6 +181,11 @@ function combineFreshness(statuses: DataFreshness[]): DataFreshness {
 }
 
 const TOKEN_LIST_FRESHNESS = new WeakMap<object, DataFreshness>();
+const MARKET_CAP_FRESHNESS = new WeakMap<object, DataFreshness>();
+
+function isDataFreshness(value: unknown): value is DataFreshness {
+  return value === "live" || value === "partly_saved" || value === "saved_sample";
+}
 
 /** Stamp token-list freshness after Zod parse, which strips unknown keys. */
 export function attachTokenListFreshness<T extends object>(
@@ -189,10 +200,34 @@ export function attachTokenListFreshness<T extends object>(
 export function readTokenListFreshness(snapshot: object | null | undefined): DataFreshness | undefined {
   if (!snapshot || typeof snapshot !== "object") return undefined;
   const mapped = TOKEN_LIST_FRESHNESS.get(snapshot);
-  if (mapped === "live" || mapped === "partly_saved" || mapped === "saved_sample") return mapped;
+  if (isDataFreshness(mapped)) return mapped;
   const field = (snapshot as { tokenListFreshness?: unknown }).tokenListFreshness;
-  if (field === "live" || field === "partly_saved" || field === "saved_sample") return field;
-  return undefined;
+  return isDataFreshness(field) ? field : undefined;
+}
+
+export function attachMarketCapFreshness<T extends object>(
+  snapshot: T,
+  freshness: DataFreshness,
+): T {
+  MARKET_CAP_FRESHNESS.set(snapshot, freshness);
+  (snapshot as T & { marketCapFreshness: DataFreshness }).marketCapFreshness = freshness;
+  return snapshot;
+}
+
+export function readMarketCapFreshness(snapshot: object | null | undefined): DataFreshness | undefined {
+  if (!snapshot || typeof snapshot !== "object") return undefined;
+  const mapped = MARKET_CAP_FRESHNESS.get(snapshot);
+  if (isDataFreshness(mapped)) return mapped;
+  const field = (snapshot as { marketCapFreshness?: unknown }).marketCapFreshness;
+  return isDataFreshness(field) ? field : undefined;
+}
+
+function stampRuntimeFreshness<T extends object>(
+  snapshot: T,
+  tokenList: DataFreshness,
+  marketCap: DataFreshness,
+): T {
+  return attachMarketCapFreshness(attachTokenListFreshness(snapshot, tokenList), marketCap);
 }
 
 /** A mint is executable only when the token list itself came from live CoinGecko. */
@@ -203,8 +238,7 @@ export function tokenListIsLive(snapshot: object | null | undefined): boolean {
 /** Top Solana mint from a live CoinGecko token list; otherwise none. */
 export function liveRwaTapeMint(snapshot: RwaAnalyticsSnapshot): string | null {
   if (!tokenListIsLive(snapshot)) return null;
-  const mint = snapshot.solTokens.find((token) => typeof token.solanaMint === "string" && token.solanaMint.length > 0)?.solanaMint;
-  return mint || null;
+  return pickTopSolanaIssuerToken(snapshot.solTokens)?.solanaMint ?? null;
 }
 
 export async function getRwaIssuersList(opts?: RwaQueryOptions): Promise<{
@@ -324,6 +358,7 @@ export async function getRwaAnalyticsDetail(
 
   // 2. Batch `/coins/markets` for RWA token market caps & images
   let tokenMarkets: MarketGetResponse = [];
+  let marketCapFreshness: DataFreshness = rwaRes.dataFreshness;
   if (tokenIds.length > 0) {
     const idsParam = tokenIds.slice(0, 100).join(",");
     const marketsRes = await runWithFallback<MarketGetResponse>(
@@ -340,6 +375,7 @@ export async function getRwaAnalyticsDetail(
       opts,
     );
     tokenMarkets = marketsRes.data;
+    marketCapFreshness = marketsRes.dataFreshness;
     statuses.push(marketsRes.dataFreshness);
   }
 
@@ -413,8 +449,9 @@ export async function getRwaAnalyticsDetail(
   let solPools: RwaAnalyticsSnapshot["solPools"] = [];
   let recentTrades: RwaAnalyticsSnapshot["recentTrades"] = [];
 
-  if (solTokens.length > 0) {
-    const primarySolMint = solTokens[0].solanaMint!;
+  const topSolToken = pickTopSolanaIssuerToken(solTokens);
+  if (topSolToken?.solanaMint) {
+    const primarySolMint = topSolToken.solanaMint;
     const [poolsRes, tradesRes] = await Promise.all([
       getSolanaTokenPools(primarySolMint, opts),
       getSolanaTokenTrades(primarySolMint, { ...opts, perPage: 20 }),
@@ -495,10 +532,11 @@ export async function getRwaAnalyticsDetail(
     isStale: Boolean(tk.is_stale),
   }));
 
-  return attachTokenListFreshness(
+  return stampRuntimeFreshness(
     {
       ...snapshot,
       tokenListFreshness: rwaRes.dataFreshness,
+      marketCapFreshness,
       tickers,
       quoteCoinLogos,
       issuers: issuersRes.issuers,
@@ -506,6 +544,7 @@ export async function getRwaAnalyticsDetail(
       computedDisclaimer: "App-computed — not a CoinGecko field.",
     },
     rwaRes.dataFreshness,
+    marketCapFreshness,
   );
 }
 
@@ -515,5 +554,5 @@ export async function getRwaAnalyticsSnapshot(
 ): Promise<RwaAnalyticsSnapshot> {
   const detail = await getRwaAnalyticsDetail(assetId, opts);
   const parsed = RwaAnalyticsSnapshotSchema.parse(detail);
-  return attachTokenListFreshness(parsed, detail.tokenListFreshness);
+  return stampRuntimeFreshness(parsed, detail.tokenListFreshness, detail.marketCapFreshness);
 }

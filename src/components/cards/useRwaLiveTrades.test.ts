@@ -5,6 +5,8 @@ import { RwaBreakdownCard } from "./RwaBreakdownCard";
 import {
   LIVE_TRADE_IDLE_MS,
   LIVE_TRADE_POLL_MS,
+  LIVE_TRADE_RETRY_MS,
+  LIVE_TRADE_TAPE_ROWS,
   MAX_LIVE_TRADE_ASSETS,
   notifyRwaLiveTradeActivity,
   resetRwaLiveTradePoller,
@@ -87,6 +89,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     setRwaLiveTradeTabHidden(true);
     expect(states.at(-1)?.status).toBe("paused");
     expect(states.at(-1)?.pauseReason).toBe("hidden");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
     const atPause = fetchCount;
     jest.advanceTimersByTime(LIVE_TRADE_POLL_MS * 3);
     expect(fetchCount).toBe(atPause);
@@ -156,6 +159,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
         trades: [],
         note: "No Solana-minted issuer token available for this RWA",
         dataFreshness: "live",
+        tokenListFreshness: "live",
       });
     const states: RwaLiveTradeState[] = [];
     const unsub = subscribeRwaLiveTrades("gold", (state) => states.push(state));
@@ -168,7 +172,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     unsub();
   });
 
-  test("a 503 without a mint keeps polling and labels the tape as a saved sample", async () => {
+  test("a 503 without a mint backs off and labels the tape as retrying, not live", async () => {
     fetchImpl = async () =>
       jsonResponse(
         {
@@ -181,9 +185,32 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     const states: RwaLiveTradeState[] = [];
     const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
     await flush();
-    expect(states.at(-1)?.status).not.toBe("empty");
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
     expect(states.at(-1)?.dataFreshness).toBe("saved_sample");
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "circle-internet-group",
+        name: "Circle",
+        symbol: "CRCL",
+        priceUsd: 142.85,
+        change24hPct: 1.2,
+        totalMarketCapUsd: 1,
+        issuerCount: 1,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html).toContain("Retrying · last updated");
+    expect(html).not.toContain("Live Solana tape");
+    expect(html).toContain("data-live=\"false\"");
     jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(1);
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] - LIVE_TRADE_POLL_MS);
     await flush();
     expect(fetchCount).toBe(2);
     unsub();
@@ -244,6 +271,7 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
     await flush();
     expect(states.at(-1)?.trades).toHaveLength(1);
+    expect(states.at(-1)?.status).toBe("retrying");
     expect(states.at(-1)?.lastPollLive).toBe(false);
     expect(states.at(-1)?.lastUpdatedAt).toBe(updatedAt);
     expect(states.at(-1)?.dataFreshness).not.toBe("live");
@@ -275,11 +303,10 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     fetchImpl = async () => jsonResponse({ error: "rate limited" }, 429);
     jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
     await flush();
-    const pausedHtml = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
-    expect(pausedHtml).toContain("last updated");
-    expect(pausedHtml).toContain("paused");
-    expect(pausedHtml).not.toContain("Live Solana tape");
-    expect(pausedHtml).toContain("data-live=\"false\"");
+    const retryHtml = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
+    expect(retryHtml).toContain("Retrying · last updated");
+    expect(retryHtml).not.toContain("Live Solana tape");
+    expect(retryHtml).toContain("data-live=\"false\"");
     unsub();
     resetRwaLiveTradePoller();
 
@@ -295,5 +322,126 @@ describe("useRwaLiveTrades / shared 5s poller", () => {
     expect(partlyHtml).not.toContain("Live Solana tape");
     expect(partlyHtml).toContain("rwa-live-tape-partly-saved");
     unsubPartly();
+  });
+
+  test("a hidden tab drops the live heading and shows Paused · last updated", async () => {
+    const circleProps = {
+      assetId: "circle-internet-group",
+      name: "Circle",
+      symbol: "CRCL",
+      priceUsd: 142.85,
+      change24hPct: 1.2,
+      totalMarketCapUsd: 1,
+      issuerCount: 1,
+      solanaIssuerCount: 1,
+      topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+      nyseRegularPct: 0,
+      nyseOffHoursPct: 0,
+      attribution: "Data by CoinGecko API",
+    };
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    setRwaLiveTradeTabHidden(true);
+    const html = renderToStaticMarkup(createElement(RwaBreakdownCard, circleProps));
+    expect(html).toContain("Paused · last updated");
+    expect(html).not.toContain("Live Solana tape");
+    expect(html).toContain("data-live=\"false\"");
+    expect(html).toContain("data-visible-rows=\"" + LIVE_TRADE_TAPE_ROWS + "\"");
+    expect(html).toContain("last 30 days, cumulative");
+    expect(LIVE_TRADE_TAPE_ROWS).toBe(6);
+    unsub();
+  });
+
+  test("a transient non-live poll with a null mint keeps trades and retries", async () => {
+    const states: RwaLiveTradeState[] = [];
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", (state) => states.push(state));
+    await flush();
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    expect(states.at(-1)?.solanaMint).toBe(LIVE_CRCLX_MINT);
+
+    fetchImpl = async () =>
+      jsonResponse({
+        ok: true,
+        assetId: "circle-internet-group",
+        solanaMint: null,
+        trades: [],
+        note: "No live CoinGecko Solana token list for this RWA",
+        dataFreshness: "saved_sample",
+        tokenListFreshness: "saved_sample",
+      });
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(states.at(-1)?.status).toBe("retrying");
+    expect(states.at(-1)?.lastPollLive).toBe(false);
+    expect(states.at(-1)?.trades).toHaveLength(1);
+    expect(states.at(-1)?.solanaMint).toBe(LIVE_CRCLX_MINT);
+    const afterTransient = fetchCount;
+    jest.advanceTimersByTime(LIVE_TRADE_POLL_MS);
+    expect(fetchCount).toBe(afterTransient);
+    jest.advanceTimersByTime(LIVE_TRADE_RETRY_MS[0] - LIVE_TRADE_POLL_MS);
+    await flush();
+    expect(fetchCount).toBe(afterTransient + 1);
+    unsub();
+  });
+
+  test("saved market-cap ranking is labelled on the mint line", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ...livePayload,
+        rankedBySavedMarketCaps: true,
+      });
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "circle-internet-group",
+        name: "Circle",
+        symbol: "CRCL",
+        priceUsd: 142.85,
+        change24hPct: 1.2,
+        totalMarketCapUsd: 1,
+        issuerCount: 1,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html).toContain("ranked by saved market caps");
+    expect(html).not.toContain("highest-market-cap");
+    unsub();
+  });
+
+  test("the tape lists six rows by default and offers show more", async () => {
+    fetchImpl = async () =>
+      jsonResponse({
+        ...livePayload,
+        trades: Array.from({ length: 8 }, (_, index) => ({
+          ...livePayload.trades[0],
+          txHash: `trade-${index}-${"1".repeat(48)}`,
+        })),
+      });
+    const unsub = subscribeRwaLiveTrades("circle-internet-group", () => undefined);
+    await flush();
+    const html = renderToStaticMarkup(
+      createElement(RwaBreakdownCard, {
+        assetId: "circle-internet-group",
+        name: "Circle",
+        symbol: "CRCL",
+        priceUsd: 142.85,
+        change24hPct: 1.2,
+        totalMarketCapUsd: 1,
+        issuerCount: 1,
+        solanaIssuerCount: 1,
+        topIssuers: [{ issuer: "xStocks", symbol: "CRCLX", marketCapUsd: 1, hasSolanaMint: true }],
+        nyseRegularPct: 0,
+        nyseOffHoursPct: 0,
+        attribution: "Data by CoinGecko API",
+      }),
+    );
+    expect(html.match(/<li /g)?.length).toBe(LIVE_TRADE_TAPE_ROWS);
+    expect(html).toContain("Show more (2)");
+    unsub();
   });
 });

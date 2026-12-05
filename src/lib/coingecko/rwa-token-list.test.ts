@@ -4,13 +4,16 @@ import type { RwaAnalyticsSnapshot, RwaIssuerToken } from "@/contracts/coingecko
 mock.module("server-only", () => ({}));
 
 const {
+  attachMarketCapFreshness,
   attachTokenListFreshness,
   liveRwaTapeMint,
+  readMarketCapFreshness,
   readTokenListFreshness,
   tokenListIsLive,
 } = await import("./rwa");
 
 const LIVE_CRCLX_MINT = "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1";
+const LIVE_NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
 
 function snapshot(tokenListFreshness?: "live" | "partly_saved" | "saved_sample"): RwaAnalyticsSnapshot {
   const solTokens: RwaIssuerToken[] = [
@@ -67,5 +70,43 @@ describe("RWA token-list freshness is tracked separately from overall snapshot f
     expect(readTokenListFreshness(clone)).toBe("live");
     delete (clone as { tokenListFreshness?: string }).tokenListFreshness;
     expect(liveRwaTapeMint(clone)).toBeNull();
+  });
+
+  test("the tape mint is the highest-market-cap Solana issuer, even if it is not first", () => {
+    const base = snapshot("live");
+    const unsorted = {
+      ...base,
+      solTokens: [
+        {
+          id: "low-cap",
+          issuer: "Ondo Finance",
+          symbol: "CRCLON",
+          chains: ["solana"],
+          solanaMint: LIVE_NVDAX_MINT,
+          marketCapUsd: 1,
+          priceUsd: 142,
+          dupSymbol: false,
+        },
+        {
+          id: "xstocks-circle",
+          issuer: "xStocks",
+          symbol: "CRCLX",
+          chains: ["solana"],
+          solanaMint: LIVE_CRCLX_MINT,
+          marketCapUsd: 91_082_031,
+          priceUsd: 142,
+          dupSymbol: false,
+        },
+      ],
+    };
+    expect(liveRwaTapeMint(attachTokenListFreshness(unsorted, "live"))).toBe(LIVE_CRCLX_MINT);
+  });
+
+  test("market-cap freshness is tracked separately from the token list", () => {
+    const liveList = snapshot("live");
+    attachMarketCapFreshness(liveList, "saved_sample");
+    expect(readTokenListFreshness(liveList)).toBe("live");
+    expect(readMarketCapFreshness(liveList)).toBe("saved_sample");
+    expect(liveRwaTapeMint(liveList)).toBe(LIVE_CRCLX_MINT);
   });
 });

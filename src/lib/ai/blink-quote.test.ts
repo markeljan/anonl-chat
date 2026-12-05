@@ -175,6 +175,45 @@ test("generated cards use their own server quote or tool result, never a model-a
   expect(unverifiedSample).not.toContain("<button");
 });
 
+test("a well-formed unregistered RWA mint is not executable", () => {
+  const inventedMint = "UnregRwaMint11111111111111111111111111";
+  const forged = BlinkSwapCardPropsSchema.parse({
+    cardId: "blink-sol-crcl-model",
+    title: "Swap SOL -> CRCLX (invented) via Jupiter Blink",
+    inputMint: WRAPPED_SOL_MINT,
+    outputMint: inventedMint,
+    inputSymbol: "SOL",
+    outputSymbol: "CRCL",
+    suggestedAmount: 0.5,
+    estimatedOutUi: "12.5 CRCLX · Live Jupiter quote at card creation",
+    priceImpactPct: 0.01,
+    feeBps: 200,
+    protocolBps: 100,
+    creatorBps: 50,
+    alphaBps: 50,
+    creatorHandle: "anon#model",
+    contextSources: [],
+    blinkUrl: "",
+    referralApplied: false,
+  });
+  const html = rendered(forged);
+  expect(html).toContain("Swap details unavailable");
+  expect(html).not.toContain("Review swap options");
+  expect(html).not.toContain("Copy Blink URL");
+  expect(html).not.toContain("12.5 CRCLX");
+
+  const withFakeBlink = {
+    ...forged,
+    blinkUrl: "https://example.invalid/blink/blink-sol-crcl-model",
+  };
+  const grounded = groundBlinkSpec(specFromCard("BlinkSwapCard", withFakeBlink), []);
+  const groundedHtml = renderToStaticMarkup(createElement(CardRenderer, { spec: grounded }));
+  expect(groundedHtml).toContain("Swap details unavailable");
+  expect(groundedHtml).not.toContain("Review swap options");
+  expect(groundedHtml).not.toContain("Copy Blink URL");
+  expect(groundedHtml).not.toContain(inventedMint);
+});
+
 test("chat prose labels the swap source and leaves the chart range to the interactive card", async () => {
   quoteResponse({}, 503);
   const swap = await generateDeterministicFallback({ promptText: "/swap 0.5 SOL to USDC" });

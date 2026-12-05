@@ -249,12 +249,12 @@ describe("fetchBlinkSwapProps RWA mint resolution", () => {
           id: "sample",
           symbol: "CRCLX",
           issuer: "Backed Finance (xStocks)",
-          solanaMint: "Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL",
+          solanaMint: LIVE_CRCLX_MINT,
           marketCapUsd: 42_855_000,
         }),
       ],
     };
-    tokenDecimals.byMint["Xs3eVY75rUZR3xN4vP8qK9mL2wJ6tF1yH5nC8bR4dCRCL"] = 8;
+    tokenDecimals.byMint[LIVE_CRCLX_MINT] = 8;
     const jup = mock(async () => new Response("{}", { status: 500 }));
     globalThis.fetch = jup as unknown as typeof fetch;
 

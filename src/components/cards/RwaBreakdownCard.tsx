@@ -13,6 +13,7 @@ import {
   truncateMiddle,
 } from "./CardChrome";
 import {
+  LIVE_TRADE_TAPE_ROWS,
   useRwaLiveTrades,
   type RwaLivePauseReason,
   type RwaLiveTradeState,
@@ -130,6 +131,7 @@ export function RwaBreakdownCard({
           <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
             <Clock3 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
             <span>NYSE Session Return Split</span>
+            <span className="font-normal text-[10px] text-slate-400">last 30 days, cumulative</span>
           </span>
           <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
             App-computed — not a CoinGecko field.
@@ -227,29 +229,29 @@ function formatTradeTime(timestamp: string): string {
   return date.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+function tapeIsLive(tape: RwaLiveTradeState): boolean {
+  return tape.status === "polling" && tape.lastPollLive;
+}
+
+function lastUpdatedLabel(tape: RwaLiveTradeState): string {
+  return tape.lastUpdatedAt ? formatTradeTime(tape.lastUpdatedAt) : "—";
+}
+
+function rankingPhrase(tape: RwaLiveTradeState): string {
+  return tape.rankedBySavedMarketCaps ? "ranked by saved market caps" : "top issuer mint";
+}
+
 function tapeHeading(tape: RwaLiveTradeState): string {
-  if (tape.lastPollLive) return "Live Solana tape · top issuer mint";
-  if (
-    tape.trades.length > 0 &&
-    tape.lastUpdatedAt &&
-    tape.dataFreshness !== "partly_saved" &&
-    tape.dataFreshness !== "saved_sample"
-  ) {
-    return `Solana tape · last updated ${formatTradeTime(tape.lastUpdatedAt)}, paused`;
-  }
-  return "Solana tape · top issuer mint";
+  if (tape.status === "paused") return `Paused · last updated ${lastUpdatedLabel(tape)}`;
+  if (tape.status === "retrying") return `Retrying · last updated ${lastUpdatedLabel(tape)}`;
+  if (tapeIsLive(tape)) return `Live Solana tape · ${rankingPhrase(tape)}`;
+  return `Solana tape · ${rankingPhrase(tape)}`;
 }
 
 function tapeAriaLabel(tape: RwaLiveTradeState): string {
-  if (tape.lastPollLive) return "Live Solana trade tape";
-  if (
-    tape.trades.length > 0 &&
-    tape.lastUpdatedAt &&
-    tape.dataFreshness !== "partly_saved" &&
-    tape.dataFreshness !== "saved_sample"
-  ) {
-    return `Solana trade tape, last updated ${formatTradeTime(tape.lastUpdatedAt)}, paused`;
-  }
+  if (tape.status === "paused") return `Solana trade tape, paused, last updated ${lastUpdatedLabel(tape)}`;
+  if (tape.status === "retrying") return `Solana trade tape, retrying, last updated ${lastUpdatedLabel(tape)}`;
+  if (tapeIsLive(tape)) return "Live Solana trade tape";
   return "Solana trade tape";
 }
 
@@ -261,18 +263,22 @@ function RwaLiveTradeTape({
   hasSolanaMint: boolean;
 }) {
   const tape: RwaLiveTradeState = useRwaLiveTrades(assetId, hasSolanaMint);
+  const [tapeExpanded, setTapeExpanded] = useState(false);
   const paused = tape.status === "paused";
+  const retrying = tape.status === "retrying";
   const sample = tape.dataFreshness === "saved_sample";
   const partlySaved = tape.dataFreshness === "partly_saved";
+  const visibleTrades = tapeExpanded ? tape.trades : tape.trades.slice(0, LIVE_TRADE_TAPE_ROWS);
+  const hiddenTradeCount = Math.max(0, tape.trades.length - LIVE_TRADE_TAPE_ROWS);
 
   return (
     <section
       data-testid="rwa-live-tape"
       data-status={tape.status}
       data-freshness={tape.dataFreshness ?? ""}
-      data-live={tape.lastPollLive ? "true" : "false"}
+      data-live={tapeIsLive(tape) ? "true" : "false"}
       aria-label={tapeAriaLabel(tape)}
-      className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5"
+      className="mt-3 min-w-0 max-w-full overflow-x-hidden rounded-lg border border-slate-800 bg-slate-900/60 p-2.5"
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
@@ -287,6 +293,14 @@ function RwaLiveTradeTape({
             >
               <Pause className="h-3 w-3" aria-hidden="true" />
               {pauseLabel(tape.pauseReason)}
+            </span>
+          ) : null}
+          {retrying ? (
+            <span
+              data-testid="rwa-live-tape-retrying"
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+            >
+              Retrying
             </span>
           ) : null}
           {partlySaved ? (
@@ -307,7 +321,9 @@ function RwaLiveTradeTape({
 
       {tape.solanaMint ? (
         <p className="mb-1.5 font-mono text-[10px] text-slate-400">
-          Mint {truncateMiddle(tape.solanaMint)} · CoinGecko token trades on the highest-market-cap Solana issuer
+          {tape.rankedBySavedMarketCaps
+            ? `Mint ${truncateMiddle(tape.solanaMint)} · ranked by saved market caps`
+            : `Mint ${truncateMiddle(tape.solanaMint)} · CoinGecko token trades on the highest-market-cap Solana issuer`}
         </p>
       ) : null}
 
@@ -318,11 +334,17 @@ function RwaLiveTradeTape({
       ) : tape.trades.length === 0 ? (
         <p className="text-xs text-slate-400">Waiting for CoinGecko trades on the top Solana pool…</p>
       ) : (
-        <ol className="max-h-40 space-y-1 overflow-y-auto font-mono text-[11px]">
-          {tape.trades.slice(0, 12).map((trade) => (
+        <ol
+          data-testid="rwa-live-tape-list"
+          data-visible-rows={LIVE_TRADE_TAPE_ROWS}
+          className={`space-y-1 overflow-x-hidden font-mono text-[11px] ${
+            tapeExpanded ? "max-h-[10.5rem] overflow-y-auto" : ""
+          }`}
+        >
+          {visibleTrades.map((trade) => (
             <li
               key={trade.txHash}
-              className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/70 px-2 py-1"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-950/70 px-2 py-0.5"
             >
               <span className="text-slate-400">{formatTradeTime(trade.timestamp)}</span>
               <span
@@ -338,6 +360,16 @@ function RwaLiveTradeTape({
           ))}
         </ol>
       )}
+      {hiddenTradeCount > 0 ? (
+        <button
+          type="button"
+          data-testid="rwa-live-tape-more"
+          onClick={() => setTapeExpanded((open) => !open)}
+          className="mt-1.5 text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+        >
+          {tapeExpanded ? "Show less" : `Show more (${hiddenTradeCount})`}
+        </button>
+      ) : null}
 
       <p className="mt-2 text-[10px] text-slate-500">
         <a

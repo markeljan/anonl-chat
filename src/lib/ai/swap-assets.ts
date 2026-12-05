@@ -92,8 +92,44 @@ export function isCatalogSwapMint(mint: string): boolean {
 
 export function mintMatchesSwapSymbol(symbol: string, mint: string): boolean {
   if (!symbol || !mint) return false;
-  if (SWAP_ASSETS[symbol]?.mint === mint) return true;
-  return isTrackedRwaTicker(symbol) && isExecutableSolanaMint(mint);
+  return SWAP_ASSETS[symbol]?.mint === mint;
+}
+
+/**
+ * Server-side quote/register gate. Catalog pairs use `supportsSwapPair`.
+ * Live RWA legs carry `issuerLabel` from CoinGecko; those may still quote.
+ */
+export function canRegisterResolvedSwap(
+  inLeg: ResolvedSwapLeg | null,
+  outLeg: ResolvedSwapLeg | null,
+): boolean {
+  if (!inLeg || !outLeg) return false;
+  if (!inLeg.mint || !outLeg.mint || inLeg.mint === outLeg.mint) return false;
+  if (supportsSwapPair(inLeg.symbol, inLeg.mint, outLeg.symbol, outLeg.mint)) return true;
+  if (!inLeg.issuerLabel && !outLeg.issuerLabel) return false;
+  return isExecutableSolanaMint(inLeg.mint) && isExecutableSolanaMint(outLeg.mint);
+}
+
+/**
+ * Client gate for Review/Copy. Catalog pairs need a Blink URL.
+ * An RWA card is actionable only when this turn's server-registered Blink
+ * URL contains the card id (the same grounding PR #20 uses for swap cards).
+ */
+export function swapCardIsActionable(props: {
+  cardId: string;
+  blinkUrl: string;
+  inputSymbol: string;
+  inputMint: string;
+  outputSymbol: string;
+  outputMint: string;
+}): boolean {
+  if (!props.blinkUrl) return false;
+  if (supportsSwapPair(props.inputSymbol, props.inputMint, props.outputSymbol, props.outputMint)) {
+    return true;
+  }
+  const rwa = isTrackedRwaTicker(props.inputSymbol) || isTrackedRwaTicker(props.outputSymbol);
+  if (!rwa || !props.cardId || !props.blinkUrl.includes(props.cardId)) return false;
+  return isExecutableSolanaMint(props.inputMint) && isExecutableSolanaMint(props.outputMint);
 }
 
 /** Token ticker shown on the Blink (CRCLX), not the tracked issuer ticker (CRCL). */

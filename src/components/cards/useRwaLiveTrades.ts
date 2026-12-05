@@ -6,6 +6,10 @@ export const LIVE_TRADE_POLL_MS = 5_000;
 export const LIVE_TRADE_IDLE_MS = 3 * 60_000;
 /** Two distinct assets × 12 req/min = 24/min, under the 60/min public proxy cap. */
 export const MAX_LIVE_TRADE_ASSETS = 2;
+/** 429/503 backoff: 15s, 30s, then 60s. */
+export const LIVE_TRADE_RETRY_MS = [15_000, 30_000, 60_000] as const;
+/** Visible tape rows before the list scrolls. */
+export const LIVE_TRADE_TAPE_ROWS = 6;
 
 export type RwaLiveTrade = {
   txHash: string;
@@ -20,7 +24,7 @@ export type RwaLiveTrade = {
 export type RwaLivePauseReason = "hidden" | "idle" | "rate_cap";
 
 export type RwaLiveTradeState = {
-  status: "polling" | "paused" | "empty";
+  status: "polling" | "paused" | "retrying" | "empty";
   pauseReason: RwaLivePauseReason | null;
   trades: RwaLiveTrade[];
   solanaMint: string | null;
@@ -29,6 +33,8 @@ export type RwaLiveTradeState = {
   lastPollLive: boolean;
   lastUpdatedAt: string | null;
   note: string | null;
+  /** True when issuer ranking used saved-sample `/coins/markets` caps. */
+  rankedBySavedMarketCaps: boolean;
 };
 
 const EMPTY_STATE: RwaLiveTradeState = {
@@ -40,6 +46,7 @@ const EMPTY_STATE: RwaLiveTradeState = {
   lastPollLive: false,
   lastUpdatedAt: null,
   note: "No Solana-minted issuer token for this asset. Live tape skipped.",
+  rankedBySavedMarketCaps: false,
 };
 
 const PENDING_STATE: RwaLiveTradeState = {
@@ -51,6 +58,7 @@ const PENDING_STATE: RwaLiveTradeState = {
   lastPollLive: false,
   lastUpdatedAt: null,
   note: null,
+  rankedBySavedMarketCaps: false,
 };
 
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "mousemove", "scroll", "touchstart"] as const;
@@ -59,6 +67,8 @@ type Slot = {
   assetId: string;
   listeners: Set<(state: RwaLiveTradeState) => void>;
   intervalId: ReturnType<typeof setInterval> | null;
+  retryTimeoutId: ReturnType<typeof setTimeout> | null;
+  retryIndex: number;
   inFlight: boolean;
   stoppedEmpty: boolean;
   state: RwaLiveTradeState;
@@ -91,6 +101,18 @@ function stopInterval(slot: Slot) {
   }
 }
 
+function stopRetry(slot: Slot) {
+  if (slot.retryTimeoutId !== null) {
+    clearTimeout(slot.retryTimeoutId);
+    slot.retryTimeoutId = null;
+  }
+}
+
+function stopTimers(slot: Slot) {
+  stopInterval(slot);
+  stopRetry(slot);
+}
+
 function pollingCount(): number {
   let count = 0;
   for (const slot of slots.values()) {
@@ -121,12 +143,59 @@ function parseTrades(raw: unknown): RwaLiveTrade[] {
   return trades;
 }
 
+function parseFreshness(value: unknown): RwaLiveTradeState["dataFreshness"] {
+  if (value === "live" || value === "partly_saved" || value === "saved_sample") return value;
+  return "saved_sample";
+}
+
+function parseTokenListFreshness(value: unknown): "live" | "partly_saved" | "saved_sample" | null {
+  if (value === "live" || value === "partly_saved" || value === "saved_sample") return value;
+  return null;
+}
+
+function scheduleRetry(slot: Slot) {
+  if (slot.stoppedEmpty || slot.listeners.size === 0) return;
+  stopInterval(slot);
+  if (slot.retryTimeoutId !== null) return;
+  const delay = LIVE_TRADE_RETRY_MS[Math.min(slot.retryIndex, LIVE_TRADE_RETRY_MS.length - 1)]!;
+  slot.retryIndex = Math.min(slot.retryIndex + 1, LIVE_TRADE_RETRY_MS.length - 1);
+  slot.retryTimeoutId = setTimeout(() => {
+    slot.retryTimeoutId = null;
+    void poll(slot);
+  }, delay);
+}
+
+function emitRetrying(slot: Slot, patch: Partial<RwaLiveTradeState> = {}) {
+  emit(slot, {
+    ...slot.state,
+    ...patch,
+    status: "retrying",
+    pauseReason: null,
+    lastPollLive: false,
+  });
+  scheduleRetry(slot);
+}
+
+function ensureLiveInterval(slot: Slot) {
+  if (slot.stoppedEmpty || slot.intervalId !== null || slot.listeners.size === 0) return;
+  if (pauseReasonNow()) return;
+  slot.intervalId = setInterval(() => {
+    void poll(slot);
+  }, LIVE_TRADE_POLL_MS);
+}
+
+function markPollSuccess(slot: Slot) {
+  slot.retryIndex = 0;
+  stopRetry(slot);
+  ensureLiveInterval(slot);
+}
+
 async function poll(slot: Slot): Promise<void> {
   if (slot.inFlight || slot.stoppedEmpty) return;
   const pause = pauseReasonNow();
   if (pause) {
-    stopInterval(slot);
-    emit(slot, { ...slot.state, status: "paused", pauseReason: pause });
+    stopTimers(slot);
+    emit(slot, { ...slot.state, status: "paused", pauseReason: pause, lastPollLive: false });
     return;
   }
   slot.inFlight = true;
@@ -138,33 +207,43 @@ async function poll(slot: Slot): Promise<void> {
       solanaMint?: string | null;
       trades?: unknown;
       dataFreshness?: RwaLiveTradeState["dataFreshness"];
+      tokenListFreshness?: unknown;
+      rankedBySavedMarketCaps?: unknown;
       note?: string;
     };
     const mint = typeof json.solanaMint === "string" && json.solanaMint.length > 0 ? json.solanaMint : null;
-    const freshness = json.dataFreshness ?? "saved_sample";
+    const freshness = parseFreshness(json.dataFreshness);
+    const tokenListFreshness = parseTokenListFreshness(json.tokenListFreshness);
+    const rankedBySavedMarketCaps = json.rankedBySavedMarketCaps === true;
     if (!res.ok) {
-      emit(slot, {
-        ...slot.state,
-        lastPollLive: false,
+      emitRetrying(slot, {
         dataFreshness: slot.state.dataFreshness === "live" ? null : (slot.state.dataFreshness ?? "saved_sample"),
         note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
       });
       return;
     }
     if (!mint) {
-      slot.stoppedEmpty = true;
-      stopInterval(slot);
-      emit(slot, {
-        status: "empty",
-        pauseReason: null,
-        trades: [],
-        solanaMint: null,
-        dataFreshness: freshness,
-        lastPollLive: freshness === "live",
-        lastUpdatedAt: slot.state.lastUpdatedAt,
-        note: json.note || EMPTY_STATE.note,
+      if (tokenListFreshness === "live") {
+        slot.stoppedEmpty = true;
+        stopTimers(slot);
+        emit(slot, {
+          status: "empty",
+          pauseReason: null,
+          trades: [],
+          solanaMint: null,
+          dataFreshness: freshness,
+          lastPollLive: false,
+          lastUpdatedAt: slot.state.lastUpdatedAt,
+          note: json.note || EMPTY_STATE.note,
+          rankedBySavedMarketCaps: false,
+        });
+        syncAll();
+        return;
+      }
+      emitRetrying(slot, {
+        dataFreshness: freshness === "live" ? slot.state.dataFreshness : freshness,
+        note: json.note || slot.state.note,
       });
-      syncAll();
       return;
     }
     emit(slot, {
@@ -176,11 +255,11 @@ async function poll(slot: Slot): Promise<void> {
       lastPollLive: freshness === "live",
       lastUpdatedAt: new Date().toISOString(),
       note: null,
+      rankedBySavedMarketCaps,
     });
+    markPollSuccess(slot);
   } catch {
-    emit(slot, {
-      ...slot.state,
-      lastPollLive: false,
+    emitRetrying(slot, {
       dataFreshness: slot.state.dataFreshness === "live" ? null : (slot.state.dataFreshness ?? "saved_sample"),
       note: slot.state.note ?? "Saved sample, not live. CoinGecko live tape is unavailable.",
     });
@@ -190,19 +269,22 @@ async function poll(slot: Slot): Promise<void> {
 }
 
 function startPolling(slot: Slot) {
-  if (slot.stoppedEmpty || slot.intervalId !== null) return;
+  if (slot.stoppedEmpty || slot.intervalId !== null || slot.retryTimeoutId !== null) return;
   void poll(slot);
-  slot.intervalId = setInterval(() => {
-    void poll(slot);
-  }, LIVE_TRADE_POLL_MS);
+  ensureLiveInterval(slot);
 }
 
 function syncSlot(slot: Slot) {
   if (slot.listeners.size === 0 || slot.stoppedEmpty) return;
   const pause = pauseReasonNow();
   if (pause) {
-    stopInterval(slot);
-    emit(slot, { ...slot.state, status: "paused", pauseReason: pause });
+    stopTimers(slot);
+    emit(slot, { ...slot.state, status: "paused", pauseReason: pause, lastPollLive: false });
+    return;
+  }
+  if (slot.state.status === "retrying") {
+    if (slot.retryTimeoutId !== null || slot.inFlight) return;
+    scheduleRetry(slot);
     return;
   }
   if (slot.intervalId !== null) {
@@ -212,7 +294,7 @@ function syncSlot(slot: Slot) {
     return;
   }
   if (pollingCount() >= MAX_LIVE_TRADE_ASSETS) {
-    emit(slot, { ...slot.state, status: "paused", pauseReason: "rate_cap" });
+    emit(slot, { ...slot.state, status: "paused", pauseReason: "rate_cap", lastPollLive: false });
     return;
   }
   emit(slot, { ...slot.state, status: "polling", pauseReason: null });
@@ -248,7 +330,7 @@ export function setRwaLiveTradeTabHidden(hidden: boolean) {
 }
 
 export function resetRwaLiveTradePoller() {
-  for (const slot of slots.values()) stopInterval(slot);
+  for (const slot of slots.values()) stopTimers(slot);
   slots.clear();
   tabHidden = false;
   lastActivityMs = now();
@@ -265,6 +347,8 @@ export function subscribeRwaLiveTrades(
       assetId,
       listeners: new Set(),
       intervalId: null,
+      retryTimeoutId: null,
+      retryIndex: 0,
       inFlight: false,
       stoppedEmpty: false,
       state: {
@@ -276,6 +360,7 @@ export function subscribeRwaLiveTrades(
         lastPollLive: false,
         lastUpdatedAt: null,
         note: null,
+        rankedBySavedMarketCaps: false,
       },
     };
     slots.set(assetId, slot);
@@ -287,7 +372,7 @@ export function subscribeRwaLiveTrades(
   return () => {
     slot.listeners.delete(listener);
     if (slot.listeners.size === 0) {
-      stopInterval(slot);
+      stopTimers(slot);
       slots.delete(assetId);
       syncAll();
     }

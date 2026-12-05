@@ -2,7 +2,12 @@
 
 import React, { useId, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
-import { blinkDisplayedSymbol, isTrackedRwaTicker, supportsSwapPair } from "@/lib/ai/swap-assets";
+import {
+  blinkDisplayedSymbol,
+  isExecutableSolanaMint,
+  isTrackedRwaTicker,
+  swapCardIsActionable,
+} from "@/lib/ai/swap-assets";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PaymentRail } from "@/contracts/rewards";
@@ -42,9 +47,7 @@ export function BlinkSwapCard({
   const [rail, setRail] = useState<PaymentRail>("crypto");
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const shareable = Boolean(props.blinkUrl) && supportsSwapPair(
-    props.inputSymbol, props.inputMint, props.outputSymbol, props.outputMint,
-  );
+  const shareable = swapCardIsActionable(props);
 
   const estimate = readBlinkOutput(props, amount);
   const paySymbol = blinkDisplayedSymbol(props.title, "input", props.inputSymbol);
@@ -91,6 +94,17 @@ export function BlinkSwapCard({
 
   if (!shareable) {
     const rwaPair = isTrackedRwaTicker(props.inputSymbol) || isTrackedRwaTicker(props.outputSymbol);
+    const unregisteredMint =
+      rwaPair &&
+      isExecutableSolanaMint(props.inputMint) &&
+      isExecutableSolanaMint(props.outputMint);
+    if (unregisteredMint) {
+      return (
+        <CardShell badge="SWAP PREVIEW" badgeTone="amber" title="Swap details unavailable">
+          <p className="text-sm text-amber-100">Indicative estimate · source unknown, not a quote</p>
+        </CardShell>
+      );
+    }
     return (
       <CardShell badge="SWAP PREVIEW" badgeTone="amber" title={props.title}>
         <p className="text-sm text-amber-100">

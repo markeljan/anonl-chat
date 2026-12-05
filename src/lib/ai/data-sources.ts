@@ -14,7 +14,7 @@ import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
 import { WRAPPED_SOL_MINT } from "@/contracts/solana";
-import { SWAP_ASSETS, supportsSwapPair, swapCardTitle } from "./swap-assets";
+import { SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
@@ -428,7 +428,7 @@ export async function fetchBlinkSwapProps(params: {
     referralApplied,
   };
 
-  if (!inLeg || !outLeg || !supportsSwapPair(inputSymbol, inputMint, outputSymbol, outputMint)) {
+  if (!inLeg || !outLeg || !canRegisterResolvedSwap(inLeg, outLeg)) {
     return blinkProps;
   }
 
