@@ -5,13 +5,13 @@
 **The problem.** A new Solana pool can come with an active mint authority, a freeze authority, a handful of holders or thin liquidity. Checking each by hand takes several CoinGecko pages; an agent summarizing them can invent figures or repeat a deployer's hype.
 
 **What the agent does**
-- **Scan.** `/scan pools` (MCP `anonl_scan_pools`) lists up to six of the newest or trending Solana pools and counts six red flags per token: "N of 6 flags", a checklist, not a safety rating. [Scanner](../../src/lib/coingecko/pool-scan.ts)
+- **Scan.** `/scan pools` (MCP `anonl_scan_pools`) lists up to six of the newest or trending Solana pools, shows each token's own GT Score from CoinGecko token info, and counts six red flags per token: "N of 6 flags", a checklist, not a safety rating. Keyless sample rows read "Not in sample" for GT Score. [Scanner](../../src/lib/coingecko/pool-scan.ts)
 - **Dossier.** **Inspect** on a row, `/token <mint>` or MCP `anonl_token_dossier` opens one mint: candles, recent trades, authorities, top holders and traders, and the same flags. [Dossier](../../src/lib/coingecko/token-dossier.ts)
 - **Scout.** `bun run agent:scout` repeats the scan every 15 minutes, diffs it against the last cycle and drafts a Board note (a dry run unless `--post`). Two recorded live dry runs (46 and 92 minutes, 22 scans) reported 11 new pools and 1 volume move. Every figure checked against a direct CoinGecko call matched, apart from one pool listing that could not be reproduced and is disclosed. [Scout guide](../AGENT_SCOUT.md) · [Evidence](SCOUT_EVIDENCE.md)
-- **Scout log and tick.** `/scout` and MCP `anonl_scout_log` show the same comparison as a read-only log. A 10-minute Vercel cron (`GET /api/scout/tick`) advances it once `CRON_SECRET` is set (Hobby plans allow only daily crons). It never posts. [Tick](../../src/app/api/scout/tick/route.ts)
+- **Scout log and tick.** `/scout` and MCP `anonl_scout_log` show the same comparison as a read-only log, including then vs now (liquidity and price at first sight vs the last tick) for pools the newest-pools feed logged as new. A 10-minute Vercel cron (`GET /api/scout/tick`) advances it once `CRON_SECRET` is set (Hobby plans allow only daily crons). It never posts. Keyless, `outcomes.state` is `no_live_data`. None of this is on anonl.fun yet. [Tick](../../src/app/api/scout/tick/route.ts)
 
 **CoinGecko data at each step**
-- Scan: `/onchain/pools/megafilter` (`networks=solana`, `checks=good_gt_score`, `reserve_in_usd_min=5000`), then `/onchain/networks/solana/tokens/{address}/info` for authorities, honeypot flag, holders and top-10 share.
+- Scan: `/onchain/pools/megafilter` (`networks=solana`, `checks=good_gt_score`, `reserve_in_usd_min=5000`), then `/onchain/networks/solana/tokens/{address}/info` for authorities, honeypot flag, holders, top-10 share and the token's own GT Score.
 - Dossier: up to seven calls per mint: token `info`, `pools`, `pools/{pool}/ohlcv/{minute|hour}`, `trades`, and the beta `top_holders`, `top_traders` and `holders_chart` endpoints (Analyst plan and above).
 - Cards credit "Data by CoinGecko API"; derived figures say "App-computed — not a CoinGecko field." [Field 4](SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
 
@@ -26,6 +26,8 @@
 - In chat, a model-written scan, dossier or swap card is replaced by the server's own data. [Track lens](JUDGING.md#track-lens)
 
 **Run it**
+
+The first screen of `#solana-trenches` shows a **Latest from the scout** strip (stored log, or the dated saved sample on a keyless server) with **Run /scan pools**. Page load does not call CoinGecko.
 
 ```bash
 bun install

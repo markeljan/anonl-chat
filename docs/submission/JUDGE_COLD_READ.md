@@ -31,7 +31,7 @@ A pass through the repository as a judge with ten minutes and no keys would make
 - **Agents.** The scout printed `8 tools`, `3 rows · saved_sample` and `nothing to post`, and exited 0. The demo agent made five 200s.
 - **Smoke.** `19 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, the same as JUDGING.md at that commit.
 - **Production.** Five MCP tools, Circle `11 issuers, 4 Solana, live`, 402 on the unpaid Board, and 404 on `/api/chart`. This matches the docs' "production runs an older build".
-- **Film.** 162.0 s, which is 2:42 as stated.
+- **Film.** 159.0 s, which is 2:39 as stated.
 - **Claims against code.**
   - Scan: megafilter with `good_gt_score`, `reserve_in_usd_min` 5000, and `pool_created_at_desc` / `h24_trending`.
   - Dossier: `ohlcv` minute/15 and hour/1, trades `per_page` 8, and `top_holders`, `top_traders` and `holders_chart`.
@@ -105,3 +105,80 @@ The tables above are what printed at `e4b93d9` and `8ed5825`. These items closed
 - Finding 7: SOCIAL.md test counts were recounted again (707 run, 699 pass, 8 skip).
 
 Still open from this read: finding 10 (production is an older build), finding 12 (video URL and team handles), finding 15 (GitHub repo name `anonl-chat`).
+
+## Third pass (2026-12-07, at `3ad1981`)
+
+A second judge cold read after the work that landed on `main` since the `8ed5825` recheck (GT Score on scan rows, scout then vs now, MCP SDK conformance, first-screen scout strip, docs audit, real-Postgres follow-up). Same method: ten minutes, no keys.
+
+### What was run
+
+- **Checkout.** A fresh `git clone` of `origin/main` at `3ad1981` into `/tmp/anonl-judge-cold-peY3St/anonl-chat` (outside the worktrees). Only `.env.example` was present. The shell had no CoinGecko, AI Gateway, Privy or database variables.
+- **Install.** `bun install` (printed `Blocked 1 postinstall`; the project's `postinstall` still copied `public/wterm.wasm`) and `node scripts/copy-wterm-wasm.mjs`.
+- **Dev server.** `PORT=3471 bun dev`. After stopping it, `git checkout AGENTS.md`. `B=http://127.0.0.1:3471`.
+- **README.md.** The four Judge-quickstart curls, the three long-tail MCP `tools/call` curls, and the first-screen HTML / deep-link GETs.
+- **JUDGING.md.** Every command under Production checks, Local HTTP checks, Long-tail pool scan, Token dossier, Long-tail scout agent, and Keyless smoke test.
+- **Agents.** `bun run agent:scout -- --base $B --once` (this run also passed `--no-state` so the clone would not write `.scout-state.json`) and `bun run demo:agent --read-only --base $B`.
+- **Gates.** `bun run build`, `bun run smoke`, `bun test`.
+- **Production.** Read-only GETs and MCP `tools/list` against https://anonl.fun.
+- **Claims.** SUBMISSION.md, PITCH.md, CHECKLIST.md, LONG_TAIL.md, COINGECKO.md and AGENT_SCOUT.md checked against `src/` and those GETs. Listing page: https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data.
+
+### Results that matched (keyless clone)
+
+README quickstart and JUDGING local curls printed what those files already said at `3ad1981`:
+
+- Action headers `2.2.1` / Solana mainnet / CORS. Circle `11 issuers, 4 on Solana, saved_sample`. MCP eight tools (`anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink`, `anonl_scan_pools`, `anonl_scout_log`, `anonl_token_dossier`, `anonl_check_rewards`). Unpaid Board 402.
+- Scan MCP: `Solana pools · saved sample saved_sample good_gt_score` with six recorded rows from `2026-12-05T18:30:30Z` (ACR/SOL 0, QRL/SOL 1, OTF/SOL 1, QRL/SOL 0, UOX/SOL 0, FSD/SOL 1 of 6 flags). Every row `gtScoreStatus: not_recorded`, `gtScore` null.
+- Dossier MCP: `True | Token dossier · saved sample (WIF) | saved_sample | partial False | swap None | 48 candles | 8 trades | 0 of 6 flags | [] | holders None`.
+- Scout MCP: `Scout log · saved sample not_live 0 scans compared, 0 findings, memory`; `outcomes.state: "no_live_data"`.
+- Board preview: `saved_sample 12 threads, 3 reviews, 4 readings, 4 steps`. Private feed and stream 402. Anonymous post and review 401. x402 v2 with 0 offers. Chart `SOL 7d 25 points, Saved sample, not live`. Trending `saved_sample 3 pools`. RWA overview 6 assets. cg-live 0 trades `saved_sample`. Alpha 10 items `partly_saved`. Fees 200/100/50/50. Chat markers all `True`. Agents register `memory 6 onboarding packets`. Bin list `memory 0 listed drops`.
+- Deep links 307: `/scan` → `/?q=/scan new solana pools`, `/scout` → `/?q=/scout`, `/rwa` → `/?q=/rwa circle-internet-group`, `/board` → `/?mode=board`.
+- First-screen HTML: title `AnOnL.fun — The Internet, But For Agents`; **Latest from the scout**; **Run /scan pools**; `pool name "ACR / SOL" · liq $575.0K · 0 of 6 flags`. No `AnOnL.chat` in the local HTML.
+- Scout `--once`: `GET /api/mcp 200: 8 tools, anonl_scan_pools listed`; `tools/call anonl_scan_pools 200: 6 rows · saved_sample · as of 2026-12-05T18:30:30Z`; `diff: 0 new · 0 flag changes · 0 liquidity/volume moves · 0 unchanged`; `dataFreshness is saved_sample (not fully live CoinGecko data): nothing to post.`
+- Demo agent: five HTTP 200s and `Circle RWA · 11 issuers · saved_sample`.
+- `bun test`: 708 run, 699 pass, 9 skip, 0 fail, 23952 `expect()`, 81 files.
+- `bun run smoke`: `22 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, then MCP SDK client `25 ok, 0 FAIL`.
+- `bun run build`: succeeded (`/scan`, `/scout`, `/rwa`, `/board`, `/api/scout/tick` present).
+
+Production GETs (https://anonl.fun) still match the documented older build: title `AnOnL.chat — The Internet, But For Agents`; five MCP tools; Circle `11 issuers, 4 Solana tokens, live`; unpaid Board 402; `GET /api/chart` 404; `/scan`, `/scout`, `/rwa`, `/board`, `/api/scout/tick` 404; anonymous `GET /api/board/feed` 200; `GET /api/coingecko/ping` 200; `/api/launchpad` name `AnOnL.chat` and JSON contains `0.042`; anonymous Board post 400; `/robots.txt`, `/sitemap.xml`, Open Graph 404; `/llms.txt` and `/skill.md` 200; `anol.fun` redirects to `https://anonl.fun/`; x402 three offers; cg-live 25 trades `live`; HTML has no scout strip.
+
+### What was wrong and fixed
+
+The named README and JUDGING commands already printed the numbers they claimed. The inaccuracies were omissions in the judge-facing copy after #71–#77:
+
+| # | Claim vs tree | Evidence | Fix |
+| --- | --- | --- | --- |
+| 1 | README / JUDGING / SUBMISSION / PITCH / COINGECKO described `/scan` token info as authorities, honeypot, holders and top-10 share, and omitted each row's own GT Score | Local scan JSON: `gtScoreStatus` all `not_recorded`. `src/lib/coingecko/pool-scan.ts`, `src/lib/ai/pool-scan-card.ts` (`meets_floor` / `below_floor` / `missing` / `info_unavailable` / `not_recorded`; keyless UI "Not in sample") | Named GT Score on scan rows and the keyless "Not in sample" / `not_recorded` state |
+| 2 | README / JUDGING / SUBMISSION / PITCH omitted the first-screen **Latest from the scout** strip and that page load does not call CoinGecko | Local `GET /` HTML. `src/lib/ai/scout-teaser-load.ts` reads the stored feed (or `SAMPLE_POOL_SCAN_ROWS`) with no CoinGecko call | Documented the strip; added README still `docs/qa/first-screen/scout-teaser-keyless-1280.png` |
+| 3 | README / SUBMISSION / PITCH omitted scout then vs now (`/onchain/networks/solana/pools/multi`, 48h, 30 pools) and keyless `outcomes.state: no_live_data` | Scout MCP JSON `outcomes.state: "no_live_data"`. `src/lib/ai/scout-outcomes.ts`, `src/lib/coingecko/pool-multi.ts` | Named then vs now and the keyless `no_live_data` state. LONG_TAIL.md and AGENT_SCOUT.md already had the mechanics; LONG_TAIL's in-app / unattended bullets now mention them too |
+| 4 | Listing "What to submit" asks the README for "How Coingecko API is used", "How Solana is used", and two to four screenshots. README had those maps only as `docs/` links and one screenshot | Listing page, 2026-12-07. README at `3ad1981` had one still (`public/screenshots/scan-live-film.png`) | Added short How CoinGecko / How Solana sections and a second README still of the keyless first screen |
+| 5 | SOCIAL.md said 707 run / 8 skip | `bun test` at `3ad1981`: 708 run, 699 pass, 9 skip, 0 fail | Recounted. Tweet 6 still 230 characters. Draft pin moved from `9e20996` to `3ad1981`. Tweet 2 now names GT Score (248 characters) |
+| 6 | CHECKLIST production table was still true, but had no 2026-12-07 GET recheck | Production GETs above | Recheck line: title still `AnOnL.chat`, five tools, `/scan` 404, no scout strip, launchpad still `0.042`, last deploy still `3282e3f` |
+
+No `src/` changes. No tests weakened. `scripts/demo/**`, `docs/submission/DEMO_VIDEO.md`, `docs/submission/media/**`, and any statement of the film's length were not touched.
+
+### Ten-minute pitch vs the listing
+
+Judging criteria from the listing: usefulness, CoinGecko data at work, execution (a judge can run it from the README), Solana integration, design and demo. Track lens: does it act reliably on its own, and are its answers grounded in data?
+
+- **Long-tail first?** README's first screenshot is the live `/scan` card. CoinGecko is sentence two of the opening paragraph. The body still opens as an AOL chatroom. SUBMISSION's one-liner names `/scan` and CoinGecko megafilter after the product tagline. After this pass the README has the listing's How CoinGecko / How Solana headings and a second still of the first-screen scout strip.
+- **A judge who only opens https://anonl.fun** never sees `/scan`, the scout strip, GT Score, then vs now, or eight MCP tools. The production title is still AnOnL.chat.
+- **Keyless local path is honest** and now documented: six recorded scan rows, WIF dossier, scout "nothing to post", outcomes `no_live_data`. Live then vs now still needs a CoinGecko key and a deploy.
+- **Required field 2** (public video URL) and **field 6** (team X handles) are still pending.
+
+### Open for the owner (unchanged)
+
+- No production deploy (docs still name last deploy `3282e3f`; this pass did not query Vercel, only GETs).
+- Video URL (submission field 2).
+- Team X handles (submission field 6).
+- GitHub repo name `markeljan/anonl-chat`.
+
+### What this pass did not verify
+
+- Film length (owned by the film lane; not re-probed).
+- A live CoinGecko-keyed scan, dossier, scout tick, or then vs now row.
+- Hosted Postgres / `anonl_scout_feed` on Neon.
+- On-chain payments, swaps, or memo anchors.
+- Playwright chip clicks (this pass used HTTP and HTML string checks).
+- The Vercel project deploy SHA.
+
+After this section was drafted, #78 landed on `main` (film 2:39). This branch merged it and kept those film-length statements.

@@ -25,7 +25,7 @@ Those examples use Next's default port 3000. If you started the app with `PORT=<
 1. **Discover.** `GET /api/mcp` must list `anonl_scan_pools`. This runs on the first cycle only.
 2. **Scan.** JSON-RPC `tools/call anonl_scan_pools` with `{ "mode": "new" | "trending" }`.
    - It returns up to six Solana pools from the CoinGecko onchain megafilter (`checks=good_gt_score`).
-   - Each pool comes with mint and freeze authority status, the top-10 holder share and the holder count from CoinGecko Token Info.
+   - Each pool comes with mint and freeze authority status, the top-10 holder share, the holder count and that token's own GT Score from CoinGecko Token Info.
    - Each pool also has an app-computed "N of 6 flags" tag.
    - The result is validated before use: at most six rows are read, each must match `PoolScanRowSchema`, and rows with more than six flags are dropped. The cycle reports how many rows it dropped.
 3. **Diff.** The scout compares the pools with the baseline from the last cycle whose changes went out (see [Diff rules](#diff-rules)): new pools, flags gained or lost, and material liquidity or 24h volume moves.
