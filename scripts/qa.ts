@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Boot a keyless production server from an existing `next build` and run the
- * deep-links, first-screen, room-labels, chat, dialogs, board-panels, and axe-core browser QA scripts against it.
+ * deep-links, first-screen, room-labels, rwa-seeded-switch, chat, dialogs, board-panels, and axe-core browser QA scripts against it.
  *
  * Does not load `.env*` files. Does not pass CoinGecko, database, or gateway keys
  * to the server. Never targets https://anonl.fun.
@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-server";
 
-const QA_SCRIPTS = ["deep-links.mjs", "first-screen.mjs", "room-labels.mjs", "chat.mjs", "dialogs.mjs", "board-panels.mjs", "axe.mjs"] as const;
+const QA_SCRIPTS = ["deep-links.mjs", "first-screen.mjs", "room-labels.mjs", "rwa-seeded-switch.mjs", "chat.mjs", "dialogs.mjs", "board-panels.mjs", "axe.mjs"] as const;
 
 function runScript(file: string, env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve, reject) => {
