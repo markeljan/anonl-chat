@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { access, mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Pool } from "@neondatabase/serverless";
+import { applyLocalNeonPoolConfig } from "@/lib/db/neon";
 import type { BlinkCardRecord, FeeConfig, PaymentRail, ReferralRecord, RewardLedgerEntry } from "@/contracts/rewards";
 
 import type { ShieldedClaim } from "./shielded-claim";
@@ -50,6 +51,7 @@ let pool: Pool | undefined;
 let schema: Promise<unknown> | undefined;
 
 async function database(url: string) {
+  if (!pool) applyLocalNeonPoolConfig();
   pool ??= new Pool({ connectionString: url, connectionTimeoutMillis: 4_000, max: 4 });
   schema ??= pool.query(`CREATE TABLE IF NOT EXISTS anonl_rewards_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
