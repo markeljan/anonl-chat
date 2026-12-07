@@ -200,9 +200,12 @@ describe("then vs now", () => {
     expect(formatTokenPriceUsd(0.0000000466672456)).toBe("$0.0000000467");
     expect(formatTokenPriceUsd(5.3182574536209e-7)).toBe("$0.000000532");
     expect(formatTokenPriceUsd(0.00024389767)).toBe("$0.000244");
-    expect(formatTokenPriceUsd(0.5)).toBe("$0.5");
+    expect(formatTokenPriceUsd(0.5)).toBe("$0.500");
+    // Trailing zeros kept: a then-vs-now pair reads at one precision.
+    expect(formatTokenPriceUsd(0.00010018)).toBe("$0.000100");
+    expect(formatTokenPriceUsd(0.0000985)).toBe("$0.0000985");
     expect(formatTokenPriceUsd(1234.5)).toBe("$1,234.50");
-    expect(formatTokenPriceUsd(0)).toBe("$0");
+    expect(formatTokenPriceUsd(0)).toBe("$0.00");
     expect(formatTokenPriceUsd(null)).toBe("n/a");
     for (const v of [1e-6, 4.67e-8, 1e-12, 0.000001234]) expect(formatTokenPriceUsd(v)).not.toMatch(/e/i);
     // The card prints a sub-1e-6 price in plain decimals (the MONA row of the live run).
@@ -499,7 +502,7 @@ describe("scout outcomes in the store", () => {
     expect(html).toContain("Not investment advice");
     expect(html).toContain("https://www.coingecko.com");
     expect(html).not.toMatch(/\b(rug|scam)/i);
-    expect(html).toContain("$0.01 → $0.006");
+    expect(html).toContain("$0.0100 → $0.00600");
 
     // A second check within a minute makes no call.
     now += 30_000;
