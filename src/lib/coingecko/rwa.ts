@@ -182,6 +182,12 @@ function combineFreshness(statuses: DataFreshness[]): DataFreshness {
   return "partly_saved";
 }
 
+function isRwaGetIdPayload(data: unknown): data is RwaGetIDResponse {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const row = data as { id?: unknown; name?: unknown };
+  return typeof row.id === "string" && row.id.length > 0 && typeof row.name === "string" && row.name.length > 0;
+}
+
 const TOKEN_LIST_FRESHNESS = new WeakMap<object, DataFreshness>();
 const MARKET_CAP_FRESHNESS = new WeakMap<object, DataFreshness>();
 
@@ -256,8 +262,9 @@ export async function getRwaIssuersList(opts?: RwaQueryOptions): Promise<{
     opts,
   );
 
+  const issuers = Array.isArray(res.data) ? res.data : [];
   return {
-    issuers: (res.data ?? []).map((item) => ({ id: item.id, name: item.name })),
+    issuers: issuers.map((item) => ({ id: item.id, name: item.name })),
     dataFreshness: res.dataFreshness,
     attribution: COINGECKO_ATTRIBUTION,
   };
@@ -272,17 +279,24 @@ export async function getRwaTrackedAssetsOverview(opts?: RwaQueryOptions): Promi
   const res = await runWithFallback<RwaGetMarketsResponse>(
     `cg:rwa:markets:${trackedIds}`,
     45_000,
-    (cg) =>
-      cg.rwas.getMarkets({
+    async (cg) => {
+      const data = await cg.rwas.getMarkets({
         ids: trackedIds,
         order: "market_cap_desc",
         per_page: 20,
-      }),
+      });
+      // An empty or non-list payload is not live zeros; fall through to the labelled sample.
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error("CoinGecko RWA markets list was empty");
+      }
+      return data;
+    },
     () => buildSampleRwaMarketsOverview(),
     opts,
   );
 
-  const byId = new Map(res.data.map((r) => [r.id, r]));
+  const rows = Array.isArray(res.data) ? res.data : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
   const assets: RwaOverviewItem[] = RWA_TRACKED_ASSETS.map((tracked) => {
     const row = byId.get(tracked.id);
     return {
@@ -318,7 +332,13 @@ export async function getRwaAnalyticsDetail(
     runWithFallback<RwaGetIDResponse>(
       `cg:rwa:id:${assetId}`,
       45_000,
-      (cg) => cg.rwas.getID(assetId, { tokens: true, tokenized_market_data: true }),
+      async (cg) => {
+        const data = await cg.rwas.getID(assetId, { tokens: true, tokenized_market_data: true });
+        if (!isRwaGetIdPayload(data)) {
+          throw new Error("CoinGecko RWA getID payload was empty");
+        }
+        return data;
+      },
       () => buildSampleRwaGetIdResponse(assetId),
       opts,
     ),
@@ -346,22 +366,28 @@ export async function getRwaAnalyticsDetail(
     getRwaIssuersList(opts),
   ]);
 
+  const rwaPayload = isRwaGetIdPayload(rwaRes.data) ? rwaRes.data : buildSampleRwaGetIdResponse(assetId);
+  const rwaFreshness: DataFreshness = isRwaGetIdPayload(rwaRes.data) ? rwaRes.dataFreshness : "saved_sample";
+  const primaryLive = rwaFreshness === "live";
+
   statuses.push(
-    rwaRes.dataFreshness,
+    rwaFreshness,
     dailyChartRes.dataFreshness,
     hourlyChartRes.dataFreshness,
     tickersRes.dataFreshness,
   );
 
-  const rawTokens = rwaRes.data.tokens ?? [];
+  const rawTokens = Array.isArray(rwaPayload.tokens) ? rwaPayload.tokens : [];
   const tokenIds = rawTokens
     .map((t) => t.id)
     .filter((id): id is string => Boolean(id));
 
-  // 2. Batch `/coins/markets` for RWA token market caps & images
+  // 2. Batch `/coins/markets` for RWA token market caps & images.
+  // When the primary identity is already a labelled sample, skip further live fan-out so a hung
+  // or 429 CoinGecko cannot stack SDK timeouts on token-markets, quote logos, and the Solana tape.
   let tokenMarkets: MarketGetResponse = [];
-  let marketCapFreshness: DataFreshness = rwaRes.dataFreshness;
-  if (tokenIds.length > 0) {
+  let marketCapFreshness: DataFreshness = rwaFreshness;
+  if (tokenIds.length > 0 && primaryLive) {
     const idsParam = tokenIds.slice(0, 100).join(",");
     const marketsRes = await runWithFallback<MarketGetResponse>(
       `cg:rwa:token-markets:${assetId}:${idsParam}`,
@@ -376,19 +402,24 @@ export async function getRwaAnalyticsDetail(
       () => buildSampleRwaTokenMarkets(assetId),
       opts,
     );
-    tokenMarkets = marketsRes.data;
+    tokenMarkets = Array.isArray(marketsRes.data) ? marketsRes.data : [];
     marketCapFreshness = marketsRes.dataFreshness;
     statuses.push(marketsRes.dataFreshness);
+  } else if (tokenIds.length > 0) {
+    tokenMarkets = buildSampleRwaTokenMarkets(assetId);
+    marketCapFreshness = "saved_sample";
+    statuses.push("saved_sample");
   }
 
   // 3. Deduplicate symbols and filter Solana-backed RWA tokens
   const { tokens, solTokens } = buildRwaTokensWithDeduplication(rawTokens, tokenMarkets);
 
   // 4. Batch quote-coin logos capped at 40 unique quote IDs
-  const quoteIds = extractCappedQuoteCoinIds(tickersRes.data.tickers ?? [], MAX_RWA_QUOTE_COIN_LOGOS);
+  const rawTickers = Array.isArray(tickersRes.data?.tickers) ? tickersRes.data.tickers : [];
+  const quoteIds = extractCappedQuoteCoinIds(rawTickers, MAX_RWA_QUOTE_COIN_LOGOS);
   const quoteCoinLogos: Record<string, QuoteCoinLogoInfo> = {};
 
-  if (quoteIds.length > 0) {
+  if (quoteIds.length > 0 && primaryLive) {
     const quoteIdsKey = quoteIds.join(",");
     const quoteMarketsRes = await runWithFallback<MarketGetResponse>(
       `cg:rwa:quote-logos:${quoteIdsKey}`,
@@ -435,24 +466,38 @@ export async function getRwaAnalyticsDetail(
     );
     statuses.push(quoteMarketsRes.dataFreshness);
 
-    for (const qm of quoteMarketsRes.data ?? []) {
+    const quoteRows = Array.isArray(quoteMarketsRes.data) ? quoteMarketsRes.data : [];
+    for (const qm of quoteRows) {
       if (!qm.id) continue;
       quoteCoinLogos[qm.id] = {
         id: qm.id,
-        symbol: qm.symbol.toUpperCase(),
+        symbol: (qm.symbol ?? "").toUpperCase(),
         name: qm.name,
         image: qm.image,
         currentPriceUsd: qm.current_price ?? null,
       };
     }
+  } else if (quoteIds.length > 0) {
+    statuses.push("saved_sample");
+    for (const id of quoteIds) {
+      const sample = SAMPLE_QUOTE_COIN_LOGOS[id];
+      quoteCoinLogos[id] = {
+        id,
+        symbol: (sample?.symbol ?? id.slice(0, 4)).toUpperCase(),
+        name: sample?.name ?? id,
+        image: sample?.image ?? "",
+        currentPriceUsd: sample?.currentPriceUsd ?? null,
+      };
+    }
   }
 
-  // 5. Conditionally query Solana pools & trades ONLY when solTokens is non-empty
+  // 5. Conditionally query Solana pools & trades ONLY when solTokens is non-empty AND the
+  // primary token list is live. A saved-sample identity must not start a live tape fan-out.
   let solPools: RwaAnalyticsSnapshot["solPools"] = [];
   let recentTrades: RwaAnalyticsSnapshot["recentTrades"] = [];
 
   const topSolToken = pickTopSolanaIssuerToken(solTokens);
-  if (topSolToken?.solanaMint) {
+  if (primaryLive && topSolToken?.solanaMint) {
     const primarySolMint = topSolToken.solanaMint;
     const [poolsRes, tradesRes] = await Promise.all([
       getSolanaTokenPools(primarySolMint, opts),
@@ -479,12 +524,14 @@ export async function getRwaAnalyticsDetail(
   }
 
   // 6. Chart series + app-computed NYSE regular vs off-hours session split
-  const chartSeries: Array<[number, number]> = (dailyChartRes.data.tokenized_prices ?? [])
+  const dailyPrices = Array.isArray(dailyChartRes.data?.tokenized_prices) ? dailyChartRes.data.tokenized_prices : [];
+  const chartSeries: Array<[number, number]> = dailyPrices
     .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]))
     .map(([ts, price]): [number, number] => [ts, price])
     .sort((a, b) => a[0] - b[0]);
 
-  const hourlySeries: Array<[number, number]> = (hourlyChartRes.data.tokenized_prices ?? [])
+  const hourlyPrices = Array.isArray(hourlyChartRes.data?.tokenized_prices) ? hourlyChartRes.data.tokenized_prices : [];
+  const hourlySeries: Array<[number, number]> = hourlyPrices
     .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]))
     .map(([ts, price]) => [ts, price]);
 
@@ -492,21 +539,21 @@ export async function getRwaAnalyticsDetail(
 
   // 7. Compute totals & validate canonical RwaAnalyticsSnapshot contract
   const sumTokenMcap = tokens.reduce((acc, t) => acc + (t.marketCapUsd || 0), 0);
-  const aggregatedMcap = rwaRes.data.tokenized_market_data?.market_cap ?? sumTokenMcap;
+  const aggregatedMcap = rwaPayload.tokenized_market_data?.market_cap ?? sumTokenMcap;
   const totalMarketCapUsd = aggregatedMcap > 0 ? aggregatedMcap : sumTokenMcap;
 
   const uniqueIssuers = new Set(tokens.map((t) => t.issuerId || t.issuer));
   const issuerCount = uniqueIssuers.size > 0 ? uniqueIssuers.size : tokens.length;
 
   const snapshot: RwaAnalyticsSnapshot = RwaAnalyticsSnapshotSchema.parse({
-    assetId: rwaRes.data.id || assetId,
-    name: rwaRes.data.name,
-    symbol: (rwaRes.data.symbol || "").toUpperCase(),
-    assetClass: rwaRes.data.asset_type || "stock",
+    assetId: rwaPayload.id || assetId,
+    name: rwaPayload.name,
+    symbol: (rwaPayload.symbol || "").toUpperCase(),
+    assetClass: rwaPayload.asset_type || "stock",
     totalMarketCapUsd,
     priceUsd:
-      rwaRes.data.tokenized_market_data?.current_price ?? tokens[0]?.priceUsd ?? null,
-    change24hPct: rwaRes.data.tokenized_market_data?.price_change_percentage_24h ?? null,
+      rwaPayload.tokenized_market_data?.current_price ?? tokens[0]?.priceUsd ?? null,
+    change24hPct: rwaPayload.tokenized_market_data?.price_change_percentage_24h ?? null,
     issuerCount,
     tokens,
     solTokens,
@@ -518,7 +565,7 @@ export async function getRwaAnalyticsDetail(
     attribution: COINGECKO_ATTRIBUTION,
   });
 
-  const tickers: RwaTickerSummary[] = (tickersRes.data.tickers ?? []).slice(0, 30).map((tk) => ({
+  const tickers: RwaTickerSummary[] = rawTickers.slice(0, 30).map((tk) => ({
     base: tk.base,
     target: tk.target,
     coinId: tk.coin_id,
@@ -537,7 +584,7 @@ export async function getRwaAnalyticsDetail(
   return stampRuntimeFreshness(
     {
       ...snapshot,
-      tokenListFreshness: rwaRes.dataFreshness,
+      tokenListFreshness: rwaFreshness,
       marketCapFreshness,
       tickers,
       quoteCoinLogos,
@@ -545,7 +592,7 @@ export async function getRwaAnalyticsDetail(
       trackedAssets: RWA_TRACKED_ASSETS,
       computedDisclaimer: "App-computed — not a CoinGecko field.",
     },
-    rwaRes.dataFreshness,
+    rwaFreshness,
     marketCapFreshness,
   );
 }
