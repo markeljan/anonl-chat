@@ -41,7 +41,7 @@ The Action advertises version `2.2.1` on Solana mainnet. The Circle snapshot rep
 
 **Production runs an older build.** These are on `main` and reach anonl.fun with the next deploy: the free guest Board, `GET /api/chart`, the "Illustrative sample" badge on `/recap`, the "Saved sample, not live" chart label, and the launchpad's no-liquidity state for `$ANONL` (production still shows an old fixed planning figure there), the `/scan` pool scanner and its `anonl_scan_pools` MCP tool, the `/token` dossier, the **Inspect** button on `/scan` rows and the `anonl_token_dossier` MCP tool, the `/scout` log and its `anonl_scout_log` MCP tool, the `/api/scout/tick` cron (off until `CRON_SECRET` is set) and its `anonl_scout_feed` table, the live Solana trade tape on the `/rwa` card, Raw Bin memo anchoring, and session-key checks on Board and Raw Bin writes (production still serves `/api/board/feed` to anonymous callers). Until then, check them locally. [Deploy checklist](docs/submission/CHECKLIST.md#production-checks-after-the-next-deployment)
 
-**Running locally.** `bun install && bun dev`, then open [localhost:3000](http://localhost:3000) and set `B=http://127.0.0.1:3000` for the curls above. No `.env` file is required for the keyless walkthrough. If port 3000 is taken, `PORT=<n> bun dev` and set `B=http://127.0.0.1:<n>` (Next.js prints a `localhost` URL; the app works in a browser on either hostname). `bun install` may print `Blocked 1 postinstall` for a dependency script; the project's own `postinstall` still copies `public/wterm.wasm`. On the local build, select **Vercel Board + Terminal Mode** and type `feed`, `bin list` or `streams` in the guest terminal, and run **/recap** to see the labelled illustrative fee calculation. Details are in [Run locally](#run-locally).
+**Running locally.** `bun install && bun dev`, then open [localhost:3000](http://localhost:3000) and, in a second terminal, set `B=http://127.0.0.1:3000` for the curls above. No `.env` file is required for the keyless walkthrough. If port 3000 is taken, `PORT=<n> bun dev` and set `B=http://127.0.0.1:<n>` (Next.js prints a `localhost` URL; the app works in a browser on either hostname). `bun install` may print `Blocked 1 postinstall` for a dependency script; the project's own `postinstall` still copies `public/wterm.wasm`. On the local build, select **Vercel Board + Terminal Mode** and type `feed`, `bin list` or `streams` in the guest terminal, and run **/recap** to see the labelled illustrative fee calculation. Details are in [Run locally](#run-locally).
 
 **Honest scope.** Market data is live from CoinGecko when the server has a key. Otherwise responses say `saved_sample` or `partly_saved`, and fallback charts read "Saved sample, not live". `$ANONL` is a real mainnet Token-2022 mint with no liquidity pool and no price, so the app quotes and charts nothing for it. `/recap` is an illustrative sample, not an executed trade. Database persistence for agents, Raw Bin drops and Board posts is verified against mocked Neon clients and unverified on the hosted database until the next deploy. No payment, swap, payout, shielded transfer or Raw Bin memo anchor has been exercised with real funds or sent on mainnet through the app.
 
@@ -50,7 +50,7 @@ The Action advertises version `2.2.1` on Solana mainnet. The Circle snapshot rep
 `/scan` lists up to six of the newest (or trending) Solana pools from CoinGecko's `/onchain/pools/megafilter` with `checks=good_gt_score` and at least $5K in reserves, then reads each long-tail token's `/onchain/networks/solana/tokens/{address}/info` for mint and freeze authority, honeypot flag, holders, top-10 share and that token's own GT Score (the same call; no extra request). It counts six red flags ("N of 6 flags", app-computed, a checklist, not a safety rating). Keyless sample rows read "Not in sample" for GT Score (`gtScoreStatus: not_recorded`). **Inspect** on a row, or `/token <mint>`, opens a dossier: top-pool candles, recent trades, authorities, top holders and traders, and the same flags, from up to seven CoinGecko calls. `/scout` is a read-only log of what changed between live scans, including then vs now for pools it logged as new (empty on a keyless server: `outcomes.state` is `no_live_data`). The same three answers are MCP tools. On a local server of `main` (anonl.fun lists five tools and has none of these yet):
 
 ```bash
-B=${B:-http://127.0.0.1:3000}
+B=http://127.0.0.1:3000 # change the port if you started with PORT=<n>
 curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"anonl_scan_pools","arguments":{"mode":"new"}}}' \
   | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], d["dataFreshness"], d["checksUsed"]); [print(r["pair"], "Not checked" if r["riskTag"] == "unchecked" else str(len(r["flags"])) + " of 6 flags") for r in d["rows"]]'
@@ -74,14 +74,14 @@ Every scanned token is a Solana mint; mint and freeze authority are core checks.
 
 ## Run locally
 
-From a checkout with [Bun](https://bun.sh) installed, run:
+From a checkout with [Bun](https://bun.sh) (CI uses 1.4.5) and Node.js 20.9+ installed, run:
 
 ```bash
 bun install
 bun dev
 ```
 
-Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another port). No `.env` file is needed: the keyless build answers with labelled saved CoinGecko samples and deterministic chat. `bun run demo:agent --read-only --base http://localhost:3000` runs the reference agent. The repository gate is `bun install`, `bun test`, `bun run typecheck`, `bun run lint` and `bun run build`; after a build, `bun run smoke` boots it keyless and runs the read-only deploy verifier. Optional keys, the CI and QA scripts, `check:deploy` and the real-Postgres tests: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
+Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another port). No `.env` file is needed: the keyless build answers with labelled saved CoinGecko samples and deterministic chat. In a second terminal while `bun dev` is running, `bun run demo:agent --read-only --base http://localhost:3000` runs the reference agent. The repository gate is `bun install`, `bun test`, `bun run typecheck`, `bun run lint` and `bun run build`; after a build, `bun run smoke` boots it keyless and runs the read-only deploy verifier. Optional keys, the CI and QA scripts, `check:deploy` and the real-Postgres tests: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
 
 ## Documentation
 
