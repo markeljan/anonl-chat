@@ -55,6 +55,12 @@ export function ScoutTeaserStrip({
         {counts.join(" · ")}
         {teaser.latest ? <span className="hidden sm:inline"> · {teaser.latest}</span> : null}
       </p>
+      {teaser.scorecard && !sample ? (
+        // Hidden below sm: at 390 px the counts line already fills the width and the composer must not move.
+        <p data-testid="scout-teaser-scorecard" className="mt-0.5 hidden text-slate-300 sm:block">
+          {teaser.scorecard}*
+        </p>
+      ) : null}
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <button
           type="button"

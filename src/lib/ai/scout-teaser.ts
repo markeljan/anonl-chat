@@ -7,6 +7,8 @@
 import { formatCompactUsd, quotedPoolName } from "@/lib/agents/scout-text";
 import { POOL_SCAN_SAMPLE_CAPTURED_AT, SAMPLE_POOL_SCAN_ROWS, type SampleScanRow } from "@/lib/coingecko/pool-scan-sample";
 import { formatScoutEventTime, SCOUT_STALE_AFTER_MS, type ScoutFeed, type ScoutLogEvent } from "./scout-log-card";
+import { pruneFollowed } from "./scout-outcomes";
+import { buildScoutScorecard, formatBucketShare } from "./scout-scorecard";
 
 export interface ScoutTeaser {
   /** stored_log: the Scout log's last live scan; saved_sample: the recorded CoinGecko capture. */
@@ -25,6 +27,19 @@ export interface ScoutTeaser {
   scansCompared: number | null;
   /** The newest finding (stored log) or the newest pool (sample), quoted as data. */
   latest: string | null;
+  /**
+   * Stored log only, once a followed pool has been re-checked: one counts-only scorecard line
+   * (app-computed). Never set for the saved sample. Optional: absent = none.
+   */
+  scorecard?: string | null;
+}
+
+/** One line from the stored follow-ups; null until a followed pool has been re-checked. */
+export function scoutTeaserScorecardLine(feed: ScoutFeed, now = Date.now()): string | null {
+  const card = buildScoutScorecard("new", pruneFollowed(feed.followed ?? [], now), true);
+  if (card.state !== "observed" || card.rechecked === 0) return null;
+  const parts = card.byFlags.filter((b) => b.rechecked > 0).map((b) => `${b.label} ${formatBucketShare(b)}`);
+  return `Scorecard: ${card.rechecked} of ${card.followed} followed pools re-checked; liquidity gone or down more than half: ${parts.join(" · ")}`;
 }
 
 const KIND: Record<ScoutLogEvent["kind"], string> = {
@@ -82,6 +97,7 @@ export function scoutTeaserFromFeed(feed: ScoutFeed, now = Date.now()): ScoutTea
     findings: feed.events.length,
     scansCompared: feed.scansCompared,
     latest: latestEvent ? `${KIND[latestEvent.kind]} · ${latestEvent.pool} · ${formatScoutEventTime(latestEvent.at, ref)}` : null,
+    scorecard: scoutTeaserScorecardLine(feed, now),
   };
 }
 

@@ -1,10 +1,16 @@
 "use client";
 
 import React from "react";
-import { Eye, History, Radar, Search } from "lucide-react";
+import { BarChart3, ExternalLink, Eye, History, Radar, Search } from "lucide-react";
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
 import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
+import {
+  SCORECARD_NO_POOLS,
+  formatScorecardTime,
+  type ScorecardBucket,
+  type ScoutScorecard,
+} from "@/lib/ai/scout-scorecard";
 import { CardShell, CoinGeckoAttributionFooter, formatUsd } from "./CardChrome";
 
 export interface ScoutLogCardInteractiveProps extends ScoutLogCardProps {
@@ -86,7 +92,7 @@ function WatchedRow({ row, saved }: { row: ScoutLogWatched; saved: boolean }) {
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-slate-800/70 py-1.5 last:border-b-0">
       <span className="min-w-0 break-words text-xs text-slate-200">
-        {row.pool} <span className="font-mono text-[11px] text-slate-500">{row.mint}</span>
+        {row.pool} <span className="font-mono text-[11px] text-slate-400">{row.mint}</span>
       </span>
       <span className="font-mono text-[11px] text-slate-400">
         {saved
@@ -115,7 +121,7 @@ function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: strin
     <li data-testid="scout-outcome-row" data-status={row.status} className="border-b border-slate-800/70 py-1.5 last:border-b-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <span className="min-w-0 break-words text-xs text-slate-200">
-          {row.pool} <span className="font-mono text-[11px] text-slate-500">{row.mint}</span>
+          {row.pool} <span className="font-mono text-[11px] text-slate-400">{row.mint}</span>
         </span>
         <span className="font-mono text-[11px] text-slate-400">
           first seen {row.age} ago · {row.firstTag} then*
@@ -134,7 +140,7 @@ function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: strin
       )}
       {!awaiting && row.status !== "tracked" ? <p className="text-[11px] leading-snug text-amber-200">{row.statusText}</p> : null}
       {row.lastCheckedAt ? (
-        <p className="font-mono text-[10px] text-slate-500">checked {formatScoutEventTime(row.lastCheckedAt, reference ?? row.lastCheckedAt)}</p>
+        <p className="font-mono text-[10px] text-slate-400">checked {formatScoutEventTime(row.lastCheckedAt, reference ?? row.lastCheckedAt)}</p>
       ) : null}
     </li>
   );
@@ -156,6 +162,83 @@ function OutcomesSection({ outcomes, reference }: { outcomes: ScoutOutcomes; ref
         </ul>
       ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-400">{outcomes.note}</p>
+    </section>
+  );
+}
+
+function BucketRow({ bucket }: { bucket: ScorecardBucket }) {
+  const medians = [
+    bucket.medianLiquidityChangePct !== null ? `median liq ${formatPctChange(bucket.medianLiquidityChangePct)}*` : null,
+    bucket.medianPriceChangePct !== null ? `median price ${formatPctChange(bucket.medianPriceChangePct)}*` : null,
+  ].filter(Boolean);
+  const share = bucket.goneOrLostHalfPct === null ? "" : ` (${Math.round(bucket.goneOrLostHalfPct)}%*)`;
+  return (
+    <li data-testid="scout-scorecard-bucket" data-bucket={bucket.id} className="border-b border-slate-800/70 py-1 last:border-b-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="text-xs text-slate-200">{bucket.label}</span>
+        {bucket.smallSample && bucket.followed > 0 ? (
+          <span className="font-mono text-[10px] text-slate-400">small sample: counts only</span>
+        ) : null}
+      </div>
+      <p className="font-mono text-[11px] text-slate-300">
+        {bucket.followed} followed · {bucket.rechecked} re-checked
+        {bucket.rechecked > 0 ? (
+          <>
+            {" "}
+            · liquidity gone {bucket.liquidityGone} · down more than half {bucket.lostMoreThanHalf} · together {bucket.goneOrLostHalf} of {bucket.rechecked}
+            {share}
+          </>
+        ) : null}
+      </p>
+      {medians.length > 0 ? <p className="font-mono text-[11px] text-slate-300">{medians.join(" · ")}</p> : null}
+    </li>
+  );
+}
+
+function ScorecardSection({ scorecard }: { scorecard: ScoutScorecard }) {
+  const observed = scorecard.state === "observed";
+  return (
+    <section data-testid="scout-scorecard" data-state={scorecard.state} aria-label="Scorecard">
+      <h3 className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+        Scorecard
+      </h3>
+      {observed ? (
+        <>
+          {scorecard.headline ? <p className="mt-1 text-xs font-medium text-slate-200">{scorecard.headline}*</p> : null}
+          <p className="mt-1 font-mono text-[11px] text-slate-400">
+            {scorecard.followed} followed · {scorecard.rechecked} re-checked · window {formatScorecardTime(scorecard.window.firstSeenFrom)} to{" "}
+            {formatScorecardTime(scorecard.window.lastCheckedTo)}
+          </p>
+          <h4 className="mt-2 text-[11px] font-medium text-slate-300">By flags at first sight</h4>
+          <ul>
+            {scorecard.byFlags.map((b) => (
+              <BucketRow key={b.id} bucket={b} />
+            ))}
+          </ul>
+          <h4 className="mt-2 text-[11px] font-medium text-slate-300">By the token&apos;s GT Score at first sight</h4>
+          <ul>
+            {scorecard.byGtScore.map((b) => (
+              <BucketRow key={b.id} bucket={b} />
+            ))}
+          </ul>
+        </>
+      ) : scorecard.state !== "newest_feed_only" ? (
+        <p className="mt-1 text-xs text-slate-300">{SCORECARD_NO_POOLS}.</p>
+      ) : null}
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">{scorecard.note}</p>
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+        <a
+          href={scorecard.attributionUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-6 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+        >
+          {scorecard.attribution}
+          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+        </a>
+        <span>* {scorecard.computedDisclaimer}</span>
+      </p>
     </section>
   );
 }
@@ -226,6 +309,7 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
       ) : null}
 
       {props.outcomes ? <OutcomesSection outcomes={props.outcomes} reference={props.asOf} /> : null}
+      {props.scorecard ? <ScorecardSection scorecard={props.scorecard} /> : null}
 
       <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.readOnlyNote}</p>
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
