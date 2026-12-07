@@ -20,10 +20,12 @@ describe("FEE_ADMIN_KEY compare", () => {
     expect(isAuthorizedFeeAdminKey("", KEY)).toBe(false);
   });
 
-  it("lets nobody in when the key is unset or empty", () => {
+  it("lets nobody in when the key is unset, empty, or shorter than 16 characters", () => {
     expect(isAuthorizedFeeAdminKey("", undefined)).toBe(false);
     expect(isAuthorizedFeeAdminKey("", "")).toBe(false);
     expect(isAuthorizedFeeAdminKey("anything", undefined)).toBe(false);
+    expect(isAuthorizedFeeAdminKey("short-key", "short-key")).toBe(false);
+    expect(isAuthorizedFeeAdminKey("123456789012345", "123456789012345")).toBe(false);
   });
 
   it("hashes before comparing, so no length check runs first", async () => {

@@ -5,6 +5,7 @@ import { poolScanSampleCaptureLabel, scanSolanaLongTailPools, type SolanaPoolSca
 import {
   GOOD_GT_SCORE_FLOOR,
   POOL_SCAN_COMPUTED_DISCLAIMER,
+  POOL_SCAN_UNTRUSTED_TEXT,
   PoolScanCardPropsSchema,
   gtScoreStatus,
   type PoolScanCardProps,
@@ -62,6 +63,7 @@ export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCa
     asOf: result.asOf,
     rows,
     note,
+    untrustedText: { fields: [...POOL_SCAN_UNTRUSTED_TEXT.fields], note: POOL_SCAN_UNTRUSTED_TEXT.note },
     attribution:
       result.dataFreshness === "saved_sample"
         ? `${COINGECKO_ATTRIBUTION.sourceLabel} · saved sample`

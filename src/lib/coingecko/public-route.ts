@@ -6,9 +6,36 @@ const WINDOW_MS = 60_000;
 const REQUESTS_PER_WINDOW = 60;
 const MAX_CLIENTS = 4_096;
 const MAX_QUERY_BYTES = 1_024;
+/** Global per-isolate upstream cache-miss budget for `/api/coingecko/[...path]`. */
+export const COINGECKO_PROXY_UPSTREAM_PER_MINUTE = 120;
 
 type Window = { until: number; clients: Map<string, number> };
-const shared = globalThis as typeof globalThis & { anonlPublicMarketWindow?: Window };
+type UpstreamBudget = { until: number; used: number };
+const shared = globalThis as typeof globalThis & {
+  anonlPublicMarketWindow?: Window;
+  anonlCgProxyUpstreamBudget?: UpstreamBudget;
+};
+
+/**
+ * Spend one upstream cache-miss unit for `/api/coingecko/[...path]`. Returns seconds until reset
+ * when spent, or undefined when admitted. Keyless servers and cache hits do not call this.
+ */
+export function spendCoinGeckoProxyUpstreamBudget(now = Date.now()): number | undefined {
+  let budget = shared.anonlCgProxyUpstreamBudget;
+  if (!budget || now >= budget.until) {
+    budget = { until: now + WINDOW_MS, used: 0 };
+    shared.anonlCgProxyUpstreamBudget = budget;
+  }
+  if (budget.used >= COINGECKO_PROXY_UPSTREAM_PER_MINUTE) {
+    return Math.max(1, Math.ceil((budget.until - now) / 1_000));
+  }
+  budget.used += 1;
+  return undefined;
+}
+
+export function resetCoinGeckoProxyBudgetForTests(): void {
+  shared.anonlCgProxyUpstreamBudget = undefined;
+}
 
 function jsonError(error: string, status: number, headers?: Record<string, string>) {
   return NextResponse.json({ ok: false, error }, {

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { address } from "@solana/kit";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { readJsonObject } from "@/lib/http/read-json-object";
 import { findWalletReferral, getReferral, registerReferral } from "@/lib/rewards/referrals";
 import { authorizeWallet } from "@/lib/solana/wallet-proof";
 
@@ -19,8 +21,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const limited = rateLimited(request, RATE_LIMITS.referrals);
+  if (limited) return limited;
+  const rawBody = await readJsonObject(request, 2_048);
+  if (!rawBody) return Response.json({ error: "Invalid referral request" }, { status: 400 });
   try {
-    const body = z.object({ ref: z.string().regex(/^[a-zA-Z0-9]{3,32}$/).optional() }).parse(await request.json());
+    const body = z.object({ ref: z.string().regex(/^[a-zA-Z0-9]{3,32}$/).optional() }).parse(rawBody);
     const ref = body.ref?.toLowerCase();
     const auth = authorizeWallet(request, `referrals:${ref ?? ""}`);
     if (!auth) return Response.json({ error: "Wallet authorization required" }, { status: 401 });
