@@ -441,13 +441,10 @@ function AnOnLAppInner({
   );
 
   // What the seeded card reports as live (Jupiter quote, CoinGecko tape or figures). Reset on room change.
+  // Only the card on screen reports (`onSeededFreshness`), never a fetched snapshot it has not
+  // applied yet, so the label cannot say live over saved figures.
   const [seededFreshness, setSeededFreshness] = useState<{ room: RoomSlug; freshness: SeededCardFreshness } | null>(null);
-  const reportedSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
-  // Figures come from the card's own attribution (server snapshot or sample); tape overlays once the card reports.
-  const activeSeededFreshness: SeededCardFreshness | undefined =
-    activeRoom === "rwa-stocks"
-      ? { ...reportedSeededFreshness, coingeckoFigures: figuresFreshness(rwaCard.attribution) }
-      : reportedSeededFreshness;
+  const activeSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
   const featuredCallbacks = useMemo<CardCallbacks>(
     () => ({
       ...cardCallbacks,

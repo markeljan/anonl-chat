@@ -6,6 +6,7 @@ import { RwaBreakdownCard } from "@/components/cards/RwaBreakdownCard";
 import {
   isLiveRwaAttribution,
   rwaBreakdownSummary,
+  rwaCardSnapshotKey,
   rwaSnapshotCard,
   rwaSolanaMintAvailabilityCopy,
   SAMPLE_RWA_CARDS,
@@ -46,6 +47,13 @@ test("saved-sample mint copy omits live unless attribution is live", () => {
   expect(rwaSolanaMintAvailabilityCopy(0, "Data by CoinGecko API · partly saved")).toBe(
     "0 with a Solana mint",
   );
+});
+
+test("rwaCardSnapshotKey changes when a live price replaces the sample", () => {
+  const sample = SAMPLE_RWA_CARDS["circle-internet-group"];
+  const live = { ...sample, priceUsd: 99.97, attribution: "Data by CoinGecko API" };
+  expect(rwaCardSnapshotKey(sample)).not.toBe(rwaCardSnapshotKey(live));
+  expect(rwaCardSnapshotKey(sample)).toBe(rwaCardSnapshotKey({ ...sample }));
 });
 
 test("SAMPLE_RWA_CARDS matches the CoinGecko saved-sample issuer counts", () => {
@@ -152,6 +160,8 @@ test("saved-sample CRCL card copy matches /rwa CRCL (4 of 11) and omits live", (
   expect(html).toContain("min-h-10");
   expect(html).toContain("min-w-10");
   expect(html).toContain("data-testid=\"rwa-issuer-table\"");
+  expect(html).toContain("data-testid=\"rwa-spot-price\"");
+  expect(html).toContain("$41.03");
   expect(html).toContain("overflow-x-hidden");
   expect(html).toContain("table-fixed");
   expect(html).not.toContain("overflow-x-auto");
