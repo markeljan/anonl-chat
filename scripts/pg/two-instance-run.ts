@@ -101,15 +101,23 @@ try {
     for (const mode of ["new", "trending"]) {
       const [ma, mb] = await Promise.all([mcp(a, mode), mcp(b, mode)]);
       const stored = rows.find((r) => r.mode === mode);
-      console.log(`  ${mode}: MCP A sc${ma.scansCompared} B sc${mb.scansCompared} · backend ${ma.storageBackend}/${mb.storageBackend} · same watchingSince ${ma.watchingSince === mb.watchingSince} · row v${stored?.version} sc${stored?.scans} events ${stored?.events} · advances so far ${advanced[mode]}`);
+      const rowSummary = stored ? `v${stored.version} sc${stored.scans} events ${stored.events}` : "none";
+      console.log(`  ${mode}: MCP A sc${ma.scansCompared} B sc${mb.scansCompared} · backend ${ma.storageBackend}/${mb.storageBackend} · same watchingSince ${ma.watchingSince === mb.watchingSince} · row ${rowSummary} · advances so far ${advanced[mode]}`);
       check(ma.storageBackend === "postgres" && mb.storageBackend === "postgres", `${mode} storageBackend postgres on both`);
-      check(ma.watchingSince === mb.watchingSince && ma.watchingSince === stored?.since, `${mode} same watchingSince`);
-      check(stored?.scans === advanced[mode] && stored?.version === advanced[mode], `${mode} row scansCompared == version == advances`);
+      if (advanced[mode] === 0) {
+        check(stored === undefined, `${mode} no row written without live scans`);
+        check(ma.watchingSince === null && mb.watchingSince === null, `${mode} watchingSince null before live scans`);
+        check(ma.scansCompared === 0 && mb.scansCompared === 0, `${mode} scansCompared 0 before live scans`);
+      } else {
+        check(ma.watchingSince === mb.watchingSince && ma.watchingSince === stored?.since, `${mode} same watchingSince`);
+        check(stored?.scans === advanced[mode] && stored?.version === advanced[mode], `${mode} row scansCompared == version == advances`);
+      }
     }
     if (round < ROUNDS) await sleep(GAP_MS);
   }
   const final = await storedRows();
-  console.log(`final rows: ${final.map((r) => `${r.mode} v${r.version} scansCompared ${r.scans} events ${r.events}`).join("; ")}; bridge queries ${bridge.queries()}; failures ${failures}`);
+  const finalSummary = final.length ? final.map((r) => `${r.mode} v${r.version} scansCompared ${r.scans} events ${r.events}`).join("; ") : "none";
+  console.log(`final rows: ${finalSummary}; bridge queries ${bridge.queries()}; failures ${failures}`);
 } finally {
   await Promise.all(servers.map((s) => stopServer(s)));
   await db.end();
