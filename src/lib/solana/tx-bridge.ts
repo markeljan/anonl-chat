@@ -34,6 +34,13 @@ const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
 const MAINNET_CHAIN_REFERENCE = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length);
 const genesisChecks = new Map<string, Promise<void>>();
 
+/** RPC endpoints. `SOLANA_RPC_ONLY=1` skips the public mainnet host so a local stand-in is the only target. */
+export function mainnetRpcUrls(): string[] {
+  const configured = [process.env.SOLANA_RPC_URL, process.env.SOLANA_RPC_FALLBACK_URL, process.env.NEXT_PUBLIC_SOLANA_RPC_URL];
+  if (process.env.SOLANA_RPC_ONLY !== "1") configured.push(PUBLIC_MAINNET_RPC);
+  return Array.from(new Set(configured.map((url) => url?.trim()).filter((url): url is string => Boolean(url))));
+}
+
 function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void> {
   const cached = genesisChecks.get(url);
   if (cached) return cached;
@@ -53,11 +60,7 @@ function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void
 }
 
 export function mainnetRpc({ verifyGenesis = false } = {}) {
-  const urls = Array.from(new Set(
-    [process.env.SOLANA_RPC_URL, process.env.SOLANA_RPC_FALLBACK_URL, process.env.NEXT_PUBLIC_SOLANA_RPC_URL, PUBLIC_MAINNET_RPC]
-      .map((url) => url?.trim())
-      .filter((url): url is string => Boolean(url)),
-  ));
+  const urls = mainnetRpcUrls();
   const endpoints = urls.map(url => ({ url, transport: createDefaultRpcTransport({ url }) }));
   const failover: RpcTransport = async request => {
     let lastError: unknown;

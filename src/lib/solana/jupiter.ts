@@ -90,14 +90,30 @@ async function jupiterFetch(url: string, init: RequestInit = {}, timeoutMs = 5_0
   return response.json();
 }
 
+const JUPITER_V1_DEFAULT_HOSTS = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"] as const;
+const JUPITER_V2_DEFAULT_BASE = "https://api.jup.ag/swap/v2";
+
+/** V1 quote bases. `JUPITER_V1_URL` prepends; `JUPITER_V1_ONLY=1` uses only that override. */
+export function jupiterV1Hosts(): string[] {
+  const override = process.env.JUPITER_V1_URL?.trim().replace(/\/+$/, "");
+  if (!override) return [...JUPITER_V1_DEFAULT_HOSTS];
+  if (process.env.JUPITER_V1_ONLY === "1") return [override];
+  return [override, ...JUPITER_V1_DEFAULT_HOSTS];
+}
+
+/** V2 build URL. `JUPITER_V2_URL` replaces the public host when explicitly set. */
+export function jupiterV2BuildUrl(params: URLSearchParams): string {
+  const base = (process.env.JUPITER_V2_URL?.trim() || JUPITER_V2_DEFAULT_BASE).replace(/\/+$/, "");
+  return `${base}/build?${params}`;
+}
+
 /**
  * Callers can skip a mismatched quote and continue to the next host. `timeoutMs` bounds each host;
  * `totalMs`, when given, bounds the whole walk (a host that never answers then cannot add its full
  * timeout per remaining host, and hosts left once it runs out are skipped).
  */
 export async function* getJupiterV1Quotes(search: URLSearchParams, timeoutMs = 5_000, totalMs?: number) {
-  const hosts = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"];
-  if (process.env.JUPITER_V1_URL) hosts.unshift(process.env.JUPITER_V1_URL);
+  const hosts = jupiterV1Hosts();
   const deadline = totalMs === undefined ? Infinity : Date.now() + totalMs;
   for (const base of new Set(hosts)) {
     const remainingMs = Math.min(timeoutMs, deadline - Date.now());
@@ -176,7 +192,7 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
       const params = new URLSearchParams(search);
       params.set("taker", taker);
       if (feeAccount) params.set("feeAccount", feeAccount);
-      const result = buildSchema.parse(await jupiterFetch(`https://api.jup.ag/swap/v2/build?${params}`, { headers }));
+      const result = buildSchema.parse(await jupiterFetch(jupiterV2BuildUrl(params), { headers }));
       verifyQuote(input, result);
       // Create the treasury's fee ATA idempotently so fresh fee mints do not fail SharedAccountsRouteV2 (0x1789).
       const createFeeAtaIx = feeAccount && treasury && feeMintProgram

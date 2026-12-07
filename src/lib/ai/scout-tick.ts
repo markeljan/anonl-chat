@@ -10,6 +10,12 @@ import { fetchScoutLog } from "./scout-log-props";
 export const MIN_CRON_SECRET_LENGTH = 16;
 
 /**
+ * Wall-clock budget for one tick. Follow-up plus both scan modes are sequential CoinGecko calls;
+ * without a cap a hung upstream would wait the SDK timeout three times (~36s) before answering.
+ */
+export const SCOUT_TICK_BUDGET_MS = 15_000;
+
+/**
  * True only for `Authorization: Bearer <secret>` with a configured secret of at least
  * MIN_CRON_SECRET_LENGTH characters. Both sides are hashed to a fixed length before the
  * constant-time comparison, so neither the secret's length nor its content leaks through timing.
@@ -39,9 +45,37 @@ export interface ScoutTickModeResult {
  *
  * `coingeckoCalls` counts every HTTP request this tick sent to CoinGecko (cache hits send none).
  */
+function tickBudgetResult(): {
+  ok: true;
+  followUp: ScoutFollowUpResult;
+  modes: ScoutTickModeResult[];
+  coingeckoCalls: number;
+} {
+  const followUp: ScoutFollowUpResult = {
+    mode: "new",
+    status: "not_live",
+    followed: 0,
+    coingeckoCalls: 0,
+    tracked: 0,
+    liquidityGone: 0,
+    storageBackend: "memory",
+  };
+  const idle = (mode: PoolScanMode): ScoutTickModeResult => ({
+    mode,
+    status: "not_live",
+    added: 0,
+    events: 0,
+    scansCompared: 0,
+    dataFreshness: "saved_sample",
+    storageBackend: "memory",
+  });
+  return { ok: true, followUp, modes: [idle("new"), idle("trending")], coingeckoCalls: 0 };
+}
+
 export async function runScoutTick(
   fetchLog: typeof fetchScoutLog = fetchScoutLog,
   followUp: typeof followUpScoutPools = followUpScoutPools,
+  budgetMs = SCOUT_TICK_BUDGET_MS,
 ): Promise<{ ok: true; followUp: ScoutFollowUpResult; modes: ScoutTickModeResult[]; coingeckoCalls: number }> {
   let calls = 0;
   const countingFetch = ((...args: Parameters<typeof fetch>) => {
@@ -50,19 +84,33 @@ export async function runScoutTick(
   }) as typeof fetch;
   const client = getCoinGeckoClient({ fetchImpl: countingFetch });
 
-  const followUpResult = await followUp({ mode: "new", client });
-  const modes: ScoutTickModeResult[] = [];
-  for (const mode of ["new", "trending"] as const) {
-    const { props, storageBackend, added } = await fetchLog({ mode, client });
-    modes.push({
-      mode,
-      status: props.status,
-      added,
-      events: props.events.length,
-      scansCompared: props.scansCompared,
-      dataFreshness: props.dataFreshness,
-      storageBackend,
-    });
-  }
-  return { ok: true, followUp: followUpResult, modes, coingeckoCalls: calls };
+  const work = (async () => {
+    const followUpResult = await followUp({ mode: "new", client });
+    const modes: ScoutTickModeResult[] = [];
+    for (const mode of ["new", "trending"] as const) {
+      const { props, storageBackend, added } = await fetchLog({ mode, client });
+      modes.push({
+        mode,
+        status: props.status,
+        added,
+        events: props.events.length,
+        scansCompared: props.scansCompared,
+        dataFreshness: props.dataFreshness,
+        storageBackend,
+      });
+    }
+    return { ok: true as const, followUp: followUpResult, modes, coingeckoCalls: calls };
+  })();
+
+  const result = await Promise.race([
+    work,
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), budgetMs).unref?.();
+    }),
+  ]);
+  if (result) return result;
+  work.catch(() => {
+    /* the HTTP answer already returned; ignore a late upstream error */
+  });
+  return tickBudgetResult();
 }

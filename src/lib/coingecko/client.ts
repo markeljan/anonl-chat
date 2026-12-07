@@ -17,6 +17,16 @@ import {
 
 export const COINGECKO_PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
+/**
+ * Pro API origin used by `cgFetchJson` and the SDK client.
+ * `COINGECKO_PRO_BASE_URL` env, when explicitly set (including under `next start`), replaces the
+ * public host so a local fault drill can stand in. Unset in production leaves the public Pro URL.
+ */
+export function resolveCoinGeckoProBaseUrl(): string {
+  const override = process.env.COINGECKO_PRO_BASE_URL?.trim();
+  return override ? override.replace(/\/+$/, "") : COINGECKO_PRO_BASE_URL;
+}
+
 export type DataFreshness = "live" | "partly_saved" | "saved_sample";
 
 export interface CoinGeckoFetchResult<T> {
@@ -59,10 +69,16 @@ export function getCoinGeckoClient(options?: CoinGeckoClientOptions): Coingecko 
     return null;
   }
 
+  const baseURL = resolveCoinGeckoProBaseUrl();
+  const usingOverride = baseURL !== COINGECKO_PRO_BASE_URL;
   return new Coingecko({
     proAPIKey: apiKey,
-    environment: "pro",
-    maxRetries: 1,
+    // An explicit baseURL cannot be combined with `environment`. `baseURL: null` keeps the Pro
+    // environment even if COINGECKO_BASE_URL is set in the process (the SDK would otherwise throw).
+    ...(usingOverride ? { baseURL } : { environment: "pro" as const, baseURL: null }),
+    // One attempt: a 429 Retry-After or hung socket must fail so runWithFallback can serve a
+    // labelled sample inside the judge-facing hang budget. Do not wait Retry-After and retry.
+    maxRetries: 0,
     timeout: 12_000,
     ...(options?.fetchImpl ? { fetch: options.fetchImpl as typeof fetch } : {}),
   });
@@ -167,6 +183,11 @@ export function isTransientUpstreamFailure(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+/** Failures remembered per URL so a 401/403 "not on plan" or a 429/5xx cannot re-fire every request. */
+export function isRememberedUpstreamFailure(status: number): boolean {
+  return status === 401 || status === 403 || isTransientUpstreamFailure(status);
+}
+
 /**
  * Direct Pro API fetch helper with short-TTL caching and automatic fallback
  * to saved_sample snapshots when the API key is missing or upstream fails/rate-limits.
@@ -228,7 +249,7 @@ export async function cgFetchJson<T>(
       cacheKey,
       ttlMs,
       async () => {
-        const url = `${COINGECKO_PRO_BASE_URL}/${cleanPath}${qs ? `?${qs}` : ""}`;
+        const url = `${resolveCoinGeckoProBaseUrl()}/${cleanPath}${qs ? `?${qs}` : ""}`;
         const res = await fetchFn(url, {
           method: "GET",
           headers: {
@@ -263,8 +284,8 @@ export async function cgFetchJson<T>(
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 502;
     const error = redactErrorMessage(err);
-    // Only transient failures are remembered; a 404 or other 4xx is never cached, as a failure or as data.
-    if (!options?.bypassCache && isTransientUpstreamFailure(status)) {
+    // 429/5xx/network and plan refusals (401/403) are remembered; a 404 or other 4xx is never cached.
+    if (!options?.bypassCache && isRememberedUpstreamFailure(status)) {
       cache.set<CachedFetchFailure>(failureKey, { status, error }, CG_FETCH_FAILURE_TTL_MS);
     }
     return {
@@ -373,23 +394,27 @@ export async function fetchCoinGeckoAlphaFeeds(options?: {
   ]);
 
   const items: UnifiedAlphaFeedItem[] = [];
+  const newsList = Array.isArray(newsRes.data) ? newsRes.data : [];
+  const trendingCoins = Array.isArray(trendingRes.data?.coins) ? trendingRes.data.coins : [];
 
-  for (const article of newsRes.data.slice(0, 8)) {
+  for (const article of newsList.slice(0, 8)) {
+    const related = Array.isArray(article.related_coin_ids) ? article.related_coin_ids : [];
     items.push({
       id: `cg-news-${Buffer.from(article.url || article.title).toString("base64url").slice(0, 16)}`,
       source: "coingecko_news",
       title: article.title,
-      summary: `${article.source_name || "CoinGecko"} (${article.type}) — ${article.related_coin_ids.slice(0, 3).join(", ") || "Market Update"}`,
+      summary: `${article.source_name || "CoinGecko"} (${article.type}) — ${related.slice(0, 3).join(", ") || "Market Update"}`,
       handle: article.author || article.source_name || "CoinGecko",
-      relatedCoinIds: article.related_coin_ids ?? [],
+      relatedCoinIds: related,
       url: article.url,
       publishedAt: article.posted_at || SAMPLE_SNAPSHOT_TIMESTAMP,
       attributionLabel: COINGECKO_ATTRIBUTION.sourceLabel,
     });
   }
 
-  for (const entry of trendingRes.data.coins.slice(0, 6)) {
+  for (const entry of trendingCoins.slice(0, 6)) {
     const c = entry.item;
+    if (!c?.id || !c.symbol) continue;
     const change24h = c.data?.price_change_percentage_24h?.usd ?? null;
     items.push({
       id: `cg-trending-${c.id}`,

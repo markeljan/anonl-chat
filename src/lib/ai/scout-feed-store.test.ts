@@ -10,7 +10,7 @@ const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed, resetMemoryFeeds } = await import("./scout-feed-store");
 const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, isNewerScan, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
 const { fetchScoutLog, resetScoutFeeds, SCOUT_LOG_TTL_MS } = await import("./scout-log-props");
-const { isAuthorizedCronRequest, runScoutTick, MIN_CRON_SECRET_LENGTH } = await import("./scout-tick");
+const { isAuthorizedCronRequest, runScoutTick, MIN_CRON_SECRET_LENGTH, SCOUT_TICK_BUDGET_MS } = await import("./scout-tick");
 const { GET: tickGet } = await import("@/app/api/scout/tick/route");
 const { handleMcpRequest } = await import("@/lib/agents/mcp");
 type SqlClient = import("@/lib/db/neon").SqlClient;
@@ -552,5 +552,17 @@ describe("/api/scout/tick", () => {
     const out = await runScoutTick(fake);
     expect(seen).toEqual(["new", "trending"]);
     expect(out.modes[0]).toEqual({ mode: "new", status: "baseline", added: 0, events: 0, scansCompared: 1, dataFreshness: "live", storageBackend: "postgres" });
+  });
+
+  it("runScoutTick returns labelled saved_sample within the budget when a step hangs", async () => {
+    expect(SCOUT_TICK_BUDGET_MS).toBe(15_000);
+    const hang = () => new Promise(() => {});
+    const started = Date.now();
+    const out = await runScoutTick(hang as never, hang as never, 40);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(out.ok).toBe(true);
+    expect(out.followUp.status).toBe("not_live");
+    expect(out.modes.map((m) => m.dataFreshness)).toEqual(["saved_sample", "saved_sample"]);
+    expect(out.modes.map((m) => m.status)).toEqual(["not_live", "not_live"]);
   });
 });
