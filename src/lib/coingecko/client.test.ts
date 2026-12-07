@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Coingecko } from "@coingecko/coingecko-typescript";
 import type { RwaGetIDResponse } from "@coingecko/coingecko-typescript/resources/rwas/rwas";
 import type { TickerGetResponse } from "@coingecko/coingecko-typescript/resources/rwas/tickers";
@@ -15,8 +15,11 @@ const { ShortTtlCache, getCoinGeckoCache, getX4o2Cache } = await import("./cache
 const {
   cgFetchJson,
   CG_FETCH_FAILURE_TTL_MS,
+  COINGECKO_PRO_BASE_URL,
   COINGECKO_UPSTREAM_FAILURE_TTL_MS,
   fetchCoinGeckoAlphaFeeds,
+  getCoinGeckoClient,
+  resolveCoinGeckoProBaseUrl,
   runWithFallback,
   sanitizeCoinGeckoQuery,
   sanitizeMegafilterChecksForNetworks,
@@ -25,6 +28,7 @@ const {
   buildRwaTokensWithDeduplication,
   extractCappedQuoteCoinIds,
   getRwaAnalyticsDetail,
+  getRwaTrackedAssetsOverview,
 } = await import("./rwa");
 const {
   getSolanaMegafilterPools,
@@ -408,6 +412,143 @@ describe("coingecko client, solana, and rwa", () => {
     expect(() => DataSourceHealthSchema.parse(alpha.health)).not.toThrow();
   });
 
+  it("live CoinGecko news/trending payloads that are not lists do not throw", async () => {
+    const client = {
+      news: { get: async () => ({ data: [] }) },
+      search: { trending: { get: async () => ({ data: [] }) } },
+    } as unknown as Coingecko;
+    const alpha = await fetchCoinGeckoAlphaFeeds({ client });
+    expect(alpha.dataFreshness).toBe("live");
+    expect(alpha.items).toEqual([]);
+    expect(() => DataSourceHealthSchema.parse(alpha.health)).not.toThrow();
+  });
+
+  it("an empty live RWA markets list falls back to the labelled sample instead of live zeros", async () => {
+    const client = {
+      rwas: {
+        getMarkets: async () => [],
+        issuers: { getList: async () => [] },
+      },
+    } as unknown as Coingecko;
+    const overview = await getRwaTrackedAssetsOverview({ client });
+    expect(overview.dataFreshness).toBe("saved_sample");
+    expect(overview.assets.length).toBeGreaterThan(0);
+    expect(overview.assets.some((asset) => asset.marketCapUsd > 0)).toBe(true);
+  });
+
+  it("an empty live RWA getID payload falls back to the labelled sample instead of 500", async () => {
+    let markets = 0;
+    let pools = 0;
+    let trades = 0;
+    const client = {
+      rwas: {
+        getID: async () => ({ data: [] }),
+        marketChart: { get: async () => ({ data: [] }) },
+        tickers: { get: async () => ({ data: [] }) },
+        issuers: { getList: async () => [] },
+      },
+      coins: {
+        markets: {
+          get: async () => {
+            markets += 1;
+            throw new Error("token-markets must not run after an empty getID");
+          },
+        },
+      },
+      onchain: {
+        networks: {
+          tokens: {
+            pools: {
+              get: async () => {
+                pools += 1;
+                return { data: [] };
+              },
+            },
+            trades: {
+              get: async () => {
+                trades += 1;
+                return { data: [] };
+              },
+            },
+          },
+        },
+      },
+    } as unknown as Coingecko;
+    const detail = await getRwaAnalyticsDetail("circle-internet-group", { client, bypassCache: true });
+    expect(() => RwaAnalyticsSnapshotSchema.parse(detail)).not.toThrow();
+    expect(detail.name.length).toBeGreaterThan(0);
+    expect(["saved_sample", "partly_saved"]).toContain(detail.dataFreshness);
+    expect(detail.tokenListFreshness).toBe("saved_sample");
+    expect(detail.attribution.provider).toBe("CoinGecko");
+    expect(markets).toBe(0);
+    expect(pools).toBe(0);
+    expect(trades).toBe(0);
+  });
+
+  it("skips live token-markets, quote logos, and the Solana tape when the RWA primary is a saved sample", async () => {
+    let markets = 0;
+    let pools = 0;
+    let trades = 0;
+    const client = {
+      rwas: {
+        getID: async () => {
+          throw new Error("429");
+        },
+        marketChart: {
+          get: async () => {
+            throw new Error("429");
+          },
+        },
+        tickers: {
+          get: async () => {
+            throw new Error("429");
+          },
+        },
+        issuers: {
+          getList: async () => {
+            throw new Error("429");
+          },
+        },
+      },
+      coins: {
+        markets: {
+          get: async () => {
+            markets += 1;
+            throw new Error("markets must not run after a sample primary");
+          },
+        },
+      },
+      onchain: {
+        networks: {
+          tokens: {
+            pools: {
+              get: async () => {
+                pools += 1;
+                return { data: [] };
+              },
+            },
+            trades: {
+              get: async () => {
+                trades += 1;
+                return { data: [] };
+              },
+            },
+          },
+        },
+      },
+    } as unknown as Coingecko;
+    const started = Date.now();
+    const detail = await getRwaAnalyticsDetail("circle-internet-group", { client, bypassCache: true });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(detail.dataFreshness).toBe("saved_sample");
+    expect(detail.tokenListFreshness).toBe("saved_sample");
+    expect(detail.tokens.length).toBeGreaterThan(0);
+    expect(detail.attribution.provider).toBe("CoinGecko");
+    expect(markets).toBe(0);
+    expect(pools).toBe(0);
+    expect(trades).toBe(0);
+  });
+
   it("serves CoinGecko proxy, cg-live, RWA, and unified feeds API route handlers cleanly", async () => {
     const prevKey = process.env.COINGECKO_API_KEY;
     const prevProKey = process.env.COINGECKO_PRO_API_KEY;
@@ -551,7 +692,7 @@ describe("cgFetchJson negative cache", () => {
     return { calls, fetchImpl };
   }
 
-  for (const status of [500, 503, 429, "network"] as const) {
+  for (const status of [500, 503, 429, 401, 403, "network"] as const) {
     it(`remembers a ${status} failure per URL for CG_FETCH_FAILURE_TTL_MS`, async () => {
       const { calls, fetchImpl } = counting(status);
       const path = "onchain/networks/solana/trending_pools";
@@ -611,5 +752,100 @@ describe("cgFetchJson negative cache", () => {
     const recovered = await cgFetchJson(path, undefined, { apiKey: "test-key-not-real", fetchImpl });
     expect(recovered.dataFreshness).toBe("live");
     expect(recovered.data).toEqual({ data: [{ id: "live" }] });
+  });
+});
+
+describe("CoinGecko Pro base URL override", () => {
+  const saved = process.env.COINGECKO_PRO_BASE_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.COINGECKO_PRO_BASE_URL;
+    else process.env.COINGECKO_PRO_BASE_URL = saved;
+  });
+
+  it("uses the public Pro host unless COINGECKO_PRO_BASE_URL is set", () => {
+    delete process.env.COINGECKO_PRO_BASE_URL;
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    process.env.COINGECKO_PRO_BASE_URL = "http://127.0.0.1:9/api/v3/";
+    expect(resolveCoinGeckoProBaseUrl()).toBe("http://127.0.0.1:9/api/v3");
+  });
+
+  it("honors loopback COINGECKO_PRO_BASE_URL and ignores any other host", () => {
+    process.env.COINGECKO_PRO_BASE_URL = "http://localhost:9/api/v3/";
+    expect(resolveCoinGeckoProBaseUrl()).toBe("http://localhost:9/api/v3");
+    process.env.COINGECKO_PRO_BASE_URL = "http://[::1]:9/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe("http://[::1]:9/api/v3");
+    process.env.COINGECKO_PRO_BASE_URL = "https://evil.example/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    process.env.COINGECKO_PRO_BASE_URL = "http://127.0.0.1.evil.com/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    process.env.COINGECKO_PRO_BASE_URL = "http://localhost@evil.com/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real" });
+    expect(client?.baseURL).toBe(COINGECKO_PRO_BASE_URL);
+  });
+
+  it("points cgFetchJson and the SDK client at the override host", async () => {
+    process.env.COINGECKO_PRO_BASE_URL = "http://127.0.0.1:9/api/v3";
+    const urls: string[] = [];
+    const fetchImpl = async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json({ data: [] });
+    };
+    await cgFetchJson("ping", undefined, { apiKey: "test-key-not-real", fetchImpl });
+    expect(urls[0]).toBe("http://127.0.0.1:9/api/v3/ping");
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real" });
+    expect(client?.baseURL).toBe("http://127.0.0.1:9/api/v3");
+  });
+
+  it("does not retry a CoinGecko 429 Retry-After (maxRetries 0)", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      return new Response("rate limited", { status: 429, headers: { "Retry-After": "12" } });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real", fetchImpl });
+    expect(client).not.toBeNull();
+    const started = Date.now();
+    let threw = false;
+    try {
+      const value = await client!.news.get({ language: "en", per_page: 1 });
+      console.log("429 test resolved", value, "calls", calls);
+    } catch (error) {
+      threw = true;
+      expect(String(error)).toContain("429");
+    }
+    expect(threw).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(calls).toBe(1);
+  });
+
+  it("retries a fast 503 once and recovers", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) return new Response("unavailable", { status: 503 });
+      return Response.json({ gecko_says: "ok" });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real", fetchImpl });
+    const started = Date.now();
+    const value = await client!.ping.get();
+    expect(value).toMatchObject({ gecko_says: "ok" });
+    expect(calls).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("retries a thrown network error once and recovers", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("fetch failed");
+      return Response.json({ gecko_says: "ok" });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real", fetchImpl });
+    const started = Date.now();
+    const value = await client!.ping.get();
+    expect(value).toMatchObject({ gecko_says: "ok" });
+    expect(calls).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
