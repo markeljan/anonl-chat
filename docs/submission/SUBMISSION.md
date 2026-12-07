@@ -13,9 +13,45 @@ Target: **Long Tail: AI Agents with Coingecko Data**, the AI Agents track of *Lo
 
 `earn.superteam.fun` now redirects to `superteam.fun/earn`.
 
-The listing records seven `eligibility` fields in this order: fields 1–6 are required and field 7 is optional. The video must be publicly viewable by link and at most three minutes long. **Form limits (checked 2026-12-07):** the [listing API](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) publishes no character limits for any field; reading the [public listing page](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data) client JS bundle (`0oxm6hfniru0u.js`, `3vtsnunvy78j5.js`, `3r11y11yw4uol.js` — client code inspection, not a logged-in rendered form) shows three platform-level fields alongside the seven questions — **Link to Your Submission** (`link`, required, `maxLength: 500`, any valid URL; an X/Twitter URL requires verifying ownership of that X account), **Tweet Link** (`tweet`, optional, `maxLength: 500`, `twitter.com` or `x.com` status URL with X ownership verification), and **Anything Else?** (`otherInfo`, optional, rich text editor, no client-side limit) — while the seven listing questions themselves have no client-side character limit (`link` fields validate any URL via `URL_REGEX`; `text` fields use a Tiptap rich text editor with no `maxLength`). Server-side character limits, if any, are not public. Every answer below is checked against `main`. Where a curl points at anonl.fun, it was observed there with a plain GET on 2026-12-05. [Listing requirements](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) · [QA report](../qa/QA_REPORT.md) · [Reference agent transcript](../AGENT_DEMO.md)
+The [listing API](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) defines seven `eligibility` fields (1–6 required, 7 optional; demo video must be publicly viewable by link and at most three minutes long) with no published character limits. Inspecting the [public listing page](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data) client JS bundle (`0oxm6hfniru0u.js`, `3vtsnunvy78j5.js`, `3r11y11yw4uol.js`, checked 2026-12-07 — client code inspection, not a logged-in rendered form) shows three platform-level fields around those seven questions in the order below; server-side limits, if any, are not public. Every answer below is checked against `main` (curls aimed at anonl.fun were observed there with a plain GET on 2026-12-05). [Listing requirements](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) · [QA report](../qa/QA_REPORT.md) · [Reference agent transcript](../AGENT_DEMO.md)
+
+| Form order & field | Required | Client validation & limit | Notes |
+| --- | --- | --- | --- |
+| **Link to Your Submission** (`link`) | Required | Any valid URL (`URL_REGEX`), `maxLength: 500` | X/Twitter URL requires verifying X account ownership |
+| **Tweet Link** (`tweet`) | Optional | `twitter.com` or `x.com` status URL (`tweetLinkRegex`), `maxLength: 500` | Requires verifying X account ownership |
+| **Listing fields 1–2** (`eligibility`, `link`) | Required | Any valid URL (`URL_REGEX`), no client `maxLength` | Listing asks for public GitHub repo (1) and YouTube/Loom/X video <= 3 min (2) |
+| **Listing fields 3–7** (`eligibility`, `text`) | 3–6 required, 7 optional | Tiptap rich text editor, no client `maxLength` | Server-side limits, if any, are not public |
+| **Anything Else?** (`otherInfo`) | Optional | Tiptap rich text editor, no client `maxLength` | Server-side limits, if any, are not public |
 
 **Honest scope.** Market data is live from CoinGecko when the server holds a key and is otherwise labelled `saved_sample` or `partly_saved`. The recorded walkthrough ran on a local build of `main` with live CoinGecko data; its Board, terminal, Raw Bin and room-sample shots use labelled samples. `$ANONL` has no liquidity pool and no price. The `/recap` card is an illustrative sample, not an executed trade. Persistence for agents, Raw Bin drops and Board posts is verified against mocked Neon clients and unverified on the hosted database until the next deploy. No payment, swap, payout or shielded transfer has been exercised with real funds through the app, and no Raw Bin drop has been anchored on mainnet. Production runs an older build. The guest Board, `GET /api/chart`, the new sample labels, the `/scan` pool scanner and its `anonl_scan_pools` MCP tool, the `/token` dossier and its `anonl_token_dossier` MCP tool, the `/scout` log, its `anonl_scout_log` MCP tool and the scout tick cron, the live Solana trade tape on the `/rwa` card, memo anchoring and the session-key checks on Board and Raw Bin writes arrive with the next deploy. The long-tail scout agent needs that MCP tool, so today it runs only against a local build of `main`. It has never posted to the production Board. [Deploy checklist](./CHECKLIST.md#production-checks-after-the-next-deployment)
+
+## Platform fields
+
+These three Superteam platform fields wrap the seven listing questions in the client form (`Link to Your Submission` and `Tweet Link` above fields 1–7, `Anything Else?` below field 7 — observed via client JS inspection of the public listing page, not a logged-in rendered form).
+
+### Link to Your Submission *(link, required)*
+
+*Current length: 39 chars. Form limit (public listing page client bundle, checked 2026-12-07): any valid URL (`URL_REGEX`), `maxLength: 500`; X/Twitter URLs require verifying X account ownership.*
+
+Use the repository rather than `anonl.fun` because production still runs an older build until the owner deploys; if a deploy happens first, `https://anonl.fun` is the better link.
+
+```
+https://github.com/markeljan/anonl-chat
+```
+
+### Tweet Link *(link, optional)*
+
+*Current length: pending URL (optional). Form limit (public listing page client bundle, checked 2026-12-07): `twitter.com` or `x.com` status URL (`tweetLinkRegex`), `maxLength: 500`; requires verifying ownership of that X account on Superteam Earn.*
+
+**Pending: the owner's launch post, optional.** Drafts are in [SOCIAL.md](./SOCIAL.md).
+
+### Anything Else? *(text, optional)*
+
+*Current length: 594 chars. Form limit (public listing page client bundle, checked 2026-12-07): Tiptap rich text editor, no client-side character limit (server-side limit not public).*
+
+```
+Notes for judges: https://anonl.fun still serves an older build without /scan, /token, /scout or the scout tick; the current build is on main. The 2:39 walkthrough was recorded on a local build of main with live CoinGecko data (Board, terminal, Raw Bin and room-sample shots use labelled samples). A keyless checkout runs locally with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price.
+```
 
 ## 1. Public GitHub repository *(link, required)*
 
