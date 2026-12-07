@@ -534,7 +534,8 @@ export function formatCycle(result: ScoutCycleResult, ctx: Pick<ScoutContext, "p
     lines.push(`cycle failed: ${result.error ?? "unknown error"}`);
   } else {
     lines.push(
-      `diff: ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.metricMoves ?? 0} liquidity/volume moves · ${result.diff?.unchanged ?? 0} unchanged` +
+      // The diff counts are the scout's own comparison of two scans, not CoinGecko fields.
+      `diff (app-computed — not a CoinGecko field): ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.metricMoves ?? 0} liquidity/volume moves · ${result.diff?.unchanged ?? 0} unchanged` +
         (result.diff?.reentered ? ` · ${result.diff.reentered} back in the top six (not new)` : "") +
         (result.diff?.unconfirmed ? ` · ${result.diff.unconfirmed} unconfirmed (listed once; reported if the next scan lists it again)` : ""),
     );

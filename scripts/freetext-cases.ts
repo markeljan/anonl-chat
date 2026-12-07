@@ -390,7 +390,7 @@ export const FREE_TEXT_CASES: readonly FreeTextCase[] = [
     id: 36,
     group: "Prices and charts",
     prompt: "pepe price",
-    expectedIntent: "unknown",
+    expectedIntent: ["chart", "unknown"],
     expectedCard: null,
     expectedReplyKind: "unknown_coin",
   },

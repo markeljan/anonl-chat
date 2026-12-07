@@ -73,6 +73,13 @@ describe("freshness inputs come from the cards' own provenance", () => {
     expect(figuresFreshness("Data by CoinGecko API")).toBe("live");
   });
 
+  test("missing attribution is not live", () => {
+    expect(figuresFreshness(undefined)).toBe("saved");
+    expect(figuresFreshness("")).toBe("saved");
+    expect(figuresFreshness("   ")).toBe("saved");
+    expect(seededCardLabel({ coingeckoFigures: figuresFreshness(undefined) })).toBe("Saved room sample");
+  });
+
   test("the seeded swap card starts as a sample, not a live quote", () => {
     const card = { estimatedOutUi: seedSampleEstimate(200), suggestedAmount: SEED_SWAP_AMOUNT, outputSymbol: "USDC" };
     expect(readBlinkOutput(card).origin).toBe("sample");

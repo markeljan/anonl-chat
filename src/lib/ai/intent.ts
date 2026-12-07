@@ -75,6 +75,11 @@ export interface ParsedChatIntent {
   scanMode: PoolScanMode;
   /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
   tokenMint: string | null;
+  /**
+   * Chart asks only: the coin the user named when it is not one the app knows ("price of FOO",
+   * "/chart FOO"). The reply then shows no price instead of falling back to SOL. null otherwise.
+   */
+  unknownSymbol: string | null;
   query: string;
   /** Set only when `kind === "meta"`. */
   metaTopic: MetaTopic | null;
@@ -114,35 +119,27 @@ export function tokenDossierMint(text: string): string | null {
   return TOKEN_DOSSIER_PATTERN.test(rest) ? mint : null;
 }
 
-const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
+export const SYMBOL_TO_COINGECKO_ID: Readonly<Record<string, string>> = {
   SOL: "solana",
   SOLANA: "solana",
-  SOLNA: "solana",
   BTC: "bitcoin",
   BITCOIN: "bitcoin",
-  BITCION: "bitcoin",
   ETH: "ethereum",
   ETHEREUM: "ethereum",
-  ETHERIUM: "ethereum",
   USDC: "usd-coin",
   BONK: "bonk",
   JUP: "jupiter-exchange-solana",
   JUPITER: "jupiter-exchange-solana",
   WIF: "dogwifcoin",
-  DOGWIFHAT: "dogwifcoin",
-  DOGWIFCOIN: "dogwifcoin",
   PYTH: "pyth-network",
   JTO: "jito-governance-token",
   RENDER: "render-token",
   CRCL: "circle-internet-group",
   CIRCLE: "circle-internet-group",
-  CIRLCE: "circle-internet-group",
   NVDA: "nvidia",
   NVIDIA: "nvidia",
-  NVIDA: "nvidia",
   TSLA: "tesla",
   TESLA: "tesla",
-  TESAL: "tesla",
   SPY: "spdr-s-p-500-etf-trust",
   QQQ: "invesco-qqq-etf",
   XAU: "gold",
@@ -150,24 +147,37 @@ const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
   ANONL: "anonl",
 };
 
-const CANONICAL_SYMBOL: Record<string, string> = {
-  SOLANA: "SOL",
+/** Full names and common typos mapped onto canonical keys in SYMBOL_TO_COINGECKO_ID. */
+const SYMBOL_ALIASES_AND_TYPOS: Readonly<Record<string, string>> = {
   SOLNA: "SOL",
-  BITCOIN: "BTC",
   BITCION: "BTC",
-  ETHEREUM: "ETH",
   ETHERIUM: "ETH",
-  JUPITER: "JUP",
   DOGWIFHAT: "WIF",
   DOGWIFCOIN: "WIF",
-  CIRCLE: "CRCL",
   CIRLCE: "CRCL",
-  NVIDIA: "NVDA",
   NVIDA: "NVDA",
-  TESLA: "TSLA",
   TESAL: "TSLA",
+};
+
+const CANONICAL_SYMBOL: Record<string, string> = {
+  SOLANA: "SOL",
+  BITCOIN: "BTC",
+  ETHEREUM: "ETH",
+  JUPITER: "JUP",
+  CIRCLE: "CRCL",
+  NVIDIA: "NVDA",
+  TESLA: "TSLA",
   GOLD: "XAU",
 };
+
+function lookupKnownSymbol(raw: string): { coinId: string; symbol: string } | null {
+  const cleaned = raw.trim().toUpperCase().replace(/^\$/, "");
+  if (!cleaned) return null;
+  const normalized = SYMBOL_ALIASES_AND_TYPOS[cleaned] ?? cleaned;
+  const coinId = SYMBOL_TO_COINGECKO_ID[normalized];
+  if (!coinId) return null;
+  return { coinId, symbol: CANONICAL_SYMBOL[normalized] ?? normalized };
+}
 
 const RWA_ALIAS_MAP: Record<string, string> = {
   circle: "circle-internet-group",
@@ -207,10 +217,8 @@ export function normalizeRoomSlug(room?: string): RoomSlug {
 }
 
 export function resolveCoinGeckoId(raw: string): { coinId: string; symbol: string } {
-  const cleaned = raw.trim().toUpperCase().replace(/^\$/, "");
-  if (cleaned && SYMBOL_TO_COINGECKO_ID[cleaned]) {
-    return { coinId: SYMBOL_TO_COINGECKO_ID[cleaned], symbol: CANONICAL_SYMBOL[cleaned] ?? cleaned };
-  }
+  const known = lookupKnownSymbol(raw);
+  if (known) return known;
   const lower = raw.trim().toLowerCase();
   const rwaMatch = RWA_TRACKED_ASSETS.find(
     (item) =>
@@ -244,11 +252,16 @@ function extractTimeframe(text: string): "24h" | "7d" | "30d" | "90d" {
   return "7d";
 }
 
-function isQuotableOrKnownSymbol(raw: string): boolean {
+function canonicalSymbolFor(raw: string): string {
   const upper = raw.trim().replace(/^\$/, "").toUpperCase();
-  if (!upper) return false;
-  const canonical = CANONICAL_SYMBOL[upper] ?? upper;
-  return Boolean(SWAP_ASSETS[canonical] || SYMBOL_TO_COINGECKO_ID[upper] || SYMBOL_TO_COINGECKO_ID[canonical]);
+  const normalized = SYMBOL_ALIASES_AND_TYPOS[upper] ?? upper;
+  return CANONICAL_SYMBOL[normalized] ?? normalized;
+}
+
+function isQuotableOrKnownSymbol(raw: string): boolean {
+  const canonical = canonicalSymbolFor(raw);
+  if (!canonical) return false;
+  return Boolean(SWAP_ASSETS[canonical] || lookupKnownSymbol(raw) !== null);
 }
 
 function hasExplicitFreeTextSwapTarget(text: string): boolean {
@@ -270,10 +283,9 @@ function extractCompareOtherSymbol(text: string): string | null {
   if (!/\b(?:compare|vs\.?|versus)\b/i.test(text)) return null;
   const seen = new Map<string, string>();
   for (const token of tokenizeWords(text)) {
-    const clean = token.toUpperCase();
-    if (!SYMBOL_TO_COINGECKO_ID[clean]) continue;
-    const { coinId, symbol } = resolveCoinGeckoId(clean);
-    if (!seen.has(coinId)) seen.set(coinId, symbol);
+    const known = lookupKnownSymbol(token);
+    if (!known) continue;
+    if (!seen.has(known.coinId)) seen.set(known.coinId, known.symbol);
   }
   const symbols = [...seen.values()];
   return symbols.length >= 2 ? symbols[1] : null;
@@ -317,12 +329,12 @@ function extractSwapPair(text: string): {
   }
   const bareBuy = text.match(/\bbuy\s+(?:some\s+)?\$?([a-z][a-z0-9]{0,15})\b/i)?.[1].toUpperCase();
   if (bareBuy && isQuotableOrKnownSymbol(bareBuy)) {
-    const outSym = CANONICAL_SYMBOL[bareBuy] ?? bareBuy;
+    const outSym = canonicalSymbolFor(bareBuy);
     return { inputSymbol: outSym === "SOL" ? "USDC" : "SOL", outputSymbol: outSym, suggestedAmount };
   }
   const bareSell = text.match(/\bsell\s+(?:some\s+)?\$?([a-z][a-z0-9]{0,15})\b/i)?.[1].toUpperCase();
   if (bareSell && isQuotableOrKnownSymbol(bareSell)) {
-    const inSym = CANONICAL_SYMBOL[bareSell] ?? bareSell;
+    const inSym = canonicalSymbolFor(bareSell);
     return { inputSymbol: inSym, outputSymbol: inSym === "USDC" ? "SOL" : "USDC", suggestedAmount };
   }
   if (/\bcrcl|circle\b/i.test(text)) {
@@ -342,17 +354,51 @@ function tokenizeWords(text: string): string[] {
 }
 
 function namesKnownSymbol(text: string): boolean {
-  return tokenizeWords(text).some((token) => Boolean(SYMBOL_TO_COINGECKO_ID[token.toUpperCase()]));
+  return tokenizeWords(text).some((token) => lookupKnownSymbol(token) !== null);
+}
+
+/** Words that can follow "price of" / "how much is" or precede "price"/"chart" without naming a coin. */
+const NOT_A_COIN = new Set([
+  "the", "a", "an", "this", "that", "it", "my", "our", "your",
+  "coin", "token", "tokens", "crypto", "market", "today", "now",
+  "current", "live", "spot", "average", "price", "chart", "graph",
+  "pool", "pools", "pair", "pairs", "stock", "stocks", "share", "shares",
+  "gas", "floor", "new", "any", "some", "all", "everything", "nothing",
+  "one", "what", "whats", "how", "much", "is", "show", "me", "give",
+  "get", "check", "see", "view", "open", "display", "latest", "recent",
+  "real", "true", "fair", "good", "best", "top", "hot", "trending", "risky",
+  "el", "la", "le", "les", "un", "une", "una",
+]);
+const TIMEFRAME_WORD = /^(?:24h|1d|7d|30d|90d)$/i;
+
+/**
+ * The coin a chart or price ask names when the app does not know it: "/chart FOO", "/price FOO",
+ * "price of FOO", "chart for $FOO", "how much is FOO", "FOO price", "FOO chart", or a bare "$FOO".
+ * null when no coin is named or it is known.
+ */
+export function unknownChartSymbol(text: string): string | null {
+  const named =
+    text.match(/^\s*\/(?:chart|price)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
+    text.match(/\b(?:price|prcie|chart|chrat|graph|sparkline|precio|prix)\s+(?:of|for|on|de|du|pour)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
+    text.match(/\bhow\s+much\s+is\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
+    text.match(/\bwhat(?:'s|’s|\s+is)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})(?:['’]s)?\s+(?:price|prcie|chart|chrat|trading\s+at)\b/i)?.[1] ??
+    text.match(/^\s*\$?([A-Za-z][A-Za-z0-9]{1,15})(?:['’]s)?\s+(?:price|prcie|chart|chrat|graph|sparkline|24h|7d|30d|90d)\b/i)?.[1] ??
+    text.match(/\b(?:show|see|open|view|get|check)\s+(?:me\s+)?(?:the\s+|a\s+)?\$?([A-Za-z][A-Za-z0-9]{1,15})\s+(?:price|prcie|chart|chrat|graph)\b/i)?.[1] ??
+    text.match(/(?:^|\s)\$([A-Za-z][A-Za-z0-9]{1,15})\b/)?.[1];
+  if (!named || NOT_A_COIN.has(named.toLowerCase()) || TIMEFRAME_WORD.test(named)) return null;
+  if (lookupKnownSymbol(named) !== null) return null;
+  const resolved = resolveCoinGeckoId(named);
+  // resolveCoinGeckoId falls back to Solana for anything it does not know.
+  if (resolved.coinId !== "solana" || /^(?:sol|solana|solna)$/i.test(named)) return null;
+  return named.toUpperCase();
 }
 
 function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symbol: string } {
   const tokens = tokenizeWords(text.replace(/^\s*\/\w+\s*/i, ""));
 
   for (const token of tokens) {
-    const clean = token.toUpperCase();
-    if (SYMBOL_TO_COINGECKO_ID[clean]) {
-      return resolveCoinGeckoId(clean);
-    }
+    const known = lookupKnownSymbol(token);
+    if (known) return known;
   }
 
   if (room === "rwa-stocks") {
@@ -480,7 +526,7 @@ export function detectChatIntent(
       // never fall into a fresh pool scan.
       kind = "followup";
     } else if (
-      /\b(circle|cirlce|crcl|crclx|nvidia|nvida|nvda|nvdax|tesla|tesal|tsla|tslax|spy|spyx|qqq|gold|xau)\b/i.test(lower) &&
+      /\b(circle|cirlce|crcl|nvidia|nvida|nvda|tesla|tesal|tsla|spy|qqq|gold|xau)\b/i.test(lower) &&
       prefersChartOverRwa(lower)
     ) {
       // An explicit timeframe/chart ask on a tracked RWA ticker ("nvda 30d", "tsla chart 7d") opens the chart.
@@ -509,10 +555,9 @@ export function detectChatIntent(
     ) {
       kind = "alpha";
     } else if (
-      /\b(ch(?:ar|ra)t|pr(?:ic|ci)e|precio|prix|sparkline|graph|trend|market cap|trading at)\b/i.test(lower) &&
-      (namesKnownSymbol(text) ||
-        /\b(?:price|chart|graph)\s+(?:of|for)\s+\$?[a-z]/i.test(text) ||
-        /(?:^|\s)\$[a-z]/i.test(text))
+      unknownChartSymbol(text) !== null ||
+      (/\b(ch(?:ar|ra)t|pr(?:ic|ci)e|precio|prix|sparkline|graph|trend|market cap|trading at)\b/i.test(lower) &&
+        namesKnownSymbol(text))
     ) {
       kind = "chart";
     } else if (isPoolScanRequest(lower) || isFreeTextPoolScanRequest(lower)) {
@@ -546,6 +591,7 @@ export function detectChatIntent(
     timeframe,
     scanMode: /\bhottest\b/i.test(text) ? "trending" : detectPoolScanMode(text),
     tokenMint: kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null,
+    unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
     query: text,
     metaTopic,
     unknownStyle,

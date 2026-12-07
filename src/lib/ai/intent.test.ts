@@ -58,7 +58,7 @@ describe("free-text deterministic chat routing", () => {
     expect(detectChatIntent("tell me about jup")).toMatchObject({ kind: "chart", symbol: "JUP" });
     // Unknown token names never fall back to a stand-in coin.
     expect(detectChatIntent("who holds PEPE?")).toMatchObject({ kind: "unknown", tokenMint: null });
-    expect(detectChatIntent("pepe price").kind).toBe("unknown");
+    expect(detectChatIntent("pepe price")).toMatchObject({ kind: "chart", unknownSymbol: "PEPE" });
   });
 
   it("routes scout diff, liquidity-loss and typo asks to the scout log without catching /scouts", () => {
@@ -304,5 +304,38 @@ describe("free-text deterministic chat routing", () => {
     expect(solEth.cards.map((c) => c.type)).toEqual(["ChartCard"]);
     expect((solEth.cards[0]?.props as { symbol?: string }).symbol).toBe("SOL");
     expect(solEth.summaryText).toContain("/chart ETH 7d");
+  });
+
+  it("refuses unknown coin price/chart asks across all word orders via unknownSymbol without substituting SOL", async () => {
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+
+    for (const [prompt, symbol] of [
+      ["price of pepe", "PEPE"],
+      ["chart for doge", "DOGE"],
+      ["how much is pepe", "PEPE"],
+      ["$PEPE", "PEPE"],
+      ["pepe price", "PEPE"],
+      ["quel est le prix de pepe?", "PEPE"],
+      ["what's the price of ZZQXNOTACOIN?", "ZZQXNOTACOIN"],
+    ] as const) {
+      expect(detectChatIntent(prompt)).toMatchObject({ kind: "chart", unknownSymbol: symbol });
+      const reply = await generateDeterministicFallback({ promptText: prompt });
+      expect(reply.cards).toEqual([]);
+      expect(reply.spec.root).toBe("");
+      expect(reply.summaryText).toContain(`${symbol} is not a coin this app can chart`);
+      expect(reply.summaryText).not.toMatch(/\d/);
+      expect(reply.summaryText).not.toContain("Solana (SOL)");
+      expect(reply.summaryText).toContain("/token");
+    }
+
+    // Keyless non-sample named dossier never substitutes the WIF sample card for JUP.
+    const jupHolders = await generateDeterministicFallback({ promptText: "show me the top holders of jup" });
+    expect(detectChatIntent("show me the top holders of jup")).toMatchObject({
+      kind: "token",
+      tokenMint: SWAP_ASSETS.JUP.mint,
+    });
+    expect(jupHolders.cards).toEqual([]);
+    expect(jupHolders.summaryText).toContain(`${SWAP_ASSETS.JUP.mint} was not looked up`);
   });
 });

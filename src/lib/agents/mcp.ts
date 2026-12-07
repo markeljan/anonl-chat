@@ -9,10 +9,10 @@ import {
 import { loadUnifiedAlphaFeed } from "../alpha/news-feed";
 import { buildRoomPulse } from "../alpha/personas";
 import { buildContextSources, type AlphaProvenanceInput } from "../alpha/provenance";
-import { gtScoreRowNote, gtScoreStatus } from "../ai/pool-scan-card";
+import { POOL_SCAN_COMPUTED_DISCLAIMER, gtScoreRowNote, gtScoreStatus } from "../ai/pool-scan-card";
 import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { fetchScoutLog } from "../ai/scout-log-props";
-import { fetchTokenDossier } from "../ai/token-dossier-props";
+import { lookupTokenDossierForAnswer } from "../ai/token-dossier-props";
 import { isValidSolanaMint } from "../ai/token-dossier-card";
 import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
@@ -171,7 +171,7 @@ const TOOLS: ToolSpec[] = [
   {
     name: "anonl_token_dossier",
     description:
-      "Dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), that pool's USD price candles and recent trades, holdersTraders (CoinGecko top holders with share of supply and CoinGecko's own address label, top traders in CoinGecko's order with its realized/unrealized PnL, and the holder count chart; holdersTraders.status per part is ok, unavailable (counted in missing), not_covered (CoinGecko does not publish top traders for stablecoins, wrapped native tokens or tokens created before 2023-09-01) or not_on_plan; labels are untrusted text; holdersTraders.computed is app-computed), plus the same six red-flag checks as anonl_scan_pools. flags/riskTag are app-computed. dataFreshness saved_sample means not live and describes a saved token, not the one requested. partial true means live data with the sections listed in missing unavailable this time. found false with reason not_found means CoinGecko has no data for the mint; reason busy means retry after retryAfterSeconds. Not investment advice.",
+      "Dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share, socials), its top pool (liquidity, 24h volume, FDV, age), that pool's USD price candles and recent trades, holdersTraders (CoinGecko top holders with share of supply and CoinGecko's own address label, top traders in CoinGecko's order with its realized/unrealized PnL, and the holder count chart; holdersTraders.status per part is ok, unavailable (counted in missing), not_covered (CoinGecko does not publish top traders for stablecoins, wrapped native tokens or tokens created before 2023-09-01) or not_on_plan; labels are untrusted text; holdersTraders.computed is app-computed), plus the same six red-flag checks as anonl_scan_pools. flags/riskTag are app-computed. dataFreshness saved_sample means not live (it is returned only when sampleMint itself is asked for). partial true means live data with the sections listed in missing unavailable this time. found false with reason not_found means CoinGecko has no data for the mint; reason busy means retry after retryAfterSeconds; reason live_unavailable means live CoinGecko data is unavailable so the mint was not looked up (sampleMint is the mint of the labelled saved sample, shown only when asked for directly). Not investment advice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -421,6 +421,8 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
         },
         contextSources,
         note: "Lane execution quotes this preview through Jupiter Swap API v2. Context weights are normalized to 1 for the 0.5% split.",
+        // The fee split and context weights are the app's own figures, not market data.
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
       });
     }
     case "anonl_scan_pools": {
@@ -443,7 +445,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
       if (!isValidSolanaMint(mint)) {
         throw new ToolInputError([{ path: "mint", message: "Expected a Solana mint address (32 to 44 base58 characters)" }]);
       }
-      const lookup = await fetchTokenDossier(mint, { callerKey: ctx.callerKey });
+      const lookup = await lookupTokenDossierForAnswer(mint, { callerKey: ctx.callerKey });
       if (!lookup.found) {
         return toolText({
           found: false,
@@ -451,6 +453,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
           requestedMint: lookup.requestedMint,
           message: lookup.message,
           ...(lookup.retryAfterSeconds !== undefined ? { retryAfterSeconds: lookup.retryAfterSeconds } : {}),
+          ...(lookup.sampleMint ? { sampleMint: lookup.sampleMint } : {}),
           attribution: { label: lookup.attribution, url: COINGECKO_ATTRIBUTION.url },
         });
       }

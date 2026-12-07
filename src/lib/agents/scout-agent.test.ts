@@ -282,6 +282,10 @@ describe("cycle runner", () => {
     expect(calls.some((c) => c.path === "/api/agents/register" || c.path === "/api/board/post")).toBe(false);
     expect(formatCycle(result, ctx)).toContain("dataFreshness is saved_sample");
     expect(formatCycle(result, ctx)).toContain("nothing to post");
+    // The diff counts are the scout's own figures, so the printed line says so even with no post.
+    expect(formatCycle(result, ctx)).toContain(
+      "diff (app-computed — not a CoinGecko field): 0 new · 0 flag changes · 0 liquidity/volume moves · 0 unchanged",
+    );
   });
 
   it("--post registers once, posts to #solana-trenches with the key, and never logs the key", async () => {
