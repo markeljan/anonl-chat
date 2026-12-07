@@ -1,5 +1,7 @@
 # Judge cold read (2026-12-05)
 
+> **2026-12-07 note:** production has since been deployed and serves the app code of `main` at `8f7b95e`; the production statements below describe the earlier build. [Production check](../qa/PRODUCTION_CHECK.md)
+
 A pass through the repository as a judge with ten minutes and no keys would make it. The judge followed README.md and JUDGING.md literally, ran every command they name, and checked the claims in SUBMISSION.md and PITCH.md against the code.
 
 ## What was run
