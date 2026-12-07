@@ -6,7 +6,12 @@ const { CAPTURED_CHART_COIN_IDS, coveredTimeframe, recordedWindow, sampleChartSe
   "./sample-chart"
 );
 const { fetchChartCardProps } = await import("./data-sources");
-const { unknownChartSymbol } = await import("./intent");
+const { unknownChartSymbol, SYMBOL_TO_COINGECKO_ID } = await import("./intent");
+const { createAnOnLTools } = await import("./tools");
+const { RWA_TRACKED_ASSETS } = await import("@/contracts/coingecko");
+const recordedFile = (await import("./sample-chart-series.json")).default as unknown as {
+  series: Record<string, Array<[number, number]>>;
+};
 const { generateDeterministicFallback } = await import("./agent");
 const { handleMcpRequest } = await import("@/lib/agents/mcp");
 const { CHART_SAMPLE_ATTRIBUTION } = await import("./sample-labels");
@@ -114,4 +119,66 @@ test("MCP anonl_create_blink labels its fee split as app-computed", async () => 
   const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
   expect(data.feeBps).toBe(200);
   expect(String(data.computedDisclaimer)).toContain("App-computed — not a CoinGecko field.");
+});
+
+describe("keyless, every chartable coin gets a chart or a no-figure reply, never an error", () => {
+  const TIMEFRAMES = ["24h", "7d", "30d", "90d"] as const;
+  const symbols = [...new Set([...Object.keys(SYMBOL_TO_COINGECKO_ID), ...RWA_TRACKED_ASSETS.map((a) => a.ticker)])];
+
+  function assertChartOrNoFigure(reply: { summaryText: string; spec: unknown; cards: Array<{ type: string }> }, label: string) {
+    const types = reply.cards.map((c) => c.type);
+    if (types.includes("ChartCard")) return;
+    if (types.includes("BlinkSwapCard")) {
+      // $ANONL: the honest no-liquidity card, never a chart.
+      expect(label).toMatch(/ANONL/);
+      return;
+    }
+    expect(reply.cards).toEqual([]);
+    expect(reply.summaryText).not.toMatch(/\d/);
+  }
+
+  test("every symbol in SYMBOL_TO_COINGECKO_ID and every tracked RWA, over all four timeframes", async () => {
+    keyless();
+    for (const symbol of symbols) {
+      for (const tf of TIMEFRAMES) {
+        const prompt = `/chart ${symbol} ${tf}`;
+        const reply = await generateDeterministicFallback({ promptText: prompt });
+        assertChartOrNoFigure(reply, prompt);
+      }
+    }
+  });
+
+  test("every coin id the chat can resolve has a recorded series", () => {
+    const ids = new Set([...Object.values(SYMBOL_TO_COINGECKO_ID), ...RWA_TRACKED_ASSETS.map((a) => a.id)]);
+    ids.delete("anonl");
+    for (const id of ids) expect(sampleChartSeries(id)?.length ?? 0).toBeGreaterThan(100);
+  });
+
+  test("a coin with no recording gets a text reply in chat, chart-and-swap and the model tool", async () => {
+    keyless();
+    const saved = recordedFile.series["pyth-network"];
+    delete recordedFile.series["pyth-network"];
+    try {
+      const chat = await generateDeterministicFallback({ promptText: "/chart PYTH 7d" });
+      expect(chat.cards).toEqual([]);
+      expect(chat.summaryText).toBe(
+        "No live CoinGecko chart for PYTH right now and no recorded series to show instead, so no chart or price is shown.",
+      );
+
+      const bundle = await generateDeterministicFallback({ promptText: "chart and swap PYTH" });
+      expect(bundle.cards.map((c) => c.type)).not.toContain("ChartCard");
+      expect(bundle.summaryText).toContain("No live CoinGecko chart for PYTH");
+
+      const tools = createAnOnLTools({});
+      const execute = tools.getChartData.execute as (input: { symbolOrCoinId: string; timeframe: "7d" }, opts: unknown) => Promise<unknown>;
+      const out = await execute({ symbolOrCoinId: "PYTH", timeframe: "7d" }, { toolCallId: "t", messages: [] });
+      expect(out).toEqual({
+        found: false,
+        reason: "chart_unavailable",
+        message: "No live CoinGecko chart for PYTH right now and no recorded series to show instead, so no chart or price is shown.",
+      });
+    } finally {
+      recordedFile.series["pyth-network"] = saved;
+    }
+  });
 });

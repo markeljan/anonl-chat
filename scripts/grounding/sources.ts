@@ -162,3 +162,40 @@ export const COMPUTED_COUNTS: RegExp[] = [
   /(?:^|\.)outcomes\.rows\.length$/,
   /(?:^|\.)contextSources\.length$/,
 ];
+
+const SAMPLE_ESTIMATE_MARKER = " · Saved-sample estimate · not a quote";
+
+/**
+ * Swap estimates derived from saved prices. When Jupiter gives no quote, the swap card's
+ * `estimatedOutUi` is amount × (input fallback USD ÷ output fallback USD) × (1 − fee), marked
+ * "Saved-sample estimate · not a quote" (fetchBlinkSwapProps). This recomputes that value from the
+ * card's own amount, symbols and fee and the saved SWAP_ASSETS prices, so a shown estimate is traced
+ * to its saved inputs; a number that does not follow from them stays untraced.
+ */
+export function sampleEstimateLeaves(doc: unknown, ref: string): Leaf[] {
+  const out: Leaf[] = [];
+  const visit = (node: unknown, path: string) => {
+    if (Array.isArray(node)) return node.forEach((item, i) => visit(item, `${path}[${i}]`));
+    if (!node || typeof node !== "object") return;
+    const card = node as Record<string, unknown>;
+    if (typeof card.estimatedOutUi === "string" && card.estimatedOutUi.endsWith(SAMPLE_ESTIMATE_MARKER)) {
+      const assets = swapAssets.SWAP_ASSETS;
+      const inLeg = assets[String(card.inputSymbol ?? "").toUpperCase()];
+      const outLeg = assets[String(card.outputSymbol ?? "").toUpperCase()];
+      const amount = Number(card.suggestedAmount);
+      const feeBps = Number(card.feeBps);
+      if (inLeg && outLeg && outLeg.fallbackUsd > 0 && amount > 0 && Number.isFinite(feeBps)) {
+        out.push({
+          source: "sample",
+          ref: `${ref} saved-sample estimate (SWAP_ASSETS fallbackUsd × amount × (1 − feeBps))`,
+          path: `${path}.estimatedOutUi`.replace(/^\./, ""),
+          kind: "number",
+          value: amount * (inLeg.fallbackUsd / outLeg.fallbackUsd) * (1 - feeBps / 10_000),
+        });
+      }
+    }
+    for (const [key, value] of Object.entries(card)) visit(value, `${path}.${key}`);
+  };
+  visit(doc, "");
+  return out;
+}

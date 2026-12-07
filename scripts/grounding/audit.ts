@@ -110,6 +110,8 @@ export function claimSentences(text: string): string[] {
 export function auditAnswer(
   answer: Answer,
   ctxBase: Omit<TraceContext, "payload">,
+  /** Saved-sample values derived from this answer's payload (e.g. a swap estimate from saved prices). */
+  derivedSample: (doc: unknown, ref: string) => Leaf[] = () => [],
 ): AnswerReport {
   const report: AnswerReport = {
     caseId: answer.caseId,
@@ -134,7 +136,8 @@ export function auditAnswer(
   const request: Leaf[] = answer.requestText
     ? extractFigures(answer.requestText).figures.filter((f) => f.unit !== "datetime").map((f) => ({ source: "request", ref: "request", path: f.raw, kind: "number", value: f.unit === "duration" ? f.value : f.value }))
     : [];
-  const ctx: TraceContext = { ...ctxBase, payload, answerSaved, request };
+  const derived = answer.payloads.flatMap((p) => derivedSample(p.doc, p.ref));
+  const ctx: TraceContext = { ...ctxBase, payload, answerSaved, request, sample: [...ctxBase.sample, ...derived] };
   const allText = answer.surfaces.map((s) => s.text).join("\n");
 
   for (const surface of answer.surfaces) {

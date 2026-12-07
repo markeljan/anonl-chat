@@ -89,7 +89,7 @@ export function tokenDossierMint(text: string): string | null {
   return TOKEN_DOSSIER_PATTERN.test(rest) ? mint : null;
 }
 
-const SYMBOL_TO_COINGECKO_ID: Record<string, string> = {
+export const SYMBOL_TO_COINGECKO_ID: Readonly<Record<string, string>> = {
   SOL: "solana",
   SOLANA: "solana",
   BTC: "bitcoin",

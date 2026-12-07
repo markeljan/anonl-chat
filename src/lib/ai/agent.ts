@@ -7,6 +7,7 @@ import {
   fetchAlphaNews,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
+  ChartSampleUnavailableError,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
   fetchRawBinDropProps,
@@ -22,6 +23,8 @@ import {
 } from "./intent";
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap, isSampleChart } from "./sample-labels";
+import { chartUnavailableReply } from "./sample-chart";
+import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
@@ -99,13 +102,24 @@ export function createAnOnLAgent(
 export function tokenDossierUnavailableSpec(
   subtitle = "No valid Solana mint address in this message",
   title = "Token dossier unavailable",
+  inspectAction?: { mint: string; label: string },
 ): Spec {
   return {
     root: "card-token-dossier-unavailable",
     elements: {
-      "card-token-dossier-unavailable": { type: "CardStack", props: { title, subtitle }, children: [] },
+      "card-token-dossier-unavailable": {
+        type: "CardStack",
+        props: inspectAction ? { title, subtitle, inspectAction } : { title, subtitle },
+        children: [],
+      },
     },
   };
+}
+
+/** "Open the saved WIF sample instead": the button wording for a sample that is another token. */
+export function savedSampleActionLabel(sampleMint: string): string {
+  const symbol = Object.entries(SWAP_ASSETS).find(([, asset]) => asset.mint === sampleMint)?.[0];
+  return `Open the saved ${symbol ?? "token"} sample instead`;
 }
 
 function chartSummary(chart: ChartCardProps): string {
@@ -136,6 +150,17 @@ export const TEXT_ONLY_SPEC: Spec = { root: "", elements: {} };
 /** Reply for a chart or price ask naming a coin the app does not know. It shows no figure. */
 export function unknownSymbolReply(symbol: string): string {
   return `${symbol} is not a coin this app can chart, so no price is shown. For a Solana token, send /token with its mint address.`;
+}
+
+
+/** The chart card, or null when there is neither live data nor a recorded series for the coin. */
+async function chartOrNull(params: Parameters<typeof fetchChartCardProps>[0]): Promise<ChartCardProps | null> {
+  try {
+    return await fetchChartCardProps(params);
+  } catch (error) {
+    if (error instanceof ChartSampleUnavailableError) return null;
+    throw error;
+  }
 }
 
 export async function generateDeterministicFallback(params: {
@@ -183,7 +208,7 @@ export async function generateDeterministicFallback(params: {
 
   if (wantsMultiChartAndSwap) {
     const [chartProps, swapProps] = await Promise.all([
-      fetchChartCardProps({
+      chartOrNull({
         coinId: intent.coinId,
         symbol: intent.symbol,
         timeframe: intent.timeframe,
@@ -198,6 +223,14 @@ export async function generateDeterministicFallback(params: {
         origin: params.origin,
       }),
     ]);
+
+    if (!chartProps) {
+      return {
+        summaryText: `${chartUnavailableReply(intent.symbol)} ${swapSummary(swapProps)}`,
+        spec: specFromCard("BlinkSwapCard", swapProps),
+        cards: [{ type: "BlinkSwapCard", props: swapProps }],
+      };
+    }
 
     const cards: AnyCardPayload[] = [
       { type: "ChartCard", props: chartProps },
@@ -249,7 +282,11 @@ export async function generateDeterministicFallback(params: {
         // No live data: the saved sample describes another token, so it is offered, not shown.
         return {
           summaryText: `${lookup.requestedMint} was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint. For the labelled saved sample (a different token), send /token ${lookup.sampleMint}.`,
-          spec: tokenDossierUnavailableSpec(lookup.requestedMint, "Not looked up: live CoinGecko data is unavailable"),
+          spec: tokenDossierUnavailableSpec(
+            lookup.requestedMint,
+            "Not looked up: live CoinGecko data is unavailable",
+            lookup.sampleMint ? { mint: lookup.sampleMint, label: savedSampleActionLabel(lookup.sampleMint) } : undefined,
+          ),
           cards: [],
         };
       }
@@ -374,12 +411,13 @@ export async function generateDeterministicFallback(params: {
         // Never chart a stand-in coin for one the app cannot look up.
         return { summaryText: unknownSymbolReply(intent.unknownSymbol), spec: TEXT_ONLY_SPEC, cards: [] };
       }
-      const props = await fetchChartCardProps({
+      const props = await chartOrNull({
         coinId: intent.coinId,
         symbol: intent.symbol,
         timeframe: intent.timeframe,
         origin: params.origin,
       });
+      if (!props) return { summaryText: chartUnavailableReply(intent.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
       return {
         summaryText: chartSummary(props),
         spec: specFromCard("ChartCard", props),

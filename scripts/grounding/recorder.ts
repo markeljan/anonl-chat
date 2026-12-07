@@ -49,13 +49,27 @@ export interface Recorder {
   close: () => Promise<void>;
 }
 
-export async function startRecorder(port = 0): Promise<Recorder> {
+/**
+ * Jupiter fault drill: "refused" points the app's Jupiter URLs at a closed loopback port (the app
+ * sees a refused connection); "502" and "429" make this proxy answer every Jupiter call with that
+ * status instead of forwarding it.
+ */
+export type JupiterFault = "refused" | "502" | "429";
+
+export async function startRecorder(port = 0, opts: { jupiterFault?: JupiterFault } = {}): Promise<Recorder> {
   const records: RecordedResponse[] = [];
   const server: Server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = req.url ?? "/";
     const route = ROUTES.find((r) => url.startsWith(r.prefix));
     if (!route) {
       res.writeHead(404).end();
+      return;
+    }
+    if (route.upstream === "jupiter" && (opts.jupiterFault === "502" || opts.jupiterFault === "429")) {
+      const status = Number(opts.jupiterFault);
+      records.push({ at: Date.now(), upstream: route.upstream, path: safePath(url.slice(route.prefix.length - 1)), status, body: null });
+      res.writeHead(status, { "content-type": "application/json", ...(status === 429 ? { "retry-after": "60" } : {}) });
+      res.end(status === 429 ? '{"error":"Too Many Requests"}' : '{"error":"Bad Gateway"}');
       return;
     }
     const target = route.target + url.slice(route.prefix.length);
@@ -86,16 +100,27 @@ export async function startRecorder(port = 0): Promise<Recorder> {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("recorder did not bind");
   const origin = `http://127.0.0.1:${address.port}`;
+  const jupiterOrigin = opts.jupiterFault === "refused" ? `http://127.0.0.1:${await closedLoopbackPort()}` : origin;
   return {
     port: address.port,
     origin,
     records,
     appEnv: {
       COINGECKO_PRO_BASE_URL: `${origin}/api/v3`,
-      JUPITER_V1_URL: `${origin}/swap/v1`,
+      JUPITER_V1_URL: `${jupiterOrigin}/swap/v1`,
       JUPITER_V1_ONLY: "1",
-      JUPITER_V2_URL: `${origin}/swap/v2`,
+      JUPITER_V2_URL: `${jupiterOrigin}/swap/v2`,
     },
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+}
+
+/** A loopback port nothing listens on: bind one, then close it. */
+async function closedLoopbackPort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const address = probe.address();
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  if (!address || typeof address === "string") throw new Error("could not find a closed port");
+  return address.port;
 }

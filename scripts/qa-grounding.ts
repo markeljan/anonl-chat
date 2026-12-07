@@ -27,7 +27,8 @@ import { join } from "node:path";
 import { AUDIT_CASES, type AuditCase, type Dynamic } from "./grounding/cases";
 import { auditAnswer, countClasses, countWeak, CLASS_ORDER, type Answer, type AnswerReport } from "./grounding/audit";
 import { collectLeaves, type Leaf } from "./grounding/trace";
-import { COMPUTED_COUNTS, COMPUTED_PATHS, RULE_CONSTANTS, sampleLeaves } from "./grounding/sources";
+import type { JupiterFault } from "./grounding/recorder";
+import { COMPUTED_COUNTS, COMPUTED_PATHS, RULE_CONSTANTS, sampleEstimateLeaves, sampleLeaves } from "./grounding/sources";
 import { isRenderableCard, renderCardText } from "./grounding/render";
 import { createScoutState, formatCycle, runScoutCycle, type ScoutContext } from "@/lib/agents/scout-agent";
 
@@ -38,10 +39,12 @@ interface Options {
   md: string | null;
   /** Write every recorded upstream body (no headers) to this file, for review or a saved-sample capture. */
   dumpUpstream: string | null;
+  /** Fault drill: Jupiter refuses connections or answers 502/429 (keyless self-started server only). */
+  jupiterFault: JupiterFault | null;
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { base: null, recordPort: null, json: null, md: null, dumpUpstream: null };
+  const opts: Options = { base: null, recordPort: null, json: null, md: null, dumpUpstream: null, jupiterFault: null };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split("=", 2);
     const value = () => inline ?? argv[++i];
@@ -50,6 +53,11 @@ function parseArgs(argv: string[]): Options {
     else if (flag === "--json") opts.json = value();
     else if (flag === "--md") opts.md = value();
     else if (flag === "--dump-upstream") opts.dumpUpstream = value();
+    else if (flag === "--jupiter-fault") {
+      const fault = value();
+      if (fault !== "refused" && fault !== "502" && fault !== "429") throw new Error("--jupiter-fault must be refused, 502 or 429");
+      opts.jupiterFault = fault;
+    }
     else if (flag === "--") continue;
     else throw new Error(`unknown option ${argv[i]}`);
   }
@@ -231,9 +239,10 @@ let recorder: Recorder | null = null;
 let child: ChildProcess | undefined;
 try {
   if (opts.base) {
+    if (opts.jupiterFault) throw new Error("--jupiter-fault needs the audit's own server (no --base)");
     if (opts.recordPort) recorder = await startRecorder(opts.recordPort);
   } else {
-    recorder = await startRecorder(0);
+    recorder = await startRecorder(0, { jupiterFault: opts.jupiterFault ?? undefined });
     const started = await startServer(recorder);
     child = started.child;
     opts.base = started.base;
@@ -275,7 +284,7 @@ try {
       computedPaths: COMPUTED_PATHS,
       computedCounts: COMPUTED_COUNTS,
       nowMs: Date.now(),
-    });
+    }, sampleEstimateLeaves);
     reports.push(report);
     const counts = countClasses([report]);
     console.log(`${report.findings.length ? "FAIL" : "ok  "} ${c.id.padEnd(28)} ${report.freshness.join(",").padEnd(22)} ${CLASS_ORDER.map((k) => `${k}=${counts[k]}`).join(" ")} value_only=${countWeak([report])}`);

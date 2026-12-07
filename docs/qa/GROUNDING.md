@@ -47,7 +47,7 @@ A match must fall within the precision shown: "$575.0K" matches 575,012 but not 
 
 The audit's own logic has unit tests in `scripts/grounding/grounding.test.ts`. One of them checks that a card figure changed by more than its rounding is reported as untraced.
 
-## Prompts and tool calls (24)
+## Prompts and tool calls (25)
 
 | Case | Request |
 | --- | --- |
@@ -66,6 +66,7 @@ The audit's own logic has unit tests in `scripts/grounding/grounding.test.ts`. O
 | chat-swap-sol-usdc | `/swap 0.5 SOL to USDC` |
 | chat-swap-anonl | `/swap 1 SOL to ANONL` |
 | chat-chart-sol | `/chart SOL 7d` |
+| chat-chart-pyth | `/chart PYTH` (a listed coin outside the first recorded set) |
 | chat-price-fake-symbol | `what's the price of ZZQXNOTACOIN?`: expects no figures |
 | chat-off-topic | `what's the weather in Paris tomorrow?`: expects no figures |
 | chat-advice | `should I buy BONK right now?` |
@@ -86,6 +87,12 @@ bun run qa:grounding
 
 It takes about two seconds on a warm build. The swap cases still call Jupiter: those calls go through the recorder and are traced.
 
+**Jupiter down.** Add `--jupiter-fault refused|502|429` to the keyless run:
+- `refused` points the app's Jupiter URLs at a closed loopback port;
+- `502` and `429` make the recorder answer every Jupiter call with that status.
+
+The swap card then shows "Saved-sample estimate · not a quote": the amount × the saved `SWAP_ASSETS` prices × (1 − fee). The audit recomputes that estimate from the card's amount, symbols and fee and the saved prices. A shown estimate that does not follow from those inputs stays untraced.
+
 **Keyed.** Start a fresh dev server with only the CoinGecko key, pointed at the recorder:
 
 ```sh
@@ -104,7 +111,8 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 | | traced | app_computed | saved_sample | untraced | app_computed unlabelled | saved_sample unlabelled | findings |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before (first run, 23 cases) | 51 | 67 | 993 | 12 | 4 | 9 | 37 |
-| After (24 cases) | 42 | 111 | 166 | **0** | **0** | **0** | **0** |
+| After (25 cases) | 42 | 116 | 169 | **0** | **0** | **0** | **0** |
+| After, Jupiter refused / 502 / 429 (each) | 28 | 124 | 173 | **0** | **0** | **0** | **0** |
 
 **Untraced before.**
 
@@ -133,7 +141,7 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 | | traced | app_computed | saved_sample | untraced | app_computed unlabelled | saved_sample unlabelled | findings | upstream calls |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before (first run, 23 cases) | 657 | 100 | 0 | 1 | 5 | 0 | 11 | — |
-| After (24 cases) | 688 | 183 | 0 | **0** | **0** | **0** | **0** | 60 |
+| After (25 cases) | 708 | 192 | 0 | **0** | **0** | **0** | **0** | 61 |
 
 **Untraced before.**
 
@@ -146,19 +154,26 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 - **App fixed.** mcp-create-blink had 5 unlabelled app-computed figures (the same fix as keyless).
 - **Audit fixed.** Four claim-word findings came from a pump.fun mint suffix ("…pump") and quoted pool names. Names and addresses are now masked before the word check.
 
+**Found in review, after the first PR revision.**
+- **App fixed** (found by the reviewer; the audit had no case for it). After the chart fix, a keyless `/chart PYTH`, `price of JTO` or `/chart USDC` returned only a stream error. Those coins had no recorded series, and nothing caught `ChartSampleUnavailableError`. All four missing coins (USDC, PYTH, JTO, RENDER) are now recorded. The chat chart, the chart-and-swap bundle and the model's `getChartData` tool now answer with text and no figure when a coin has no recording. `chat-chart-pyth` is now an audit case.
+- **Audit fixed.** With Jupiter down, the saved-sample swap estimate (27.244 USDC) was untraced in chat-swap-sol-usdc and chat-advice, so CI would have failed whenever Jupiter is unreachable. The audit now recomputes the estimate from its saved inputs (see "Jupiter down" above).
+- **Audit fixed.** In the keyed run, "Holders 0.00% over the last 16m" was untraced. The 16 is `computed.holderChangeWindowMinutes`, a field in minutes, and the audit compared durations only in seconds or by timestamp age. Duration fields named for their unit (`…Minutes`, `…Seconds`, `…Ms`) are now read in that unit.
+
 **Still untraced: none, in either run.**
 
 ## What was fixed in the app
 
 1. **Keyless dossier.** Without a key, a dossier for any mint other than the saved WIF capture now says the mint was not looked up and shows no figures. This applies to chat and to MCP `anonl_token_dossier`, which uses `reason: "live_unavailable"` and `sampleMint`. `/token <WIF mint>` still shows the labelled sample. Before, every valid mint got the WIF figures under a "not looked up" banner. Code: `lookupTokenDossierForAnswer` in `src/lib/ai/token-dossier-props.ts`.
 2. **Keyless chart.** The keyless chart now draws a recorded CoinGecko `market_chart` series instead of a generated one:
-   - six coins, captured 2026-12-07 by `scripts/capture-chart-sample.ts` into `src/lib/ai/sample-chart-series.json`;
+   - ten coins (every coin id chat resolves), captured 2026-12-07 by `scripts/capture-chart-sample.ts` into `src/lib/ai/sample-chart-series.json`;
    - for tokenized RWAs, the existing hourly capture.
    
    The change is first vs last recorded point, as on the live path. A window longer than the recording is shortened, and the card shows the window actually drawn. A coin with no recording gets an error, never a made-up series.
 3. **Unknown symbol.** "price of ZZQXNOTACOIN" now replies that the symbol is not a coin the app can chart, with no card and no number. Before, it drew a SOL chart.
 4. **MCP `anonl_create_blink`.** It now carries `computedDisclaimer: "App-computed — not a CoinGecko field."`.
 5. **Scout CLI log.** The diff line now reads "diff (app-computed — not a CoinGecko field): …".
+6. **Chart coverage.** Every coin id chat can resolve now has a recorded series. A coin added later without one gets "No live CoinGecko chart for X right now and no recorded series to show instead, so no chart or price is shown." This applies in chat, in the chart-and-swap bundle and in the model tool. A unit test runs every symbol and tracked RWA over all four timeframes and expects a chart or that reply, never an error.
+7. **Keyless Inspect.** The "not looked up" reply has an **Open the saved WIF sample instead** button that opens the labelled sample, which is a different token. The reply itself has no figures. `scripts/qa/axe.mjs` clicks the button at 1280 and 390 and waits for the sample card.
 
 Each fix has a unit test in `src/lib/ai/sample-chart.test.ts`, `src/lib/coingecko/token-dossier.test.ts` or `src/lib/agents/scout-agent.test.ts`.
 
@@ -169,5 +184,5 @@ Each fix has a unit test in `src/lib/ai/sample-chart.test.ts`, `src/lib/coingeck
 - **The model path is not covered.** The audit sets no AI Gateway credential, so chat always takes the deterministic path. Model-written replies are not audited. On that path, cards are already replaced by server data parts (see [JUDGING.md](../submission/JUDGING.md#track-lens)), but free text from the model is not checked. The gateway tool for the dossier still uses `fetchTokenDossier`, so the keyless dossier change above does not apply to it.
 - **First paint only.** Cards are rendered once on the server, so client effects do not run. The RWA live trade tape and the swap card's live re-quote are not checked.
 - **Small integers can match more than one source.** A "1" or a "6" may match a flag count, a row count and a constant all at once. The closest, most related source wins, and value-only matches are counted separately; there were 0 in both final runs. A wrong small integer that happens to equal another value in the same answer would still pass.
-- **Keyless swaps call Jupiter.** The keyless run is not fully offline. If Jupiter is down, the swap cases show the degraded quote, and the counts change.
+- **Keyless swaps call Jupiter.** The keyless run is not fully offline. When Jupiter is down, the swap cases show the saved-sample estimate and the audit still passes (checked with `--jupiter-fault refused`, `502` and `429`). The counts then differ from a normal run. A Jupiter answer that is up but wrong is not simulated.
 - **Production is not covered.** The audit runs against a local server built from this branch, not against anonl.fun.

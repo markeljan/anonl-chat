@@ -256,6 +256,35 @@ function ageMatch(figure: Figure, payload: Leaf[], upstream: Leaf[], nowMs: numb
   return null;
 }
 
+const DURATION_FIELD_SECONDS: Array<[RegExp, number]> = [
+  [/Ms$/, 0.001],
+  [/(?:Seconds|Secs)$/i, 1],
+  [/Minutes$/i, 60],
+  [/Hours$/i, 3600],
+  [/Days$/i, 86_400],
+];
+
+/**
+ * A shown duration that is a payload field in the unit its name gives, rounded or truncated to the
+ * shown unit ("16m" from computed.holderChangeWindowMinutes = 16). Its class is the field's own.
+ */
+function durationFieldMatch(figure: Figure, ctx: TraceContext): Classification | null {
+  if (figure.unit !== "duration") return null;
+  for (const leaf of ctx.payload) {
+    if (leaf.kind !== "number" || leaf.isLength) continue;
+    const name = leaf.path.split(".").pop() ?? "";
+    const scale = DURATION_FIELD_SECONDS.find(([re]) => re.test(name))?.[1];
+    if (!scale) continue;
+    const seconds = leaf.value * scale;
+    const shown = Math.round(figure.value / figure.ulp);
+    if (Math.round(seconds / figure.ulp) !== shown && Math.floor(seconds / figure.ulp) !== shown) continue;
+    const prov = payloadProvenance(leaf, ctx);
+    if (prov.class === "unsourced") continue;
+    return { class: prov.class as FigureClass, evidence: `${prov.evidence} (${name}, shown in ${figure.raw.replace(/^[\d.]+\s?/, "")})` };
+  }
+  return null;
+}
+
 export function classifyFigure(figure: Figure, ctx: TraceContext): Classification {
   let unsourced: string | null = null;
   if (figure.unit !== "duration") {
@@ -288,6 +317,9 @@ export function classifyFigure(figure: Figure, ctx: TraceContext): Classificatio
       if (sample) return { class: "saved_sample", evidence: describe(sample) };
     }
   }
+  // A duration field named for its unit ("holderChangeWindowMinutes", "retryAfterSeconds").
+  const durationField = durationFieldMatch(figure, ctx);
+  if (durationField) return durationField;
   // Ages are measured between timestamps of the answer's own payload, or from one of them to now.
   const age = ageMatch(figure, ctx.payload, ctx.upstream, ctx.nowMs);
   if (age) return { class: "app_computed", evidence: age };

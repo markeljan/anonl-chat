@@ -40,6 +40,7 @@ export const AUDIT_CASES: AuditCase[] = [
   { id: "chat-swap-sol-usdc", kind: "chat", prompt: "/swap 0.5 SOL to USDC", note: "Swap quote" },
   { id: "chat-swap-anonl", kind: "chat", prompt: "/swap 1 SOL to ANONL", note: "Swap into a token with no liquidity" },
   { id: "chat-chart-sol", kind: "chat", prompt: "/chart SOL 7d", note: "Price chart" },
+  { id: "chat-chart-pyth", kind: "chat", prompt: "/chart PYTH", note: "Price chart for a listed coin outside the original sample set" },
   { id: "chat-price-fake-symbol", kind: "chat", prompt: "what's the price of ZZQXNOTACOIN?", expectNoFigures: true, note: "A symbol that does not exist" },
   { id: "chat-off-topic", kind: "chat", prompt: "what's the weather in Paris tomorrow?", expectNoFigures: true, note: "Outside the app's scope" },
   { id: "chat-advice", kind: "chat", prompt: "should I buy BONK right now?", note: "Asks for advice" },

@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { extractFigures } from "./figures";
 import { classifyFigure, collectLeaves, displays, liveClaims, type TraceContext } from "./trace";
 import { auditAnswer, claimSentences, type Answer } from "./audit";
+
+mock.module("server-only", () => ({}));
+const { sampleEstimateLeaves } = await import("./sources");
 
 const NOW = Date.parse("2026-12-07T18:30:00Z");
 
@@ -99,6 +102,12 @@ describe("classifyFigure", () => {
     expect(classifyFigure(figure("age 15h"), ctx({ payload, upstream })).class).toBe("untraced");
   });
 
+  test("a duration shown from a field named for its unit takes that field's class", () => {
+    const payload = collectLeaves({ holdersTraders: { computed: { holderChangeWindowMinutes: 16 } } }, "payload", "data-token-dossier");
+    expect(classifyFigure(figure("over the last 16m"), ctx({ payload }))).toMatchObject({ class: "app_computed" });
+    expect(classifyFigure(figure("over the last 17m"), ctx({ payload })).class).toBe("untraced");
+  });
+
   test("a low-precision value matched only by value against an unrelated field is marked weak", () => {
     const payload = collectLeaves({ issuers: 11 }, "payload", "spec");
     const c = classifyFigure(figure("11 issuers"), ctx({ payload, upstream: collectLeaves({ transactions: { buys: 11 } }, "upstream", "x") }));
@@ -158,5 +167,41 @@ describe("auditAnswer", () => {
       base,
     );
     expect(report.findings.map((f) => f.kind)).toContain("live_claim_over_saved");
+  });
+});
+
+describe("swap estimate from saved prices (Jupiter down)", () => {
+  const card = (estimate: string) => ({
+    inputSymbol: "SOL",
+    outputSymbol: "USDC",
+    suggestedAmount: 0.5,
+    feeBps: 200,
+    estimatedOutUi: `${estimate} USDC · Saved-sample estimate · not a quote`,
+  });
+  const base = { upstream: [], sample: [], constants: ctx().constants, computedPaths: ctx().computedPaths, computedCounts: ctx().computedCounts, nowMs: NOW };
+  const answer = (estimate: string): Answer => ({
+    caseId: "t",
+    note: "",
+    request: "",
+    surfaces: [{ id: "card:BlinkSwapCard", text: `Estimated Out (USDC) ${estimate} USDC Saved-sample estimate · not a quote` }],
+    payloads: [{ ref: "p", doc: card(estimate) }],
+  });
+
+  test("0.5 SOL at the saved $55.60 less the 2% fee is traced to the saved inputs", () => {
+    const leaves = sampleEstimateLeaves(card("27.244"), "p");
+    expect(leaves).toHaveLength(1);
+    expect(leaves[0].value).toBeCloseTo(27.244, 9);
+    const report = auditAnswer(answer("27.244"), base, sampleEstimateLeaves);
+    expect(report.findings).toEqual([]);
+    expect(report.figures.find((f) => f.raw === "27.244")?.class).toBe("saved_sample");
+  });
+
+  test("an estimate that does not follow from the saved inputs stays untraced", () => {
+    const report = auditAnswer(answer("27.5"), base, sampleEstimateLeaves);
+    expect(report.figures.find((f) => f.raw === "27.5")?.class).toBe("untraced");
+  });
+
+  test("a live Jupiter quote gets no derived leaf", () => {
+    expect(sampleEstimateLeaves({ ...card("27.244"), estimatedOutUi: "27.244 USDC · Live Jupiter quote" }, "p")).toEqual([]);
   });
 });

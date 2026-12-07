@@ -76,10 +76,9 @@ try {
     // Keyless, a scanned mint is not looked up (no card); the saved sample's own mint shows the dossier card.
     await feed.locator("article").nth(before + 1).getByText(/was not looked up/).first().waitFor();
     reports.push({ label: `token-dossier-not-looked-up ${viewport.width}`, violations: await runAxe(page) });
+    // One click from that reply opens the labelled saved sample (a different token).
     const beforeSample = await feed.locator("article").count();
-    const composer = page.getByRole("textbox", { name: /slash command/ });
-    await composer.fill("/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
-    await composer.press("Enter");
+    await feed.locator("article").nth(before + 1).getByRole("button", { name: "Open the saved WIF sample instead" }).click();
     await feed.locator("article").nth(beforeSample + 1).getByText("Token dossier · saved sample (WIF)").first().waitFor();
     reports.push({ label: `token-dossier ${viewport.width}`, violations: await runAxe(page) });
 

@@ -19,6 +19,10 @@ export const CAPTURED_CHART_COIN_IDS = [
   "bonk",
   "jupiter-exchange-solana",
   "dogwifcoin",
+  "usd-coin",
+  "pyth-network",
+  "jito-governance-token",
+  "render-token",
 ] as const;
 
 const HOUR_MS = 3_600_000;
@@ -85,4 +89,9 @@ export function coveredTimeframe(
   const fits = order.filter((tf) => TIMEFRAME_DAYS[tf] <= spanDays + 0.5);
   if (fits.includes(requested)) return requested;
   return fits[fits.length - 1] ?? "24h";
+}
+
+/** No live chart and no recorded series for this coin: say so, with no figure. */
+export function chartUnavailableReply(symbol: string): string {
+  return `No live CoinGecko chart for ${symbol} right now and no recorded series to show instead, so no chart or price is shown.`;
 }

@@ -95,7 +95,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
   const { registry, handlers, executeAction } = defineRegistry(anonlCatalog, {
     components: {
       CardStack: ({ props, children }) => (
-        <CardStack {...props}>{children}</CardStack>
+        <CardStack {...props} onInspectToken={callbacks.onInspectToken}>{children}</CardStack>
       ),
       ChartCard: ({ props }) => (
         <ChartCard {...props} onBuildBlink={callbacks.onBuildBlink} />

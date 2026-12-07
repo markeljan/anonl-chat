@@ -41,6 +41,7 @@ const { handleMcpRequest, listMcpToolNames } = await import("@/lib/agents/mcp");
 const { POST: mcpRoute } = await import("@/app/api/mcp/route");
 const { effectiveLimit, hitRateLimit, resetRateLimitsForTests, RATE_LIMITS } = await import("@/lib/http/rate-limit");
 const { TokenDossierCard } = await import("@/components/cards/TokenDossierCard");
+const { CardStack } = await import("@/components/cards/CardStack");
 const { PoolScanCard } = await import("@/components/cards/PoolScanCard");
 
 // Test-only token/pool ids (44 base58 chars). They never ship in product fallbacks.
@@ -1261,6 +1262,35 @@ describe("keyless sample for another mint", () => {
     const html = renderToStaticMarkup(createElement(TokenDossierCard, own));
     expect(html).not.toContain("Requested mint not looked up");
     expect(html).toContain(`Mint ${SWAP_ASSETS.WIF.mint.slice(0, 6)}`);
+  });
+
+  it("the not-looked-up reply offers the saved sample one click away, named as a different token, with no figure", async () => {
+    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    expect(validateAnonlSpec(reply.spec).valid).toBe(true);
+    const stack = Object.values(reply.spec.elements)[0];
+    expect(stack.props).toMatchObject({
+      inspectAction: { mint: SWAP_ASSETS.WIF.mint, label: "Open the saved WIF sample instead" },
+    });
+    const sent: string[] = [];
+    const element = CardStack({ ...(stack.props as Parameters<typeof CardStack>[0]), onInspectToken: (mint) => sent.push(mint) });
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain(">Open the saved WIF sample instead</button>");
+    // No figure: the only text is the heading, the requested mint (an identifier) and the button.
+    expect(html.replace(/<[^>]+>/g, " ").replace(TOKEN, "")).not.toMatch(/\d/);
+    // The button calls back with the sample's mint (the chat sends /token <mint>).
+    const findButton = (node: unknown): { props: { onClick: () => void } } | null => {
+      if (!node || typeof node !== "object") return null;
+      const n = node as { type?: unknown; props?: { children?: unknown } };
+      if (n.type === "button") return n as { props: { onClick: () => void } };
+      const kids = n.props?.children;
+      for (const kid of Array.isArray(kids) ? kids : [kids]) {
+        const hit = findButton(kid);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    findButton(element)?.props.onClick();
+    expect(sent).toEqual([SWAP_ASSETS.WIF.mint]);
   });
 });
 
