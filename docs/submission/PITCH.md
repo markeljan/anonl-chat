@@ -1,6 +1,6 @@
 # AnOnL.fun in 90 seconds
 
-AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko data (`/scan`), inspect any mint (`/token`), and watch pool changes with an autonomous scout agent (`agent:scout`, `/scout`) — inside six AOL-style chat rooms under one `anon#` mask. You've Got Alpha.
+AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko data (`/scan`), inspect a Solana mint (`/token`), and run a scout agent that re-scans on a schedule and logs what changed (`agent:scout`, `/scout`) — inside six AOL-style chat rooms under one `anon#` mask. You've Got Alpha.
 
 **The problem.** New Solana pools can launch with active mint or freeze authority, few holders or thin liquidity; checking by hand takes several CoinGecko pages, while an ungrounded agent can invent figures or repeat deployer hype.
 
