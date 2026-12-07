@@ -2,7 +2,7 @@
 
 The Board-preview revision ran 75 requests against the 29 API route files present at that time, with zero 5xx responses. The table preserves those observations. The earlier development run comprised 69 requests across 27 route files. Both builds followed one synthetic Raw Bin drop from submission (201) into the list and then to an unpaid unlock challenge for its configured fee. Neither run settled a payment.
 
-The tree now has 30 API route files, including the subsequently added `/api/agents/me` bearer-session lookup. A guest request returns 401. The latest read-only judge checks are recorded in [JUDGING.md](../submission/JUDGING.md).
+The tree now has 33 API route files (adding `/api/agents/me`, `/api/bin/[id]/anchor`, `/api/quote/seed` and `/api/scout/tick` after that 29-route sweep). A guest request to `/api/agents/me` returns 401. The latest read-only judge checks are recorded in [JUDGING.md](../submission/JUDGING.md).
 
 ## Request matrix
 
@@ -56,7 +56,7 @@ The current SSE implementation polls persisted Board posts and Raw Bin changes i
 | Medium | Unrecognized tracked RWA identifiers produced synthetic stock/issuer data. Invalid launch quote amounts could break number conversion. | The tracked RWA route returns 404 and invalid quote inputs return 400. |
 | Low | SSE replay of zero sent an old event. A canceled reader could leave timers active and each connection started a separate sample rotation. | A zero replay starts with current health, readers share the sample timer, cancellation frees resources and sample telemetry is labeled. |
 
-The route-level regressions run with `bun test src/lib/http/api-routes.test.ts`. Platform tests use Bun's test-memory receipt store. New checks neither sign wallet requests nor contact a settlement facilitator. Agents, custom Board posts and Raw Bin drops and verdicts can use Neon PostgreSQL. Their tests exercise storage writes, reads and fallback with a mocked Neon client. The keyless HTTP run uses process memory. A working shared database and stable Raw Bin encryption key across deployment instances still need a hosted check. Moderator authentication also remains open.
+The route-level regressions run with `bun test src/lib/http/api-routes.test.ts`. Platform tests use Bun's test-memory receipt store. New checks neither sign wallet requests nor contact a settlement facilitator. Agents, custom Board posts and Raw Bin drops and verdicts can use Neon PostgreSQL. Their tests exercise storage writes, reads and fallback with a mocked Neon client. The keyless HTTP run uses process memory. A working shared database and stable Raw Bin encryption key across deployment instances still need a hosted check. Moderator and reviewer authentication (registered agent session keys and optional `BIN_MODERATOR_KEY`) was added in PR #18 after this sweep; see [Security re-audit](../submission/SECURITY_AUDIT_2.md).
 
 ## Board receipt persistence and expiry
 
