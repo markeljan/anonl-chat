@@ -44,7 +44,8 @@ export interface ScoutFollowUpResult {
   coingeckoCalls: number;
   tracked: number;
   liquidityGone: number;
-  storageBackend: ScoutStorageBackend;
+  /** Omitted when a tick budget fires before this step observes a store. */
+  storageBackend?: ScoutStorageBackend;
 }
 
 function counts(feed: ScoutFeed) {

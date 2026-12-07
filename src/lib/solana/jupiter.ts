@@ -14,6 +14,7 @@ import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT, type JupiterQuotePreview } from "@/
 import { calculateFeeSplit, effectiveFeeBps, type FeeSplitInput } from "@/lib/rewards/fee-split";
 import { DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
 import { mainnetRpc } from "./tx-bridge";
+import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 import { AnonlNoLiquidityError, isAnonlSwapWithoutLiquidity } from "./anonl-token";
 
 const instructionSchema = z.object({
@@ -93,17 +94,18 @@ async function jupiterFetch(url: string, init: RequestInit = {}, timeoutMs = 5_0
 const JUPITER_V1_DEFAULT_HOSTS = ["https://lite-api.jup.ag/swap/v1", "https://api.jup.ag/swap/v1"] as const;
 const JUPITER_V2_DEFAULT_BASE = "https://api.jup.ag/swap/v2";
 
-/** V1 quote bases. `JUPITER_V1_URL` prepends; `JUPITER_V1_ONLY=1` uses only that override. */
+/** V1 quote bases. `JUPITER_V1_URL` prepends (unchanged). `JUPITER_V1_ONLY=1` pins only when that URL is loopback. */
 export function jupiterV1Hosts(): string[] {
   const override = process.env.JUPITER_V1_URL?.trim().replace(/\/+$/, "");
   if (!override) return [...JUPITER_V1_DEFAULT_HOSTS];
-  if (process.env.JUPITER_V1_ONLY === "1") return [override];
+  if (process.env.JUPITER_V1_ONLY === "1" && isLoopbackHttpUrl(override)) return [override];
   return [override, ...JUPITER_V1_DEFAULT_HOSTS];
 }
 
-/** V2 build URL. `JUPITER_V2_URL` replaces the public host when explicitly set. */
+/** V2 build URL. `JUPITER_V2_URL` replaces the public host only when it is a loopback HTTP URL. */
 export function jupiterV2BuildUrl(params: URLSearchParams): string {
-  const base = (process.env.JUPITER_V2_URL?.trim() || JUPITER_V2_DEFAULT_BASE).replace(/\/+$/, "");
+  const override = process.env.JUPITER_V2_URL?.trim();
+  const base = (override && isLoopbackHttpUrl(override) ? override : JUPITER_V2_DEFAULT_BASE).replace(/\/+$/, "");
   return `${base}/build?${params}`;
 }
 

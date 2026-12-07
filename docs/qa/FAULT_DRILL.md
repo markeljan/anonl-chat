@@ -58,14 +58,14 @@ None.
 
 ## Fixes in this PR (before → after)
 
-- CoinGecko Pro host was hard-coded; `COINGECKO_PRO_BASE_URL` now overrides it for a local stand-in (`import "server-only"`).
-- Jupiter hang could fail over to public hosts; `JUPITER_V1_ONLY=1` pins the stand-in. `JUPITER_V2_URL` replaces the v2 build host.
-- `SOLANA_RPC_ONLY=1` skips public mainnet RPC.
+- CoinGecko Pro host was hard-coded; `COINGECKO_PRO_BASE_URL` overrides it only for a loopback HTTP URL parsed with `new URL` (`http://127.0.0.1[:port]`, `http://localhost[:port]`, `http://[::1][:port]`). Any other host, including `http://127.0.0.1.evil.com` and `http://localhost@evil.com`, is ignored so the real Pro key is not redirected. These names are not in `.env.example`.
+- Jupiter hang could fail over to public hosts; `JUPITER_V1_ONLY=1` pins the stand-in only when `JUPITER_V1_URL` is loopback. `JUPITER_V2_URL` replaces the v2 build host only when loopback. `JUPITER_V1_URL` without `_ONLY` is unchanged.
+- `SOLANA_RPC_ONLY=1` skips public mainnet RPC only when every configured RPC URL is loopback; otherwise the public mainnet fallback stays.
 - `cgFetchJson` now remembers 401/403 the same way as 429/5xx (retry-storm).
-- Scout tick sequential SDK hangs are capped at 15s and return labelled `saved_sample` / `not_live`.
+- Scout tick sequential SDK hangs are capped at 15s and return labelled `saved_sample` / `not_live` with the real `coingeckoCalls` so far, `budgetExceeded: true`, and no invented `storageBackend`. A healthy keyed tick is ~14 CoinGecko requests in ~0.96 s, so 15 s is far from normal operation.
 - Live CoinGecko news/trending payloads that are not lists no longer throw.
 - Empty live RWA markets fall back to the labelled sample instead of live zeros.
-- CoinGecko SDK `maxRetries` is 0 so a 429 Retry-After or hung socket fails once (before: wait Retry-After 12s and retry, doubling hangs past 18s).
+- CoinGecko SDK `maxRetries` is 0 so a 429 Retry-After or hung socket fails once (before: wait Retry-After 12s and retry, doubling hangs past 18s). One immediate retry of our own covers a thrown network error or a 502/503/504 that returned in under 2s; never 429, 401/403, or a timeout.
 - Empty RWA `getID` (`{data:[]}` / missing id+name) throws in the live loader and serves a labelled sample instead of Zod 500.
 - When the RWA primary is a saved sample, skip live token-markets, quote logos, and the Solana tape so sample-then-fan-out cannot stack 12s timeouts.
 
@@ -98,5 +98,7 @@ Caption: **fault-injected stand-in, not live CoinGecko/Jupiter data.** Each shot
 ## Run notes
 
 - Fault stand-in on loopback (dummy CoinGecko key, `bun --no-env-file`). Production `next start` on a non-3000 port.
+- `COINGECKO_PRO_BASE_URL`, `JUPITER_V2_URL`, `JUPITER_V1_ONLY`, and `SOLANA_RPC_ONLY` are honored only for loopback HTTP URLs parsed with `new URL` (`http://127.0.0.1`, `http://localhost`, `http://[::1]`, optional port). Look-alikes such as `http://127.0.0.1.evil.com` and `http://localhost@evil.com` are ignored. `JUPITER_V1_URL` without `_ONLY` is unchanged. These names are not in `.env.example`.
+- Healthy keyed tick: 14 CoinGecko requests in 0.96 s. The 15 s tick budget is far from normal operation. A budget timeout reports the real `coingeckoCalls` so far, `budgetExceeded: true`, and omits `storageBackend`.
 - Stats are reset per cell so a retry-storm is attributed to that request, not the whole mode.
 - Empty megafilter `{data:[]}` scans report `live` with 0 rows (no invented figures).

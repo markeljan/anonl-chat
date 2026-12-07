@@ -34,7 +34,16 @@ export interface ScoutTickModeResult {
   events: number;
   scansCompared: number;
   dataFreshness: string;
-  storageBackend: string;
+  /** Omitted when the tick budget fires before a store is observed. */
+  storageBackend?: string;
+}
+
+export interface ScoutTickResult {
+  ok: true;
+  followUp: ScoutFollowUpResult;
+  modes: ScoutTickModeResult[];
+  coingeckoCalls: number;
+  budgetExceeded?: true;
 }
 
 /**
@@ -45,12 +54,7 @@ export interface ScoutTickModeResult {
  *
  * `coingeckoCalls` counts every HTTP request this tick sent to CoinGecko (cache hits send none).
  */
-function tickBudgetResult(): {
-  ok: true;
-  followUp: ScoutFollowUpResult;
-  modes: ScoutTickModeResult[];
-  coingeckoCalls: number;
-} {
+function tickBudgetResult(calls: number): ScoutTickResult {
   const followUp: ScoutFollowUpResult = {
     mode: "new",
     status: "not_live",
@@ -58,7 +62,6 @@ function tickBudgetResult(): {
     coingeckoCalls: 0,
     tracked: 0,
     liquidityGone: 0,
-    storageBackend: "memory",
   };
   const idle = (mode: PoolScanMode): ScoutTickModeResult => ({
     mode,
@@ -67,16 +70,21 @@ function tickBudgetResult(): {
     events: 0,
     scansCompared: 0,
     dataFreshness: "saved_sample",
-    storageBackend: "memory",
   });
-  return { ok: true, followUp, modes: [idle("new"), idle("trending")], coingeckoCalls: 0 };
+  return {
+    ok: true,
+    followUp,
+    modes: [idle("new"), idle("trending")],
+    coingeckoCalls: calls,
+    budgetExceeded: true,
+  };
 }
 
 export async function runScoutTick(
   fetchLog: typeof fetchScoutLog = fetchScoutLog,
   followUp: typeof followUpScoutPools = followUpScoutPools,
   budgetMs = SCOUT_TICK_BUDGET_MS,
-): Promise<{ ok: true; followUp: ScoutFollowUpResult; modes: ScoutTickModeResult[]; coingeckoCalls: number }> {
+): Promise<ScoutTickResult> {
   let calls = 0;
   const countingFetch = ((...args: Parameters<typeof fetch>) => {
     calls += 1;
@@ -112,5 +120,5 @@ export async function runScoutTick(
   work.catch(() => {
     /* the HTTP answer already returned; ignore a late upstream error */
   });
-  return tickBudgetResult();
+  return tickBudgetResult(calls);
 }

@@ -541,8 +541,9 @@ describe("/api/scout/tick", () => {
       const res = await tickGet(req(`Bearer ${SECRET}`));
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
-      const body = (await res.json()) as { ok: boolean; modes: Array<Record<string, unknown>> };
+      const body = (await res.json()) as { ok: boolean; modes: Array<Record<string, unknown>>; budgetExceeded?: boolean };
       expect(body.ok).toBe(true);
+      expect("budgetExceeded" in body).toBe(false);
       expect(body.modes.map((m) => m.mode)).toEqual(["new", "trending"]);
       for (const m of body.modes) {
         expect(Object.keys(m).sort()).toEqual(["added", "dataFreshness", "events", "mode", "scansCompared", "status", "storageBackend"]);
@@ -573,8 +574,12 @@ describe("/api/scout/tick", () => {
     const out = await runScoutTick(hang as never, hang as never, 40);
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(out.ok).toBe(true);
+    expect(out.budgetExceeded).toBe(true);
+    expect(out.coingeckoCalls).toBe(0);
     expect(out.followUp.status).toBe("not_live");
+    expect("storageBackend" in out.followUp).toBe(false);
     expect(out.modes.map((m) => m.dataFreshness)).toEqual(["saved_sample", "saved_sample"]);
     expect(out.modes.map((m) => m.status)).toEqual(["not_live", "not_live"]);
+    expect(out.modes.every((m) => !("storageBackend" in m))).toBe(true);
   });
 });

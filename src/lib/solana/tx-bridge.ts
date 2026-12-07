@@ -7,6 +7,7 @@ import {
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Instruction, type RpcTransport,
 } from "@solana/kit";
 import { SOLANA_MAINNET_CHAIN_ID } from "@/contracts/solana";
+import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 
 export const ACTION_HEADERS = {
   ...ACTIONS_CORS_HEADERS,
@@ -34,11 +35,15 @@ const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
 const MAINNET_CHAIN_REFERENCE = SOLANA_MAINNET_CHAIN_ID.slice("solana:".length);
 const genesisChecks = new Map<string, Promise<void>>();
 
-/** RPC endpoints. `SOLANA_RPC_ONLY=1` skips the public mainnet host so a local stand-in is the only target. */
+/** RPC endpoints. `SOLANA_RPC_ONLY=1` skips public mainnet only when every configured URL is loopback. */
 export function mainnetRpcUrls(): string[] {
-  const configured = [process.env.SOLANA_RPC_URL, process.env.SOLANA_RPC_FALLBACK_URL, process.env.NEXT_PUBLIC_SOLANA_RPC_URL];
-  if (process.env.SOLANA_RPC_ONLY !== "1") configured.push(PUBLIC_MAINNET_RPC);
-  return Array.from(new Set(configured.map((url) => url?.trim()).filter((url): url is string => Boolean(url))));
+  const configured = [process.env.SOLANA_RPC_URL, process.env.SOLANA_RPC_FALLBACK_URL, process.env.NEXT_PUBLIC_SOLANA_RPC_URL]
+    .map((url) => url?.trim())
+    .filter((url): url is string => Boolean(url));
+  const pinLoopback =
+    process.env.SOLANA_RPC_ONLY === "1" && configured.length > 0 && configured.every((url) => isLoopbackHttpUrl(url));
+  if (!pinLoopback) configured.push(PUBLIC_MAINNET_RPC);
+  return Array.from(new Set(configured));
 }
 
 function checkMainnetGenesis(url: string, transport: RpcTransport): Promise<void> {

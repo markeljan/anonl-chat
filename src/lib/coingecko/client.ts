@@ -6,6 +6,7 @@ import type { TrendingGetResponse } from "@coingecko/coingecko-typescript/resour
 
 import type { DataSourceHealth } from "@/contracts/board";
 import type { UnifiedAlphaFeedItem } from "@/contracts/coingecko";
+import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 import { getCoinGeckoCache } from "./cache";
 import {
   COINGECKO_ATTRIBUTION,
@@ -19,12 +20,13 @@ export const COINGECKO_PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
 /**
  * Pro API origin used by `cgFetchJson` and the SDK client.
- * `COINGECKO_PRO_BASE_URL` env, when explicitly set (including under `next start`), replaces the
- * public host so a local fault drill can stand in. Unset in production leaves the public Pro URL.
+ * `COINGECKO_PRO_BASE_URL` is honored only when it is a loopback HTTP URL; anything else
+ * (including look-alike hosts) keeps the public Pro host so the real key is not redirected.
  */
 export function resolveCoinGeckoProBaseUrl(): string {
   const override = process.env.COINGECKO_PRO_BASE_URL?.trim();
-  return override ? override.replace(/\/+$/, "") : COINGECKO_PRO_BASE_URL;
+  if (override && isLoopbackHttpUrl(override)) return override.replace(/\/+$/, "");
+  return COINGECKO_PRO_BASE_URL;
 }
 
 export type DataFreshness = "live" | "partly_saved" | "saved_sample";
@@ -39,6 +41,55 @@ export interface CoinGeckoFetchResult<T> {
 }
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+const BLIP_RETRY_MAX_MS = 2_000;
+const BLIP_RETRY_STATUSES = new Set([502, 503, 504]);
+
+function isTimeoutOrAbort(err: unknown): boolean {
+  let current: unknown = err;
+  for (let i = 0; i < 4 && current && typeof current === "object"; i++) {
+    const name = (current as { name?: string }).name;
+    if (name === "TimeoutError" || name === "AbortError") return true;
+    const code = (current as { code?: string }).code;
+    if (code === "ABORT_ERR" || code === "UND_ERR_ABORTED" || code === "ETIMEDOUT") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function isThrownNetworkError(err: unknown): boolean {
+  if (isTimeoutOrAbort(err)) return false;
+  if (err instanceof TypeError) return true;
+  let current: unknown = err;
+  for (let i = 0; i < 4 && current && typeof current === "object"; i++) {
+    const code = (current as { code?: string }).code;
+    if (code === "ECONNRESET" || code === "ECONNREFUSED" || code === "EPIPE" || code === "UND_ERR_SOCKET") {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
+ * One immediate retry for a cheap blip: a thrown network error, or 502/503/504 in under 2s.
+ * Never retries 429, 401/403, or a timeout. Backoff is 0ms (must stay ≤300ms). SDK `maxRetries` stays 0.
+ */
+function wrapFetchWithOneBlipRetry(fetchImpl: FetchLike): FetchLike {
+  return async (input, init) => {
+    const started = Date.now();
+    try {
+      const res = await fetchImpl(input, init);
+      if (BLIP_RETRY_STATUSES.has(res.status) && Date.now() - started < BLIP_RETRY_MAX_MS) {
+        return await fetchImpl(input, init);
+      }
+      return res;
+    } catch (err) {
+      if (!isThrownNetworkError(err) || Date.now() - started >= BLIP_RETRY_MAX_MS) throw err;
+      return await fetchImpl(input, init);
+    }
+  };
+}
 
 export interface CoinGeckoClientOptions {
   apiKey?: string | null;
@@ -71,16 +122,16 @@ export function getCoinGeckoClient(options?: CoinGeckoClientOptions): Coingecko 
 
   const baseURL = resolveCoinGeckoProBaseUrl();
   const usingOverride = baseURL !== COINGECKO_PRO_BASE_URL;
+  const fetchImpl = wrapFetchWithOneBlipRetry(options?.fetchImpl ?? fetch);
   return new Coingecko({
     proAPIKey: apiKey,
     // An explicit baseURL cannot be combined with `environment`. `baseURL: null` keeps the Pro
     // environment even if COINGECKO_BASE_URL is set in the process (the SDK would otherwise throw).
     ...(usingOverride ? { baseURL } : { environment: "pro" as const, baseURL: null }),
-    // One attempt: a 429 Retry-After or hung socket must fail so runWithFallback can serve a
-    // labelled sample inside the judge-facing hang budget. Do not wait Retry-After and retry.
+    // SDK does not retry. wrapFetchWithOneBlipRetry covers a cheap network/502–504 blip once.
     maxRetries: 0,
     timeout: 12_000,
-    ...(options?.fetchImpl ? { fetch: options.fetchImpl as typeof fetch } : {}),
+    fetch: fetchImpl as typeof fetch,
   });
 }
 

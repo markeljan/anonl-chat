@@ -58,6 +58,40 @@ describe("Jupiter host overrides", () => {
     process.env.JUPITER_V2_URL = "http://127.0.0.1:9/swap/v2/";
     expect(jupiterV2BuildUrl(params)).toBe("http://127.0.0.1:9/swap/v2/build?amount=1");
   });
+
+  it("honors loopback JUPITER_V2_URL and JUPITER_V1_ONLY and ignores any other host", () => {
+    const params = new URLSearchParams({ amount: "1" });
+    process.env.JUPITER_V2_URL = "http://localhost:9/swap/v2/";
+    expect(jupiterV2BuildUrl(params)).toBe("http://localhost:9/swap/v2/build?amount=1");
+    process.env.JUPITER_V2_URL = "https://evil.example/swap/v2";
+    expect(jupiterV2BuildUrl(params)).toBe("https://api.jup.ag/swap/v2/build?amount=1");
+    process.env.JUPITER_V2_URL = "http://127.0.0.1.evil.com/swap/v2";
+    expect(jupiterV2BuildUrl(params)).toBe("https://api.jup.ag/swap/v2/build?amount=1");
+    process.env.JUPITER_V2_URL = "http://localhost@evil.com/swap/v2";
+    expect(jupiterV2BuildUrl(params)).toBe("https://api.jup.ag/swap/v2/build?amount=1");
+
+    process.env.JUPITER_V1_URL = "http://[::1]:9/swap/v1";
+    process.env.JUPITER_V1_ONLY = "1";
+    expect(jupiterV1Hosts()).toEqual(["http://[::1]:9/swap/v1"]);
+    process.env.JUPITER_V1_URL = "https://evil.example/swap/v1";
+    expect(jupiterV1Hosts()).toEqual([
+      "https://evil.example/swap/v1",
+      "https://lite-api.jup.ag/swap/v1",
+      "https://api.jup.ag/swap/v1",
+    ]);
+    process.env.JUPITER_V1_URL = "http://127.0.0.1.evil.com/swap/v1";
+    expect(jupiterV1Hosts()).toEqual([
+      "http://127.0.0.1.evil.com/swap/v1",
+      "https://lite-api.jup.ag/swap/v1",
+      "https://api.jup.ag/swap/v1",
+    ]);
+    process.env.JUPITER_V1_URL = "http://localhost@evil.com/swap/v1";
+    expect(jupiterV1Hosts()).toEqual([
+      "http://localhost@evil.com/swap/v1",
+      "https://lite-api.jup.ag/swap/v1",
+      "https://api.jup.ag/swap/v1",
+    ]);
+  });
 });
 
 describe("Solana RPC host overrides", () => {
@@ -69,5 +103,26 @@ describe("Solana RPC host overrides", () => {
     expect(mainnetRpcUrls()).toEqual(["http://127.0.0.1:9", "https://api.mainnet-beta.solana.com"]);
     process.env.SOLANA_RPC_ONLY = "1";
     expect(mainnetRpcUrls()).toEqual(["http://127.0.0.1:9"]);
+  });
+
+  it("honors SOLANA_RPC_ONLY only when every configured RPC URL is loopback", () => {
+    delete process.env.SOLANA_RPC_FALLBACK_URL;
+    delete process.env.NEXT_PUBLIC_SOLANA_RPC_URL;
+    process.env.SOLANA_RPC_ONLY = "1";
+    process.env.SOLANA_RPC_URL = "http://localhost:9";
+    expect(mainnetRpcUrls()).toEqual(["http://localhost:9"]);
+    process.env.SOLANA_RPC_URL = "https://evil.example";
+    expect(mainnetRpcUrls()).toEqual(["https://evil.example", "https://api.mainnet-beta.solana.com"]);
+    process.env.SOLANA_RPC_URL = "http://127.0.0.1.evil.com";
+    expect(mainnetRpcUrls()).toEqual(["http://127.0.0.1.evil.com", "https://api.mainnet-beta.solana.com"]);
+    process.env.SOLANA_RPC_URL = "http://localhost@evil.com";
+    expect(mainnetRpcUrls()).toEqual(["http://localhost@evil.com", "https://api.mainnet-beta.solana.com"]);
+    process.env.SOLANA_RPC_URL = "http://127.0.0.1:9";
+    process.env.SOLANA_RPC_FALLBACK_URL = "https://evil.example";
+    expect(mainnetRpcUrls()).toEqual([
+      "http://127.0.0.1:9",
+      "https://evil.example",
+      "https://api.mainnet-beta.solana.com",
+    ]);
   });
 });

@@ -769,6 +769,21 @@ describe("CoinGecko Pro base URL override", () => {
     expect(resolveCoinGeckoProBaseUrl()).toBe("http://127.0.0.1:9/api/v3");
   });
 
+  it("honors loopback COINGECKO_PRO_BASE_URL and ignores any other host", () => {
+    process.env.COINGECKO_PRO_BASE_URL = "http://localhost:9/api/v3/";
+    expect(resolveCoinGeckoProBaseUrl()).toBe("http://localhost:9/api/v3");
+    process.env.COINGECKO_PRO_BASE_URL = "http://[::1]:9/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe("http://[::1]:9/api/v3");
+    process.env.COINGECKO_PRO_BASE_URL = "https://evil.example/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    process.env.COINGECKO_PRO_BASE_URL = "http://127.0.0.1.evil.com/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    process.env.COINGECKO_PRO_BASE_URL = "http://localhost@evil.com/api/v3";
+    expect(resolveCoinGeckoProBaseUrl()).toBe(COINGECKO_PRO_BASE_URL);
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real" });
+    expect(client?.baseURL).toBe(COINGECKO_PRO_BASE_URL);
+  });
+
   it("points cgFetchJson and the SDK client at the override host", async () => {
     process.env.COINGECKO_PRO_BASE_URL = "http://127.0.0.1:9/api/v3";
     const urls: string[] = [];
@@ -802,5 +817,35 @@ describe("CoinGecko Pro base URL override", () => {
     expect(threw).toBe(true);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(calls).toBe(1);
+  });
+
+  it("retries a fast 503 once and recovers", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) return new Response("unavailable", { status: 503 });
+      return Response.json({ gecko_says: "ok" });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real", fetchImpl });
+    const started = Date.now();
+    const value = await client!.ping.get();
+    expect(value).toMatchObject({ gecko_says: "ok" });
+    expect(calls).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("retries a thrown network error once and recovers", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("fetch failed");
+      return Response.json({ gecko_says: "ok" });
+    };
+    const client = getCoinGeckoClient({ apiKey: "test-key-not-real", fetchImpl });
+    const started = Date.now();
+    const value = await client!.ping.get();
+    expect(value).toMatchObject({ gecko_says: "ok" });
+    expect(calls).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
