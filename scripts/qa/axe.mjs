@@ -73,7 +73,14 @@ try {
     const feed = page.getByRole("region", { name: "Chat messages" });
     const before = await feed.locator("article").count();
     await inspect.click();
-    await feed.locator("article").nth(before + 1).locator("section").first().waitFor();
+    // Keyless, a scanned mint is not looked up (no card); the saved sample's own mint shows the dossier card.
+    await feed.locator("article").nth(before + 1).getByText(/was not looked up/).first().waitFor();
+    reports.push({ label: `token-dossier-not-looked-up ${viewport.width}`, violations: await runAxe(page) });
+    const beforeSample = await feed.locator("article").count();
+    const composer = page.getByRole("textbox", { name: /slash command/ });
+    await composer.fill("/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
+    await composer.press("Enter");
+    await feed.locator("article").nth(beforeSample + 1).getByText("Token dossier · saved sample (WIF)").first().waitFor();
     reports.push({ label: `token-dossier ${viewport.width}`, violations: await runAxe(page) });
 
     await clickChip(page, "/scout log");

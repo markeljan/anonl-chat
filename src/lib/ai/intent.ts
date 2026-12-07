@@ -54,6 +54,11 @@ export interface ParsedChatIntent {
   scanMode: PoolScanMode;
   /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
   tokenMint: string | null;
+  /**
+   * Chart asks only: the coin the user named when it is not one the app knows ("price of FOO",
+   * "/chart FOO"). The reply then shows no price instead of falling back to SOL. null otherwise.
+   */
+  unknownSymbol: string | null;
   query: string;
 }
 
@@ -242,6 +247,26 @@ function namesKnownSymbol(text: string): boolean {
     .some((token) => Boolean(SYMBOL_TO_COINGECKO_ID[token.replace(/^\$/, "").toUpperCase()]));
 }
 
+/** Words that can follow "price of" without naming a coin. */
+const NOT_A_COIN = new Set(["the", "a", "an", "this", "that", "it", "my", "our", "your", "coin", "token", "tokens", "crypto", "market", "today", "now"]);
+const TIMEFRAME_WORD = /^(?:24h|1d|7d|30d|90d)$/i;
+
+/**
+ * The coin a chart ask names when the app does not know it: "/chart FOO", "/price FOO",
+ * "price of FOO", "chart for $FOO" or a bare "$FOO". null when no coin is named or it is known.
+ */
+export function unknownChartSymbol(text: string): string | null {
+  const named =
+    text.match(/^\s*\/(?:chart|price)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
+    text.match(/\b(?:price|chart|graph)\s+(?:of|for)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
+    text.match(/(?:^|\s)\$([A-Za-z][A-Za-z0-9]{1,15})\b/)?.[1];
+  if (!named || NOT_A_COIN.has(named.toLowerCase()) || TIMEFRAME_WORD.test(named)) return null;
+  const resolved = resolveCoinGeckoId(named);
+  // resolveCoinGeckoId falls back to Solana for anything it does not know.
+  if (resolved.coinId !== "solana" || /^(?:sol|solana)$/i.test(named)) return null;
+  return named.toUpperCase();
+}
+
 function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symbol: string } {
   const tokens = text
     .replace(/^\s*\/\w+\s*/i, "")
@@ -406,6 +431,7 @@ export function detectChatIntent(
     timeframe,
     scanMode: detectPoolScanMode(text),
     tokenMint: kind === "token" ? extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) : null,
+    unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
     query: text,
   };
 }

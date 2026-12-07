@@ -35,6 +35,7 @@ The listing asks two questions of this track: "does it act reliably on its own, 
 - Pool and token names are deployer-chosen, so they are sanitized and quoted as data. The dossier lists them, with CoinGecko's address labels, under `untrustedText`.
 - Every scan and dossier reports `live`, `partly_saved` or `saved_sample`. A saved sample's note starts "Saved sample, not live", and the scout refuses to post anything that is not fully live.
 - "N of 6 flags" is an app-computed checklist marked "App-computed — not a CoinGecko field.". It is not a safety rating, and the cards say "Not investment advice".
+- `bun run qa:grounding` checks every number shown in 24 deterministic chat, MCP and scout answers against the CoinGecko and Jupiter responses recorded for that answer, the labelled saved samples and the app's rule constants; on 2026-12-07 it found no untraced number and no missing label, with and without a CoinGecko key (the model-written path is not covered). [Grounding audit](../qa/GROUNDING.md)
 
 ## Production checks
 

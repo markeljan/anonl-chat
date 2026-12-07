@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+
+mock.module("server-only", () => ({}));
+
+const { CAPTURED_CHART_COIN_IDS, coveredTimeframe, recordedWindow, sampleChartSeries, thinRecordedSeries } = await import(
+  "./sample-chart"
+);
+const { fetchChartCardProps } = await import("./data-sources");
+const { unknownChartSymbol } = await import("./intent");
+const { generateDeterministicFallback } = await import("./agent");
+const { handleMcpRequest } = await import("@/lib/agents/mcp");
+const { CHART_SAMPLE_ATTRIBUTION } = await import("./sample-labels");
+
+const HOUR = 3_600_000;
+const realFetch = globalThis.fetch;
+const savedKey = process.env.COINGECKO_API_KEY;
+const savedProKey = process.env.COINGECKO_PRO_API_KEY;
+
+function keyless() {
+  delete process.env.COINGECKO_API_KEY;
+  delete process.env.COINGECKO_PRO_API_KEY;
+  globalThis.fetch = (async () => {
+    throw new Error("no network in this test");
+  }) as unknown as typeof fetch;
+}
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  if (savedKey === undefined) delete process.env.COINGECKO_API_KEY;
+  else process.env.COINGECKO_API_KEY = savedKey;
+  if (savedProKey === undefined) delete process.env.COINGECKO_PRO_API_KEY;
+  else process.env.COINGECKO_PRO_API_KEY = savedProKey;
+});
+
+describe("keyless chart sample is a recorded CoinGecko series", () => {
+  test("every sample coin has a recorded series of at least 90 days", () => {
+    for (const id of CAPTURED_CHART_COIN_IDS) {
+      const s = sampleChartSeries(id);
+      expect(s?.length ?? 0).toBeGreaterThan(100);
+      expect(coveredTimeframe(s!, "90d")).toBe("90d");
+    }
+  });
+
+  test("thinRecordedSeries keeps the ends, hourly for 7 days, 6-hourly before", () => {
+    const raw: Array<[number, number]> = Array.from({ length: 24 * 30 + 1 }, (_, i) => [i * HOUR, 100 + i]);
+    const thin = thinRecordedSeries(raw);
+    expect(thin[0]).toEqual(raw[0]);
+    expect(thin[thin.length - 1]).toEqual(raw[raw.length - 1]);
+    const end = raw[raw.length - 1][0];
+    const recent = thin.filter(([t]) => end - t <= 7 * 24 * HOUR);
+    expect(recent.length).toBe(7 * 24 + 1);
+    const older = thin.filter(([t]) => end - t > 7 * 24 * HOUR);
+    for (let i = 1; i < older.length; i++) expect(older[i][0] - older[i - 1][0]).toBe(6 * HOUR);
+  });
+
+  test("without a key, /chart SOL 7d shows recorded points and a change computed from first and last", async () => {
+    keyless();
+    const props = await fetchChartCardProps({ coinId: "solana", symbol: "SOL", timeframe: "7d" });
+    const series = sampleChartSeries("solana")!;
+    const recorded = new Map(series.map(([t, p]) => [t, p]));
+    expect(props.attribution).toBe(CHART_SAMPLE_ATTRIBUTION);
+    expect(props.timeframe).toBe("7d");
+    for (const point of props.points) expect(recorded.get(point.ts)).toBe(point.price);
+    const first = props.points[0].price;
+    const last = props.points[props.points.length - 1].price;
+    expect(props.currentPriceUsd).toBe(last);
+    expect(props.changePct).toBe(Number((((last - first) / first) * 100).toFixed(2)));
+    expect(props.points[props.points.length - 1].ts).toBe(series[series.length - 1][0]);
+    expect(props.points[props.points.length - 1].ts - props.points[0].ts).toBeLessThanOrEqual(7 * 24 * HOUR);
+  });
+
+  test("a tokenized RWA asks for 90d but shows the 30 days that were recorded, and says so", async () => {
+    keyless();
+    const series = sampleChartSeries("nvidia");
+    expect(series).toBeDefined();
+    const props = await fetchChartCardProps({ coinId: "nvidia", symbol: "NVDA", timeframe: "90d" });
+    expect(props.timeframe).toBe("30d");
+    expect(recordedWindow(series, "30d")?.points).toEqual(props.points);
+  });
+});
+
+describe("an unknown symbol gets no chart", () => {
+  test("unknownChartSymbol names a symbol CoinGecko cannot resolve, and leaves known ones alone", () => {
+    expect(unknownChartSymbol("what's the price of ZZQXNOTACOIN?")).toBe("ZZQXNOTACOIN");
+    expect(unknownChartSymbol("/chart ZZQXNOTACOIN 7d")).toBe("ZZQXNOTACOIN");
+    expect(unknownChartSymbol("/chart SOL 7d")).toBeNull();
+    expect(unknownChartSymbol("price of bonk")).toBeNull();
+    expect(unknownChartSymbol("show me a chart")).toBeNull();
+  });
+
+  test("the reply for an unknown symbol has no card and no figure", async () => {
+    keyless();
+    const reply = await generateDeterministicFallback({ promptText: "what's the price of ZZQXNOTACOIN?" });
+    expect(reply.cards).toEqual([]);
+    expect(reply.summaryText).toContain("ZZQXNOTACOIN is not a coin this app can chart");
+    expect(reply.summaryText).not.toMatch(/\d/);
+    expect(JSON.stringify(reply.spec)).not.toContain("ChartCard");
+  });
+
+  test("/chart SOL still charts", async () => {
+    keyless();
+    const reply = await generateDeterministicFallback({ promptText: "/chart SOL 7d" });
+    expect(JSON.stringify(reply.spec)).toContain("ChartCard");
+  });
+});
+
+test("MCP anonl_create_blink labels its fee split as app-computed", async () => {
+  const res = await handleMcpRequest({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "anonl_create_blink", arguments: { inputSymbol: "SOL", outputSymbol: "USDC", amount: 0.5 } },
+  });
+  const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+  expect(data.feeBps).toBe(200);
+  expect(String(data.computedDisclaimer)).toContain("App-computed — not a CoinGecko field.");
+});

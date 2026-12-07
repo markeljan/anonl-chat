@@ -16,6 +16,7 @@
     "smoke": "bun --no-env-file scripts/smoke.ts",
     "qa": "bun --no-env-file scripts/qa.ts",
     "qa:faults": "bun --no-env-file scripts/qa-faults.ts",
+    "qa:grounding": "bun --no-env-file --preload ./scripts/pg/server-only-shim.ts scripts/qa-grounding.ts",
     "demo:agent": "bun scripts/demo-agent.ts",
     "agent:scout": "bun scripts/agent-scout.ts",
     "postinstall": "node scripts/copy-wterm-wasm.mjs"

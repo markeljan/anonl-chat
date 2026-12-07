@@ -18,6 +18,7 @@ import { SOL_SAMPLE_USD, SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } f
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
+import { coveredTimeframe, recordedWindow, sampleChartSeries } from "./sample-chart";
 import { cgFetchJson, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
 import { getJupiterV1Quotes } from "@/lib/solana/jupiter";
@@ -162,37 +163,6 @@ async function fetchCoinGeckoPro<T>(path: string): Promise<T | null> {
   });
 }
 
-function buildDeterministicSeries(
-  basePrice: number,
-  changePct: number,
-  timeframe: ChartCardProps["timeframe"],
-  seedStr: string,
-): Array<{ ts: number; price: number }> {
-  const now = Date.now();
-  const days = TIMEFRAME_DAYS[timeframe];
-  const stepMs = (days * 24 * 60 * 60 * 1000) / 24;
-  const startPrice = basePrice / (1 + changePct / 100);
-  let hash = 0;
-  for (let i = 0; i < seedStr.length; i++) {
-    hash = (hash * 31 + seedStr.charCodeAt(i)) % 10000;
-  }
-
-  const points: Array<{ ts: number; price: number }> = [];
-  for (let i = 0; i <= 24; i++) {
-    const progress = i / 24;
-    const wave =
-      Math.sin((i + (hash % 7)) * 0.65) * 0.018 +
-      Math.cos((i + (hash % 5)) * 0.35) * 0.011;
-    const interpolated =
-      startPrice + (basePrice - startPrice) * progress * (1 + wave * (1 - progress * 0.5));
-    const price = i === 24 ? basePrice : Math.max(0.0000001, interpolated);
-    points.push({
-      ts: Math.round(now - (24 - i) * stepMs),
-      price: Number(price.toPrecision(6)),
-    });
-  }
-  return points;
-}
 
 export async function fetchChartCardProps(params: {
   coinId: string;
@@ -244,21 +214,32 @@ export async function fetchChartCardProps(params: {
     };
   }
 
-  const periodMultiplier =
-    timeframe === "24h" ? 1 : timeframe === "7d" ? 1.35 : timeframe === "30d" ? 2.4 : 4.1;
-  const changePct = Number((sample.change24h * periodMultiplier).toFixed(2));
+  // No live data: the recorded CoinGecko series for this coin (never a generated one). The window
+  // shrinks to what the recording covers (the RWA recordings span 30 days).
+  const recorded = sampleChartSeries(coinId);
+  const shown = recorded ? coveredTimeframe(recorded, timeframe) : timeframe;
+  const window = recordedWindow(recorded, shown);
+  if (!window) throw new ChartSampleUnavailableError(coinId);
 
   return {
     title: `${sample.name} (${symbol})`,
     symbol,
     coinId,
     solanaMint: params.solanaMint ?? sample.solanaMint,
-    timeframe,
-    currentPriceUsd: sample.price,
-    changePct,
-    points: buildDeterministicSeries(sample.price, changePct, timeframe, `${coinId}-${timeframe}`),
+    timeframe: shown,
+    currentPriceUsd: window.currentPriceUsd,
+    changePct: window.changePct,
+    points: window.points,
     attribution: CHART_SAMPLE_ATTRIBUTION,
   };
+}
+
+/** No live chart data and no recorded series for this coin: there is nothing honest to draw. */
+export class ChartSampleUnavailableError extends Error {
+  constructor(coinId: string) {
+    super(`No live or recorded chart data for ${coinId}`);
+    this.name = "ChartSampleUnavailableError";
+  }
 }
 
 function computeNyseSplitFromPrices(prices: Array<[number, number]>): {

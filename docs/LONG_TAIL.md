@@ -55,7 +55,7 @@ CoinGecko calls, per mint: `/onchain/networks/solana/tokens/{address}/info`, `/o
 
 If CoinGecko has neither token info nor a pool for the mint (404 on both, or one 404 and the other empty; a typo, a wallet address, or a token it has not indexed), the reply says "CoinGecko has no token data for this mint", with no card, no flags and no sample.
 
-**Without a server CoinGecko key, or when token info and pools both fail, the dossier is a saved sample:** a real WIF capture from 2026-12-05 17:22 UTC, titled "saved sample (WIF)" and tagged `dataFreshness: "saved_sample"`. When another mint was asked for, the card opens with "Requested mint not looked up" and the full requested address, labels the shown mint "Sample mint (WIF)", and the chat line says the requested mint was not looked up. It never offers a swap. The sample answers any valid mint, including a wallet address, so the not-found reply above only appears on a server with a key.
+**Without a server CoinGecko key, or when token info and pools both fail, only the WIF mint gets a saved sample:** a real WIF capture from 2026-12-05 17:22 UTC, titled "saved sample (WIF)" and tagged `dataFreshness: "saved_sample"`. It never offers a swap. Any other mint is not looked up: chat says "<mint> was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint" and points to `/token <WIF mint>` for the labelled sample, with no card and no figures, and `anonl_token_dossier` returns `found: false`, `reason: "live_unavailable"` and `sampleMint`. The not-found reply above only appears on a server with a key.
 
 Agents call the MCP tool `anonl_token_dossier`. It returns the card data as JSON plus `freshness`, `attribution` and `disclaimer`, and it counts against the same per-client `tools/call` limit as the other tools:
 
@@ -65,6 +65,6 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
   | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], d["freshness"], len(d["candles"]), "candles", len(d["flags"]), "of 6 flags")'
 ```
 
-On a keyless server this prints `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`. The flag count describes the saved WIF capture, not the mint you asked about. The JSON's `holdersTraders` is `null`, so the sample shows no holders and traders section. A malformed mint returns a JSON-RPC `Invalid params` error.
+On a keyless server this prints `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`: the saved WIF capture, not a live look. For any other mint, a keyless server returns `found: false` with `reason: "live_unavailable"` and no figures. The JSON's `holdersTraders` is `null`, so the sample shows no holders and traders section. A malformed mint returns a JSON-RPC `Invalid params` error.
 
 [Dossier loader](../src/lib/coingecko/token-dossier.ts) · [Card](../src/components/cards/TokenDossierCard.tsx) · [Tests](../src/lib/coingecko/token-dossier.test.ts)

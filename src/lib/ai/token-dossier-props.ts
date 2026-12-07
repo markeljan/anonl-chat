@@ -126,6 +126,26 @@ export async function fetchTokenDossier(mint: string, opts: SolanaTokenDossierOp
   return { found: true, props: buildTokenDossierCardProps(result) };
 }
 
+export const DOSSIER_NOT_LOOKED_UP = "Live CoinGecko data is unavailable, so this mint was not looked up";
+
+/**
+ * The dossier an answer may show for `mint`. Without live data the lookup falls back to the saved
+ * WIF sample; for any other mint that sample is not an answer (its figures describe another token),
+ * so this returns "live_unavailable" with no card. Asking for the sample mint itself still shows it.
+ */
+export async function lookupTokenDossierForAnswer(mint: string, opts: SolanaTokenDossierOptions = {}): Promise<TokenDossierLookup> {
+  const lookup = await fetchTokenDossier(mint, opts);
+  if (!lookup.found || lookup.props.dataFreshness !== "saved_sample" || lookup.props.requestedMint === lookup.props.mint) return lookup;
+  return {
+    found: false,
+    reason: "live_unavailable",
+    requestedMint: lookup.props.requestedMint,
+    message: DOSSIER_NOT_LOOKED_UP,
+    sampleMint: lookup.props.mint,
+    attribution: COINGECKO_ATTRIBUTION.sourceLabel,
+  };
+}
+
 export function tokenDossierSummary(props: TokenDossierCardProps): string {
   if (props.dataFreshness === "saved_sample") {
     return props.requestedMint === props.mint

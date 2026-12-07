@@ -26,7 +26,7 @@ import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
-import { fetchTokenDossier, tokenDossierSummary } from "./token-dossier-props";
+import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossier-props";
 import { scoutLogSummary } from "./scout-log-card";
 import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
@@ -132,6 +132,11 @@ export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMM
 export const HELP_REPLY = `Commands you can run: ${COMMAND_LIST}.`;
 
 export const TEXT_ONLY_SPEC: Spec = { root: "", elements: {} };
+
+/** Reply for a chart or price ask naming a coin the app does not know. It shows no figure. */
+export function unknownSymbolReply(symbol: string): string {
+  return `${symbol} is not a coin this app can chart, so no price is shown. For a Solana token, send /token with its mint address.`;
+}
 
 export async function generateDeterministicFallback(params: {
   promptText: string;
@@ -239,7 +244,15 @@ export async function generateDeterministicFallback(params: {
           cards: [],
         };
       }
-      const lookup = await fetchTokenDossier(intent.tokenMint, { callerKey: params.callerKey });
+      const lookup = await lookupTokenDossierForAnswer(intent.tokenMint, { callerKey: params.callerKey });
+      if (!lookup.found && lookup.reason === "live_unavailable") {
+        // No live data: the saved sample describes another token, so it is offered, not shown.
+        return {
+          summaryText: `${lookup.requestedMint} was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint. For the labelled saved sample (a different token), send /token ${lookup.sampleMint}.`,
+          spec: tokenDossierUnavailableSpec(lookup.requestedMint, "Not looked up: live CoinGecko data is unavailable"),
+          cards: [],
+        };
+      }
       if (!lookup.found) {
         const busy = lookup.reason === "busy";
         return {
@@ -357,6 +370,10 @@ export async function generateDeterministicFallback(params: {
     }
 
     case "chart": {
+      if (intent.unknownSymbol) {
+        // Never chart a stand-in coin for one the app cannot look up.
+        return { summaryText: unknownSymbolReply(intent.unknownSymbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      }
       const props = await fetchChartCardProps({
         coinId: intent.coinId,
         symbol: intent.symbol,
