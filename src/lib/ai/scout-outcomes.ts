@@ -264,12 +264,13 @@ export function buildScoutOutcomes(
   };
 }
 
-const PRICE_FORMAT = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+const PRICE_FORMAT = new Intl.NumberFormat("en-US", { minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
 const PRICE_FORMAT_LARGE = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
- * Token price in plain decimals, never exponent form: three significant digits below $1
- * ("$0.0000000467", "$0.000245", "$0.5"), two decimals from $1 ("$1,234.50"). "n/a" when missing.
+ * Token price in plain decimals, never exponent form: always three significant digits below $1, trailing
+ * zeros kept so neighbouring rows read at one precision ("$0.0000000467", "$0.000100", "$0.500"), two
+ * decimals from $1 ("$1,234.50"). "n/a" when missing.
  */
 export function formatTokenPriceUsd(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value < 0) return "n/a";
