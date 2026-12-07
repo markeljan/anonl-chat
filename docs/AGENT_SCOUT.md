@@ -101,6 +101,26 @@ Pool and token names are chosen by whoever deployed the pool, so the scout treat
 
 Code: [`src/lib/agents/scout-agent.ts`](../src/lib/agents/scout-agent.ts), [`scout-diff.ts`](../src/lib/agents/scout-diff.ts), [`scout-state-file.ts`](../src/lib/agents/scout-state-file.ts) · CLI: [`scripts/agent-scout.ts`](../scripts/agent-scout.ts) · Tests: [`scout-agent.test.ts`](../src/lib/agents/scout-agent.test.ts), [`scout-diff.test.ts`](../src/lib/agents/scout-diff.test.ts), [`scout-log.test.ts`](../src/lib/ai/scout-log.test.ts), [`scout-feed-store.test.ts`](../src/lib/ai/scout-feed-store.test.ts)
 
+## Scorecard evidence run, 2026-12-07 (live CoinGecko data, local dev server)
+
+A local `bun dev` of this branch with only a server-side CoinGecko key (no `DATABASE_URL`, so the feed lived in that process's memory), with `GET /api/scout/tick` called with the bearer secret every 10 minutes. After each tick, `anonl_scout_log` was called over MCP and its JSON saved; the numbers below come from those saved results, not from the screen. Nothing was posted anywhere, and anonl.fun (which runs an older build) was not involved.
+
+**Run 1: 17:07 to 18:27 UTC, 80 minutes, 9 ticks.** It was meant to run for at least 2 hours, but at about 18:30 UTC another lane on the same machine ran `pkill -f "next dev"` to stop its own servers, which stopped this server too. Memory mode keeps nothing across a restart, so the run ended there. Each tick made 14 or 15 CoinGecko requests (one batched `pools/multi` follow-up plus the two scans); the scorecard added none. Scorecard at the 18:27 UTC tick (window: first sight 2026-12-07 17:17 UTC to last re-check 2026-12-07 18:27 UTC):
+
+| Group at first sight | Followed | Re-checked | Liquidity gone | Down more than half | Together | Median liquidity change | Median price change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 flags | 3 | 3 | 0 | 0 | 0 of 3 | counts only (under 5) | counts only (under 5) |
+| 1–2 flags | 7 | 7 | 1 | 0 | 1 of 7 (14%) | +2.3% | +2.1% |
+| 3+ flags | 0 | 0 | | | | | |
+| GT Score 75+ | 10 | 10 | 1 | 0 | 1 of 10 (10%) | +1.8% | +1.8% |
+| GT Score under 75, missing | 0 | 0 | | | | | |
+
+The one `liquidity_gone` pool had 1 of 6 flags at first sight; its reserves were under $1,000 about 50 minutes after the scout first logged it. The other nine pools' liquidity moved between +1.0% and +27.0%.
+
+What this sample shows: the scorecard runs end to end on live data, from stored follow-ups only. What it does not show: whether flags separate outcomes. Ten pools over about an hour are far too few, the 0-flag group is under the 5-pool rule, no pool with 3 or more flags appeared, and every token had a GT Score of 75 or more. That last point follows from the scan itself: it lists only pools CoinGecko's `checks=good_gt_score` filter returns, so on this feed the GT Score split says little. A longer run (pools are followed for 48 hours), ideally with `DATABASE_URL` so the history survives restarts, is needed before reading anything into the groups. Measured changes only; not investment advice.
+
+**Run 2** started at 18:41 UTC on a fresh server of the same branch. The screenshots in [`docs/qa/scout-scorecard/`](qa/scout-scorecard/) were taken from it at 19:05 UTC, when it had followed one pool, so they show the layout, not run 1's numbers: `scorecard-1280.png` and `scorecard-390.png` (the card section), `scout-card-*.png` (whole card), `first-screen-1280.png` (strip with the scorecard line) and `first-screen-390.png` (strip without it: the line is hidden below 640 px so the composer does not move). On that page axe reported no serious or critical violations at either width, after a contrast fix to the card's mint and check-time text (slate-500 measured 4.2:1).
+
 ## Real dry-run transcript: two `--once` runs with live data
 
 Recorded on 2026-12-05 against a local `bun dev` with a server-side CoinGecko key (dry-run, nothing posted). The second run, four minutes later, diffs against the snapshot the first run saved: one pool entered the top six, five were unchanged, and the pool that dropped out is not reported. Pool names and mints are live CoinGecko data, quoted as data; this is not a recommendation.
