@@ -316,16 +316,16 @@ AnOnL.fun reference agent · read-only
     <div class="body">
       <div class="kicker">How we checked</div>
       <div class="grid g3" style="margin-top:10px;align-items:start">
-        <div><div class="stat">799</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 9 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test, 91 files</p></div>
-        <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build and smoke on every pull request and push to main</p></div>
+        <div><div class="stat">823</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 9 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at 809c2a7, 93 files</p></div>
+        <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build, smoke, browser QA and docs check on every pull request and push to main</p></div>
         <div><div class="stat">QA</div><p class="big" style="margin-top:16px">Browser QA, fault drill, fresh-clone walkthrough, scout evidence</p><p class="small mono" style="margin-top:10px">docs/qa · SCOUT_EVIDENCE.md</p></div>
       </div>
       <div class="term" style="margin-top:auto"><span class="p">$</span> bun test
- <span class="ok">799 pass</span>
+ <span class="ok">823 pass</span>
  <span class="dim">9 skip</span>
  0 fail
- 24680 expect() calls
-Ran 808 tests across 91 files.</div>
+ 25148 expect() calls
+Ran 832 tests across 93 files.</div>
     </div>
   </div>
 </section>
@@ -337,13 +337,13 @@ Ran 808 tests across 91 files.</div>
     <div class="body">
       <div class="kicker">What is not there yet</div>
       <ul class="scope" style="margin-top:14px">
-        <li class="no">anonl.fun serves an older build: no /scan, /token or /scout there yet.</li>
-        <li class="sm">Without a server key, the scan shows a dated, labelled saved sample and the dossier says live data is unavailable.</li>
+        <li class="sm">anonl.fun runs main without PR #93&rsquo;s phone fixes: live data, /scan, /token, /scout, eight MCP tools. Chat is the deterministic router.</li>
+        <li class="no">The scout tick is off in production and the scout has never posted there; scorecard numbers come from local runs on live data.</li>
+        <li class="sm">Without a server key, the scan shows a dated, labelled saved sample; the dossier says live data is unavailable unless asked for that sample&rsquo;s own mint.</li>
         <li class="no">No real-funds payment, swap or payout through the app.</li>
-        <li class="no">The scout has never posted to production.</li>
         <li class="ok">Everything shown runs on main today.</li>
       </ul>
-      <p class="small" style="margin-top:auto">Production last checked 2026-12-07 with read-only GETs: /scan and /scout 404, MCP lists five tools. Not investment advice.</p>
+      <p class="small" style="margin-top:auto">Production checked 2026-12-07 22:09 UTC, read-only: check:deploy 19 ok, 0 FAIL; /api/scout/tick 401. Not investment advice.</p>
     </div>
   </div>
 </section>
@@ -359,7 +359,7 @@ Ran 808 tests across 91 files.</div>
         <li><b>Run locally</b><code>bun install &amp;&amp; bun dev</code></li>
         <li><b>Judge guide</b><code>docs/submission/JUDGING.md</code></li>
         <li><b>Walkthrough</b><code>docs/submission/media/anonl-fun-demo.mp4</code></li>
-        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">older build, see slide 10</span></span></li>
+        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">runs main before PR #93, see slide 10</span></span></li>
       </ul>
       <div class="foot"><span class="small">Not investment advice.</span></div>
     </div>
