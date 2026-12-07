@@ -6,15 +6,20 @@ import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint } from "./token-dossier-card";
 import {
   detectMetaTopic,
+  hasRwaSpecificCue,
   isAdviceSeeking,
   isDemonstrativeFollowup,
   isFreeTextPoolScanRequest,
   isFreeTextScoutRequest,
   isGreetingOrThanks,
   isHostileOrOffTopic,
+  isIntransitiveTradeQuestion,
   isUnresolvableFollowup,
+  isUnsupportedActionRequest,
   namedTokenDossierMint,
+  parseChartTimeframe,
   prefersChartOverRwa,
+  type ChartTimeframe,
   type MetaTopic,
   type UnknownReplyStyle,
 } from "./free-text-rules";
@@ -71,7 +76,11 @@ export interface ParsedChatIntent {
   inputSymbol: string;
   outputSymbol: string;
   suggestedAmount: number;
-  timeframe: "24h" | "7d" | "30d" | "90d";
+  timeframe: ChartTimeframe;
+  /** True when the user explicitly asked for a timeframe (exact or unsupported). */
+  timeframeExplicit: boolean;
+  /** Requested timeframe label when unsupported by ChartCard (e.g. "1y", "a year", "6 months"). */
+  unsupportedTimeframe: string | null;
   scanMode: PoolScanMode;
   /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
   tokenMint: string | null;
@@ -244,14 +253,6 @@ export function resolveRwaAssetId(text: string): string {
   return "circle-internet-group";
 }
 
-function extractTimeframe(text: string): "24h" | "7d" | "30d" | "90d" {
-  const lower = text.toLowerCase();
-  if (/\b90d\b|3\s*months?|last\s+90\s+days|quarter/.test(lower)) return "90d";
-  if (/\b30d\b|1\s*month|past\s+month|this\s+month|last\s+30\s+days|monthly/.test(lower)) return "30d";
-  if (/\b24h\b|\b1d\b|today|intraday|past\s+day|last\s+24\s+hours/.test(lower)) return "24h";
-  return "7d";
-}
-
 function canonicalSymbolFor(raw: string): string {
   const upper = raw.trim().replace(/^\$/, "").toUpperCase();
   const normalized = SYMBOL_ALIASES_AND_TYPOS[upper] ?? upper;
@@ -267,6 +268,115 @@ function isQuotableOrKnownSymbol(raw: string): boolean {
 const AMOUNT_OF_SWAP_RE =
   /\b(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\s+(?:worth\s+)?of\s+\$?([a-z][a-z0-9]{0,15})\b/i;
 
+const SWAP_VERB_PREFIX_RE =
+  /^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route|quote(?:\s+me)?(?:\s+for)?)\b\s*/i;
+
+interface ParsedAmountQuote {
+  inputSymbol: string;
+  outputSymbol: string;
+  suggestedAmount: number;
+  supported: boolean;
+}
+
+/**
+ * Parse natural-language amount-based quote/conversion asks:
+ * - "How much USDC do I get for 2 SOL right now?"
+ * - "how many BONK for 1 SOL"
+ * - "how much WIF can I get for 50 USDC?"
+ * - "what would 0.5 SOL get me in USDC"
+ * - "what is 5 SOL worth in USDC?"
+ * - "what does 1.5 SOL convert to in BONK?"
+ * - "how much $ANONL do I get for 1 SOL?"
+ */
+function parseAmountQuoteRequest(text: string): ParsedAmountQuote | null {
+  // Output-first: "how much/many <OUT> [do/would/can I get] for/with/from <AMT> <IN>"
+  const outFirstFor = text.match(
+    /\bhow\s+(?:much|many)\s+\$?([a-z][a-z0-9]{0,15})\b(?:\s+(?:do|would|will|can|could|should)\s+(?:i|you|we)\s+(?:get|receive|buy|expect))?\s+(?:for|with|from)\s+(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\b/i,
+  );
+  if (outFirstFor) {
+    const outRaw = outFirstFor[1];
+    const inRaw = outFirstFor[3];
+    if (!NOT_A_COIN.has(outRaw.toLowerCase()) && isQuotableOrKnownSymbol(inRaw)) {
+      return {
+        inputSymbol: canonicalSymbolFor(inRaw),
+        outputSymbol: canonicalSymbolFor(outRaw),
+        suggestedAmount: Math.max(0.01, Number(outFirstFor[2])),
+        supported: isQuotableOrKnownSymbol(outRaw),
+      };
+    }
+  }
+
+  // Output-first: "how much/many <OUT> is/would/does <AMT> <IN>"
+  const outFirstIs = text.match(
+    /\bhow\s+(?:much|many)\s+\$?([a-z][a-z0-9]{0,15})\s+(?:is|are|would|does|will|can)\s+(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\b/i,
+  );
+  if (outFirstIs) {
+    const outRaw = outFirstIs[1];
+    const inRaw = outFirstIs[3];
+    if (!NOT_A_COIN.has(outRaw.toLowerCase()) && isQuotableOrKnownSymbol(inRaw)) {
+      return {
+        inputSymbol: canonicalSymbolFor(inRaw),
+        outputSymbol: canonicalSymbolFor(outRaw),
+        suggestedAmount: Math.max(0.01, Number(outFirstIs[2])),
+        supported: isQuotableOrKnownSymbol(outRaw),
+      };
+    }
+  }
+
+  // Output-first: "quote [me] <OUT> for <AMT> <IN>"
+  const quoteOutFirst = text.match(
+    /\bquote\s+(?:me\s+)?\$?([a-z][a-z0-9]{0,15})\s+for\s+(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\b/i,
+  );
+  if (quoteOutFirst) {
+    const outRaw = quoteOutFirst[1];
+    const inRaw = quoteOutFirst[3];
+    if (!NOT_A_COIN.has(outRaw.toLowerCase()) && isQuotableOrKnownSymbol(inRaw)) {
+      return {
+        inputSymbol: canonicalSymbolFor(inRaw),
+        outputSymbol: canonicalSymbolFor(outRaw),
+        suggestedAmount: Math.max(0.01, Number(quoteOutFirst[2])),
+        supported: isQuotableOrKnownSymbol(outRaw),
+      };
+    }
+  }
+
+  // Input-first: "<AMT> <IN> (get me in | worth in | convert to [in] | in) <OUT>"
+  const inFirstExplicit = text.match(
+    /\b(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\s+(?:(?:would\s+|will\s+|can\s+)?get\s+(?:me|us|you)\s+in|worth\s+in|converts?\s+(?:to|into)\s+in|converts?\s+(?:to|into))\s+\$?([a-z][a-z0-9]{0,15})\b/i,
+  );
+  if (inFirstExplicit) {
+    const inRaw = inFirstExplicit[2];
+    const outRaw = inFirstExplicit[3];
+    if (isQuotableOrKnownSymbol(inRaw) && !NOT_A_COIN.has(outRaw.toLowerCase())) {
+      return {
+        inputSymbol: canonicalSymbolFor(inRaw),
+        outputSymbol: canonicalSymbolFor(outRaw),
+        suggestedAmount: Math.max(0.01, Number(inFirstExplicit[1])),
+        supported: isQuotableOrKnownSymbol(outRaw),
+      };
+    }
+  }
+
+  // Input-first: "what/how much is <AMT> <IN> in <OUT>" (requires both sides known so "1 SOL in the morning" never fires)
+  const inFirstIn = text.match(
+    /\b(?:what(?:'s|’s|\s+is|\s+would)|how\s+much\s+is)\s+(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\s+in\s+\$?([a-z][a-z0-9]{0,15})\b/i,
+  );
+  if (inFirstIn) {
+    const inRaw = inFirstIn[2];
+    const outRaw = inFirstIn[3];
+    if (isQuotableOrKnownSymbol(inRaw) && isQuotableOrKnownSymbol(outRaw)) {
+      return {
+        inputSymbol: canonicalSymbolFor(inRaw),
+        outputSymbol: canonicalSymbolFor(outRaw),
+        suggestedAmount: Math.max(0.01, Number(inFirstIn[1])),
+        supported: true,
+      };
+    }
+  }
+
+  return null;
+}
+
 function distinctKnownSymbols(text: string): string[] {
   const seen = new Map<string, string>();
   for (const token of tokenizeWords(text)) {
@@ -278,6 +388,8 @@ function distinctKnownSymbols(text: string): string[] {
 }
 
 function hasExplicitFreeTextSwapTarget(text: string): boolean {
+  const quoted = parseAmountQuoteRequest(text);
+  if (quoted) return quoted.supported;
   const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(?:\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
   if (buyWith) {
     return isQuotableOrKnownSymbol(buyWith[1]) && isQuotableOrKnownSymbol(buyWith[2]);
@@ -286,7 +398,7 @@ function hasExplicitFreeTextSwapTarget(text: string): boolean {
   if (amountOf) {
     return isQuotableOrKnownSymbol(amountOf[2]) && isQuotableOrKnownSymbol(amountOf[3]);
   }
-  const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
+  const operands = text.replace(SWAP_VERB_PREFIX_RE, "");
   if (/\b[a-z][a-z0-9]{0,15}\s*(?:->|\bto\b|\bfor\b|\/|\binto\b)\s*\$?[a-z][a-z0-9]{0,15}\b/i.test(operands)) {
     return true;
   }
@@ -314,8 +426,17 @@ function extractSwapPair(text: string): {
   outputSymbol: string;
   suggestedAmount: number;
 } {
+  // Check natural-language amount-based quote phrases before verb-prefix stripping.
+  const quoted = parseAmountQuoteRequest(text);
+  if (quoted) {
+    return {
+      inputSymbol: quoted.inputSymbol,
+      outputSymbol: quoted.outputSymbol,
+      suggestedAmount: quoted.suggestedAmount,
+    };
+  }
   // Parse trade operands after the verb so conversational preambles cannot become symbols.
-  const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
+  const operands = text.replace(SWAP_VERB_PREFIX_RE, "");
   const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
   if (buyWith) {
     return {
@@ -377,7 +498,9 @@ function extractSwapPair(text: string): {
 }
 
 function tokenizeWords(text: string): string[] {
-  return text
+  // Domain mentions ("AnOnL.fun") name the site, not the $ANONL token ticker.
+  const scrubbed = text.replace(/(?<!\$)\banonl\.fun\b/gi, " ");
+  return scrubbed
     .split(/[\s,!?¿¡().:;"[\]{}]+/)
     .map((t) => t.replace(/^['"‘’“”$]+|['"‘’“”]+$/g, "").replace(/(?:'|’)s$/i, "").trim())
     .filter(Boolean);
@@ -394,12 +517,15 @@ const NOT_A_COIN = new Set([
   "current", "live", "spot", "average", "price", "chart", "graph",
   "pool", "pools", "pair", "pairs", "stock", "stocks", "share", "shares",
   "gas", "floor", "new", "any", "some", "all", "everything", "nothing",
-  "one", "what", "whats", "how", "much", "is", "show", "me", "give",
+  "one", "what", "whats", "how", "much", "many", "is", "are", "show", "me", "give",
   "get", "check", "see", "view", "open", "display", "latest", "recent",
   "real", "true", "fair", "good", "best", "top", "hot", "trending", "risky",
+  "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours",
+  "daily", "weekly", "monthly", "quarterly", "yearly", "annual", "hourly", "intraday",
+  "ytd", "time", "full", "max", "historical", "past", "last", "next",
   "el", "la", "le", "les", "un", "une", "una",
 ]);
-const TIMEFRAME_WORD = /^(?:24h|1d|7d|30d|90d)$/i;
+const TIMEFRAME_WORD = /^(?:24h|1d|7d|14d|30d|90d|1w|2w|1mo|3mo|6mo|1y|1yr|2y|5y|1h|4h|6h|12h)$/i;
 
 /**
  * The coin a chart or price ask names when the app does not know it: "/chart FOO", "/price FOO",
@@ -559,11 +685,16 @@ export function detectChatIntent(
       /\b(circle|cirlce|crcl|nvidia|nvida|nvda|tesla|tesal|tsla|spy|qqq|gold|xau)\b/i.test(lower) &&
       prefersChartOverRwa(lower)
     ) {
-      // An explicit timeframe/chart ask on a tracked RWA ticker ("nvda 30d", "tsla chart 7d") opens the chart.
+      // An explicit timeframe/chart ask on a tracked RWA ticker ("nvda 30d", "nvda 30-day", "tsla chart 7d") opens the chart.
       kind = "chart";
     } else if (
       !adviceSeeking &&
-      (/\b(sw(?:ap|pa)|sawp|trade|convert|exchange|buy|sell)\b/i.test(lower) ||
+      (parseAmountQuoteRequest(text) !== null ||
+        /\b(sw(?:ap|pa)|sawp|convert|exchange|buy|sell)\b/i.test(lower) ||
+        (/\btrade\b/i.test(lower) &&
+          !isIntransitiveTradeQuestion(text) &&
+          !(hasRwaSpecificCue(text) && !hasExplicitFreeTextSwapTarget(text))) ||
+        (/\bquote\b/i.test(lower) && hasExplicitFreeTextSwapTarget(text)) ||
         /\b\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}\s+worth\s+of\s+\$?[a-z][a-z0-9]{0,15}\b/i.test(lower))
     ) {
       const candidatePair = extractSwapPair(text);
@@ -603,6 +734,9 @@ export function detectChatIntent(
     } else if (isPoolScanRequest(lower) || isFreeTextPoolScanRequest(lower)) {
       // Plain-language pool scan after explicit swap, RWA, alpha and chart asks.
       kind = "scan";
+    } else if (isUnsupportedActionRequest(text)) {
+      // Staking, gas fees, bridging, or direct wallet sends mentioning a coin fall back honestly.
+      kind = "unknown";
     } else if (namesKnownSymbol(text)) {
       // A known coin mention such as "SOL", "bonk 30d", "tell me about bonk", or "should I buy bonk?".
       kind = "chart";
@@ -617,7 +751,7 @@ export function detectChatIntent(
   const { coinId, symbol } = extractSymbolHint(text, room);
   const rwaAssetId = resolveRwaAssetId(text);
   const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
-  const timeframe = extractTimeframe(text);
+  const parsedTimeframe = parseChartTimeframe(text);
 
   return {
     kind,
@@ -628,7 +762,9 @@ export function detectChatIntent(
     inputSymbol,
     outputSymbol,
     suggestedAmount,
-    timeframe,
+    timeframe: parsedTimeframe.timeframe,
+    timeframeExplicit: parsedTimeframe.explicit,
+    unsupportedTimeframe: parsedTimeframe.unsupportedRequested,
     scanMode: /\bhottest\b/i.test(text) ? "trending" : detectPoolScanMode(text),
     tokenMint: kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null,
     unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
