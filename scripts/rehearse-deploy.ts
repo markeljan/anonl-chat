@@ -280,7 +280,7 @@ async function rehearse(scenario: Scenario, oldCommit: string, headCommit: strin
     await check("check:deploy write mode (--expect-samples --expect-postgres)", async () => {
       const r = await run(["bun", "--no-env-file", "scripts/check-deploy.ts", "--base", base, "--expect-samples", "--expect-postgres"]);
       const lines = r.stdout.trim().split("\n");
-      const failed = lines.filter((l) => /FAIL/.test(l));
+      const failed = lines.filter((l) => /FAIL/.test(l) && !l.startsWith("Summary:"));
       const summary = lines.find((l) => l.startsWith("Summary:")) ?? "no summary";
       for (const l of failed) console.log(`       ${redact(l)}`);
       assert(r.code === 0, `exit ${r.code}; ${summary}`);
