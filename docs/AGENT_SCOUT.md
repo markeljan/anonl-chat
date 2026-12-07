@@ -119,7 +119,21 @@ The one `liquidity_gone` pool had 1 of 6 flags at first sight; its reserves were
 
 What this sample shows: the scorecard runs end to end on live data, from stored follow-ups only. What it does not show: whether flags separate outcomes. Ten pools over about an hour are far too few, the 0-flag group is under the 5-pool rule, no pool with 3 or more flags appeared, and every token had a GT Score of 75 or more. That last point follows from the scan itself: it lists only pools CoinGecko's `checks=good_gt_score` filter returns, so on this feed the GT Score split says little. A longer run (pools are followed for 48 hours), ideally with `DATABASE_URL` so the history survives restarts, is needed before reading anything into the groups. Measured changes only; not investment advice.
 
-**Run 2** started at 18:41 UTC on a fresh server of the same branch. The screenshots in [`docs/qa/scout-scorecard/`](qa/scout-scorecard/) were taken from it at 19:05 UTC, when it had followed one pool, so they show the layout, not run 1's numbers: `scorecard-1280.png` and `scorecard-390.png` (the card section), `scout-card-*.png` (whole card), `first-screen-1280.png` (strip with the scorecard line) and `first-screen-390.png` (strip without it: the line is hidden below 640 px so the composer does not move). On that page axe reported no serious or critical violations at either width, after a contrast fix to the card's mint and check-time text (slate-500 measured 4.2:1).
+**Run 2: 18:41 to 20:42 UTC, 2 hours, 13 ticks**, on a fresh server of the same branch (the merged scorecard code). Each tick made 14 or 15 CoinGecko requests; the scorecard added none. Scorecard at the 20:42 UTC tick (window: first sight 2026-12-07 18:51 UTC to last re-check 2026-12-07 20:42 UTC):
+
+| Group at first sight | Followed | Re-checked | Liquidity gone | Down more than half | Together | Median liquidity change | Median price change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 flags | 2 | 2 | 0 | 0 | 0 of 2 | counts only (under 5) | counts only (under 5) |
+| 1–2 flags | 4 | 4 | 1 | 0 | 1 of 4 | counts only (under 5) | counts only (under 5) |
+| 3+ flags | 0 | 0 | | | | | |
+| GT Score 75+ | 6 | 6 | 1 | 0 | 1 of 6 (17%) | +2.5% | +7.3% |
+| GT Score under 75, missing | 0 | 0 | | | | | |
+
+The scout logged fewer new pools this time (6, against 10 in run 1's 80 minutes). As in run 1, the one `liquidity_gone` pool had 1 of 6 flags at first sight and its reserves were under $1,000 at the last check, 40 minutes after first sight. The other five pools' liquidity moved between −0.8% and +50.6%.
+
+Both runs together: 16 pools, of which the 5 with 0 flags at first sight all kept their liquidity and 2 of the 11 with 1–2 flags had their reserves fall under $1,000. That is a count, not a finding: every group is small, the two runs cover about 3 hours 20 minutes in total, no 3+ flag pool appeared, and every token was GT Score 75+. It is consistent with flags meaning something and equally consistent with chance. The same limits apply as for run 1.
+
+Screenshots in [`docs/qa/scout-scorecard/`](qa/scout-scorecard/) were taken from run 2's server at 20:46 UTC: `scorecard-1280.png` and `scorecard-390.png` (the card section), `scout-card-*.png` (whole card), `first-screen-1280.png` (strip with the scorecard line) and `first-screen-390.png` (strip without it: the line is hidden below 640 px so the composer does not move; the composer top was at the same position with and without it). Opening `/scout` for the screenshots ran a fresh scan (the shared result was older than 60 s), which logged a seventh pool not yet re-checked, so the screenshots read "7 followed · 6 re-checked"; the table above is the 20:42 tick. On that page axe reported no serious or critical violations at either width.
 
 ## Real dry-run transcript: two `--once` runs with live data
 
