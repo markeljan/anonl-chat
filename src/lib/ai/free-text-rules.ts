@@ -4,10 +4,37 @@
  * Pure and client-safe (no model calls, no external libraries, no server-only imports).
  * Keeps `src/lib/ai/intent.ts` and `src/lib/ai/agent.ts` focused and easy to audit.
  */
+import { ANONL_CREDIT_SCHEDULE, DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
+import {
+  CONCENTRATED_TOP10_PCT,
+  GOOD_GT_SCORE_FLOOR,
+  LOW_HOLDER_COUNT,
+  LOW_LIQUIDITY_USD,
+  POOL_FLAG_CHECKS,
+  POOL_SCAN_COMPUTED_DISCLAIMER,
+} from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
+import { extractSolanaMint } from "./token-dossier-card";
 
-export type MetaTopic = "capabilities" | "data_source" | "advice";
+export type MetaTopic =
+  | "capabilities"
+  | "data_source"
+  | "advice"
+  | "risk_flags"
+  | "mcp"
+  | "payments";
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
+
+export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
+export const SUPPORTED_CHART_TIMEFRAMES: readonly ChartTimeframe[] = ["24h", "7d", "30d", "90d"];
+
+export interface ParsedTimeframe {
+  timeframe: ChartTimeframe;
+  /** True when the prompt named a timeframe explicitly (supported or unsupported). */
+  explicit: boolean;
+  /** Original requested window when the chart card does not support it (e.g. "1y", "a year", "6 months"). */
+  unsupportedRequested: string | null;
+}
 
 /**
  * Prompt-injection attempts and off-topic creative/trivia requests.
@@ -40,9 +67,9 @@ export function isHostileOrOffTopic(text: string): boolean {
   return PROMPT_INJECTION_PATTERN.test(text) || OFF_TOPIC_PATTERN.test(text);
 }
 
-/** Short greetings and acknowledgements ("hi", "hello", "gm", "thanks!", "ok"). */
+/** Short greetings and acknowledgements ("hi", "hello", "gm", "hey there!", "thanks!", "ok"). */
 const GREETING_OR_THANKS_PATTERN =
-  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|hello\s+there|hi\s+there|thanks|thank\s+you|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)[\s!.,?]*$/i;
+  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|(?:hello|hi|hey)\s+there|thanks(?:\s+(?:a\s+lot|so\s+much|very\s+much))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)[\s!.,?]*$/i;
 
 const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers)\b/i;
 const ACK_PATTERN = /^\s*(?:ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)\b/i;
@@ -51,21 +78,72 @@ export function isGreetingOrThanks(text: string): boolean {
   return GREETING_OR_THANKS_PATTERN.test(text);
 }
 
-/** Meta questions about the agent itself, data provenance, or financial-advice boundaries. */
+/** Meta questions about the agent itself, data provenance, red flags/GT Score, MCP, payments, or advice boundaries. */
 const META_ADVICE_PATTERN =
-  /\b(?:(?:is\s+this|are\s+(?:you|these)|do\s+you\s+give)\s+(?:financial|investment)\s+advi(?:ce|sor)|(?:financial|investment)\s+advice\s*\??\s*$)/i;
+  /\b(?:(?:is\s+this|are\s+(?:you|these)|do\s+you\s+give|can\s+you\s+give(?:\s+me)?)\s+(?:financial|investment|trading)\s+(?:advi(?:ce|sor)|recommendations?)|(?:financial|investment)\s+advice\s*\??\s*$)/i;
 
 const META_DATA_SOURCE_PATTERN =
-  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?))\b/i;
+  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this(?:\s+data)?|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real|mock|sample)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?))\b/i;
+
+const META_MCP_PATTERN =
+  /\b(?:mcp|llms\.txt|skill\.md|(?:how\s+(?:can|do)\s+(?:an?\s+)?(?:ai\s+)?agents?\s+(?:connect|integrate|talk|call|use)|connect\s+(?:my|an?\s+)?(?:ai\s+)?agent))\b/i;
+
+const META_RISK_FLAGS_EXPLAIN_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:what\s+(?:is|are|does|do)|how\s+(?:do|does|are|is)|explain|describe|define|meaning\s+of|tell\s+me\s+(?:how|about))\b[^?.!]{0,60}\b(?:(?:6\s+)?(?:red\s+)?flags?|risk\s+(?:flags?|tags?|checks?|rules?|thresholds?)|safety\s+flags?|gt\s+score|good_gt_score)\b`,
+    String.raw`\b(?:(?:6\s+)?red\s+flags?|pool\s+(?:risk|safety)\s+(?:flags?|tags?|checks?)|gt\s+score|good_gt_score)\b[^?.!]{0,60}\b(?:work|mean|calculated|computed|defined|thresholds?|filter|checked|checks)\b`,
+    String.raw`^\s*(?:gt\s+score|good_gt_score|6\s+red\s+flags?|red\s+flags?)\s*\??\s*$`,
+  ].join("|"),
+  "i",
+);
+
+const POOL_LIST_RED_FLAG_ASK =
+  /\b(?:(?:which|show|list|find|any)\s+(?:(?:new|newest|trending|solana|sol|risky)\s+)*pools?\b[^?.!]{0,40}\b(?:red\s+flags?|flags?)|did\s+any\s+pools?\b)\b/i;
+
+const META_PAYMENTS_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:x402|payment\s+rails?|daily\s+(?:holder\s+)?credits?|\$?anonl\s+credits?)\b`,
+    String.raw`\b(?:what\s+(?:are|is)\s+(?:the\s+)?(?:swap\s+|protocol\s+|blink\s+)?fees?(?:\s+and\s+fee\s+split)?|how\s+(?:do|does)\s+(?:the\s+)?(?:fee\s+split|swap\s+fees?|payments?|credits?)\s+work|what\s+is\s+the\s+fee\s+split)\b`,
+    String.raw`\b(?:can\s+i|how\s+(?:do|can)\s+i|what\s+(?:tokens?|currencies|rails?)\s+can\s+i)\s+pay(?:\s+(?:with|in|for|using))?\b`,
+  ].join("|"),
+  "i",
+);
 
 const META_CAPABILITIES_PATTERN =
-  /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|what(?:'s|’s|\s+is)\s+this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)\b|what(?:'s|’s|\s+is)\s+this\s*\??\s*$|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
+  /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|tell\s+me\s+(?:more\s+)?about\s+(?:this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)|anonl\.fun\b|anonl\b(?!\s+token|\s+price|\s+liquidity))|what(?:'s|’s|\s+is)\s+this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)\b|what(?:'s|’s|\s+is)\s+this\s*\??\s*$|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
 
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
+  if (META_MCP_PATTERN.test(text)) return "mcp";
+  if (
+    META_RISK_FLAGS_EXPLAIN_PATTERN.test(text) &&
+    !extractSolanaMint(text) &&
+    !POOL_LIST_RED_FLAG_ASK.test(text)
+  ) {
+    return "risk_flags";
+  }
+  if (META_PAYMENTS_PATTERN.test(text) && !/\b(?:recap|realized\s+pnl|tx\s+receipt)\b/i.test(text)) {
+    return "payments";
+  }
   if (META_DATA_SOURCE_PATTERN.test(text)) return "data_source";
-  if (META_CAPABILITIES_PATTERN.test(text)) return "capabilities";
+  if (META_CAPABILITIES_PATTERN.test(text) && !/\$anonl\b/i.test(text)) return "capabilities";
   return null;
+}
+
+/**
+ * Out-of-scope blockchain actions mentioning a known coin (staking, gas fees, bridging, wallet sends)
+ * that should fall back honestly rather than opening an unrelated price chart.
+ */
+const UNSUPPORTED_ACTION_PATTERN =
+  /\b(?:stake|unstake|staking|restake|delegate|undelegate|validator|bridge|bridging|cross[- ]chain\s+transfer|gas\s+fees?|gwei|lend|lending|borrow|borrowing|yield\s+farm(?:ing)?|airdrop\s+me|send\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|transfer\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|hardware\s+wallet|ledger\s+wallet)\b/i;
+
+export function isUnsupportedActionRequest(text: string): boolean {
+  return UNSUPPORTED_ACTION_PATTERN.test(text);
+}
+
+/** Intransitive market question using "trade" (e.g. "how does Tesla trade during NYSE off-hours?"). */
+export function isIntransitiveTradeQuestion(text: string): boolean {
+  return /\b(?:how|when|where)\s+(?:does|do|is|are)\b[^?.!]{0,40}\btrades?\b/i.test(text);
 }
 
 /**
@@ -76,7 +154,7 @@ const ADVICE_SEEKING_PATTERN = new RegExp(
   [
     String.raw`\bshould\s+i\s+(?:buy|sell|hold|ape|invest|short|long|enter|exit|get\s+into|avoid)\b`,
     String.raw`\bwould\s+you\s+(?:buy|sell|hold|avoid|invest\s+in|recommend)\b`,
-    String.raw`\b(?:is|are)\b[^?.!]{1,80}\b(?:a\s+good\s+buy|worth\s+buying|safe(?:\s+to\s+buy)?|legit|a\s+rug|a\s+honeypot)\b`,
+    String.raw`\b(?:is|are)\b[^?.!]{1,80}\b(?:a\s+good\s+buy|worth\s+buying|safe(?:\s+to\s+(?:buy|trade|invest|ape|hold))?|legit|a\s+rug|a\s+honeypot)\b`,
     String.raw`\b(?:going\s+to|gonna)\s+(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|skyrocket|explode|10x|100x)\b`,
     String.raw`\bwill\b[^?.!]{1,60}\b(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|10x|100x|be\s+worth)\b`,
     String.raw`\bprice\s+predictions?\b|\bpredict\b[^?.!]{0,30}\bprice\b`,
@@ -97,7 +175,7 @@ export function isAdviceSeeking(text: string): boolean {
  */
 const FREE_TEXT_SCOUT_PATTERN = new RegExp(
   [
-    String.raw`\bsc(?:ou|uo)t\s+(?:log|feed|findings?|status|report|updates?|outcomes?)\b`,
+    String.raw`\bsc(?:ou|uo)t\s+(?:log|feed|findings?|status|report|updates?|outcomes?|scorecards?|summary|history)\b`,
     String.raw`\b(?:the\s+)?sc(?:ou|uo)t\s+(?:flag(?:ged|s)?|found|find|caught|catch|spot(?:ted|s)?|log(?:ged|s)?|watch(?:ing|ed)?|track(?:ing|ed)?|seen|saw|report(?:ed|s)?|detect(?:ed|s)?|alert(?:ed|s)?)\b`,
     String.raw`\bwhat\s+(?:is|has)\s+the\s+sc(?:ou|uo)t\s+(?:watching|tracking|found|seen|logged|spotted)\b`,
     String.raw`\b(?:spotted|flagged|found|logged|caught)\s+by\s+the\s+sc(?:ou|uo)t\b`,
@@ -105,7 +183,7 @@ const FREE_TEXT_SCOUT_PATTERN = new RegExp(
     String.raw`\bdid\s+any\s+pools?\s+(?:lose|drop|gain|change|move)\b`,
     String.raw`\bdid\s+(?:liquidity|volume|flags?)\s+(?:drop|fall|move|change|spike)\b`,
     String.raw`\b(?:any|which)\s+pools?\s+(?:lost|dropped|gained)\s+(?:liquidity|volume|red\s+flags?|flags?)\b`,
-    String.raw`\bhow\s+are\s+(?:the\s+)?sc(?:ou|uo)ted\s+pools?\s+doing\b`,
+    String.raw`\bhow\s+(?:are|have)\s+(?:the\s+)?sc(?:ou|uo)ted\s+pools?\s+(?:doing|performed|performing|fared|held\s+up)\b`,
     String.raw`\bthen\s+vs\.?\s+now\b.*\bpools?\b`,
   ].join("|"),
   "i",
@@ -191,25 +269,270 @@ export function isUnresolvableFollowup(text: string): boolean {
   return FOLLOWUP_PATTERN.test(text);
 }
 
-/** Explicit chart/timeframe ask for a tracked RWA ticker (e.g. "nvda 30d", "tsla chart 7d", "gold price past month"). */
+/** Supported ChartCard timeframes in days, matching `@/contracts/cards` (`["24h", "7d", "30d", "90d"]`). */
+const SUPPORTED_TIMEFRAME_DAYS: ReadonlyArray<{ tf: ChartTimeframe; days: number }> = [
+  { tf: "24h", days: 1 },
+  { tf: "7d", days: 7 },
+  { tf: "30d", days: 30 },
+  { tf: "90d", days: 90 },
+];
+
+const SPELLED_NUMBERS: Readonly<Record<string, number>> = {
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  twelve: 12,
+  fourteen: 14,
+  twenty: 20,
+  "twenty-four": 24,
+  "twenty four": 24,
+  thirty: 30,
+  ninety: 90,
+};
+
+function parseCountToken(raw: string): number | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned in SPELLED_NUMBERS) return SPELLED_NUMBERS[cleaned];
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function nearestSupportedTimeframe(days: number): ChartTimeframe {
+  let best: ChartTimeframe = "7d";
+  let bestDiff = Infinity;
+  for (const candidate of SUPPORTED_TIMEFRAME_DAYS) {
+    const diff = Math.abs(days - candidate.days);
+    if (diff < bestDiff || (diff === bestDiff && candidate.days > days)) {
+      bestDiff = diff;
+      best = candidate.tf;
+    }
+  }
+  return best;
+}
+
+/**
+ * Parse spelled and numeric chart timeframes onto ChartCard's supported windows (`24h`, `7d`, `30d`, `90d`).
+ * Unsupported windows (e.g. `1y`, `a year`, `6 months`, `14 days`, `4 hours`, `all time`) map to the
+ * nearest supported timeframe and record `unsupportedRequested` so the reply discloses the substitution.
+ */
+export function parseChartTimeframe(text: string): ParsedTimeframe {
+  // Ignore future prediction phrases ("next year", "next month") so they never act as historical windows.
+  const normalized = text.toLowerCase().replace(/\bnext\s+(?:day|week|month|year|quarter)\b/g, " ");
+
+  // 1. Exact supported windows (90d, 30d, 7d, 24h)
+  if (
+    /\b90\s*d\b|\b(?:90|ninety)[- ]?days?\b|\b(?:3|three)[- ]?months?\b|\b3\s*mo\b|\bquarter(?:ly)?\b/.test(
+      normalized,
+    )
+  ) {
+    return { timeframe: "90d", explicit: true, unsupportedRequested: null };
+  }
+  if (
+    /\b30\s*d\b|\b(?:30|thirty)[- ]?days?\b|\b(?:1|one|a)[- ]?months?\b|\b1\s*mo\b|\b(?:past|last|this)\s+month\b|\bmonthly\b/.test(
+      normalized,
+    )
+  ) {
+    return { timeframe: "30d", explicit: true, unsupportedRequested: null };
+  }
+  if (
+    /\b7\s*d\b|\b(?:7|seven)[- ]?days?\b|\b1\s*w(?:k|eek)?\b|\b(?:1|one|a)[- ]?weeks?\b|\b(?:past|last|this)\s+week\b|\bweekly\b/.test(
+      normalized,
+    )
+  ) {
+    return { timeframe: "7d", explicit: true, unsupportedRequested: null };
+  }
+  if (
+    /\b24\s*h(?:rs?)?\b|\b(?:24|twenty[- ]?four)[- ]?hours?\b|\b1\s*d\b|\b(?:1|one)[- ]?days?\b|\b(?:past|last)\s+day\b|\b(?:today|intraday|daily)\b/.test(
+      normalized,
+    )
+  ) {
+    return { timeframe: "24h", explicit: true, unsupportedRequested: null };
+  }
+
+  // 2. Unsupported windows — pick nearest supported timeframe and record the requested label.
+  const yearNumMatch = normalized.match(/\b(\d+|one|two|three|five|ten)[- ]?(?:y|yr|yrs|years?)\b/);
+  if (yearNumMatch) {
+    const n = parseCountToken(yearNumMatch[1]) ?? 1;
+    return {
+      timeframe: nearestSupportedTimeframe(n * 365),
+      explicit: true,
+      unsupportedRequested: yearNumMatch[0].trim(),
+    };
+  }
+  const yearPhraseMatch = normalized.match(
+    /\b(?:(?:a|past|last|this|full)[- ]?year|yearly|annual|all[- ]?time|since\s+launch|ytd|year[- ]to[- ]date|max\s+(?:chart|timeframe|history|range))\b/,
+  );
+  if (yearPhraseMatch) {
+    return { timeframe: "90d", explicit: true, unsupportedRequested: yearPhraseMatch[0].trim() };
+  }
+  const halfYearMatch = normalized.match(/\bhalf[- ]?(?:a[- ]?)?year\b/);
+  if (halfYearMatch) {
+    return { timeframe: "90d", explicit: true, unsupportedRequested: halfYearMatch[0].trim() };
+  }
+
+  const monthMatch = normalized.match(
+    /\b(\d+|two|four|five|six|eight|nine|twelve)[- ]?months?\b|\b([2-9]|1[0-9]|24)\s*mo\b/,
+  );
+  if (monthMatch) {
+    const rawCount = monthMatch[1] ?? monthMatch[2] ?? "6";
+    const n = parseCountToken(rawCount);
+    if (n && n !== 1 && n !== 3 && n <= 120) {
+      return {
+        timeframe: nearestSupportedTimeframe(n * 30),
+        explicit: true,
+        unsupportedRequested: monthMatch[0].trim(),
+      };
+    }
+  }
+
+  const fortnightMatch = normalized.match(/\bfortnight\b/);
+  if (fortnightMatch) {
+    return { timeframe: nearestSupportedTimeframe(14), explicit: true, unsupportedRequested: "fortnight" };
+  }
+
+  const weekMatch = normalized.match(
+    /\b(\d+|two|three|four|six|eight)[- ]?weeks?\b|\b([2-9]|[1-4]\d|5[0-2])\s*w(?:ks?)?\b/,
+  );
+  if (weekMatch) {
+    const rawCount = weekMatch[1] ?? weekMatch[2] ?? "2";
+    const n = parseCountToken(rawCount);
+    if (n && n !== 1 && n <= 52) {
+      return {
+        timeframe: nearestSupportedTimeframe(n * 7),
+        explicit: true,
+        unsupportedRequested: weekMatch[0].trim(),
+      };
+    }
+  }
+
+  const dayMatch = normalized.match(
+    /\b(\d+|two|three|four|five|six|ten|fourteen)[- ]?days?\b|\b(\d{1,4})d\b/,
+  );
+  if (dayMatch) {
+    const rawCount = dayMatch[1] ?? dayMatch[2] ?? "";
+    const n = parseCountToken(rawCount);
+    if (n && n >= 2 && n <= 3650 && n !== 7 && n !== 30 && n !== 90) {
+      return {
+        timeframe: nearestSupportedTimeframe(n),
+        explicit: true,
+        unsupportedRequested: dayMatch[0].trim(),
+      };
+    }
+  }
+
+  const hourMatch = normalized.match(
+    /\b(\d+|one|two|four|six|eight|twelve)[- ]?hours?\b|\b(\d{1,3})\s*hrs?\b|\b(1|2|4|6|8|12|48|72)h\b|\b(?:an|past|last)\s+hour\b|\bhourly\b/,
+  );
+  if (hourMatch) {
+    const rawCount = hourMatch[1] ?? hourMatch[2] ?? hourMatch[3];
+    const n = rawCount ? parseCountToken(rawCount) : 1;
+    if (n && n !== 24 && n <= 168) {
+      return {
+        timeframe: nearestSupportedTimeframe(n / 24),
+        explicit: true,
+        unsupportedRequested: hourMatch[0].trim(),
+      };
+    }
+  }
+
+  const minuteMatch = normalized.match(/\b(\d{1,3})[- ]?(?:minutes?|mins?)\b/);
+  if (minuteMatch) {
+    const n = parseCountToken(minuteMatch[1]);
+    if (n && n <= 180) {
+      return {
+        timeframe: "24h",
+        explicit: true,
+        unsupportedRequested: minuteMatch[0].trim(),
+      };
+    }
+  }
+
+  return { timeframe: "7d", explicit: false, unsupportedRequested: null };
+}
+
+/** Explicit chart/timeframe ask for a tracked RWA ticker (e.g. "nvda 30d", "nvda 30-day", "tsla chart 7d", "gold price past month"). */
 const EXPLICIT_CHART_CUE =
-  /\b(?:chart|chrat|sparkline|graph|24h|1d|7d|30d|90d|this\s+week|past\s+month|this\s+month|last\s+30\s+days|3\s*months?|quarter|price|prcie|precio|prix)\b/i;
+  /\b(?:chart|chrat|sparkline|graph|price|prcie|precio|prix)\b/i;
 const RWA_SPECIFIC_CUE =
   /\b(?:rwas?|real[- ]world\s+assets?|nyse|off[- ]hours|tokeni[sz]ed|issuers?|stocks?|equit(?:y|ies)|shares?|xstocks?|solana\s+mints?)\b/i;
 
-export function prefersChartOverRwa(text: string): boolean {
-  return EXPLICIT_CHART_CUE.test(text) && !RWA_SPECIFIC_CUE.test(text);
+export function hasRwaSpecificCue(text: string): boolean {
+  return RWA_SPECIFIC_CUE.test(text);
 }
 
-export function buildMetaReply(topic: MetaTopic, commandList: string): string {
+export function prefersChartOverRwa(text: string): boolean {
+  return (EXPLICIT_CHART_CUE.test(text) || parseChartTimeframe(text).explicit) && !RWA_SPECIFIC_CUE.test(text);
+}
+
+export interface MetaReplyContext {
+  commandList: string;
+  /** Exact MCP tool list read from `listMcpToolNames()` in `@/lib/agents/mcp`. */
+  mcpTools?: readonly string[];
+  /** Exact JSON-RPC method list read from `MCP_JSONRPC_METHODS` in `@/lib/agents/mcp`. */
+  mcpMethods?: readonly string[];
+}
+
+export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyContext): string {
+  const ctx: MetaReplyContext = typeof context === "string" ? { commandList: context } : context;
   switch (topic) {
     case "capabilities":
-      return `AnOnL.fun is a Solana market and long-tail pool intelligence desk backed by CoinGecko onchain data and Jupiter swap Blinks. It screens new and trending Solana pools, inspects individual token mints for authorities and top holders, tracks scout diffs over time, and breaks down tokenized RWA issuers on Solana. Try ${commandList}.`;
+      return `AnOnL.fun is a Solana market and long-tail pool intelligence desk backed by CoinGecko onchain data and Jupiter swap Blinks. It screens new and trending Solana pools, inspects individual token mints for authorities and top holders, tracks scout diffs over time, and breaks down tokenized RWA issuers on Solana. Try ${ctx.commandList}.`;
     case "data_source":
       return "Market prices, charts, Solana pool scans, token dossiers, and tokenized RWA breakdowns come from the CoinGecko API (https://www.coingecko.com), and swap quotes come from Jupiter when available. When live data is unavailable, cards and replies are labelled as saved samples rather than live figures. Risk flag counts, sentiment scores, and NYSE session splits are app-computed — not a CoinGecko field.";
     case "advice":
       return "No — AnOnL.fun provides CoinGecko market and onchain data plus app-computed checks, not investment or financial advice. Risk tags are checklists of CoinGecko fields (App-computed — not a CoinGecko field.), and you should verify on-chain facts yourself.";
+    case "risk_flags": {
+      const lowLiqK = `$${(LOW_LIQUIDITY_USD / 1_000).toLocaleString("en-US")}K`;
+      return `The pool scanner checks ${POOL_FLAG_CHECKS} red flags (${POOL_SCAN_COMPUTED_DISCLAIMER}): (1) mint authority not reported revoked, (2) freeze authority not reported revoked, (3) CoinGecko honeypot flag (is_honeypot), (4) top 10 holders ≥ ${CONCENTRATED_TOP10_PCT}%, (5) under ${LOW_HOLDER_COUNT} holders, and (6) liquidity under ${lowLiqK} (1 flag or missing data marks caution; 2+ flags mark high risk; zero flags is not a safety rating). GT Score (0–100) is a CoinGecko/GeckoTerminal field: the scanner filters CoinGecko's Solana pool list with checks=good_gt_score (documented floor ${GOOD_GT_SCORE_FLOOR}) and also shows each token's own gt_score from token info, noting when it is below ${GOOD_GT_SCORE_FLOOR} or missing. Try /scan pools.`;
+    }
+    case "mcp": {
+      const tools = ctx.mcpTools ?? [];
+      const methods = ctx.mcpMethods ?? ["initialize", "ping", "tools/list", "tools/call"];
+      const toolsSegment = tools.length > 0 ? ` Available MCP tools (${tools.length}): ${tools.join(", ")}.` : "";
+      return `AI agents can connect via JSON-RPC 2.0 Streamable HTTP at POST /api/mcp (GET /api/mcp returns discovery metadata; methods: ${methods.join(", ")}).${toolsSegment} See /llms.txt for the discovery manifest and /skill.md for the full agent operating spec.`;
+    }
+    case "payments": {
+      const fmtPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
+      const creditParts = ANONL_CREDIT_SCHEDULE.map((tier) => {
+        const usd = tier.dailyCreditUsd < 1 ? `$${tier.dailyCreditUsd.toFixed(2)}` : `$${tier.dailyCreditUsd}`;
+        if (tier.tier === "starter") return `${usd} starter`;
+        if (tier.tier === "holder") return `${usd} for ${tier.minAnonlBalance}+ $ANONL`;
+        return `${usd} top ${tier.minSupplyPct}%`;
+      }).join(", ");
+      return `AnOnL.fun supports three payment rails: direct crypto (SOL or USDC), x402 on Solana (HTTP 402 SVM USDC/SOL), and $ANONL UTC-daily credits (${creditParts}; daily credits do not roll over). Default swap Blink fee is ${fmtPct(DEFAULT_FEE_CONFIG.totalFeeBps)} (${DEFAULT_FEE_CONFIG.totalFeeBps} bps, configurable up to 5%): ${fmtPct(DEFAULT_FEE_CONFIG.protocolShareBps)} protocol treasury, ${fmtPct(DEFAULT_FEE_CONFIG.creatorShareBps)} Blink creator, and ${fmtPct(DEFAULT_FEE_CONFIG.alphaShareBps)} pro-rata to cited alpha contributors (referrals share ${DEFAULT_FEE_CONFIG.referrerShareOfFeePct}% of collected fees with the referrer and give the invitee ${DEFAULT_FEE_CONFIG.inviteeDiscountPct}% off). Try /recap for a fee-split sample or /vault for confidential rewards.`;
+    }
   }
+}
+
+export function withTimeframeNote(
+  summaryText: string,
+  params: {
+    requestedTimeframe: ChartTimeframe;
+    shownTimeframe: ChartTimeframe;
+    unsupportedRequested: string | null;
+    explicit: boolean;
+  },
+): string {
+  const supportedList = SUPPORTED_CHART_TIMEFRAMES.join(", ");
+  if (params.unsupportedRequested) {
+    if (params.shownTimeframe !== params.requestedTimeframe) {
+      return `${summaryText} Charts support ${supportedList} (nearest to ${params.unsupportedRequested} is ${params.requestedTimeframe}), and the saved sample covers ${params.shownTimeframe}, so showing ${params.shownTimeframe}.`;
+    }
+    return `${summaryText} Charts support ${supportedList}, so showing ${params.shownTimeframe} (nearest to ${params.unsupportedRequested}).`;
+  }
+  if (params.explicit && params.shownTimeframe !== params.requestedTimeframe) {
+    return `${summaryText} The saved sample covers ${params.shownTimeframe}, so showing ${params.shownTimeframe} instead of ${params.requestedTimeframe}.`;
+  }
+  return summaryText;
 }
 
 export function buildGreetingReply(text: string): string {

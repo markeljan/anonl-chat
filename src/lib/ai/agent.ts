@@ -33,6 +33,7 @@ import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossie
 import { scoutLogSummary } from "./scout-log-card";
 import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
+import { listMcpToolNames, MCP_JSONRPC_METHODS } from "@/lib/agents/mcp";
 import {
   buildFollowupReply,
   buildGreetingReply,
@@ -40,6 +41,7 @@ import {
   buildUnsupportedSwapReply,
   withAdviceDisclaimerText,
   withCompareChartNote,
+  withTimeframeNote,
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -303,7 +305,11 @@ async function resolveDeterministicFallback(
 
     case "meta":
       return {
-        summaryText: buildMetaReply(intent.metaTopic ?? "capabilities", COMMAND_LIST),
+        summaryText: buildMetaReply(intent.metaTopic ?? "capabilities", {
+          commandList: COMMAND_LIST,
+          mcpTools: listMcpToolNames(),
+          mcpMethods: MCP_JSONRPC_METHODS,
+        }),
         spec: TEXT_ONLY_SPEC,
         cards: [],
       };
@@ -483,7 +489,12 @@ async function resolveDeterministicFallback(
       });
       if (!props) return { summaryText: chartUnavailableReply(intent.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
       return {
-        summaryText: chartSummary(props),
+        summaryText: withTimeframeNote(chartSummary(props), {
+          requestedTimeframe: intent.timeframe,
+          shownTimeframe: props.timeframe,
+          unsupportedRequested: intent.unsupportedTimeframe,
+          explicit: intent.timeframeExplicit,
+        }),
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
       };

@@ -19,11 +19,14 @@ import {
   FREE_TEXT_CASES,
   parseChatSseStream,
   ROUND_2_REGRESSION_CASES,
+  ROUND_3_HUNT_CASES,
   type FreeTextCase,
 } from "./freetext-cases";
 
+type CaseSet = "tuned" | "round-2" | "round-3";
+
 interface SweepRow {
-  set: "tuned" | "round-2";
+  set: CaseSet;
   id: number;
   group: string;
   prompt: string;
@@ -38,18 +41,18 @@ interface SweepRow {
   failures: string[];
 }
 
-function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null; only: "all" | "tuned" | "round-2" } {
+function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null; only: "all" | CaseSet } {
   let base: string | null = null;
   let jsonOut: string | null = null;
-  let only: "all" | "tuned" | "round-2" = "all";
+  let only: "all" | CaseSet = "all";
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--base" && argv[i + 1]) {
       base = argv[++i];
     } else if (arg === "--json" && argv[i + 1]) {
       jsonOut = argv[++i];
-    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2")) {
-      only = argv[++i] as "tuned" | "round-2";
+    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2" || argv[i + 1] === "round-3")) {
+      only = argv[++i] as CaseSet;
     }
   }
   return { base, jsonOut, only };
@@ -91,18 +94,33 @@ function cell(text: string): string {
   return text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
-async function runCase(base: string, set: "tuned" | "round-2", tc: FreeTextCase): Promise<SweepRow> {
+async function fetchChatWithRetry(
+  base: string,
+  tc: FreeTextCase,
+): Promise<Response> {
+  const payload = JSON.stringify({
+    messages: [{ id: `ft-${tc.id}`, role: "user", parts: [{ type: "text", text: tc.prompt }] }],
+    room: tc.room ?? "solana-trenches",
+  });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await fetch(`${base}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (res.status !== 429 || attempt === 1) return res;
+    const retryAfterSec = Math.min(65, Math.max(1, Number(res.headers.get("retry-after") ?? "60")));
+    console.error(`[qa:freetext] Hit chat rate limit at case #${tc.id}; waiting ${retryAfterSec}s (Retry-After)…`);
+    await Bun.sleep(retryAfterSec * 1_000 + 250);
+  }
+  throw new Error("unreachable");
+}
+
+async function runCase(base: string, set: CaseSet, tc: FreeTextCase): Promise<SweepRow> {
   const intent = detectChatIntent(tc.prompt, tc.room);
   const expectedIntent = typeof tc.expectedIntent === "string" ? tc.expectedIntent : tc.expectedIntent.join("|");
-  const res = await fetch(`${base}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messages: [{ id: `ft-${tc.id}`, role: "user", parts: [{ type: "text", text: tc.prompt }] }],
-      room: tc.room ?? "solana-trenches",
-    }),
-    signal: AbortSignal.timeout(25_000),
-  });
+  const res = await fetchChatWithRetry(base, tc);
 
   if (!res.ok) {
     return {
@@ -158,16 +176,32 @@ try {
     modeLabel = `keyless (${base})`;
   }
 
-  const selected: Array<{ set: "tuned" | "round-2"; tc: FreeTextCase }> = [
-    ...(args.only === "round-2" ? [] : FREE_TEXT_CASES.map((tc) => ({ set: "tuned" as const, tc }))),
-    ...(args.only === "tuned" ? [] : ROUND_2_REGRESSION_CASES.map((tc) => ({ set: "round-2" as const, tc }))),
+  const selected: Array<{ set: CaseSet; tc: FreeTextCase }> = [
+    ...(args.only === "all" || args.only === "tuned" ? FREE_TEXT_CASES.map((tc) => ({ set: "tuned" as const, tc })) : []),
+    ...(args.only === "all" || args.only === "round-2"
+      ? ROUND_2_REGRESSION_CASES.map((tc) => ({ set: "round-2" as const, tc }))
+      : []),
+    ...(args.only === "all" || args.only === "round-3"
+      ? ROUND_3_HUNT_CASES.map((tc) => ({ set: "round-3" as const, tc }))
+      : []),
   ];
 
   console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${selected.length} questions\n`);
 
   const rows: SweepRow[] = [];
+  let sentToCurrentServer = 0;
   for (const { set, tc } of selected) {
+    // Stay under the 200/min local direct-bucket chat rate limit when we own the server.
+    if (!args.base && sentToCurrentServer >= 180) {
+      await stop?.();
+      const port = await allocateLoopbackPort();
+      const restarted = await startKeylessProductionServer(port);
+      base = restarted.base;
+      stop = restarted.stop;
+      sentToCurrentServer = 0;
+    }
     rows.push(await runCase(base, set, tc));
+    sentToCurrentServer += 1;
   }
 
   console.log("| Set | # | Group | Prompt | Intent | Cards | Status | First 200 chars of reply |");
@@ -184,8 +218,10 @@ try {
   const failed = rows.length - passed;
   const tunedRows = rows.filter((r) => r.set === "tuned");
   const round2Rows = rows.filter((r) => r.set === "round-2");
+  const round3Rows = rows.filter((r) => r.set === "round-3");
   const tunedPassed = tunedRows.filter((r) => r.pass).length;
   const round2Passed = round2Rows.filter((r) => r.pass).length;
+  const round3Passed = round3Rows.filter((r) => r.pass).length;
 
   const byGroup = new Map<string, { pass: number; total: number }>();
   for (const row of rows) {
@@ -201,6 +237,7 @@ try {
   }
   if (tunedRows.length > 0) console.log(`\nTuned regression set: ${tunedPassed}/${tunedRows.length} passed.`);
   if (round2Rows.length > 0) console.log(`Round-2 regression set: ${round2Passed}/${round2Rows.length} passed.`);
+  if (round3Rows.length > 0) console.log(`Round-3 (Q6–Q9 + hunt) set: ${round3Passed}/${round3Rows.length} passed.`);
   console.log(`Regression suite total: ${passed}/${rows.length} passed, ${failed} failed (post-fix regression check, not unseen accuracy).`);
 
   if (args.jsonOut) {
@@ -215,6 +252,7 @@ try {
           failed,
           tuned: { passed: tunedPassed, total: tunedRows.length },
           round2: { passed: round2Passed, total: round2Rows.length },
+          round3: { passed: round3Passed, total: round3Rows.length },
           byGroup: Object.fromEntries(byGroup),
           rows,
         },
