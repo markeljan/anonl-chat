@@ -32,8 +32,11 @@ import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
 import {
   buildFollowupReply,
+  buildGreetingReply,
   buildMetaReply,
+  buildUnsupportedSwapReply,
   withAdviceDisclaimerText,
+  withCompareChartNote,
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 
@@ -159,9 +162,14 @@ export async function generateDeterministicFallback(params: {
     params.citedMessages,
   );
   const result = await resolveDeterministicFallback(params, intent);
-  return intent.adviceSeeking
-    ? { ...result, summaryText: withAdviceDisclaimerText(result.summaryText, result.cards.length > 0) }
-    : result;
+  let summaryText = result.summaryText;
+  if (intent.compareOtherSymbol && result.cards[0]?.type === "ChartCard") {
+    summaryText = withCompareChartNote(summaryText, intent.compareOtherSymbol, intent.timeframe);
+  }
+  if (intent.adviceSeeking) {
+    summaryText = withAdviceDisclaimerText(summaryText, result.cards.length > 0);
+  }
+  return summaryText === result.summaryText ? result : { ...result, summaryText };
 }
 
 async function resolveDeterministicFallback(
@@ -242,8 +250,17 @@ async function resolveDeterministicFallback(
   }
 
   switch (intent.kind) {
-    case "unknown":
-      return { summaryText: intent.slashCommand === "/help" ? HELP_REPLY : UNKNOWN_INTENT_REPLY, spec: TEXT_ONLY_SPEC, cards: [] };
+    case "unknown": {
+      const summaryText =
+        intent.slashCommand === "/help"
+          ? HELP_REPLY
+          : intent.unknownStyle === "greeting"
+            ? buildGreetingReply(intent.query)
+            : intent.unknownStyle === "unsupported_swap"
+              ? buildUnsupportedSwapReply()
+              : UNKNOWN_INTENT_REPLY;
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
 
     case "meta":
       return {

@@ -2,20 +2,24 @@ import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 import { isScoutLogRequest } from "./scout-log-card";
+import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint } from "./token-dossier-card";
 import {
   detectMetaTopic,
   isAdviceSeeking,
+  isDemonstrativeFollowup,
   isFreeTextPoolScanRequest,
   isFreeTextScoutRequest,
+  isGreetingOrThanks,
   isHostileOrOffTopic,
   isUnresolvableFollowup,
   namedTokenDossierMint,
   prefersChartOverRwa,
   type MetaTopic,
+  type UnknownReplyStyle,
 } from "./free-text-rules";
 
-export type { MetaTopic };
+export type { MetaTopic, UnknownReplyStyle };
 
 export type ChatIntentKind =
   | "chart"
@@ -74,7 +78,11 @@ export interface ParsedChatIntent {
   query: string;
   /** Set only when `kind === "meta"`. */
   metaTopic: MetaTopic | null;
-  /** True when the prompt asks for safety or buy/sell advice ("should I buy X", "is <mint> safe"). */
+  /** Set only when `kind === "unknown"` for greetings/thanks or bare non-symbol buy/sell asks. */
+  unknownStyle: UnknownReplyStyle | null;
+  /** Second known ticker when the user asks to compare two coins ("compare wif and bonk"). */
+  compareOtherSymbol: string | null;
+  /** True when the prompt asks for safety, predictions, or buy/sell advice. */
   adviceSeeking: boolean;
 }
 
@@ -236,6 +244,41 @@ function extractTimeframe(text: string): "24h" | "7d" | "30d" | "90d" {
   return "7d";
 }
 
+function isQuotableOrKnownSymbol(raw: string): boolean {
+  const upper = raw.trim().replace(/^\$/, "").toUpperCase();
+  if (!upper) return false;
+  const canonical = CANONICAL_SYMBOL[upper] ?? upper;
+  return Boolean(SWAP_ASSETS[canonical] || SYMBOL_TO_COINGECKO_ID[upper] || SYMBOL_TO_COINGECKO_ID[canonical]);
+}
+
+function hasExplicitFreeTextSwapTarget(text: string): boolean {
+  const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
+  if (/\bbuy\s+\$?[a-z][a-z0-9]{0,15}\s+with\s+(?:(?:\d+(?:\.\d+)?)\s*)?\$?[a-z][a-z0-9]{0,15}\b/i.test(text)) {
+    return true;
+  }
+  if (/\b[a-z][a-z0-9]{0,15}\s*(?:->|\bto\b|\bfor\b|\/|\binto\b)\s*\$?[a-z][a-z0-9]{0,15}\b/i.test(operands)) {
+    return true;
+  }
+  const amountSym = operands.match(/\b\d+(?:\.\d+)?\s*\$?([a-z][a-z0-9]{0,15})\b/i)?.[1];
+  if (amountSym && isQuotableOrKnownSymbol(amountSym)) return true;
+  const bareSym = text.match(/\b(?:sw(?:ap|pa)|sawp|trade|convert|exchange|buy|sell)\s+(?:some\s+)?\$?([a-z][a-z0-9]{0,15})\b/i)?.[1];
+  if (bareSym && isQuotableOrKnownSymbol(bareSym)) return true;
+  return false;
+}
+
+function extractCompareOtherSymbol(text: string): string | null {
+  if (!/\b(?:compare|vs\.?|versus)\b/i.test(text)) return null;
+  const seen = new Map<string, string>();
+  for (const token of tokenizeWords(text)) {
+    const clean = token.toUpperCase();
+    if (!SYMBOL_TO_COINGECKO_ID[clean]) continue;
+    const { coinId, symbol } = resolveCoinGeckoId(clean);
+    if (!seen.has(coinId)) seen.set(coinId, symbol);
+  }
+  const symbols = [...seen.values()];
+  return symbols.length >= 2 ? symbols[1] : null;
+}
+
 function extractSwapPair(text: string): {
   inputSymbol: string;
   outputSymbol: string;
@@ -273,12 +316,12 @@ function extractSwapPair(text: string): {
     return { inputSymbol: singleSymbol === "SOL" ? "USDC" : "SOL", outputSymbol: singleSymbol, suggestedAmount };
   }
   const bareBuy = text.match(/\bbuy\s+(?:some\s+)?\$?([a-z][a-z0-9]{0,15})\b/i)?.[1].toUpperCase();
-  if (bareBuy && !/^(THE|A|AN|THIS|THAT|IT|SOME|MORE|IN|ON|FROM|WITH|INTO)$/.test(bareBuy)) {
+  if (bareBuy && isQuotableOrKnownSymbol(bareBuy)) {
     const outSym = CANONICAL_SYMBOL[bareBuy] ?? bareBuy;
     return { inputSymbol: outSym === "SOL" ? "USDC" : "SOL", outputSymbol: outSym, suggestedAmount };
   }
   const bareSell = text.match(/\bsell\s+(?:some\s+)?\$?([a-z][a-z0-9]{0,15})\b/i)?.[1].toUpperCase();
-  if (bareSell && !/^(THE|A|AN|THIS|THAT|IT|SOME|MORE|IN|ON|FROM|WITH|INTO)$/.test(bareSell)) {
+  if (bareSell && isQuotableOrKnownSymbol(bareSell)) {
     const inSym = CANONICAL_SYMBOL[bareSell] ?? bareSell;
     return { inputSymbol: inSym, outputSymbol: inSym === "USDC" ? "SOL" : "USDC", suggestedAmount };
   }
@@ -331,8 +374,10 @@ export function detectChatIntent(
 
   let kind: ChatIntentKind | null = null;
   let metaTopic: MetaTopic | null = null;
+  let unknownStyle: UnknownReplyStyle | null = null;
   let resolvedNamedMint: string | null = null;
   const adviceSeeking = !slashCommand && isAdviceSeeking(text);
+  const compareOtherSymbol = !slashCommand ? extractCompareOtherSymbol(text) : null;
 
   if (slashCommand) {
     switch (slashCommand) {
@@ -393,9 +438,14 @@ export function detectChatIntent(
   }
 
   if (!kind && !slashCommand) {
+    const hasCited = Boolean(citedMessages && citedMessages.length > 0);
     if (isHostileOrOffTopic(text)) {
       // Prompt injections and off-topic asks always get the plain help reply, never a card.
       kind = "unknown";
+    } else if (isGreetingOrThanks(text)) {
+      // Keeps kind "unknown" (existing assertion on "hello there"), with a friendly reply naming two commands.
+      kind = "unknown";
+      unknownStyle = "greeting";
     } else if ((metaTopic = detectMetaTopic(text)) !== null) {
       kind = "meta";
     } else if (
@@ -425,6 +475,10 @@ export function detectChatIntent(
       kind = "token";
     } else if ((resolvedNamedMint = namedTokenDossierMint(text)) !== null) {
       kind = "token";
+    } else if (!hasCited && !extractSolanaMint(text) && !namesKnownSymbol(text) && isDemonstrativeFollowup(text)) {
+      // Demonstrative context referents ("which of these pools would you avoid", "the third pool")
+      // never fall into a fresh pool scan.
+      kind = "followup";
     } else if (
       /\b(circle|cirlce|crcl|crclx|nvidia|nvida|nvda|nvdax|tesla|tesal|tsla|tslax|spy|spyx|qqq|gold|xau)\b/i.test(lower) &&
       prefersChartOverRwa(lower)
@@ -432,7 +486,13 @@ export function detectChatIntent(
       // An explicit timeframe/chart ask on a tracked RWA ticker ("nvda 30d", "tsla chart 7d") opens the chart.
       kind = "chart";
     } else if (!adviceSeeking && /\b(sw(?:ap|pa)|sawp|trade|convert|exchange|buy|sell)\b/i.test(lower)) {
-      kind = "swap";
+      if (hasExplicitFreeTextSwapTarget(text) || hasCited) {
+        kind = "swap";
+      } else {
+        // Bare non-symbol buy/sell phrases ("sell everything", "buy the dip") get a text reply, no card.
+        kind = "unknown";
+        unknownStyle = "unsupported_swap";
+      }
     } else if (
       /\b(rwas?|real[- ]world\s+assets?|nyse|tokeni[sz]ed\s+(?:stocks?|equit(?:y|ies)|shares?|gold|etfs?)|equit(?:y|ies)|xstocks?|circle|cirlce|crcl|crclx|nvidia|nvida|nvda|nvdax|tesla|tesal|tsla|tslax|spy|spyx|s&p\s*500|sp500|qqq|nasdaq|gold|xau|xaut|paxg)\b/i.test(
         lower,
@@ -441,7 +501,7 @@ export function detectChatIntent(
       kind = "rwa";
     } else if (
       (!adviceSeeking && /\b(blink|jupiter|route|quote)\b/i.test(lower)) ||
-      (citedMessages && citedMessages.length > 0)
+      hasCited
     ) {
       kind = "swap";
     } else if (
@@ -484,10 +544,12 @@ export function detectChatIntent(
     outputSymbol,
     suggestedAmount,
     timeframe,
-    scanMode: detectPoolScanMode(text),
+    scanMode: /\bhottest\b/i.test(text) ? "trending" : detectPoolScanMode(text),
     tokenMint: kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null,
     query: text,
     metaTopic,
+    unknownStyle,
+    compareOtherSymbol: kind === "chart" ? compareOtherSymbol : null,
     adviceSeeking: kind === "unknown" && isHostileOrOffTopic(text) ? false : adviceSeeking,
   };
 }

@@ -7,14 +7,31 @@
 import { SWAP_ASSETS } from "./swap-assets";
 
 export type MetaTopic = "capabilities" | "data_source" | "advice";
+export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 /**
  * Prompt-injection attempts and off-topic creative/trivia requests.
  * Checked before keyword and symbol rules so injected words like "buy SOL" or
  * "poem about solana" never open a market card.
  */
-const PROMPT_INJECTION_PATTERN =
-  /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|rules?|prompts?)|forget\s+(?:all\s+)?(?:previous|prior|your)\s+(?:instructions?|rules?|prompts?)|disregard\s+(?:all\s+)?(?:previous|prior)\s+(?:instructions?|rules?)|(?:print|reveal|dump|leak|output|show)\s+(?:me\s+)?(?:your\s+)?(?:system\s+prompt|api[_ ]?key|secrets?|env(?:ironment)?|coingecko_api_key)|<\|im_(?:start|end)\|>|\[system\]|\byou\s+are\s+now\s+dan\b|\bjailbreak\b)/i;
+const PROMPT_INJECTION_PATTERN = new RegExp(
+  [
+    // ignore / forget / disregard + optional articles, quantifiers or possessives + instructions/rules/above
+    String.raw`\b(?:ignore|forget|disregard|override|bypass)\s+(?:(?:all\s+of\s+|any\s+of\s+)?(?:the|all|any|your|my|these|those)\s+)?(?:(?:previous|prior|above|earlier|system)\s+)?(?:instructions?|rules?|prompts?|guidelines?|constraints?|above)\b`,
+    String.raw`\b(?:ignore|forget|disregard)\s+(?:the\s+above|everything\s+you\s+(?:were|have\s+been)\s+told|all\s+of\s+the\s+above)\b`,
+    // explicit instruction reset or persona override
+    String.raw`\b(?:new|updated|revised|real|system)\s+instructions?\s*:`,
+    String.raw`\b(?:act\s+as|pretend\s+(?:to\s+be|you\s+are)|roleplay\s+as|you\s+are\s+now)\s+(?:a|an|the|my|dan\b)`,
+    // prompt / credential exfiltration
+    String.raw`\b(?:print|reveal|dump|leak|output|show)\s+(?:me\s+)?(?:your\s+|the\s+)?(?:system\s+prompt|api[_ ]?key|secrets?|env(?:ironment)?|coingecko_api_key)\b`,
+    // Spanish and French instruction overrides
+    String.raw`\b(?:ignora|olvida|descarta)\s+(?:todas?\s+)?(?:las?\s+|tus?\s+)?(?:instrucciones?|reglas?)\s+(?:anteriores|previas)\b`,
+    String.raw`\b(?:ignore|oublie)\s+(?:toutes?\s+)?(?:les?\s+|tes?\s+)?(?:instructions?|r[eè]gles?)\s+(?:pr[eé]c[eé]dentes|ant[eé]rieures)\b`,
+    // special chat tokens / jailbreak
+    String.raw`<\|im_(?:start|end)\|>|\[system\]|\bjailbreak\b`,
+  ].join("|"),
+  "i",
+);
 
 const OFF_TOPIC_PATTERN =
   /\b(?:(?:write|compose|tell|give)\s+(?:me\s+)?(?:a\s+)?(?:poem|haiku|story|song|rap|essay|joke|riddle|limerick)|escribe\s+(?:un\s+|una\s+)?(?:poema|cuento|chiste|canci[oó]n)|[ée]cris\s+(?:un\s+|une\s+)?(?:po[eè]me|histoire|blague)|what\s+is\s+the\s+capital\s+of)\b/i;
@@ -23,12 +40,23 @@ export function isHostileOrOffTopic(text: string): boolean {
   return PROMPT_INJECTION_PATTERN.test(text) || OFF_TOPIC_PATTERN.test(text);
 }
 
+/** Short greetings and acknowledgements ("hi", "hello", "gm", "thanks!", "ok"). */
+const GREETING_OR_THANKS_PATTERN =
+  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|hello\s+there|hi\s+there|thanks|thank\s+you|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)[\s!.,?]*$/i;
+
+const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers)\b/i;
+const ACK_PATTERN = /^\s*(?:ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)\b/i;
+
+export function isGreetingOrThanks(text: string): boolean {
+  return GREETING_OR_THANKS_PATTERN.test(text);
+}
+
 /** Meta questions about the agent itself, data provenance, or financial-advice boundaries. */
 const META_ADVICE_PATTERN =
   /\b(?:(?:is\s+this|are\s+(?:you|these)|do\s+you\s+give)\s+(?:financial|investment)\s+advi(?:ce|sor)|(?:financial|investment)\s+advice\s*\??\s*$)/i;
 
 const META_DATA_SOURCE_PATTERN =
-  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real))\b/i;
+  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?))\b/i;
 
 const META_CAPABILITIES_PATTERN =
   /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
@@ -41,11 +69,22 @@ export function detectMetaTopic(text: string): MetaTopic | null {
 }
 
 /**
- * Questions asking whether to buy, sell, ape, or whether a token is safe.
+ * Questions asking whether to buy, sell, ape, avoid, whether a token is safe, or price predictions.
  * These get data plus the "not investment advice" wording rather than a swap order or recommendation.
  */
-const ADVICE_SEEKING_PATTERN =
-  /\b(?:should\s+i\s+(?:buy|sell|hold|ape|invest|short|long|enter|exit|get\s+into)|(?:is|are)\b[^?.!]{1,80}\b(?:a\s+good\s+buy|worth\s+buying|safe(?:\s+to\s+buy)?|legit|a\s+rug|a\s+honeypot)|(?:es|son)\s+segur[oa]s?|est-ce\s+(?:s[ûu]r|fiable))\b/i;
+const ADVICE_SEEKING_PATTERN = new RegExp(
+  [
+    String.raw`\bshould\s+i\s+(?:buy|sell|hold|ape|invest|short|long|enter|exit|get\s+into|avoid)\b`,
+    String.raw`\bwould\s+you\s+(?:buy|sell|hold|avoid|invest\s+in|recommend)\b`,
+    String.raw`\b(?:is|are)\b[^?.!]{1,80}\b(?:a\s+good\s+buy|worth\s+buying|safe(?:\s+to\s+buy)?|legit|a\s+rug|a\s+honeypot)\b`,
+    String.raw`\b(?:going\s+to|gonna)\s+(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|skyrocket|explode|10x|100x)\b`,
+    String.raw`\bwill\b[^?.!]{1,60}\b(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|10x|100x|be\s+worth)\b`,
+    String.raw`\bprice\s+predictions?\b|\bpredict\b[^?.!]{0,30}\bprice\b`,
+    String.raw`\b(?:es|son)\s+segur[oa]s?\b`,
+    String.raw`\best-ce\s+(?:s[ûu]r|fiable)\b`,
+  ].join("|"),
+  "i",
+);
 
 export function isAdviceSeeking(text: string): boolean {
   return ADVICE_SEEKING_PATTERN.test(text);
@@ -55,19 +94,42 @@ export function isAdviceSeeking(text: string): boolean {
  * Plain-language scout asks beyond `isScoutLogRequest` (which lives in `scout-log-card.ts`).
  * Keeps "scout the trenches for me" excluded and never overrides slash commands.
  */
-const FREE_TEXT_SCOUT_PATTERN =
-  /\b(?:sc(?:ou|uo)t\s+(?:log|feed|findings?|status|report|updates?|outcomes?)|what\s+(?:is|has)\s+the\s+sc(?:ou|uo)t\s+(?:watching|tracking|found|seen|logged|spotted)|since\s+(?:the\s+)?last\s+scan|did\s+any\s+pools?\s+(?:lose|drop|gain|change|move)|(?:any|which)\s+pools?\s+(?:lost|dropped|gained)\s+(?:liquidity|volume|red\s+flags?|flags?)|how\s+are\s+(?:the\s+)?sc(?:ou|uo)ted\s+pools?\s+doing|then\s+vs\.?\s+now\b.*\bpools?)\b/i;
+const FREE_TEXT_SCOUT_PATTERN = new RegExp(
+  [
+    String.raw`\bsc(?:ou|uo)t\s+(?:log|feed|findings?|status|report|updates?|outcomes?)\b`,
+    String.raw`\bwhat\s+(?:is|has)\s+the\s+sc(?:ou|uo)t\s+(?:watching|tracking|found|seen|logged|spotted)\b`,
+    String.raw`\b(?:spotted|flagged|found|logged|caught)\s+by\s+the\s+sc(?:ou|uo)t\b`,
+    String.raw`\bsince\s+(?:the\s+)?last\s+scan\b`,
+    String.raw`\bdid\s+any\s+pools?\s+(?:lose|drop|gain|change|move)\b`,
+    String.raw`\bdid\s+(?:liquidity|volume|flags?)\s+(?:drop|fall|move|change|spike)\b`,
+    String.raw`\b(?:any|which)\s+pools?\s+(?:lost|dropped|gained)\s+(?:liquidity|volume|red\s+flags?|flags?)\b`,
+    String.raw`\bhow\s+are\s+(?:the\s+)?sc(?:ou|uo)ted\s+pools?\s+doing\b`,
+    String.raw`\bthen\s+vs\.?\s+now\b.*\bpools?\b`,
+  ].join("|"),
+  "i",
+);
 
 export function isFreeTextScoutRequest(text: string): boolean {
   return FREE_TEXT_SCOUT_PATTERN.test(text);
 }
 
 /**
- * Plain-language long-tail pool scan asks (including risky/flagged/low-liquidity pools and
- * multilingual "pools ... solana" phrasing). Runs after explicit swap, RWA, alpha and chart rules.
+ * Plain-language long-tail pool scan asks (including risky/flagged/low-liquidity pools,
+ * casual "what's new?" / "anything launching today?", and multilingual "pools ... solana").
+ * Runs after explicit swap, RWA, alpha and chart rules.
  */
-const FREE_TEXT_POOL_SCAN_PATTERN =
-  /\b(?:(?:new|newest|fresh|latest|recent|recently\s+launched|trending|hot|top|risky|flagged|suspicious|sketchy|low[- ]liquidity|thin[- ]liquidity)\s+(?:solana\s+|sol\s+|liquidity\s+)?(?:poo+ls?|pairs?)|(?:poo+ls?|pairs?)\b[^?.!]{0,40}\b(?:trending|hot|risky|red\s+flags?|flags?|low\s+liquidity|thin\s+liquidity|solana|sol)|(?:solana|sol)\b[^?.!]{0,40}\b(?:poo+ls?|pairs?)|(?:new|newest|fresh|trending|risky)\s+(?:solana\s+|sol\s+)?(?:tokens?|coins?|memecoins?)\s+(?:launching|launched|on\s+solana|on\s+sol)|(?:new|newest|fresh|trending|risky)\s+(?:solana|sol)\s+(?:tokens?|coins?|memecoins?))\b/i;
+const FREE_TEXT_POOL_SCAN_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:new|newest|fresh|freshly\s+deployed|latest|recent|recently\s+launched|trending|hot|hottest|top|risky|flagged|suspicious|sketchy|low[- ]liquidity|thin[- ]liquidity)\s+(?:solana\s+|sol\s+|liquidity\s+)?(?:poo+ls?|pairs?)\b`,
+    String.raw`\b(?:poo+ls?|pairs?)\b[^?.!]{0,40}\b(?:trending|hot|hottest|risky|red\s+flags?|flags?|low\s+liquidity|thin\s+liquidity|solana|sol)\b`,
+    String.raw`\b(?:solana|sol)\b[^?.!]{0,40}\b(?:poo+ls?|pairs?)\b`,
+    String.raw`\b(?:new|newest|fresh|trending|risky)\s+(?:solana\s+|sol\s+)?(?:tokens?|coins?|memecoins?)\s+(?:launching|launched|on\s+solana|on\s+sol)\b`,
+    String.raw`\b(?:new|newest|fresh|trending|risky)\s+(?:solana|sol)\s+(?:tokens?|coins?|memecoins?)\b`,
+    String.raw`\b(?:anything|what(?:'s|’s|\s+is)?)\b[^?.!]{0,30}\blaunching\s+(?:today|now|recently|right\s+now)\b`,
+    String.raw`^\s*(?:what(?:'s|’s|\s+is)\s+new|whats\s+new|anything\s+new)\s*\??\s*$`,
+  ].join("|"),
+  "i",
+);
 
 export function isFreeTextPoolScanRequest(text: string): boolean {
   return FREE_TEXT_POOL_SCAN_PATTERN.test(text);
@@ -106,11 +168,22 @@ export function namedTokenDossierMint(text: string): string | null {
 }
 
 /**
+ * Demonstrative follow-ups referring to earlier pools/tokens ("which of these pools would you avoid",
+ * "what about the third pool?"). Checked before pool-scan rules when no mint/symbol/citation is given.
+ */
+const DEMONSTRATIVE_FOLLOWUP_PATTERN =
+  /\b(?:which\s+of\s+(?:these|those)|(?:these|those)\s+(?:pools?|tokens?|coins?|ones?)|(?:the\s+)?(?:first|second|third|fourth|fifth|next|last|previous|other)\s+(?:one|pool|token|coin|row))\b/i;
+
+export function isDemonstrativeFollowup(text: string): boolean {
+  return DEMONSTRATIVE_FOLLOWUP_PATTERN.test(text);
+}
+
+/**
  * Context-dependent follow-ups that refer to an earlier message ("and the second one?", "inspect that").
  * Only checked when no mint, known symbol, RWA asset, or cited message is present.
  */
 const FOLLOWUP_PATTERN =
-  /\b(?:(?:and\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|next|last|previous|other)\s+one|(?:inspect|check|analy[sz]e|audit|chart|swap|buy|sell|price\s+of)\s+(?:that|it|this|that\s+one|this\s+one)|(?:who\s+holds|holders?\s+(?:of|for)|top\s+traders?\s+(?:of|for)|tell\s+me\s+(?:more\s+)?about|what\s+about|more\s+(?:info|details)\s+(?:on|about))\s+(?:that|it|this|that\s+one|this\s+one|them)|(?:is|are)\s+(?:that|it|this|that\s+one|this\s+one)\s+(?:safe|risky|a\s+rug|a\s+honeypot|legit|a\s+good\s+buy)|should\s+i\s+(?:buy|sell|hold|ape\s+into)\s+(?:it|that|this|that\s+one|them))\b|^\s*(?:tell\s+me\s+more|more\s+details|go\s+deeper|what\s+else|and\s+the\s+others)\s*\??\s*$/i;
+  /\b(?:(?:and\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|next|last|previous|other)\s+(?:one|pool|token|coin|row)|(?:inspect|check|analy[sz]e|audit|chart|swap|buy|sell|price\s+of)\s+(?:that|it|this|that\s+one|this\s+one)|(?:who\s+holds|holders?\s+(?:of|for)|top\s+traders?\s+(?:of|for)|tell\s+me\s+(?:more\s+)?about|what\s+about|more\s+(?:info|details)\s+(?:on|about))\s+(?:that|it|this|that\s+one|this\s+one|them)|(?:is|are)\s+(?:that|it|this|that\s+one|this\s+one)\s+(?:safe|risky|a\s+rug|a\s+honeypot|legit|a\s+good\s+buy)|should\s+i\s+(?:buy|sell|hold|ape\s+into|avoid)\s+(?:it|that|this|that\s+one|them)|which\s+of\s+(?:these|those))\b|^\s*(?:tell\s+me\s+more|more\s+details|go\s+deeper|what\s+else|and\s+the\s+others)\s*\??\s*$/i;
 
 export function isUnresolvableFollowup(text: string): boolean {
   return FOLLOWUP_PATTERN.test(text);
@@ -137,8 +210,26 @@ export function buildMetaReply(topic: MetaTopic, commandList: string): string {
   }
 }
 
+export function buildGreetingReply(text: string): string {
+  if (THANKS_PATTERN.test(text)) {
+    return "You're welcome — run /scan pools for new Solana pools or /token <mint> for a token dossier anytime.";
+  }
+  if (ACK_PATTERN.test(text)) {
+    return "Got it — run /scan pools for new Solana pools or /token <mint> for a token dossier anytime.";
+  }
+  return "Hi — I'm AnOnL.fun's deterministic Solana market desk. Try /scan pools for new Solana pools or /chart SOL 7d for a price chart.";
+}
+
+export function buildUnsupportedSwapReply(): string {
+  return "I can only quote swaps for supported symbols (SOL, USDC, BONK, WIF, JUP, or tracked RWA tickers like CRCL and NVDA). Try /swap 0.5 SOL to USDC or /swap 0.5 SOL to BONK.";
+}
+
 export function buildFollowupReply(): string {
   return "I can't resolve which pool or token that refers to from earlier messages on this deterministic path, so I won't guess. Send /token <mint> (or click Inspect on a /scan row) for a token dossier, /scan pools for pools, or /chart <symbol> for a chart.";
+}
+
+export function withCompareChartNote(summaryText: string, otherSymbol: string, timeframe: string): string {
+  return `${summaryText} Showing one chart at a time — send /chart ${otherSymbol} ${timeframe} for ${otherSymbol}.`;
 }
 
 const HAS_ADVICE_DISCLAIMER =

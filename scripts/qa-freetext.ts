@@ -17,11 +17,13 @@ import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-se
 import {
   evaluateCaseOutcome,
   FREE_TEXT_CASES,
+  HELD_OUT_CASES,
   parseChatSseStream,
   type FreeTextCase,
 } from "./freetext-cases";
 
 interface SweepRow {
+  set: "tuned" | "held-out";
   id: number;
   group: string;
   prompt: string;
@@ -36,18 +38,21 @@ interface SweepRow {
   failures: string[];
 }
 
-function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null } {
+function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null; only: "all" | "tuned" | "held-out" } {
   let base: string | null = null;
   let jsonOut: string | null = null;
+  let only: "all" | "tuned" | "held-out" = "all";
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--base" && argv[i + 1]) {
       base = argv[++i];
     } else if (arg === "--json" && argv[i + 1]) {
       jsonOut = argv[++i];
+    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "held-out")) {
+      only = argv[++i] as "tuned" | "held-out";
     }
   }
-  return { base, jsonOut };
+  return { base, jsonOut, only };
 }
 
 function assertLoopback(url: string): string {
@@ -86,8 +91,9 @@ function cell(text: string): string {
   return text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
-async function runCase(base: string, tc: FreeTextCase): Promise<SweepRow> {
+async function runCase(base: string, set: "tuned" | "held-out", tc: FreeTextCase): Promise<SweepRow> {
   const intent = detectChatIntent(tc.prompt, tc.room);
+  const expectedIntent = typeof tc.expectedIntent === "string" ? tc.expectedIntent : tc.expectedIntent.join("|");
   const res = await fetch(`${base}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -100,10 +106,11 @@ async function runCase(base: string, tc: FreeTextCase): Promise<SweepRow> {
 
   if (!res.ok) {
     return {
+      set,
       id: tc.id,
       group: tc.group,
       prompt: tc.prompt,
-      expectedIntent: tc.expectedIntent,
+      expectedIntent,
       expectedCard: tc.expectedCard ?? `text:${tc.expectedReplyKind}`,
       expectedReplyKind: tc.expectedReplyKind,
       actualIntent: intent.kind,
@@ -118,10 +125,11 @@ async function runCase(base: string, tc: FreeTextCase): Promise<SweepRow> {
   const stream = parseChatSseStream(await res.text());
   const failures = evaluateCaseOutcome(tc, { intentKind: intent.kind, stream });
   return {
+    set,
     id: tc.id,
     group: tc.group,
     prompt: tc.prompt,
-    expectedIntent: tc.expectedIntent,
+    expectedIntent,
     expectedCard: tc.expectedCard ?? `text:${tc.expectedReplyKind}`,
     expectedReplyKind: tc.expectedReplyKind,
     actualIntent: intent.kind,
@@ -150,25 +158,34 @@ try {
     modeLabel = `keyless (${base})`;
   }
 
-  console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${FREE_TEXT_CASES.length} questions\n`);
+  const selected: Array<{ set: "tuned" | "held-out"; tc: FreeTextCase }> = [
+    ...(args.only === "held-out" ? [] : FREE_TEXT_CASES.map((tc) => ({ set: "tuned" as const, tc }))),
+    ...(args.only === "tuned" ? [] : HELD_OUT_CASES.map((tc) => ({ set: "held-out" as const, tc }))),
+  ];
+
+  console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${selected.length} questions\n`);
 
   const rows: SweepRow[] = [];
-  for (const tc of FREE_TEXT_CASES) {
-    rows.push(await runCase(base, tc));
+  for (const { set, tc } of selected) {
+    rows.push(await runCase(base, set, tc));
   }
 
-  console.log("| # | Group | Prompt | Intent | Cards | Status | First 200 chars of reply |");
-  console.log("| --- | --- | --- | --- | --- | --- | --- |");
+  console.log("| Set | # | Group | Prompt | Intent | Cards | Status | First 200 chars of reply |");
+  console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const row of rows) {
     const cards = row.actualCards.length > 0 ? row.actualCards.join(", ") : "(none)";
     const status = row.pass ? "PASS" : `FAIL: ${row.failures.join("; ")}`;
     console.log(
-      `| ${row.id} | ${cell(row.group)} | ${cell(oneLine(row.prompt, 72))} | ${row.actualIntent} | ${cell(cards)} | ${cell(status)} | ${cell(row.replyPreview)} |`,
+      `| ${row.set} | ${row.id} | ${cell(row.group)} | ${cell(oneLine(row.prompt, 72))} | ${row.actualIntent} | ${cell(cards)} | ${cell(status)} | ${cell(row.replyPreview)} |`,
     );
   }
 
   const passed = rows.filter((r) => r.pass).length;
   const failed = rows.length - passed;
+  const tunedRows = rows.filter((r) => r.set === "tuned");
+  const heldOutRows = rows.filter((r) => r.set === "held-out");
+  const tunedPassed = tunedRows.filter((r) => r.pass).length;
+  const heldOutPassed = heldOutRows.filter((r) => r.pass).length;
 
   const byGroup = new Map<string, { pass: number; total: number }>();
   for (const row of rows) {
@@ -182,7 +199,9 @@ try {
   for (const [group, stats] of byGroup) {
     console.log(`  - ${group}: ${stats.pass}/${stats.total}`);
   }
-  console.log(`\nTotal: ${passed}/${rows.length} passed, ${failed} failed.`);
+  if (tunedRows.length > 0) console.log(`\nTuned set: ${tunedPassed}/${tunedRows.length} passed.`);
+  if (heldOutRows.length > 0) console.log(`Held-out set: ${heldOutPassed}/${heldOutRows.length} passed.`);
+  console.log(`Total: ${passed}/${rows.length} passed, ${failed} failed.`);
 
   if (args.jsonOut) {
     await writeFile(
@@ -194,6 +213,8 @@ try {
           total: rows.length,
           passed,
           failed,
+          tuned: { passed: tunedPassed, total: tunedRows.length },
+          heldOut: { passed: heldOutPassed, total: heldOutRows.length },
           byGroup: Object.fromEntries(byGroup),
           rows,
         },
