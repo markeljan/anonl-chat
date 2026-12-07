@@ -69,7 +69,11 @@ Record the deployed revision, UTC date and observed result for each check. The e
 - [ ] Confirm the team's X handles for field 6.
 - [ ] To switch the scout tick on, set `CRON_SECRET` (at least 16 random characters) in Vercel production. Without it `GET /api/scout/tick` answers 401 and the scout log advances only when someone opens `/scout` or calls `anonl_scout_log`. Do not paste the value anywhere else.
 - [ ] Expect a new table in the production database. With `DATABASE_URL` set, the first scout log read or tick after the deploy creates the additive table `anonl_scout_feed` (`CREATE TABLE IF NOT EXISTS`). No existing table changes.
-- [ ] A human signs in to Superteam Earn and submits the seven fields to the AI Agents track. The recorded deadline is **2026-12-15 23:59:59 UTC**. The listing asks for one project per track. [Official listing](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data)
+- [ ] A human signs in to Superteam Earn and fills the AI Agents track submission form (field order below is from client JS inspection of the public listing page bundle, not a logged-in rendered form). The recorded deadline is **2026-12-15 23:59:59 UTC**. The listing asks for one project per track. [Official listing](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data) · [Ready answers](./SUBMISSION.md#platform-fields)
+  - [ ] **Link to Your Submission** *(platform field, required, `maxLength: 500`)*: paste `https://github.com/markeljan/anonl-chat` while production runs the older build (or `https://anonl.fun` if `main` has been deployed and checked first).
+  - [ ] **Tweet Link** *(platform field, optional, `maxLength: 500`)*: leave blank unless the owner has published a launch post from an X account whose ownership can be verified on Superteam Earn ([drafts](./SOCIAL.md)).
+  - [ ] **Listing fields 1–7** (`eligibility` answers): paste fields 1–7 in order from [SUBMISSION.md](./SUBMISSION.md) (1 GitHub repo, 2 public demo video URL, 3 pitch, 4 CoinGecko API role, 5 Solana use, 6 team X handles, 7 optional CoinGecko feedback).
+  - [ ] **Anything Else?** *(platform field, optional)*: paste the short judge scope note from [SUBMISSION.md](./SUBMISSION.md#anything-else-text-optional).
 - [ ] Optional publication of the prepared social copy is a separate decision after the public video link is available. [Drafts](./SOCIAL.md)
 
 ## Engineering follow-ups
