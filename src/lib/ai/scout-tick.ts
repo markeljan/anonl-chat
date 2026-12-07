@@ -93,10 +93,12 @@ export async function runScoutTick(
   const client = getCoinGeckoClient({ fetchImpl: countingFetch });
 
   const work = (async () => {
-    const followUpResult = await followUp({ mode: "new", client });
+    // claim: a reader's follow-up (see scout-log-props.ts) and this tick never both send the call.
+    const followUpResult = await followUp({ mode: "new", client, claim: true });
     const modes: ScoutTickModeResult[] = [];
     for (const mode of ["new", "trending"] as const) {
-      const { props, storageBackend, added } = await fetchLog({ mode, client });
+      // The follow-up above already ran: the scan step must not start the read path's own.
+      const { props, storageBackend, added } = await fetchLog({ mode, client, followUp: false });
       modes.push({
         mode,
         status: props.status,

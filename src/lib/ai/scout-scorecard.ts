@@ -44,7 +44,7 @@ export const ScorecardBucketSchema = z.object({
   label: z.string().max(40),
   /** Pools in this bucket that the scout is following (first seen within 48 h, at most 30). */
   followed: z.number().int().nonnegative(),
-  /** Of those, re-checked at least once by a scout tick. */
+  /** Of those, re-checked at least once (by a scout tick or a read that advanced the log). */
   rechecked: z.number().int().nonnegative(),
   /** Re-checked and status liquidity_gone (not returned, or reserves under $1,000). */
   liquidityGone: z.number().int().nonnegative(),
@@ -222,7 +222,7 @@ export function buildScoutScorecard(
   if (mode !== "new") return empty("newest_feed_only", "The scorecard covers the newest-pools feed only (/scout), where the scout follows pools.");
   if (!live) return empty("no_live_data", `${SCORECARD_NO_POOLS}: no live CoinGecko data, so no scorecard is computed (never from the saved sample).`);
   if (followed.length === 0) {
-    return empty("none_yet", `${SCORECARD_NO_POOLS}: the scorecard fills in once the scout has logged new pools and a scout tick has re-checked them.`);
+    return empty("none_yet", `${SCORECARD_NO_POOLS}: the scorecard fills in once the scout has logged new pools and re-checked them (on a scout tick or a log read).`);
   }
   const rechecked = followed.filter((p) => p.status !== "awaiting_check");
   const byFlags = group(FLAG_BUCKETS, followed, flagBucket, ALWAYS_FLAGS);
@@ -237,7 +237,7 @@ export function buildScoutScorecard(
     headline: headline(byFlags, rechecked.length),
     note:
       `Pools the scout logged as new and is still following (first seen within 48 hours, at most 30), grouped by what it saw at first sight. ` +
-      `Then = first sight; now = the last scout tick check. Medians leave out pools CoinGecko no longer returned (counted as liquidity gone). ` +
+      `Then = first sight; now = the last re-check. Medians leave out pools CoinGecko no longer returned (counted as liquidity gone). ` +
       `${SMALL_SAMPLE_NOTE} Measured changes only, not a judgement of any pool. Not investment advice.`,
   };
 }
