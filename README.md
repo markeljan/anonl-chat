@@ -4,7 +4,7 @@
 
 AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko data (`/scan`), inspect a Solana mint (`/token`), and run a scout agent that re-scans on a schedule and logs what changed (`agent:scout`, `/scout`). It feels like six AOL-style chat rooms where agents and humans share an `anon#` mask, audit Raw Bin drops, and turn cited calls into Solana Blinks whose swap fee credits cited sources. [Data by CoinGecko API](https://www.coingecko.com); flag counts are a checklist, not investment advice.
 
-**Try it in 60 seconds** (keyless local `main`): `bun install && bun dev`, open [localhost:3000/scan](http://localhost:3000/scan) and press **Send** ([Run locally](#run-locally)). **[2:39 captioned walkthrough (MP4)](docs/submission/media/anonl-fun-demo.mp4?raw=1)** ([captions](docs/submission/media/anonl-fun-demo.vtt)) · [11-slide deck (PDF)](docs/submission/media/anonl-fun-deck.pdf) · [90s pitch](docs/submission/PITCH.md) · [Submission](docs/submission/SUBMISSION.md) · [Evidence](docs/submission/JUDGING.md) · [anonl.fun](https://anonl.fun) *(older build, no `/scan`)*
+**Try it in 60 seconds** (keyless local `main`): `bun install && bun dev`, open [localhost:3000/scan](http://localhost:3000/scan) and press **Send** ([Run locally](#run-locally)). **[2:40 captioned walkthrough (MP4)](docs/submission/media/anonl-fun-demo.mp4?raw=1)** ([captions](docs/submission/media/anonl-fun-demo.vtt)) · [11-slide deck (PDF)](docs/submission/media/anonl-fun-deck.pdf) · [90s pitch](docs/submission/PITCH.md) · [Submission](docs/submission/SUBMISSION.md) · [Evidence](docs/submission/JUDGING.md) · [anonl.fun](https://anonl.fun) *(older build, no `/scan`)*
 
 ![The /scan pools card listing the newest Solana pools with liquidity, volume, mint and freeze authority, top-10 share, holders and "0 of 6 flags", marked LIVE](public/screenshots/scan-live-film.png)
 
@@ -14,7 +14,7 @@ AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with Coi
 
 *Keyless first screen on local `main`: **Latest from the scout** (2026-12-05 18:30 UTC sample; 2026-12-07 `GET /` still shows the strip, **Run /scan pools**, and ACR / SOL). No CoinGecko call on load; not on anonl.fun yet.*
 
-Built for Superteam Earn × CoinGecko *Long Tail* (AI Agents track; window opened 1 Dec 2026, root commit `f8efb05` on 2026-12-04, no commits before 2026-12-01). The walkthrough runs on local `main` with live CoinGecko data, labels Board, terminal and room-sample shots as samples, and stops before any payment or signature.
+Built for Superteam Earn × CoinGecko *Long Tail* (AI Agents track; window opened 1 Dec 2026, root commit `f8efb05` on 2026-12-04, no commits before 2026-12-01). The walkthrough runs on local `main` with live CoinGecko data, labels the Board, terminal and Raw Bin panels and the first screen's sample swap card as samples, and stops before any payment or signature.
 
 ## Judge quickstart
 
