@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { RoomSlug } from "@/contracts";
 import { RwaBreakdownCardPropsSchema, type RwaBreakdownCardProps } from "@/contracts/cards";
 import type { RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { hasCoinGeckoApiKey } from "@/lib/coingecko/client";
@@ -30,6 +31,7 @@ export const SEEDED_RWA_READ_TIMEOUT_MS = 1_500;
  *
  * The in-flight detail continues after this timeout so the cache still fills.
  * The client tape's `/api/cg-live` polls are separate and share the trades key.
+ * `loadSeededRwaCardForRoom` only runs this fan-out when the first screen is `#rwa-stocks`.
  */
 export const SEEDED_RWA_COLD_COINGECKO_REQUESTS = 9;
 export const SEEDED_RWA_WARM_COINGECKO_REQUESTS = 0;
@@ -72,4 +74,18 @@ export async function loadSeededRwaCard(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * First-screen load. Rooms other than `#rwa-stocks` keep today's sample with no wait
+ * and no CoinGecko call. `#rwa-stocks` uses `loadSeededRwaCard` (1.5 s cap).
+ */
+export async function loadSeededRwaCardForRoom(
+  room: RoomSlug,
+  hasKey: () => boolean = hasCoinGeckoApiKey,
+  loadDetail: SeededRwaDetailLoader = getRwaAnalyticsDetail,
+  timeoutMs = SEEDED_RWA_READ_TIMEOUT_MS,
+): Promise<RwaBreakdownCardProps> {
+  if (room !== "rwa-stocks") return SEEDED_RWA_SAMPLE;
+  return loadSeededRwaCard(hasKey, loadDetail, timeoutMs);
 }

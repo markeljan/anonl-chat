@@ -32,6 +32,7 @@ import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bond
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
+import { requestSeededRwaCard } from "@/lib/ai/seeded-rwa-client";
 import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
 import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
 import { figuresFreshness, savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
@@ -190,6 +191,8 @@ function AnOnLAppInner({
 
   const [mode, setMode] = useState<UiMode>(initialMode);
   const [activeRoom, setActiveRoom] = useState<RoomSlug>(initialRoom);
+  const [clientSeededRwaCard, setClientSeededRwaCard] = useState<RwaBreakdownCardProps | null>(null);
+  const rwaCard = clientSeededRwaCard ?? seededRwaCard;
   const [roster, setRoster] = useState<RosterParticipant[]>(FALLBACK_ROSTER);
   const [pulseMessages, setPulseMessages] = useState<ChatMessage[]>([]);
   const [boardExpiresAt, setBoardExpiresAt] = useState(0);
@@ -216,6 +219,20 @@ function AnOnLAppInner({
     const timer = setTimeout(() => setBoardExpiresAt(0), Math.max(0, boardExpiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [boardExpiresAt]);
+
+  // Keyed switch into #rwa-stocks: one GET /api/rwa/circle-internet-group. Sample stays until it arrives or fails.
+  // Do not abort that GET on effect cleanup — a Strict Mode remount would cancel it and leave the sample.
+  useEffect(() => {
+    if (savedSamplesOnly || activeRoom !== "rwa-stocks") return;
+    if (figuresFreshness(rwaCard.attribution) !== "saved") return;
+    let cancelled = false;
+    void requestSeededRwaCard(new AbortController().signal).then((card) => {
+      if (!cancelled && card) setClientSeededRwaCard(card);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedSamplesOnly, activeRoom, rwaCard.attribution]);
   const [referralCode, setReferralCode] = useState<string | null>(initialReferralCode);
   const [citedMessages, setCitedMessages] = useState<CitedMessageInput[]>([]);
   const [alphaPingKey, setAlphaPingKey] = useState<number>(0);
@@ -419,8 +436,8 @@ function AnOnLAppInner({
   );
 
   const featuredSpec = useMemo(
-    () => buildRoomFeaturedSpec(activeRoom, referralCode, seededRwaCard),
-    [activeRoom, referralCode, seededRwaCard],
+    () => buildRoomFeaturedSpec(activeRoom, referralCode, rwaCard),
+    [activeRoom, referralCode, rwaCard],
   );
 
   // What the seeded card reports as live (Jupiter quote, CoinGecko tape or figures). Reset on room change.
@@ -429,7 +446,7 @@ function AnOnLAppInner({
   // Figures come from the card's own attribution (server snapshot or sample); tape overlays once the card reports.
   const activeSeededFreshness: SeededCardFreshness | undefined =
     activeRoom === "rwa-stocks"
-      ? { coingeckoFigures: figuresFreshness(seededRwaCard.attribution), ...reportedSeededFreshness }
+      ? { ...reportedSeededFreshness, coingeckoFigures: figuresFreshness(rwaCard.attribution) }
       : reportedSeededFreshness;
   const featuredCallbacks = useMemo<CardCallbacks>(
     () => ({

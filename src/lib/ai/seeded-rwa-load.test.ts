@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ROOM_DEFINITIONS } from "@/contracts";
 import type { RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 
 mock.module("server-only", () => ({}));
@@ -8,12 +9,14 @@ mock.module("server-only", () => ({}));
 const { SAMPLE_RWA_CARDS, rwaSnapshotCard } = await import("./rwa-card");
 const { figuresFreshness, seededCardLabel } = await import("./seeded-card-label");
 const { RwaBreakdownCard } = await import("@/components/cards/RwaBreakdownCard");
+
 const {
   SEEDED_RWA_COLD_COINGECKO_REQUESTS,
   SEEDED_RWA_READ_TIMEOUT_MS,
   SEEDED_RWA_SAMPLE,
   SEEDED_RWA_WARM_COINGECKO_REQUESTS,
   loadSeededRwaCard,
+  loadSeededRwaCardForRoom,
 } = await import("./seeded-rwa-load");
 
 const LIVE_PRICE = 88.5;
@@ -157,5 +160,52 @@ describe("seeded CRCL card server load", () => {
     );
     expect(card).toBe(SEEDED_RWA_SAMPLE);
     expect(labelFromCard(card)).toBe("Saved room sample");
+  });
+
+  test("non-rwa-stocks rooms never call the loader and keep today's sample", async () => {
+    const rooms = ROOM_DEFINITIONS.map((room) => room.slug).filter((slug) => slug !== "rwa-stocks");
+    expect(rooms.length).toBeGreaterThan(0);
+    for (const room of rooms) {
+      let calls = 0;
+      const card = await loadSeededRwaCardForRoom(
+        room,
+        () => true,
+        async () => {
+          calls += 1;
+          return snapshot("live");
+        },
+      );
+      expect(calls).toBe(0);
+      expect(card).toBe(SEEDED_RWA_SAMPLE);
+      expect(labelFromCard(card)).toBe("Saved room sample");
+    }
+  });
+
+  test("rwa-stocks still loads through the 1.5 s cap", async () => {
+    const live = snapshot("live");
+    const card = await loadSeededRwaCardForRoom(
+      "rwa-stocks",
+      () => true,
+      async () => live,
+    );
+    expect(card).toEqual(rwaSnapshotCard(live));
+    expect(labelFromCard(card)).toBe("Seeded room card · live CoinGecko data");
+
+    let calls = 0;
+    const started = Date.now();
+    const timedOut = await loadSeededRwaCardForRoom(
+      "rwa-stocks",
+      () => true,
+      () =>
+        new Promise((resolve) => {
+          calls += 1;
+          setTimeout(() => resolve(snapshot("live")), 200);
+        }),
+      20,
+    );
+    expect(Date.now() - started).toBeLessThan(150);
+    expect(calls).toBe(1);
+    expect(timedOut).toBe(SEEDED_RWA_SAMPLE);
+    expect(labelFromCard(timedOut)).toBe("Saved room sample");
   });
 });

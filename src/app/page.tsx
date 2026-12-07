@@ -2,7 +2,7 @@ import { getReferral } from "@/lib/rewards/referrals";
 import { hasCoinGeckoApiKey } from "@/lib/coingecko/client";
 import AnOnLApp from "@/components/AnOnLApp";
 import { loadScoutTeaser } from "@/lib/ai/scout-teaser-load";
-import { loadSeededRwaCard } from "@/lib/ai/seeded-rwa-load";
+import { loadSeededRwaCardForRoom } from "@/lib/ai/seeded-rwa-load";
 import { ROOM_DEFINITIONS, type RoomSlug } from "@/contracts";
 import type { UiMode } from "@/design/modes";
 import { allowedInitialPrompt, firstSearchParam } from "@/lib/deep-links";
@@ -23,8 +23,8 @@ export default async function HomePage({
     getReferral(referral?.trim()).catch(() => undefined),
     // Stored Scout log or the recorded sample: no CoinGecko call on page load.
     loadScoutTeaser(),
-    // Keyed CRCL snapshot for the #rwa-stocks seeded card; 1.5s cap, sample otherwise.
-    loadSeededRwaCard(),
+    // Keyed CRCL snapshot only when this first screen is #rwa-stocks; 1.5s cap, sample otherwise.
+    loadSeededRwaCardForRoom(initialRoom),
   ]);
 
   return (
