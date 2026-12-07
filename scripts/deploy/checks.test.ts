@@ -11,6 +11,8 @@ test("CLI accepts Bun's separator, defaults to localhost and validates the remot
     readOnly: true, expectSamples: true, expectPostgres: false,
   });
   expect(parseOptions(["--no-live"]).expectSamples).toBe(true);
+  expect(parseOptions(["--base", "http://localhost:3123"]).expectPostgres).toBe(false);
+  expect(parseOptions(["--base", "http://localhost:3123", "--expect-postgres"]).expectPostgres).toBe(true);
   for (const base of ["", "file:///tmp", "https://localhost/?q=1", "https://u:p@example.org", "http://example.org"]) {
     expect(() => parseOptions(["--base", base])).toThrow();
   }
