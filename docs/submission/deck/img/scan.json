@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-07T20:15:40.598Z",
+  "baseURL": "http://localhost:3590",
+  "live": true,
+  "savedSample": false,
+  "attribution": true,
+  "appComputed": true,
+  "firstLines": [
+    "Scanned 6 newest Solana pool(s) from CoinGecko onchain data with mint, freeze and holder checks. Risk tags are app-computed, not advice.",
+    "",
+    "LONG TAIL",
+    "Newest Solana pools",
+    "",
+    "CoinGecko onchain · checks=good_gt_score · as of 2026-12-07 20:14 UTC"
+  ]
+}

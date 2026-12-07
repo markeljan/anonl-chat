@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-07T20:31:17.409Z",
+  "baseURL": "http://localhost:3590",
+  "live": true,
+  "savedSample": false,
+  "attribution": true,
+  "appComputed": true,
+  "firstLines": [
+    "The scout has compared 6 live scan(s) and logged 3 finding(s). Of 1 pool(s) first seen and re-checked, 0 lost more than half their liquidity since first sight. Flags, moves and outcome changes are app-computed, not advice. Nothing was posted.",
+    "",
+    "SCOUT",
+    "Scout log · newest Solana pools",
+    "",
+    "CoinGecko onchain · scan 20:30 UTC · watching since 20:08 UTC · 6 scan(s) compared"
+  ]
+}

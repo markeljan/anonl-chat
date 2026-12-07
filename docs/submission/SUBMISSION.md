@@ -47,10 +47,10 @@ https://github.com/markeljan/anonl-chat
 
 ### Anything Else? *(text, optional)*
 
-*Current length: 594 chars. Form limit (public listing page client bundle, checked 2026-12-07): Tiptap rich text editor, no client-side character limit (server-side limit not public).*
+*Current length: 714 chars. Form limit (public listing page client bundle, checked 2026-12-07): Tiptap rich text editor, no client-side character limit (server-side limit not public).*
 
 ```
-Notes for judges: https://anonl.fun still serves an older build without /scan, /token, /scout or the scout tick; the current build is on main. The 2:39 walkthrough was recorded on a local build of main with live CoinGecko data (Board, terminal, Raw Bin and room-sample shots use labelled samples). A keyless checkout runs locally with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price.
+Notes for judges: https://anonl.fun still serves an older build without /scan, /token, /scout or the scout tick; the current build is on main. The 2:39 walkthrough was recorded on a local build of main with live CoinGecko data (Board, terminal, Raw Bin and room-sample shots use labelled samples). A keyless checkout runs locally with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price. Pitch deck (11 slides, PDF): https://github.com/markeljan/anonl-chat/blob/main/docs/submission/media/anonl-fun-deck.pdf
 ```
 
 ## 1. Public GitHub repository *(link, required)*
