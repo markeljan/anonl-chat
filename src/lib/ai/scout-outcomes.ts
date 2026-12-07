@@ -40,6 +40,12 @@ export const ScoutFollowedPoolSchema = z.object({
   firstFlagCount: z.number().int().min(0).max(8).nullable(),
   /** "2 of 6 flags", "Not checked"… as shown at first sight (app-computed). */
   firstTag: z.string().max(40),
+  /**
+   * The token's own GT Score at first sight (CoinGecko token info `gt_score`). null = no score
+   * (token info had none, or the call failed: see firstFlagCount null). Absent = followed before
+   * this field existed. Optional so stored feeds written before it still parse.
+   */
+  firstGtScore: z.number().min(0).max(100).nullable().optional(),
   firstLiquidityUsd: usd,
   /** Price of the scanned token at first sight; null when the scan row had none. */
   firstPriceUsd: usd,
@@ -76,7 +82,7 @@ export function pruneFollowed(list: readonly ScoutFollowedPool[], now: number): 
 /** Start following pools just logged as new, with their first-sight values. Already followed pools are kept as they are. */
 export function followNewPools(
   list: readonly ScoutFollowedPool[],
-  rows: ReadonlyArray<Pick<PoolScanRow, "pair" | "poolAddress" | "tokenMint" | "liquidityUsd" | "priceUsd" | "riskTag" | "flags">>,
+  rows: ReadonlyArray<Pick<PoolScanRow, "pair" | "poolAddress" | "tokenMint" | "liquidityUsd" | "priceUsd" | "riskTag" | "flags"> & Partial<Pick<PoolScanRow, "gtScore">>>,
   at: string,
   now: number,
 ): ScoutFollowedPool[] {
@@ -93,6 +99,7 @@ export function followNewPools(
       firstSeenAt: at,
       firstFlagCount: row.riskTag === "unchecked" ? null : Math.min(8, row.flags.length),
       firstTag: formatPoolRiskTag(row).slice(0, 40),
+      ...(row.gtScore !== undefined ? { firstGtScore: row.gtScore } : {}),
       firstLiquidityUsd: row.liquidityUsd,
       firstPriceUsd: row.priceUsd ?? null,
       lastLiquidityUsd: null,
