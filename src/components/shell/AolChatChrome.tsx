@@ -63,6 +63,8 @@ export interface AolChatChromeProps {
    * so the topic bar tags them "Saved samples".
    */
   savedSamplesOnly?: boolean;
+  /** Text of that tag: "Saved CoinGecko data" while the seeded card holds a live Jupiter quote. */
+  savedSamplesTag?: string;
   className?: string;
 }
 
@@ -172,6 +174,7 @@ export function AolChatChrome({
   mobilePane,
   onMobilePaneChange,
   savedSamplesOnly = false,
+  savedSamplesTag = "Saved samples",
   className,
 }: AolChatChromeProps) {
   const baseId = useId();
@@ -228,7 +231,7 @@ export function AolChatChrome({
         </p>
         {savedSamplesOnly ? (
           <span className="aol-tag" title="Saved samples refers to CoinGecko market data on this keyless server. Swap quotes can still be live Jupiter.">
-            Saved samples
+            {savedSamplesTag}
           </span>
         ) : null}
         {room.isEncryptedByDefault ? (
