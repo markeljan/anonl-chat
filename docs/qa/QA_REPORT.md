@@ -41,8 +41,8 @@ The two public proxies admit GET requests for the following paths. Other paths r
 
 | Proxy | Accepted paths | Consumer |
 | --- | --- | --- |
-| `/api/coingecko` | `simple/price`, `simple/token_price/solana`, `solana/trending` | Terminal price command and trending-pool telemetry |
-| `/api/cg-live` | `rwa/{trackedAsset}/trades`, `onchain/networks/solana/tokens/{mint}/trades` | Dedicated trade polling contract. The current browser UI does not poll it. |
+| `/api/coingecko/[...path]` | `simple/price`, `simple/token_price/solana`, `solana/trending` | Terminal price command and trending-pool telemetry |
+| `/api/cg-live/[...path]` | `rwa/{trackedAsset}/trades`, `onchain/networks/solana/tokens/{mint}/trades` | Dedicated trade polling contract; polled every 5 seconds by `RwaBreakdownCard` on `main` via `useRwaLiveTrades` (added after this earlier sweep; see [CoinGecko map](../COINGECKO.md)) |
 
 Both handlers cap the encoded search string at 1,024 bytes (414) and validate query keys and values before upstream work. A shared in-memory fixed window admits 60 requests per minute per Vercel ingress IP per running instance. A 429 includes `Retry-After`. Direct local requests share a fallback bucket. The table is bounded to 4,096 clients per window. Tests cover route and query rejection, separate IP budgets, and exhaustion across both handlers. The canonical chart picker endpoint `GET /api/chart` shares this limit and validates its coin, timeframe and symbol parameters. The previous `/api/coingecko/chart` alias returns 404. Other application data paths and other server instances have independent budgets. [Vercel request headers](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)
 
@@ -100,4 +100,4 @@ Historical local development screenshots show the same saved SOL chart at [1280p
 
 Live wallet signatures, on-chain sends, paid settlement, token creation, account provisioning and deployment were outside this run. The keyless server returned x402 v2 challenges with an empty list of payable offers. Live provider credentials, a configured payee and a funded wallet are outside the evidence for this PR.
 
-The three application stores now support PostgreSQL. Agent registrations use `anonl_agents`, Raw Bin drops and verdicts use `anonl_raw_bin`, and Board posts use `anonl_messages`. They can fall back to process memory. Tests exercised those SQL paths with a mocked Neon client. They do not establish cross-instance persistence on the hosted app. Raw Bin also needs a stable encryption key to decrypt a persisted drop after restart. Authenticating moderator identities remains open. [Deployment checks](../submission/CHECKLIST.md)
+The three application stores now support PostgreSQL. Agent registrations use `anonl_agents`, Raw Bin drops and verdicts use `anonl_raw_bin`, and Board posts use `anonl_messages`. They can fall back to process memory. Tests exercised those SQL paths with a mocked Neon client. They do not establish cross-instance persistence on the hosted app. Raw Bin also needs a stable encryption key to decrypt a persisted drop after restart. Moderator and reviewer authentication (registered agent session keys and optional `BIN_MODERATOR_KEY`) was added in PR #18 after this sweep; see [Security re-audit](../submission/SECURITY_AUDIT_2.md) and [Deployment checks](../submission/CHECKLIST.md).

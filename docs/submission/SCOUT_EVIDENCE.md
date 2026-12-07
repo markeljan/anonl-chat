@@ -139,7 +139,7 @@ One CoinGecko value to read with care: for FSD / SOL, CoinGecko's token info rep
 
 The Scout log feed store (one row per mode in `anonl_scout_feed`, advanced by compare-and-set) was run against a real PostgreSQL 18 cluster. The cluster was a throwaway one, created with `initdb` in a temp directory on a free localhost port and deleted afterwards. No hosted or production database was used.
 
-**Integration tests: `bun run test:pg`, 6 of 6 passing, three runs in a row.** They use the real `pg` driver ([tests](../../src/lib/ai/scout-feed-store.pg.test.ts)). The concurrency checks run in separate `bun` processes that start together at a shared barrier.
+**Integration tests: `bun run test:pg`, 6 of 6 passing, three runs in a row** (at that PR's revision; `main` later added a seventh test covering scout outcomes, so `bun run test:pg` now runs 7 tests in [`scout-feed-store.pg.test.ts`](../../src/lib/ai/scout-feed-store.pg.test.ts)). They use the real `pg` driver. The concurrency checks run in separate `bun` processes that start together at a shared barrier.
 - **Bootstrap.** The table is created on an empty database, with the expected columns.
 - **Cold-start race.** Four cold processes run `CREATE TABLE IF NOT EXISTS` at once, five times over. All four end up on Postgres every time.
 - **Concurrent writers.** Three processes tick the same scan at once, for six rounds (a baseline, then five rounds that each bring one new pool):

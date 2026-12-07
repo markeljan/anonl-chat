@@ -2,13 +2,13 @@
 
 These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` with the public video link. Nothing here has been posted.
 
-**Hold until the deploy.** The drafts describe `main` at 3ad1981. anonl.fun still serves an older build without `/scan`, the token dossier, the scout log, the scout tick or `anonl_scan_pools`, and its MCP server lists five tools, not eight. Every line marked **[after deploy]** is true of `main` only. Send those lines after the [production checks](./CHECKLIST.md#production-checks-after-the-next-deployment) confirm them on anonl.fun. Unmarked lines are true today.
+**Hold until the deploy.** The drafts describe `main` at `8f7b95e` (recounted on `markeljan/cold-read-3`). anonl.fun still serves an older build without `/scan`, the token dossier, the scout log, the scout tick or `anonl_scan_pools`, and its MCP server lists five tools, not eight. Every line marked **[after deploy]** is true of `main` only. Send those lines after the [production checks](./CHECKLIST.md#production-checks-after-the-next-deployment) confirm them on anonl.fun. Unmarked lines are true today.
 
 **Numbers used, and where they come from**
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Eight MCP tools on `main`: `src/lib/agents/mcp.ts`.
-- 699 passing tests: `bun test` on this branch (708 run: 699 pass, 9 skip, 0 fail, at `3ad1981`). Recount before sending.
+- 823 passing tests: `bun test` on this branch (832 run across 93 files: 823 pass, 9 skip, 0 fail; `main` at `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#token-dossier).
 - Film length 2:40: [DEMO_VIDEO.md](DEMO_VIDEO.md).
@@ -68,7 +68,7 @@ A cited call becomes a Solana Blink preview whose 2% fee split credits the peopl
 **6/** (230 characters)
 
 ```
-On main: ten command chips, six rooms, 708 tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 832 tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:40): <DEMO_LINK>

@@ -57,3 +57,5 @@ jobs:
           name: browser-qa-screenshots
           path: qa-screenshots/
           if-no-files-found: ignore
+      - name: Docs link and reference check
+        run: bun run qa:docs

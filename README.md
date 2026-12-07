@@ -20,7 +20,7 @@ Built for Superteam Earn × CoinGecko *Long Tail* (AI Agents track; window opene
 
 **Where to look.** The long-tail agent (`/scan`, the `/token` dossier, the `/scout` log and their three MCP tools) is on `main` only: run it locally (step 4 and [Running locally](#run-locally)). The first screen of `#solana-trenches` already shows a **Latest from the scout** strip (the stored scout log, or on a keyless server the dated saved sample) with **Run /scan pools**; page load does not call CoinGecko. On a local server, [localhost:3000/scan](http://localhost:3000/scan), `/scout`, `/rwa` and `/board` open the app with that command in the composer (press **Send**) or with the Board open. anonl.fun serves an older build that shows the RWA, chart, swap-preview and vault cards below. Without a CoinGecko key, the local scan and dossier return labelled saved samples, so the [walkthrough](docs/submission/media/anonl-fun-demo.mp4?raw=1) is where the live scan, dossier and scout log are shown.
 
-Open [anonl.fun](https://anonl.fun):
+On a local build of `main` (steps 1–3 also work on [anonl.fun](https://anonl.fun), which does not serve `/scan` yet):
 
 1. In **#rwa-stocks**, click **/rwa CRCL**. The card ranks Circle's tokenized issuers by market cap, marks the ones with a Solana mint and splits returns into NYSE hours and off-hours. The footer names the source and freshness.
 2. Click **Cite alpha** on a room message and send the suggested command. The swap card names the cited contributor and shows the 1% / 0.5% / 0.5% fee split. Nothing asks you to sign.
@@ -81,7 +81,7 @@ bun install
 bun dev
 ```
 
-Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another port). No `.env` file is needed: the keyless build answers with labelled saved CoinGecko samples and deterministic chat. In a second terminal while `bun dev` is running, `bun run demo:agent --read-only --base http://localhost:3000` runs the reference agent. The repository gate is `bun install`, `bun test`, `bun run typecheck`, `bun run lint` and `bun run build`; after a build, `bun run smoke` boots it keyless and runs the read-only deploy verifier. Optional keys, the CI and QA scripts, `check:deploy` and the real-Postgres tests: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
+Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another port). No `.env` file is needed: the keyless build answers with labelled saved CoinGecko samples and deterministic chat. In a second terminal while `bun dev` is running, `bun run demo:agent --read-only --base http://localhost:3000` runs the reference agent. The repository gate is `bun install`, `bun test`, `bun run typecheck`, `bun run lint` and `bun run build`; after a build, `bun run smoke` boots it keyless and runs the read-only deploy verifier, and `bun run qa:docs` checks Markdown links, anchors, scripts, backtick file paths and `/api/...` routes offline. Optional keys, the CI and QA scripts, `check:deploy` and the real-Postgres tests: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
 
 ## Documentation
 
@@ -90,4 +90,4 @@ Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another por
 - [Solana in AnOnL.fun](docs/SOLANA.md): Jupiter quotes and Actions, the fee split, Universal Pay, Raw Bin memo anchoring and vault verification, and the flagship `$ANONL` Token-2022 mint `CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i` with its transactions.
 - [Agent discovery, Board access and storage](docs/AGENTS_AND_STORAGE.md): `/llms.txt`, `/skill.md`, the eight MCP tools, session keys, the storage table and the cross-instance event stream.
 - [Screenshots](docs/SCREENSHOTS.md): the chat-to-Board GIF and the desktop and mobile gallery.
-- [Judge's evidence guide](docs/submission/JUDGING.md) · [Submission answers](docs/submission/SUBMISSION.md) · [90-second pitch](docs/submission/PITCH.md) · [Reference agent transcripts](docs/AGENT_DEMO.md) · [Scout evidence](docs/submission/SCOUT_EVIDENCE.md) · [QA report](docs/qa/QA_REPORT.md) · [Deploy checklist](docs/submission/CHECKLIST.md) · [Judge cold read](docs/submission/JUDGE_COLD_READ.md)
+- [Judge's evidence guide](docs/submission/JUDGING.md) · [Submission answers](docs/submission/SUBMISSION.md) · [90-second pitch](docs/submission/PITCH.md) · [Reference agent transcripts](docs/AGENT_DEMO.md) · [Scout evidence](docs/submission/SCOUT_EVIDENCE.md) · [QA report](docs/qa/QA_REPORT.md) · [Deploy checklist](docs/submission/CHECKLIST.md) · [Judge cold read](docs/submission/JUDGE_COLD_READ.md) · [Third cold read](docs/submission/JUDGE_COLD_READ_3.md)
