@@ -43,7 +43,8 @@ export function savedSamplesTag(f: SeededCardFreshness = {}): string {
 
 /** Card attribution strings mark saved and partly saved CoinGecko data (see CoinGeckoAttributionFooter). */
 export function figuresFreshness(attribution: string | undefined): NonNullable<SeededCardFreshness["coingeckoFigures"]> {
-  const a = (attribution ?? "").toLowerCase();
+  const a = (attribution ?? "").trim().toLowerCase();
+  if (!a) return "saved";
   if (a.includes("saved sample")) return "saved";
   if (a.includes("partly saved")) return "partly_saved";
   return "live";

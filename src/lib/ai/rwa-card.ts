@@ -576,6 +576,20 @@ export const SAMPLE_RWA_CARDS = {
   },
 };
 
+/**
+ * Identity of the snapshot the card should display. A parent hydrate with a new
+ * price or attribution changes this; a visitor clicking NVDA/TSLA tabs does not
+ * (those writes stay in the card's own state).
+ */
+export function rwaCardSnapshotKey(
+  card: Pick<
+    RwaBreakdownCardProps,
+    "assetId" | "priceUsd" | "totalMarketCapUsd" | "change24hPct" | "attribution"
+  >,
+): string {
+  return `${card.assetId}:${card.priceUsd}:${card.totalMarketCapUsd}:${card.change24hPct}:${card.attribution}`;
+}
+
 /** Preserve missing prices and session returns as gaps when switching between assets. */
 export function rwaSnapshotCard(data: RwaAnalyticsSnapshot): RwaBreakdownCardProps {
   return {

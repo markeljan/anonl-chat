@@ -1,10 +1,10 @@
 "use client";
 
 import { formatUtcTime } from "@/lib/utc-time";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
-import { rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
+import { rwaCardSnapshotKey, rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { figuresFreshness, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import {
@@ -30,11 +30,18 @@ export interface RwaBreakdownCardInteractiveProps extends RwaBreakdownCardProps 
 export function RwaBreakdownCard({
   onSwitchAsset,
   onSeededFreshness,
-  ...initialProps
+  ...incoming
 }: RwaBreakdownCardInteractiveProps) {
-  const [state, setState] = useState<RwaBreakdownCardProps>(initialProps);
+  const [state, setState] = useState<RwaBreakdownCardProps>(incoming);
+  const incomingKey = rwaCardSnapshotKey(incoming);
+  const [appliedKey, setAppliedKey] = useState(incomingKey);
+  if (incomingKey !== appliedKey) {
+    setAppliedKey(incomingKey);
+    setState(incoming);
+  }
   const coingeckoFigures = figuresFreshness(state.attribution);
-  useEffect(() => {
+  // Before paint, so the line above the card cannot say live while these figures are still the sample.
+  useLayoutEffect(() => {
     onSeededFreshness?.({ coingeckoFigures });
   }, [onSeededFreshness, coingeckoFigures]);
   const [failure, setFailure] = useState("");
@@ -68,7 +75,7 @@ export function RwaBreakdownCard({
       subtitle={`${state.issuerCount} issuers · ${rwaSolanaMintAvailabilityCopy(state.solanaIssuerCount, state.attribution)}`}
       rightSlot={
         <div className="flex items-center gap-2">
-          <span className="font-mono text-base font-bold tabular-nums text-white">
+          <span className="font-mono text-base font-bold tabular-nums text-white" data-testid="rwa-spot-price">
             {formatUsd(state.priceUsd)}
           </span>
           <span
