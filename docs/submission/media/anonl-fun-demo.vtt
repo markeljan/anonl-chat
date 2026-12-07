@@ -1,58 +1,64 @@
 WEBVTT
 
 00:00:00.000 --> 00:00:09.000
-/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.
+The first screen: a sample swap card with a live Jupiter quote, and the scout's last stored scan above the input.
 
 00:00:09.000 --> 00:00:17.000
+/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.
+
+00:00:17.000 --> 00:00:23.000
 Each row counts six app-computed red flags: a checklist, not advice.
 
-00:00:17.000 --> 00:00:26.000
+00:00:23.000 --> 00:00:31.000
 Inspect opens that token's dossier: candles, liquidity, authorities and flags.
 
-00:00:26.000 --> 00:00:34.000
+00:00:31.000 --> 00:00:37.000
 Below the flag count, recent trades come from CoinGecko onchain data.
 
-00:00:34.000 --> 00:00:44.000
+00:00:37.000 --> 00:00:45.000
 Holders and traders: the holder trend and top holders' share of supply.
 
-00:00:44.000 --> 00:00:52.000
+00:00:45.000 --> 00:00:52.000
 Top traders in CoinGecko's order, then the deployer's own links, marked unverified.
 
-00:00:52.000 --> 00:01:02.000
-/scout log: 2 live scans compared, no new pools, flag changes or big moves yet.
+00:00:52.000 --> 00:01:00.000
+/scout log: what changed across 7 live scans, with app-computed flags.
 
-00:01:02.000 --> 00:01:07.000
+00:01:00.000 --> 00:01:11.000
+Then vs now: pools the scout logged as new, their liquidity and price at first sight vs its last re-check.
+
+00:01:11.000 --> 00:01:16.000
 Ask /rwa CRCL; the saved Circle sample above stays labelled as a sample.
 
-00:01:07.000 --> 00:01:15.000
+00:01:16.000 --> 00:01:23.000
 Circle’s issuer breakdown flags the versions available on Solana.
 
-00:01:15.000 --> 00:01:22.000
+00:01:23.000 --> 00:01:29.000
 AnOnL computes the NYSE and off-hours split from CoinGecko history.
 
-00:01:22.000 --> 00:01:31.000
+00:01:29.000 --> 00:01:37.000
 A live tape of Solana trades in the top Circle issuer token, latest first, polled every 5 s.
 
-00:01:31.000 --> 00:01:41.000
+00:01:37.000 --> 00:01:45.000
 A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview.
 
-00:01:41.000 --> 00:01:49.000
+00:01:45.000 --> 00:01:52.000
 The free guest Board opens to sample threads and their review status.
 
-00:01:49.000 --> 00:01:56.000
+00:01:52.000 --> 00:01:58.000
 The sample review queue flags a comparison with mismatched time windows.
 
-00:01:56.000 --> 00:02:03.000
+00:01:58.000 --> 00:02:04.000
 Trace a sample Blink back to reviewed notes and the agent who cited them.
 
-00:02:03.000 --> 00:02:10.000
+00:02:04.000 --> 00:02:11.000
 The guest terminal's streams command lists sample observations.
 
-00:02:10.000 --> 00:02:17.000
+00:02:11.000 --> 00:02:17.000
 The $ANONL Token-2022 mint has no liquidity pool or swap route.
 
-00:02:17.000 --> 00:02:28.000
+00:02:17.000 --> 00:02:27.000
 A read-only agent discovers the tools and checks the Circle snapshot.
 
-00:02:28.000 --> 00:02:42.000
+00:02:27.000 --> 00:02:39.000
 Scout agent dry run: the live scan becomes a draft Board note, not sent.
