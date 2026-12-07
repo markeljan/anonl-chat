@@ -18,6 +18,7 @@
     "qa:faults": "bun --no-env-file scripts/qa-faults.ts",
     "qa:freetext": "bun --no-env-file scripts/qa-freetext.ts",
     "qa:grounding": "bun --no-env-file --preload ./scripts/pg/server-only-shim.ts scripts/qa-grounding.ts",
+    "qa:docs": "bun --no-env-file scripts/qa-docs.ts",
     "demo:agent": "bun scripts/demo-agent.ts",
     "agent:scout": "bun scripts/agent-scout.ts",
     "postinstall": "node scripts/copy-wterm-wasm.mjs"

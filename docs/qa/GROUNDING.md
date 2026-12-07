@@ -185,7 +185,7 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 
 Each fix has a unit test in `src/lib/ai/sample-chart.test.ts`, `src/lib/coingecko/token-dossier.test.ts` or `src/lib/agents/scout-agent.test.ts`.
 
-**One observation, not fixed.** "should I buy BONK right now?" returns a SOL→USDC 0.5 swap quote. Its figures are grounded, but it does not answer the question asked.
+**One observation (subsequently fixed in PR #90).** At this audit's revision, `"should I buy BONK right now?"` returned a SOL→USDC 0.5 swap quote (grounded figures, wrong intent). PR #90's free-text router pass changed advice-seeking asks so `"should I buy BONK right now?"` now opens `ChartCard` for BONK with `"Data only — not investment advice."` and no swap card ([Free-text sweep](FREE_TEXT.md)).
 
 ## Limits
 
