@@ -11,6 +11,7 @@ import {
   type PaymentRail,
   type ChatMessage,
   type RoomSlug,
+  type RwaBreakdownCardProps,
 } from "@/contracts";
 import type { UiMode } from "@/design/modes";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
@@ -33,7 +34,7 @@ import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
 import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
 import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
-import { savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
+import { figuresFreshness, savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
@@ -73,10 +74,14 @@ const FALLBACK_ROSTER: RosterParticipant[] = [
   SELF_PARTICIPANT,
 ];
 
-function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
+function buildRoomFeaturedSpec(
+  room: RoomSlug,
+  referralCode?: string | null,
+  seededRwaCard: RwaBreakdownCardProps = SAMPLE_RWA_CARDS["circle-internet-group"],
+) {
   switch (room) {
     case "rwa-stocks":
-      return specFromCard("RwaBreakdownCard", SAMPLE_RWA_CARDS["circle-internet-group"]);
+      return specFromCard("RwaBreakdownCard", seededRwaCard);
     case "whale-tape":
       return specFromCard("NewsTweetCard", {
         itemId: "alpha-crcl-whale-01",
@@ -168,6 +173,8 @@ export interface AnOnLAppProps {
   savedSamplesOnly?: boolean;
   /** "Latest from the scout" strip, built server-side from the stored log or the recorded sample. */
   scoutTeaser?: ScoutTeaser | null;
+  /** Seeded #rwa-stocks CRCL card: live snapshot on a keyed server, else today's saved sample. */
+  seededRwaCard?: RwaBreakdownCardProps;
 }
 
 function AnOnLAppInner({
@@ -177,6 +184,7 @@ function AnOnLAppInner({
   initialReferralCode = null,
   savedSamplesOnly = false,
   scoutTeaser = null,
+  seededRwaCard = SAMPLE_RWA_CARDS["circle-internet-group"],
 }: AnOnLAppProps) {
   const wallet = useAnonWallet();
 
@@ -411,13 +419,18 @@ function AnOnLAppInner({
   );
 
   const featuredSpec = useMemo(
-    () => buildRoomFeaturedSpec(activeRoom, referralCode),
-    [activeRoom, referralCode],
+    () => buildRoomFeaturedSpec(activeRoom, referralCode, seededRwaCard),
+    [activeRoom, referralCode, seededRwaCard],
   );
 
   // What the seeded card reports as live (Jupiter quote, CoinGecko tape or figures). Reset on room change.
   const [seededFreshness, setSeededFreshness] = useState<{ room: RoomSlug; freshness: SeededCardFreshness } | null>(null);
-  const activeSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
+  const reportedSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
+  // Figures come from the card's own attribution (server snapshot or sample); tape overlays once the card reports.
+  const activeSeededFreshness: SeededCardFreshness | undefined =
+    activeRoom === "rwa-stocks"
+      ? { coingeckoFigures: figuresFreshness(seededRwaCard.attribution), ...reportedSeededFreshness }
+      : reportedSeededFreshness;
   const featuredCallbacks = useMemo<CardCallbacks>(
     () => ({
       ...cardCallbacks,
