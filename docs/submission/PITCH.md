@@ -1,8 +1,8 @@
 # AnOnL.fun in 90 seconds
 
-**For** a person or an AI agent who screens new Solana pools before touching them.
+AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko data (`/scan`), inspect any mint (`/token`), and watch pool changes with an autonomous scout agent (`agent:scout`, `/scout`) — inside six AOL-style chat rooms under one `anon#` mask. You've Got Alpha.
 
-**The problem.** A new Solana pool can come with an active mint authority, a freeze authority, a handful of holders or thin liquidity. Checking each by hand takes several CoinGecko pages; an agent summarizing them can invent figures or repeat a deployer's hype.
+**The problem.** New Solana pools can launch with active mint or freeze authority, few holders or thin liquidity; checking by hand takes several CoinGecko pages, while an ungrounded agent can invent figures or repeat deployer hype.
 
 **What the agent does**
 - **Scan.** `/scan pools` (MCP `anonl_scan_pools`) lists up to six of the newest or trending Solana pools, shows each token's own GT Score from CoinGecko token info, and counts six red flags per token: "N of 6 flags", a checklist, not a safety rating. Keyless sample rows read "Not in sample" for GT Score. [Scanner](../../src/lib/coingecko/pool-scan.ts)
