@@ -17,13 +17,13 @@ import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-se
 import {
   evaluateCaseOutcome,
   FREE_TEXT_CASES,
-  HELD_OUT_CASES,
   parseChatSseStream,
+  ROUND_2_REGRESSION_CASES,
   type FreeTextCase,
 } from "./freetext-cases";
 
 interface SweepRow {
-  set: "tuned" | "held-out";
+  set: "tuned" | "round-2";
   id: number;
   group: string;
   prompt: string;
@@ -38,18 +38,18 @@ interface SweepRow {
   failures: string[];
 }
 
-function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null; only: "all" | "tuned" | "held-out" } {
+function parseArgs(argv: string[]): { base: string | null; jsonOut: string | null; only: "all" | "tuned" | "round-2" } {
   let base: string | null = null;
   let jsonOut: string | null = null;
-  let only: "all" | "tuned" | "held-out" = "all";
+  let only: "all" | "tuned" | "round-2" = "all";
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--base" && argv[i + 1]) {
       base = argv[++i];
     } else if (arg === "--json" && argv[i + 1]) {
       jsonOut = argv[++i];
-    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "held-out")) {
-      only = argv[++i] as "tuned" | "held-out";
+    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2")) {
+      only = argv[++i] as "tuned" | "round-2";
     }
   }
   return { base, jsonOut, only };
@@ -91,7 +91,7 @@ function cell(text: string): string {
   return text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
-async function runCase(base: string, set: "tuned" | "held-out", tc: FreeTextCase): Promise<SweepRow> {
+async function runCase(base: string, set: "tuned" | "round-2", tc: FreeTextCase): Promise<SweepRow> {
   const intent = detectChatIntent(tc.prompt, tc.room);
   const expectedIntent = typeof tc.expectedIntent === "string" ? tc.expectedIntent : tc.expectedIntent.join("|");
   const res = await fetch(`${base}/api/chat`, {
@@ -158,9 +158,9 @@ try {
     modeLabel = `keyless (${base})`;
   }
 
-  const selected: Array<{ set: "tuned" | "held-out"; tc: FreeTextCase }> = [
-    ...(args.only === "held-out" ? [] : FREE_TEXT_CASES.map((tc) => ({ set: "tuned" as const, tc }))),
-    ...(args.only === "tuned" ? [] : HELD_OUT_CASES.map((tc) => ({ set: "held-out" as const, tc }))),
+  const selected: Array<{ set: "tuned" | "round-2"; tc: FreeTextCase }> = [
+    ...(args.only === "round-2" ? [] : FREE_TEXT_CASES.map((tc) => ({ set: "tuned" as const, tc }))),
+    ...(args.only === "tuned" ? [] : ROUND_2_REGRESSION_CASES.map((tc) => ({ set: "round-2" as const, tc }))),
   ];
 
   console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${selected.length} questions\n`);
@@ -183,9 +183,9 @@ try {
   const passed = rows.filter((r) => r.pass).length;
   const failed = rows.length - passed;
   const tunedRows = rows.filter((r) => r.set === "tuned");
-  const heldOutRows = rows.filter((r) => r.set === "held-out");
+  const round2Rows = rows.filter((r) => r.set === "round-2");
   const tunedPassed = tunedRows.filter((r) => r.pass).length;
-  const heldOutPassed = heldOutRows.filter((r) => r.pass).length;
+  const round2Passed = round2Rows.filter((r) => r.pass).length;
 
   const byGroup = new Map<string, { pass: number; total: number }>();
   for (const row of rows) {
@@ -199,9 +199,9 @@ try {
   for (const [group, stats] of byGroup) {
     console.log(`  - ${group}: ${stats.pass}/${stats.total}`);
   }
-  if (tunedRows.length > 0) console.log(`\nTuned set: ${tunedPassed}/${tunedRows.length} passed.`);
-  if (heldOutRows.length > 0) console.log(`Held-out set: ${heldOutPassed}/${heldOutRows.length} passed.`);
-  console.log(`Total: ${passed}/${rows.length} passed, ${failed} failed.`);
+  if (tunedRows.length > 0) console.log(`\nTuned regression set: ${tunedPassed}/${tunedRows.length} passed.`);
+  if (round2Rows.length > 0) console.log(`Round-2 regression set: ${round2Passed}/${round2Rows.length} passed.`);
+  console.log(`Regression suite total: ${passed}/${rows.length} passed, ${failed} failed (post-fix regression check, not unseen accuracy).`);
 
   if (args.jsonOut) {
     await writeFile(
@@ -214,7 +214,7 @@ try {
           passed,
           failed,
           tuned: { passed: tunedPassed, total: tunedRows.length },
-          heldOut: { passed: heldOutPassed, total: heldOutRows.length },
+          round2: { passed: round2Passed, total: round2Rows.length },
           byGroup: Object.fromEntries(byGroup),
           rows,
         },

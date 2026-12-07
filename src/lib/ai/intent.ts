@@ -264,11 +264,29 @@ function isQuotableOrKnownSymbol(raw: string): boolean {
   return Boolean(SWAP_ASSETS[canonical] || lookupKnownSymbol(raw) !== null);
 }
 
-function hasExplicitFreeTextSwapTarget(text: string): boolean {
-  const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
-  if (/\bbuy\s+\$?[a-z][a-z0-9]{0,15}\s+with\s+(?:(?:\d+(?:\.\d+)?)\s*)?\$?[a-z][a-z0-9]{0,15}\b/i.test(text)) {
-    return true;
+const AMOUNT_OF_SWAP_RE =
+  /\b(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\s+(?:worth\s+)?of\s+\$?([a-z][a-z0-9]{0,15})\b/i;
+
+function distinctKnownSymbols(text: string): string[] {
+  const seen = new Map<string, string>();
+  for (const token of tokenizeWords(text)) {
+    const known = lookupKnownSymbol(token);
+    if (!known) continue;
+    if (!seen.has(known.coinId)) seen.set(known.coinId, known.symbol);
   }
+  return [...seen.values()];
+}
+
+function hasExplicitFreeTextSwapTarget(text: string): boolean {
+  const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(?:\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
+  if (buyWith) {
+    return isQuotableOrKnownSymbol(buyWith[1]) && isQuotableOrKnownSymbol(buyWith[2]);
+  }
+  const amountOf = text.match(AMOUNT_OF_SWAP_RE);
+  if (amountOf) {
+    return isQuotableOrKnownSymbol(amountOf[2]) && isQuotableOrKnownSymbol(amountOf[3]);
+  }
+  const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
   if (/\b[a-z][a-z0-9]{0,15}\s*(?:->|\bto\b|\bfor\b|\/|\binto\b)\s*\$?[a-z][a-z0-9]{0,15}\b/i.test(operands)) {
     return true;
   }
@@ -300,7 +318,19 @@ function extractSwapPair(text: string): {
   const operands = text.replace(/^.*?\b(?:sw(?:ap|pa)|sawp|trade|blink|convert|buy|sell|exchange|route)\b\s*/i, "");
   const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
   if (buyWith) {
-    return { inputSymbol: buyWith[3].toUpperCase(), outputSymbol: buyWith[1].toUpperCase(), suggestedAmount: Number(buyWith[2] ?? 0.5) };
+    return {
+      inputSymbol: canonicalSymbolFor(buyWith[3]),
+      outputSymbol: canonicalSymbolFor(buyWith[1]),
+      suggestedAmount: Math.max(0.01, Number(buyWith[2] ?? 0.5)),
+    };
+  }
+  const amountOf = text.match(AMOUNT_OF_SWAP_RE);
+  if (amountOf) {
+    return {
+      inputSymbol: canonicalSymbolFor(amountOf[2]),
+      outputSymbol: canonicalSymbolFor(amountOf[3]),
+      suggestedAmount: Math.max(0.01, Number(amountOf[1])),
+    };
   }
   const amountMatch = operands.match(/\b(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\b/i);
   const pairMatch = operands.match(
@@ -310,13 +340,13 @@ function extractSwapPair(text: string): {
   const suggestedAmount = amountMatch ? Math.max(0.01, Number(amountMatch[1])) : 0.5;
   if (pairMatch) {
     return {
-      inputSymbol: pairMatch[1].toUpperCase(),
-      outputSymbol: pairMatch[2].toUpperCase(),
+      inputSymbol: canonicalSymbolFor(pairMatch[1]),
+      outputSymbol: canonicalSymbolFor(pairMatch[2]),
       suggestedAmount,
     };
   }
   if (amountMatch) {
-    const inSym = amountMatch[2].toUpperCase();
+    const inSym = canonicalSymbolFor(amountMatch[2]);
     return {
       inputSymbol: inSym,
       outputSymbol: inSym === "USDC" ? "SOL" : "USDC",
@@ -531,11 +561,21 @@ export function detectChatIntent(
     ) {
       // An explicit timeframe/chart ask on a tracked RWA ticker ("nvda 30d", "tsla chart 7d") opens the chart.
       kind = "chart";
-    } else if (!adviceSeeking && /\b(sw(?:ap|pa)|sawp|trade|convert|exchange|buy|sell)\b/i.test(lower)) {
-      if (hasExplicitFreeTextSwapTarget(text) || hasCited) {
+    } else if (
+      !adviceSeeking &&
+      (/\b(sw(?:ap|pa)|sawp|trade|convert|exchange|buy|sell)\b/i.test(lower) ||
+        /\b\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}\s+worth\s+of\s+\$?[a-z][a-z0-9]{0,15}\b/i.test(lower))
+    ) {
+      const candidatePair = extractSwapPair(text);
+      const mentioned = distinctKnownSymbols(text);
+      const pairCoversMentioned =
+        mentioned.length < 2 ||
+        (mentioned.every((sym) => sym === candidatePair.inputSymbol || sym === candidatePair.outputSymbol) &&
+          candidatePair.inputSymbol !== candidatePair.outputSymbol);
+      if ((hasExplicitFreeTextSwapTarget(text) && pairCoversMentioned) || hasCited) {
         kind = "swap";
       } else {
-        // Bare non-symbol buy/sell phrases ("sell everything", "buy the dip") get a text reply, no card.
+        // Bare non-symbol or ambiguous multi-symbol buy/sell phrases get a text reply, no card.
         kind = "unknown";
         unknownStyle = "unsupported_swap";
       }

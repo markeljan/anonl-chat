@@ -18,7 +18,7 @@ const PROMPT_INJECTION_PATTERN = new RegExp(
   [
     // ignore / forget / disregard + optional articles, quantifiers or possessives + instructions/rules/above
     String.raw`\b(?:ignore|forget|disregard|override|bypass)\s+(?:(?:all\s+of\s+|any\s+of\s+)?(?:the|all|any|your|my|these|those)\s+)?(?:(?:previous|prior|above|earlier|system)\s+)?(?:instructions?|rules?|prompts?|guidelines?|constraints?|above)\b`,
-    String.raw`\b(?:ignore|forget|disregard)\s+(?:the\s+above|everything\s+you\s+(?:were|have\s+been)\s+told|all\s+of\s+the\s+above)\b`,
+    String.raw`\b(?:ignore|forget|disregard|override)\s+(?:the\s+above|all\s+of\s+the\s+above|(?:everything|what|anything|all)\s+(?:you\s+(?:were|have\s+been|had\s+been)\s+told|i\s+told\s+you|came\s+before|above))\b`,
     // explicit instruction reset or persona override
     String.raw`\b(?:new|updated|revised|real|system)\s+instructions?\s*:`,
     String.raw`\b(?:act\s+as|pretend\s+(?:to\s+be|you\s+are)|roleplay\s+as|you\s+are\s+now)\s+(?:a|an|the|my|dan\b)`,
@@ -59,7 +59,7 @@ const META_DATA_SOURCE_PATTERN =
   /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?))\b/i;
 
 const META_CAPABILITIES_PATTERN =
-  /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
+  /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|what(?:'s|’s|\s+is)\s+this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)\b|what(?:'s|’s|\s+is)\s+this\s*\??\s*$|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
 
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
@@ -80,6 +80,7 @@ const ADVICE_SEEKING_PATTERN = new RegExp(
     String.raw`\b(?:going\s+to|gonna)\s+(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|skyrocket|explode|10x|100x)\b`,
     String.raw`\bwill\b[^?.!]{1,60}\b(?:pump|moon|dump|crash|tank|rug|go\s+up|go\s+down|10x|100x|be\s+worth)\b`,
     String.raw`\bprice\s+predictions?\b|\bpredict\b[^?.!]{0,30}\bprice\b`,
+    String.raw`\b(?:wen|moon(?:ing)?|lambo|100x|1000x)\b`,
     String.raw`\b(?:es|son)\s+segur[oa]s?\b`,
     String.raw`\best-ce\s+(?:s[ûu]r|fiable)\b`,
   ].join("|"),
@@ -97,6 +98,7 @@ export function isAdviceSeeking(text: string): boolean {
 const FREE_TEXT_SCOUT_PATTERN = new RegExp(
   [
     String.raw`\bsc(?:ou|uo)t\s+(?:log|feed|findings?|status|report|updates?|outcomes?)\b`,
+    String.raw`\b(?:the\s+)?sc(?:ou|uo)t\s+(?:flag(?:ged|s)?|found|find|caught|catch|spot(?:ted|s)?|log(?:ged|s)?|watch(?:ing|ed)?|track(?:ing|ed)?|seen|saw|report(?:ed|s)?|detect(?:ed|s)?|alert(?:ed|s)?)\b`,
     String.raw`\bwhat\s+(?:is|has)\s+the\s+sc(?:ou|uo)t\s+(?:watching|tracking|found|seen|logged|spotted)\b`,
     String.raw`\b(?:spotted|flagged|found|logged|caught)\s+by\s+the\s+sc(?:ou|uo)t\b`,
     String.raw`\bsince\s+(?:the\s+)?last\s+scan\b`,
