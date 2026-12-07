@@ -28,6 +28,7 @@ import {
   VOLUME_MOVE_PCT,
 } from "@/lib/agents/scout-diff";
 import { SCOUT_LOG_MAX_EVENTS, SCOUT_STALE_AFTER_MS } from "@/lib/ai/scout-log-card";
+import { SCORECARD_MIN_SAMPLE } from "@/lib/ai/scout-scorecard";
 import {
   SCOUT_FOLLOW_MAX,
   SCOUT_FOLLOW_MAX_AGE_MS,
@@ -129,6 +130,7 @@ export const RULE_CONSTANTS: RuleConstant[] = [
   dur("LIVE_TRADE_POLL_MS", LIVE_TRADE_POLL_MS),
   // CoinGecko's stated top-traders coverage cutoff (TRADERS_NOT_COVERED_TEXT).
   { name: "TRADERS_NOT_COVERED_TEXT cutoff", value: Date.UTC(2023, 8, 1), unit: "datetime" },
+  { name: "SCORECARD_MIN_SAMPLE", value: SCORECARD_MIN_SAMPLE, unit: "plain" },
 ];
 
 /** Payload fields the app computes by design (paths with array indexes written as []). */
@@ -151,6 +153,9 @@ export const COMPUTED_PATHS: RegExp[] = [
   /(?:^|\.)contextSources\[\]\.weight$/,
   // The scout CLI's own diff counts.
   /^diff\./,
+  // Scout scorecard: the app's counts, shares and medians over its followed pools, and its
+  // minimum sample (a rule constant). Its window timestamps are data, not listed here.
+  /(?:^|\.)scorecard\.(?:followed|rechecked|minSample|by(?:Flags|GtScore)\[\]\.(?:followed|rechecked|liquidityGone|lostMoreThanHalf|goneOrLostHalf|goneOrLostHalfPct|liquidityMeasured|medianLiquidityChangePct|priceMeasured|medianPriceChangePct))$/,
 ];
 
 /** Arrays whose length is an app-computed count. */

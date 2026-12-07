@@ -111,8 +111,8 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 | | traced | app_computed | saved_sample | untraced | app_computed unlabelled | saved_sample unlabelled | findings |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before (first run, 23 cases) | 51 | 67 | 993 | 12 | 4 | 9 | 37 |
-| After (25 cases) | 42 | 116 | 169 | **0** | **0** | **0** | **0** |
-| After, Jupiter refused / 502 / 429 (each) | 28 | 124 | 173 | **0** | **0** | **0** | **0** |
+| After (25 cases) | 45 | 116 | 169 | **0** | **0** | **0** | **0** |
+| After, Jupiter refused / 502 / 429 (each) | 31 | 124 | 173 | **0** | **0** | **0** | **0** |
 
 **Untraced before.**
 
@@ -141,7 +141,7 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 | | traced | app_computed | saved_sample | untraced | app_computed unlabelled | saved_sample unlabelled | findings | upstream calls |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Before (first run, 23 cases) | 657 | 100 | 0 | 1 | 5 | 0 | 11 | — |
-| After (25 cases) | 708 | 192 | 0 | **0** | **0** | **0** | **0** | 61 |
+| After (25 cases) | 725 | 185 | 0 | **0** | **0** | **0** | **0** | 61 |
 
 **Untraced before.**
 
@@ -158,6 +158,8 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 - **App fixed** (found by the reviewer; the audit had no case for it). After the chart fix, a keyless `/chart PYTH`, `price of JTO` or `/chart USDC` returned only a stream error. Those coins had no recorded series, and nothing caught `ChartSampleUnavailableError`. All four missing coins (USDC, PYTH, JTO, RENDER) are now recorded. The chat chart, the chart-and-swap bundle and the model's `getChartData` tool now answer with text and no figure when a coin has no recording. `chat-chart-pyth` is now an audit case.
 - **Audit fixed.** With Jupiter down, the saved-sample swap estimate (27.244 USDC) was untraced in chat-swap-sol-usdc and chat-advice, so CI would have failed whenever Jupiter is unreachable. The audit now recomputes the estimate from its saved inputs (see "Jupiter down" above).
 - **Audit fixed.** In the keyed run, "Holders 0.00% over the last 16m" was untraced. The 16 is `computed.holderChangeWindowMinutes`, a field in minutes, and the audit compared durations only in seconds or by timestamp age. Duration fields named for their unit (`…Minutes`, `…Seconds`, `…Ms`) are now read in that unit.
+
+- **Audit fixed** (after merging the scout scorecard, #89). Six scorecard figures in `anonl_scout_log` were traced only by chance value matches to unrelated Jupiter fields: `followed`, `rechecked` and `minSample`. The scorecard's counts, shares and medians are now declared app-computed; its JSON carries `computedDisclaimer`. `SCORECARD_MIN_SAMPLE` is a rule constant. The scorecard's window timestamps are not declared, so they still need a source.
 
 **Still untraced: none, in either run.**
 
