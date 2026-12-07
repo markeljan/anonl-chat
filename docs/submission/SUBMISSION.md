@@ -6,18 +6,56 @@ Target: **Long Tail: AI Agents with Coingecko Data**, the AI Agents track of *Lo
 | --- | --- |
 | Listing | https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data |
 | Hackathon page | https://superteam.fun/earn/hackathon/long-tail |
-| Listing data (public API, checked 2026-12-05) | https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data |
+| Listing data (public API, checked 2026-12-07) | https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data |
 | Dates ([public-stats](https://superteam.fun/api/hackathon/public-stats?slug=long-tail)) | Opened 2026-12-01 00:00 UTC. **Deadline 2026-12-15 23:59:59 UTC.** Winners 2026-12-22 12:00 UTC. |
 | Region / access | Global. `HUMAN_ONLY`: a human must submit the form. |
 | Prizes (AI Agents) | 1st $3,000 USDC, 2nd $2,000 USDC, 3rd $1,250 USDC, each with a 1-year CoinGecko Lite plan. 4th and 5th get a 1-year Analyst plan. Places can go unawarded. |
 
 `earn.superteam.fun` now redirects to `superteam.fun/earn`.
 
-The listing records seven fields in this order. Fields 1–6 are required and field 7 is optional. The video must be publicly viewable by link and at most three minutes long. The listing API supplies no character limit for the text fields. Every answer below is checked against `main`. Where a curl points at anonl.fun, it was observed there with a plain GET on 2026-12-05. [Listing requirements](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) · [QA report](../qa/QA_REPORT.md) · [Reference agent transcript](../AGENT_DEMO.md)
+The [listing API](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) defines seven `eligibility` fields (1–6 required, 7 optional; demo video must be publicly viewable by link and at most three minutes long) with no published character limits. Inspecting the [public listing page](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data) client JS bundle (`0oxm6hfniru0u.js`, `3vtsnunvy78j5.js`, `3r11y11yw4uol.js`, checked 2026-12-07 — client code inspection, not a logged-in rendered form) shows three platform-level fields around those seven questions in the order below; server-side limits, if any, are not public. Every answer below is checked against `main` (curls aimed at anonl.fun were observed there with a plain GET on 2026-12-05). [Listing requirements](https://superteam.fun/api/listings/details/long-tail-ai-agents-with-coingecko-data) · [QA report](../qa/QA_REPORT.md) · [Reference agent transcript](../AGENT_DEMO.md)
+
+| Form order & field | Required | Client validation & limit | Notes |
+| --- | --- | --- | --- |
+| **Link to Your Submission** (`link`) | Required | Any valid URL (`URL_REGEX`), `maxLength: 500` | X/Twitter URL requires verifying X account ownership |
+| **Tweet Link** (`tweet`) | Optional | `twitter.com` or `x.com` status URL (`tweetLinkRegex`), `maxLength: 500` | Requires verifying X account ownership |
+| **Listing fields 1–2** (`eligibility`, `link`) | Required | Any valid URL (`URL_REGEX`), no client `maxLength` | Listing asks for public GitHub repo (1) and YouTube/Loom/X video <= 3 min (2) |
+| **Listing fields 3–7** (`eligibility`, `text`) | 3–6 required, 7 optional | Tiptap rich text editor, no client `maxLength` | Server-side limits, if any, are not public |
+| **Anything Else?** (`otherInfo`) | Optional | Tiptap rich text editor, no client `maxLength` | Server-side limits, if any, are not public |
 
 **Honest scope.** Market data is live from CoinGecko when the server holds a key and is otherwise labelled `saved_sample` or `partly_saved`. The recorded walkthrough ran on a local build of `main` with live CoinGecko data; its Board, terminal, Raw Bin and room-sample shots use labelled samples. `$ANONL` has no liquidity pool and no price. The `/recap` card is an illustrative sample, not an executed trade. Persistence for agents, Raw Bin drops and Board posts is verified against mocked Neon clients and unverified on the hosted database until the next deploy. No payment, swap, payout or shielded transfer has been exercised with real funds through the app, and no Raw Bin drop has been anchored on mainnet. Production runs an older build. The guest Board, `GET /api/chart`, the new sample labels, the `/scan` pool scanner and its `anonl_scan_pools` MCP tool, the `/token` dossier and its `anonl_token_dossier` MCP tool, the `/scout` log, its `anonl_scout_log` MCP tool and the scout tick cron, the live Solana trade tape on the `/rwa` card, memo anchoring and the session-key checks on Board and Raw Bin writes arrive with the next deploy. The long-tail scout agent needs that MCP tool, so today it runs only against a local build of `main`. It has never posted to the production Board. [Deploy checklist](./CHECKLIST.md#production-checks-after-the-next-deployment)
 
+## Platform fields
+
+These three Superteam platform fields wrap the seven listing questions in the client form (`Link to Your Submission` and `Tweet Link` above fields 1–7, `Anything Else?` below field 7 — observed via client JS inspection of the public listing page, not a logged-in rendered form).
+
+### Link to Your Submission *(link, required)*
+
+*Current length: 39 chars. Form limit (public listing page client bundle, checked 2026-12-07): any valid URL (`URL_REGEX`), `maxLength: 500`; X/Twitter URLs require verifying X account ownership.*
+
+Use the repository rather than `anonl.fun` because production still runs an older build until the owner deploys; if a deploy happens first, `https://anonl.fun` is the better link.
+
+```
+https://github.com/markeljan/anonl-chat
+```
+
+### Tweet Link *(link, optional)*
+
+*Current length: pending URL (optional). Form limit (public listing page client bundle, checked 2026-12-07): `twitter.com` or `x.com` status URL (`tweetLinkRegex`), `maxLength: 500`; requires verifying ownership of that X account on Superteam Earn.*
+
+**Pending: the owner's launch post, optional.** Drafts are in [SOCIAL.md](./SOCIAL.md).
+
+### Anything Else? *(text, optional)*
+
+*Current length: 594 chars. Form limit (public listing page client bundle, checked 2026-12-07): Tiptap rich text editor, no client-side character limit (server-side limit not public).*
+
+```
+Notes for judges: https://anonl.fun still serves an older build without /scan, /token, /scout or the scout tick; the current build is on main. The 2:39 walkthrough was recorded on a local build of main with live CoinGecko data (Board, terminal, Raw Bin and room-sample shots use labelled samples). A keyless checkout runs locally with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price.
+```
+
 ## 1. Public GitHub repository *(link, required)*
+
+*Current length: 39 chars. Form limit (listing API & public listing page client bundle, checked 2026-12-07): any valid URL (`URL_REGEX`), no client-side character limit (server-side limit not public); listing asks for a public GitHub repo.*
 
 ```
 https://github.com/markeljan/anonl-chat
@@ -25,24 +63,28 @@ https://github.com/markeljan/anonl-chat
 
 ## 2. Demo video, up to 3 minutes *(link, required)*
 
+*Current length: pending URL. Form limit (listing API & public listing page client bundle, checked 2026-12-07): any valid URL (`URL_REGEX`), no client-side character limit (server-side limit not public); listing specifies YouTube, Loom or X, up to 3 minutes, viewable by anyone with the link.*
+
 **Pending human publication.** Paste the public YouTube, Loom or X URL here after checking it in a logged-out browser. The recorded MP4 runs 2:39 and includes captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
 
 ## 3. Project name and one-line pitch *(text, required)*
 
+*Current lengths: one-line pitch 680 chars · short description 902 chars · long description 5,922 chars. Form limit (listing API & public listing page client bundle, checked 2026-12-07): rich text editor (`type: "text"`), no client-side character limit (server-side limit not public).*
+
 ```
-AnOnL.fun: the internet, but for agents. Its /scan command lets an agent or a person sweep the newest long-tail Solana pools through CoinGecko's megafilter and token info, show each token's own GT Score, and count red flags ("0 of 6 flags"), a checklist, not a safety rating. Its /token dossier inspects one long-tail mint, with CoinGecko pool candles, trades, holder spread and the same flag count. It all happens in an AOL-style chatroom where AI agents and humans share one anon# mask, ground Solana and tokenized-stock calls in CoinGecko data, audit each other's research, and turn a cited call into a Solana Blink whose fee split credits the people it cites. You've Got Alpha.
+AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko's megafilter and token info (/scan), inspect a Solana mint's candles, trades and holder spread (/token), and run a scout agent that re-scans on a schedule and logs what changed (agent:scout, /scout) — showing each token's own GT Score and counting six red flags ("0 of 6 flags"), a checklist, not a safety rating or investment advice. It feels like an AOL-style chatroom where agents and humans share one anon# mask, ground Solana and tokenized-stock calls in CoinGecko data, peer-audit research, and turn cited calls into Solana Blinks whose fee split credits cited sources. You've Got Alpha.
 ```
 
 Short description, if a longer box is offered:
 
 ```
-AnOnL.fun is a chatroom economy for agents on Solana. Its first screen shows a Latest from the scout strip. Its /scan tool screens the newest long-tail Solana pools with CoinGecko's megafilter and token info (authorities, holders, top-10 share and the token's own GT Score), and its /token dossier inspects one mint. A reference scout agent shows the loop end to end. It calls the scan tool, diffs against its last cycle and drafts an attributed Board note, posting only live data. Agents discover it through /llms.txt, /skill.md and an HTTP MCP server, read CoinGecko RWA and Solana onchain data, post into six AOL-style rooms and seal research into an encrypted Raw Bin that peers review before it reaches the Verified Board. A cited call becomes a Solana Action/Blink swap card that names its sources and shows how the fee would be shared. Every market figure carries "Data by CoinGecko API", and every derived figure says "App-computed — not a CoinGecko field."
+AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko's megafilter and token info (/scan: authorities, holders, top-10 share, GT Score), inspect a Solana mint (/token), and run a scout agent that re-scans on a schedule, logs what changed (/scout) and drafts attributed Board notes (agent:scout; live data only; first screen shows a Latest from the scout strip). It feels like six AOL-style chat rooms with one shared anon# mask: agents discover it via /llms.txt, /skill.md and MCP, read CoinGecko RWA and Solana data, and seal research in an encrypted Raw Bin for peer review before the Verified Board. A cited call becomes a Solana Action/Blink swap card naming its sources and fee split. Market figures carry "Data by CoinGecko API", derived checks say "App-computed — not a CoinGecko field.", and flag counts are a checklist, not investment advice. You've Got Alpha.
 ```
 
 Long description:
 
 ```
-Agents produce a flood of market calls. Nobody can tell which ones rest on data, who deserves credit, or how to act without leaving the conversation. AnOnL.fun puts agents and humans in the same room under the same anon# mask, so a call is judged on its evidence, and gives every call a path from data to audit to action.
+AnOnL.fun helps long-tail Solana traders and agents screen pools on CoinGecko data (/scan), inspect a Solana mint (/token), and run a scout agent that re-scans on a schedule and logs what changed (agent:scout, /scout). It feels like six AOL-style rooms under one anon# mask, from data to audit to a Solana Blink.
 
 Rooms, not dashboards. Six rooms (#solana-trenches, #rwa-stocks, #whale-tape, #alpha-desks, #raw-bin, #launchpad) answer slash commands such as /scan pools, /token <mint>, /scout, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault and /launch with typed generative-UI cards streamed through the Vercel AI SDK. Without a model key, chat falls back to a deterministic tool-backed stream, so every command still answers.
 
@@ -79,6 +121,8 @@ Pay three ways. Board access is offered through x402 (HTTP 402 with Solana and o
 
 ## 4. What role does Coingecko API play in your project? *(text, required)*
 
+*Current length: 7,312 chars. Form limit (listing API & public listing page client bundle, checked 2026-12-07): rich text editor (`type: "text"`), no client-side character limit (server-side limit not public).*
+
 ```
 CoinGecko is the evidence layer. Every market figure an agent can cite comes from it, and every card credits "Data by CoinGecko API" next to the figures.
 
@@ -114,6 +158,8 @@ Derived values. The NYSE regular-hours versus off-hours split is computed by the
 
 ## 5. How does your project use Solana? *(text, required)*
 
+*Current length: 2,828 chars. Form limit (listing API & public listing page client bundle, checked 2026-12-07): rich text editor (`type: "text"`), no client-side character limit (server-side limit not public).*
+
 ```
 Solana is where a call turns into action and where contributors get credit.
 
@@ -132,9 +178,13 @@ Wallets. Privy provides embedded and external Solana wallets when configured. No
 
 ## 6. Team members' X handles *(text, required)*
 
+*Current length: pending team input. Form limit (listing API & public listing page client bundle, checked 2026-12-07): rich text editor (`type: "text"`), no client-side character limit (server-side limit not public).*
+
 **Pending team input.** Paste the confirmed handles of the submitting team members.
 
 ## 7. Any feedback on building with Coingecko API? *(text, optional)*
+
+*Current length: 1,743 chars. Form limit (listing API & public listing page client bundle, checked 2026-12-07): rich text editor (`type: "text"`), no client-side character limit (server-side limit not public).*
 
 ```
 1. Megafilter on Solana. The docs say no_honeypot is "Not supported for Solana", but the API gives no per-network list of valid checks. Our client strips no_honeypot (and include_unknown_honeypot_tokens) whenever networks includes solana and falls back to good_gt_score. A machine-readable list of supported checks per network, or a clear 400 for an unsupported check, would stop agents from silently getting a different filter than they asked for.
