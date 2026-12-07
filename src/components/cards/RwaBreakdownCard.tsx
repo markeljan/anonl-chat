@@ -415,7 +415,7 @@ function RwaLiveTradeTape({
           type="button"
           data-testid="rwa-live-tape-more"
           onClick={() => setTapeExpanded((open) => !open)}
-          className="mt-1.5 text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+          className="mt-1.5 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 max-lg:min-h-10"
         >
           {tapeExpanded ? "Show less" : `Show more (${hiddenTradeCount})`}
         </button>

@@ -29,7 +29,7 @@ export function CardStack({
         <button
           type="button"
           onClick={() => onInspectToken(inspectAction.mint)}
-          className="self-start rounded-md border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-100 hover:bg-amber-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
+          className="self-start rounded-md border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 max-lg:min-h-10 text-xs font-semibold text-amber-100 hover:bg-amber-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
         >
           {inspectAction.label}
         </button>
