@@ -1,11 +1,12 @@
 "use client";
 
 import { formatUtcTime } from "@/lib/utc-time";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
 import { rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
+import { figuresFreshness, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
@@ -22,13 +23,20 @@ import {
 
 export interface RwaBreakdownCardInteractiveProps extends RwaBreakdownCardProps {
   onSwitchAsset?: (assetId: string) => void;
+  /** Set only on a room's seeded card: reports whether its figures and trade tape are live. */
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }
 
 export function RwaBreakdownCard({
   onSwitchAsset,
+  onSeededFreshness,
   ...initialProps
 }: RwaBreakdownCardInteractiveProps) {
   const [state, setState] = useState<RwaBreakdownCardProps>(initialProps);
+  const coingeckoFigures = figuresFreshness(state.attribution);
+  useEffect(() => {
+    onSeededFreshness?.({ coingeckoFigures });
+  }, [onSeededFreshness, coingeckoFigures]);
   const [failure, setFailure] = useState("");
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
@@ -213,7 +221,11 @@ export function RwaBreakdownCard({
       </div>
 
       {failure && <p role="status">{failure}</p>}
-      <RwaLiveTradeTape assetId={state.assetId} hasSolanaMint={state.solanaIssuerCount > 0} />
+      <RwaLiveTradeTape
+        assetId={state.assetId}
+        hasSolanaMint={state.solanaIssuerCount > 0}
+        onSeededFreshness={onSeededFreshness}
+      />
       <CoinGeckoAttributionFooter attribution={state.attribution} />
     </CardShell>
   );
@@ -272,14 +284,27 @@ function tapePollHint(tape: RwaLiveTradeState): string {
   return "5s poll · pauses when this tab is hidden or idle 3 min";
 }
 
+/** The tape's freshness as its own heading states it: live only while the latest poll was live. */
+export function tapeFreshness(tape: RwaLiveTradeState): NonNullable<SeededCardFreshness["coingeckoTape"]> {
+  if (tapeIsLive(tape) && !tape.rankedBySavedMarketCaps) return "live";
+  if (tape.dataFreshness === "saved_sample") return "saved";
+  return "idle";
+}
+
 function RwaLiveTradeTape({
   assetId,
   hasSolanaMint,
+  onSeededFreshness,
 }: {
   assetId: string;
   hasSolanaMint: boolean;
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }) {
   const tape: RwaLiveTradeState = useRwaLiveTrades(assetId, hasSolanaMint);
+  const coingeckoTape = tapeFreshness(tape);
+  useEffect(() => {
+    onSeededFreshness?.({ coingeckoTape });
+  }, [onSeededFreshness, coingeckoTape]);
   const [tapeExpanded, setTapeExpanded] = useState(false);
   const paused = tape.status === "paused";
   const retrying = tape.status === "retrying";
