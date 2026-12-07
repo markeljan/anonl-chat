@@ -92,7 +92,7 @@ function WatchedRow({ row, saved }: { row: ScoutLogWatched; saved: boolean }) {
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-slate-800/70 py-1.5 last:border-b-0">
       <span className="min-w-0 break-words text-xs text-slate-200">
-        {row.pool} <span className="font-mono text-[11px] text-slate-500">{row.mint}</span>
+        {row.pool} <span className="font-mono text-[11px] text-slate-400">{row.mint}</span>
       </span>
       <span className="font-mono text-[11px] text-slate-400">
         {saved
@@ -121,7 +121,7 @@ function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: strin
     <li data-testid="scout-outcome-row" data-status={row.status} className="border-b border-slate-800/70 py-1.5 last:border-b-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <span className="min-w-0 break-words text-xs text-slate-200">
-          {row.pool} <span className="font-mono text-[11px] text-slate-500">{row.mint}</span>
+          {row.pool} <span className="font-mono text-[11px] text-slate-400">{row.mint}</span>
         </span>
         <span className="font-mono text-[11px] text-slate-400">
           first seen {row.age} ago · {row.firstTag} then*
@@ -140,7 +140,7 @@ function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: strin
       )}
       {!awaiting && row.status !== "tracked" ? <p className="text-[11px] leading-snug text-amber-200">{row.statusText}</p> : null}
       {row.lastCheckedAt ? (
-        <p className="font-mono text-[10px] text-slate-500">checked {formatScoutEventTime(row.lastCheckedAt, reference ?? row.lastCheckedAt)}</p>
+        <p className="font-mono text-[10px] text-slate-400">checked {formatScoutEventTime(row.lastCheckedAt, reference ?? row.lastCheckedAt)}</p>
       ) : null}
     </li>
   );
