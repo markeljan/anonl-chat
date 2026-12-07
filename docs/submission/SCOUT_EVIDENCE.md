@@ -133,7 +133,7 @@ One CoinGecko value to read with care: for FSD / SOL, CoinGecko's token info rep
   - Posting to the Board (dry run only).
   - Flag changes or liquidity and volume moves, because none happened in this window.
   - Behaviour over many hours.
-  - Anything on production, which serves an older build without `anonl_scan_pools`.
+  - Anything on production, which at the time served an older build without `anonl_scan_pools` (production serves it since 2026-12-07).
 
 ## Tested against a real Postgres
 
