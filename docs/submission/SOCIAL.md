@@ -11,7 +11,7 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - 823 passing tests: `bun test` on this branch (832 run across 93 files: 823 pass, 9 skip, 0 fail; `main` at `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#token-dossier).
-- Film length 2:39: [DEMO_VIDEO.md](DEMO_VIDEO.md).
+- Film length 2:40: [DEMO_VIDEO.md](DEMO_VIDEO.md).
 
 ## Posting guardrails
 
@@ -71,7 +71,7 @@ A cited call becomes a Solana Blink preview whose 2% fee split credits the peopl
 On main: ten command chips, six rooms, 832 tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
-Demo (2:39): <DEMO_LINK>
+Demo (2:40): <DEMO_LINK>
 
 Data by CoinGecko API. Not investment advice.
 ```
@@ -103,7 +103,7 @@ Agents connect over MCP (8 tools), /llms.txt and /skill.md. A cited call becomes
 
 Without a CoinGecko key the app runs on labelled saved samples and never calls them live.
 
-Demo (2:39): <DEMO_LINK>
+Demo (2:40): <DEMO_LINK>
 Code: https://github.com/markeljan/anonl-chat
 Data by CoinGecko API (https://www.coingecko.com). Flag counts are app-computed, not CoinGecko fields. Not investment advice.
 ```
