@@ -26,26 +26,26 @@ HTTP status / milliseconds / freshness. `ok` = no rule broken. Stand-in modes: 4
 
 | surface | ok | 429 | 500 | hang | reset | malformed | empty | 401 | 403 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| quote/seed | ok 200/21ms live | ok 200/21ms not_live | ok 200/20ms not_live | ok 200/2529ms not_live | ok 200/22ms not_live | ok 200/23ms not_live | ok 200/23ms not_live | ok 200/20ms not_live | ok 200/21ms not_live |
-| scout/tick | ok 200/9ms live | ok 200/8ms saved_sample | ok 200/8ms saved_sample | ok 200/15033ms saved_sample | ok 200/9ms saved_sample | ok 200/9ms saved_sample | ok 200/8ms live | ok 200/8ms saved_sample | ok 200/8ms saved_sample |
-| chart | ok 200/2ms labelled | ok 200/3ms saved_sample | ok 200/3ms saved_sample | ok 200/10029ms saved_sample | ok 200/3ms saved_sample | ok 200/3ms saved_sample | ok 200/4ms saved_sample | ok 200/3ms saved_sample | ok 200/3ms saved_sample |
-| rwa | ok 200/7ms live | ok 200/11ms saved_sample | ok 200/10ms saved_sample | ok 200/12045ms saved_sample | ok 200/10ms saved_sample | ok 200/11ms saved_sample | ok 200/8ms partly_saved | ok 200/10ms saved_sample | ok 200/10ms saved_sample |
-| rwa-overview | ok 200/2ms live | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/12014ms saved_sample | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
-| feeds/unified | ok 200/119ms partly_saved | ok 200/115ms saved_sample | ok 200/112ms saved_sample | ok 200/12018ms saved_sample | ok 200/140ms saved_sample | ok 200/111ms saved_sample | ok 200/147ms partly_saved | ok 200/152ms saved_sample | ok 200/132ms saved_sample |
-| alpha/feed | ok 200/52ms partly_saved | ok 200/56ms saved_sample | ok 200/58ms saved_sample | ok 200/2513ms saved_sample | ok 200/60ms saved_sample | ok 200/63ms saved_sample | ok 200/51ms saved_sample | ok 200/65ms saved_sample | ok 200/62ms saved_sample |
-| cg-live/rwa-trades | ok 200/5ms live | ok 200/8ms saved_sample | ok 200/7ms saved_sample | ok 200/12025ms saved_sample | ok 200/8ms saved_sample | ok 200/8ms saved_sample | ok 200/5ms partly_saved | ok 200/21ms saved_sample | ok 200/14ms saved_sample |
-| mcp:anonl_scan_pools:new | ok 200/7ms live | ok 200/7ms saved_sample | ok 200/7ms saved_sample | ok 200/12024ms saved_sample | ok 200/8ms saved_sample | ok 200/8ms saved_sample | ok 200/7ms live | ok 200/7ms saved_sample | ok 200/8ms saved_sample |
-| mcp:anonl_scan_pools:trending | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/12011ms saved_sample | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/1ms live | ok 200/2ms saved_sample | ok 200/3ms saved_sample |
-| mcp:anonl_token_dossier | ok 200/8ms live | ok 200/7ms saved_sample | ok 200/7ms saved_sample | ok 200/12023ms saved_sample | ok 200/7ms saved_sample | ok 200/7ms saved_sample | ok 200/3ms labelled | ok 200/7ms saved_sample | ok 200/7ms saved_sample |
-| mcp:anonl_scout_log | ok 200/1ms live | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/12013ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/1ms live | ok 200/2ms saved_sample | ok 200/1ms saved_sample |
-| chat:/scan | ok 200/12ms live | ok 200/12ms saved_sample | ok 200/12ms saved_sample | ok 200/45ms saved_sample | ok 200/14ms saved_sample | ok 200/13ms saved_sample | ok 200/13ms live | ok 200/12ms saved_sample | ok 200/12ms saved_sample |
-| chat:/scan trending | ok 200/3ms live | ok 200/3ms saved_sample | ok 200/2ms saved_sample | ok 200/12011ms saved_sample | ok 200/3ms saved_sample | ok 200/3ms saved_sample | ok 200/2ms live | ok 200/3ms saved_sample | ok 200/3ms saved_sample |
-| chat:/token | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/12ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms labelled | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
-| chat:/scout | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/7ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/3ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
-| chat:/rwa | ok 200/4ms labelled | ok 200/6ms saved_sample | ok 200/5ms saved_sample | ok 200/9017ms saved_sample | ok 200/7ms saved_sample | ok 200/6ms saved_sample | ok 200/5ms saved_sample | ok 200/5ms saved_sample | ok 200/5ms saved_sample |
-| chat:/chart | ok 200/2ms labelled | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/10014ms saved_sample | ok 200/2ms saved_sample | ok 200/3ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
-| chat:help | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/1ms 200 | ok 200/10ms 200 | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/1ms 200 | ok 200/2ms 200 | ok 200/2ms 200 |
-| browser:first-screen | ok 200/280ms saved_sample | ok 200/275ms saved_sample | — | ok 200/274ms saved_sample | — | — | ok 200/270ms saved_sample | — | — |
+| quote/seed | ok 200/21ms live | ok 200/22ms not_live | ok 200/22ms not_live | ok 200/2522ms not_live | ok 200/22ms not_live | ok 200/21ms not_live | ok 200/22ms not_live | ok 200/21ms not_live | ok 200/21ms not_live |
+| scout/tick | ok 200/10ms live | ok 200/9ms saved_sample | ok 200/9ms saved_sample | ok 200/15009ms saved_sample | ok 200/10ms saved_sample | ok 200/9ms saved_sample | ok 200/10ms live | ok 200/9ms saved_sample | ok 200/8ms saved_sample |
+| chart | ok 200/3ms labelled | ok 200/3ms saved_sample | ok 200/3ms saved_sample | ok 200/10026ms saved_sample | ok 200/5ms saved_sample | ok 200/3ms saved_sample | ok 200/4ms saved_sample | ok 200/3ms saved_sample | ok 200/3ms saved_sample |
+| rwa | ok 200/8ms live | ok 200/14ms saved_sample | ok 200/12ms saved_sample | ok 200/12034ms saved_sample | ok 200/11ms saved_sample | ok 200/11ms saved_sample | ok 200/6ms partly_saved | ok 200/10ms saved_sample | ok 200/10ms saved_sample |
+| rwa-overview | ok 200/1ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/12012ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/4ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
+| feeds/unified | ok 200/200ms partly_saved | ok 200/139ms saved_sample | ok 200/101ms saved_sample | ok 200/12022ms saved_sample | ok 200/158ms saved_sample | ok 200/123ms saved_sample | ok 200/118ms partly_saved | ok 200/235ms saved_sample | ok 200/92ms saved_sample |
+| alpha/feed | ok 200/95ms partly_saved | ok 200/51ms saved_sample | ok 200/51ms saved_sample | ok 200/2527ms saved_sample | ok 200/92ms saved_sample | ok 200/687ms saved_sample | ok 200/65ms saved_sample | ok 200/62ms saved_sample | ok 200/51ms saved_sample |
+| cg-live/rwa-trades | ok 200/15ms live | ok 200/8ms saved_sample | ok 200/6ms saved_sample | ok 200/12033ms saved_sample | ok 200/6ms saved_sample | ok 200/5ms saved_sample | ok 200/3ms partly_saved | ok 200/16ms saved_sample | ok 200/6ms saved_sample |
+| mcp:anonl_scan_pools:new | ok 200/13ms live | ok 200/8ms saved_sample | ok 200/6ms saved_sample | ok 200/12030ms saved_sample | ok 200/5ms saved_sample | ok 200/5ms saved_sample | ok 200/5ms live | ok 200/14ms saved_sample | ok 200/6ms saved_sample |
+| mcp:anonl_scan_pools:trending | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/1ms saved_sample | ok 200/12022ms saved_sample | ok 200/2ms saved_sample | ok 200/1ms saved_sample | ok 200/1ms live | ok 200/2ms saved_sample | ok 200/1ms saved_sample |
+| mcp:anonl_token_dossier | ok 200/8ms live | ok 200/6ms saved_sample | ok 200/6ms saved_sample | ok 200/12032ms saved_sample | ok 200/5ms saved_sample | ok 200/6ms saved_sample | ok 200/3ms labelled | ok 200/8ms saved_sample | ok 200/5ms saved_sample |
+| mcp:anonl_scout_log | ok 200/1ms live | ok 200/1ms saved_sample | ok 200/1ms saved_sample | ok 200/12008ms saved_sample | ok 200/1ms saved_sample | ok 200/1ms saved_sample | ok 200/2ms live | ok 200/1ms saved_sample | ok 200/1ms saved_sample |
+| chat:/scan | ok 200/13ms live | ok 200/12ms saved_sample | ok 200/11ms saved_sample | ok 200/14ms saved_sample | ok 200/10ms saved_sample | ok 200/9ms saved_sample | ok 200/12ms live | ok 200/13ms saved_sample | ok 200/11ms saved_sample |
+| chat:/scan trending | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/12004ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
+| chat:/token | ok 200/2ms live | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms labelled | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
+| chat:/scout | ok 200/2ms live | ok 200/1ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms live | ok 200/3ms saved_sample | ok 200/2ms saved_sample |
+| chat:/rwa | ok 200/4ms labelled | ok 200/5ms saved_sample | ok 200/6ms saved_sample | ok 200/9018ms saved_sample | ok 200/6ms saved_sample | ok 200/5ms saved_sample | ok 200/4ms saved_sample | ok 200/6ms saved_sample | ok 200/5ms saved_sample |
+| chat:/chart | ok 200/2ms labelled | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/10008ms saved_sample | ok 200/3ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample | ok 200/2ms saved_sample |
+| chat:help | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/4ms 200 | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/2ms 200 | ok 200/1ms 200 | ok 200/1ms 200 |
+| browser:first-screen | ok 200/299ms saved_sample | ok 200/279ms saved_sample | — | ok 200/282ms saved_sample | — | — | ok 200/291ms saved_sample | — | — |
 | browser:scan | ok 200/0ms unavailable | ok 200/0ms saved_sample | — | ok 200/0ms saved_sample | — | — | ok 200/0ms unavailable | — | — |
 | browser:token | ok 200/0ms saved_sample | ok 200/0ms saved_sample | — | ok 200/0ms saved_sample | — | — | ok 200/0ms unavailable | — | — |
 | browser:scout | ok 200/0ms n/a | ok 200/0ms saved_sample | — | ok 200/0ms saved_sample | — | — | ok 200/0ms n/a | — | — |
@@ -97,8 +97,16 @@ Caption: **fault-injected stand-in, not live CoinGecko/Jupiter data.** Each shot
 
 ## Run notes
 
-- Fault stand-in on loopback (dummy CoinGecko key, `bun --no-env-file`). Production `next start` on a non-3000 port.
-- `COINGECKO_PRO_BASE_URL`, `JUPITER_V2_URL`, `JUPITER_V1_ONLY`, and `SOLANA_RPC_ONLY` are honored only for loopback HTTP URLs parsed with `new URL` (`http://127.0.0.1`, `http://localhost`, `http://[::1]`, optional port). Look-alikes such as `http://127.0.0.1.evil.com` and `http://localhost@evil.com` are ignored. `JUPITER_V1_URL` without `_ONLY` is unchanged. These names are not in `.env.example`.
-- Healthy keyed tick: 14 CoinGecko requests in 0.96 s. The 15 s tick budget is far from normal operation. A budget timeout reports the real `coingeckoCalls` so far, `budgetExceeded: true`, and omits `storageBackend`.
-- Stats are reset per cell so a retry-storm is attributed to that request, not the whole mode.
-- Empty megafilter `{data:[]}` scans report `live` with 0 rows (no invented figures).
+- Fault stand-in http://127.0.0.1:50506 (dummy key, no .env).
+- COINGECKO_PRO_BASE_URL, JUPITER_V2_URL, JUPITER_V1_ONLY, and SOLANA_RPC_ONLY are honored only for loopback HTTP URLs parsed with new URL (http://127.0.0.1, http://localhost, http://[::1], optional port). Look-alikes such as http://127.0.0.1.evil.com and http://localhost@evil.com are ignored. JUPITER_V1_URL without _ONLY is unchanged. These names are not in .env.example.
+- Healthy keyed tick: 14 CoinGecko requests in 0.96 s. The 15 s tick budget is far from normal operation. A budget timeout reports the real coingeckoCalls so far, budgetExceeded: true, and omits storageBackend.
+- Production next start 127.0.0.1:50507.
+- ok: cells=25
+- 429: cells=25
+- 500: cells=19
+- hang: cells=25
+- reset: cells=19
+- malformed: cells=19
+- empty: cells=25
+- 401: cells=19
+- 403: cells=19
