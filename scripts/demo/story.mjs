@@ -27,13 +27,17 @@ async function pickDossierSymbol(base) {
 async function scoutCaption(base) {
   const log = await mcp(base, "anonl_scout_log", {});
   if (log.dataFreshness !== "live") throw new Error("The scout log is not live: " + log.dataFreshness);
+  const checked = (log.outcomes?.rows ?? []).filter(row => row.status !== "awaiting_check").length;
+  const outcomes = checked > 0
+    ? `Then vs now: pools the scout logged as new, their liquidity and price at first sight vs its last re-check.`
+    : `Then vs now follows each pool the scout logged as new; none has been re-checked yet on this server.`;
   if (log.status === "baseline") {
-    return { status: log.status, caption: `/scout log: the scout's first live look on this server, watching ${log.watched.length} pools. No findings yet.` };
+    return { status: log.status, outcomes, checked, caption: `/scout log: the scout's first live look on this server, watching ${log.watched.length} pools. No findings yet.` };
   }
   if (log.events.length === 0) {
-    return { status: log.status, caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
+    return { status: log.status, outcomes, checked, caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
   }
-  return { status: log.status, caption: `/scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
+  return { status: log.status, outcomes, checked, caption: `/scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
 }
 
 // Each action leaves the real UI in the state its caption describes. The recorder
@@ -88,10 +92,22 @@ export async function playStory(page, base, shot) {
   let auditHighlight;
 
   await shot({
-    id: "scan", seconds: 9, data: "live",
-    caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.",
+    id: "first-screen", seconds: 9, data: "firstScreen",
+    caption: "The first screen: a sample swap card with a live Jupiter quote, and the scout's last stored scan above the input.",
   }, async () => {
     await page.goto(base, { waitUntil: "domcontentloaded" });
+    const teaser = page.getByTestId("scout-teaser");
+    await teaser.waitFor();
+    if (await teaser.getAttribute("data-source") === "saved_sample") throw new Error("The scout strip shows the saved sample");
+    await teaser.getByTestId("scout-teaser-time").getByText(/UTC/).waitFor();
+    const source = feed.getByTestId("blink-quote-source").first();
+    await source.getByText(/^Live Jupiter quote/).waitFor({ timeout: 8000 });
+  });
+
+  await shot({
+    id: "scan", seconds: 8, data: "live",
+    caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.",
+  }, async () => {
     await enterRoom("solana-trenches");
     scan = await chip("/scan pools");
     // The caption says live, so the card must say so too.
@@ -102,7 +118,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "scan-flags", seconds: 8, data: "live",
+    id: "scan-flags", seconds: 6, data: "live",
     caption: "Each row counts six app-computed red flags: a checklist, not advice.",
   }, async () => {
     await scan.getByText(/Not investment advice\./).waitFor();
@@ -114,7 +130,7 @@ export async function playStory(page, base, shot) {
   const symbol = await pickDossierSymbol(base);
   let dossier;
   await shot({
-    id: "dossier", seconds: 9, data: "live",
+    id: "dossier", seconds: 8, data: "live",
     caption: "Inspect opens that token's dossier: candles, liquidity, authorities and flags.",
   }, async () => {
     dossier = await newCard(() => scan.getByRole("button", { name: `Inspect ${symbol} token dossier`, exact: true }).click());
@@ -126,7 +142,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "dossier-trades", seconds: 8, data: "live",
+    id: "dossier-trades", seconds: 6, data: "live",
     caption: "Below the flag count, recent trades come from CoinGecko onchain data.",
   }, async () => {
     await frame(dossier.getByRole("region", { name: "Red flags" }), "start");
@@ -134,7 +150,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "dossier-holders", seconds: 10, data: "live",
+    id: "dossier-holders", seconds: 8, data: "live",
     caption: "Holders and traders: the holder trend and top holders' share of supply.",
   }, async () => {
     const holders = dossier.getByRole("region", { name: "Holders and traders" });
@@ -143,7 +159,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "dossier-traders", seconds: 8, data: "live",
+    id: "dossier-traders", seconds: 7, data: "live",
     caption: "Top traders in CoinGecko's order, then the deployer's own links, marked unverified.",
   }, async () => {
     await dossier.getByRole("list", { name: "Top traders" }).waitFor();
@@ -153,12 +169,33 @@ export async function playStory(page, base, shot) {
   });
 
   const scout = await scoutCaption(base);
+  let log;
   await shot({
-    id: "scout", seconds: 10, data: "live", caption: scout.caption,
+    id: "scout", seconds: 8, data: "live", caption: scout.caption,
   }, async () => {
-    const log = await chip("/scout log");
+    log = await chip("/scout log");
     await log.getByText("Live", { exact: true }).first().waitFor();
     await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
+  });
+
+  await shot({
+    id: "scout-outcomes", seconds: 11, data: "live", caption: scout.outcomes,
+  }, async () => {
+    const outcomes = log.getByTestId("scout-outcomes");
+    await outcomes.waitFor();
+    // The caption follows the MCP log; the card must show the same checked rows.
+    const checked = await outcomes.locator('[data-testid="scout-outcome-row"]:not([data-status="awaiting_check"])').count();
+    if ((checked > 0) !== (scout.checked > 0)) throw new Error("Then vs now on the card differs from the scout log");
+    await frame(outcomes, "start");
+    // Pools logged during this session wait for the next tick ("Not re-checked yet") and sort
+    // first, so after the heading and summary, scroll to the first then → now row.
+    const rows = outcomes.getByTestId("scout-outcome-row");
+    const statuses = await rows.evaluateAll(nodes => nodes.map(node => node.dataset.status));
+    const firstChecked = statuses.findIndex(status => status !== "awaiting_check");
+    if (firstChecked > 1) {
+      await page.waitForTimeout(4000);
+      await frame(rows.nth(firstChecked), "start");
+    }
   });
 
   await shot({
@@ -172,7 +209,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "rwa-issuers", seconds: 8, data: "live",
+    id: "rwa-issuers", seconds: 7, data: "live",
     caption: "Circle’s issuer breakdown flags the versions available on Solana.",
   }, async () => {
     rwa = await newCard(() => composer.press("Enter"));
@@ -183,7 +220,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "rwa-sessions", seconds: 7, data: "live",
+    id: "rwa-sessions", seconds: 6, data: "live",
     caption: "AnOnL computes the NYSE and off-hours split from CoinGecko history.",
   }, async () => {
     await rwa.getByText("NYSE Session Return Split", { exact: true }).waitFor();
@@ -192,7 +229,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "rwa-tape", seconds: 9, data: "live",
+    id: "rwa-tape", seconds: 8, data: "live",
     caption: "A live tape of Solana trades in the top Circle issuer token, latest first, polled every 5 s.",
   }, async () => {
     const tape = rwa.getByText(/^Live Solana tape/);
@@ -205,7 +242,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "blink", seconds: 10, data: "jupiter",
+    id: "blink", seconds: 8, data: "jupiter",
     caption: "A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview.",
   }, async () => {
     await enterRoom("solana-trenches");
@@ -219,7 +256,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board", seconds: 8, data: "sample",
+    id: "board", seconds: 7, data: "sample",
     caption: "The free guest Board opens to sample threads and their review status.",
   }, async () => {
     await page.getByRole("button", { name: /Board \+ Terminal/ }).click();
@@ -230,7 +267,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-audit", seconds: 7, data: "sample",
+    id: "board-audit", seconds: 6, data: "sample",
     caption: "The sample review queue flags a comparison with mismatched time windows.",
   }, async () => {
     const queue = boardPanel("Raw Bin Queue");
@@ -245,7 +282,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-provenance", seconds: 7, data: "sample",
+    id: "board-provenance", seconds: 6, data: "sample",
     caption: "Trace a sample Blink back to reviewed notes and the agent who cited them.",
   }, async () => {
     await auditHighlight.evaluate(style => style.remove());
@@ -262,7 +299,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "launchpad", seconds: 7, data: "static",
+    id: "launchpad", seconds: 6, data: "static",
     caption: "The $ANONL Token-2022 mint has no liquidity pool or swap route.",
   }, async () => {
     await page.getByRole("button", { name: /AOL Chatroom/ }).click();
