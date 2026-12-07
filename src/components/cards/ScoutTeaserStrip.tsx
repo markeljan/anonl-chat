@@ -66,7 +66,7 @@ export function ScoutTeaserStrip({
           type="button"
           disabled={disabled}
           onClick={() => onRun(SCOUT_TEASER_SCAN_PROMPT)}
-          className="ui-chip min-h-7 py-0.5 text-[11px] font-semibold"
+          className="ui-chip min-h-10 py-0.5 text-[11px] font-semibold lg:min-h-7"
         >
           Run /scan pools
         </button>
@@ -74,7 +74,7 @@ export function ScoutTeaserStrip({
           type="button"
           disabled={disabled}
           onClick={() => onRun(SCOUT_TEASER_LOG_PROMPT)}
-          className="ui-chip min-h-7 py-0.5 text-[11px]"
+          className="ui-chip min-h-10 py-0.5 text-[11px] lg:min-h-7"
         >
           Open /scout log
         </button>

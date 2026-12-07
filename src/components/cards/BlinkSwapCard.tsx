@@ -195,8 +195,8 @@ export function BlinkSwapCard({
         </div>
 
         <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Out ({outSymbol})</span>
+          <div className="flex items-center justify-between text-xs text-slate-400 max-lg:flex-wrap max-lg:gap-x-2">
+            <span className="max-lg:whitespace-nowrap">Estimated Out ({outSymbol})</span>
             {estimate.showImpact && <span className="tabular-nums text-slate-300">
               Jupiter price impact {jupiterImpact.format(props.priceImpactPct)}
             </span>}

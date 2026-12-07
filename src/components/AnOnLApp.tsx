@@ -506,7 +506,7 @@ function AnOnLAppInner({
       {messages.map((message) => (
         <article
           key={message.id}
-          className="rounded-xl border border-slate-700/70 bg-slate-950/90 p-3 text-slate-100 shadow-sm"
+          className="rounded-xl border border-slate-700/70 bg-slate-950/90 p-3 text-slate-100 shadow-sm break-words"
         >
           <header className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <span className="text-cyan-300">
