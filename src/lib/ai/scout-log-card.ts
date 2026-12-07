@@ -28,7 +28,8 @@ import {
   type PoolScanMode,
   type PoolScanRow,
 } from "./pool-scan-card";
-import { SCOUT_OUTCOMES_MODE, ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, type ScoutFollowedPool } from "./scout-outcomes";
+import { SCOUT_OUTCOMES_MODE, ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, pruneFollowed, type ScoutFollowedPool } from "./scout-outcomes";
+import { ScoutScorecardSchema, buildScoutScorecard } from "./scout-scorecard";
 
 export const SCOUT_LOG_MAX_EVENTS = 24;
 
@@ -103,6 +104,8 @@ export const ScoutLogCardPropsSchema = z.object({
   computedDisclaimer: z.literal(POOL_SCAN_COMPUTED_DISCLAIMER),
   /** Then vs now for pools the scout logged as new (optional: props recorded before it existed have none). */
   outcomes: ScoutOutcomesSchema.optional(),
+  /** Followed pools grouped by flags and GT Score at first sight (optional: older props have none). */
+  scorecard: ScoutScorecardSchema.optional(),
 });
 export type ScoutLogCardProps = z.infer<typeof ScoutLogCardPropsSchema>;
 
@@ -311,6 +314,11 @@ export function buildScoutLogProps(
         : "Data by CoinGecko API",
     computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
     outcomes: buildScoutOutcomes(scan.mode, feed.followed, feed.followCheckedAt, scan.dataFreshness !== "saved_sample", opts.now ?? Date.now()),
+    scorecard: buildScoutScorecard(
+      scan.mode,
+      scan.dataFreshness !== "saved_sample" ? pruneFollowed(feed.followed ?? [], opts.now ?? Date.now()) : [],
+      scan.dataFreshness !== "saved_sample",
+    ),
   });
 }
 
