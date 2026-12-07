@@ -1,6 +1,7 @@
 import "server-only";
 
 import { UnifiedAlphaFeedItemSchema, WRAPPED_SOL_MINT, type UnifiedAlphaFeedItem } from "@/contracts";
+import { resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 
 export const COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field";
 
@@ -210,7 +211,7 @@ function coinGeckoRequest(): { base: string; headers: Record<string, string> } {
   const key = process.env.COINGECKO_API_KEY?.trim();
   if (key && !key.toLowerCase().includes("your-coingecko")) {
     return {
-      base: "https://pro-api.coingecko.com/api/v3",
+      base: resolveCoinGeckoProBaseUrl(),
       headers: { accept: "application/json", "x-cg-pro-api-key": key },
     };
   }

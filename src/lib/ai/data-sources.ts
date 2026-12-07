@@ -18,7 +18,7 @@ import { SOL_SAMPLE_USD, SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } f
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
-import { cgFetchJson } from "@/lib/coingecko/client";
+import { cgFetchJson, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
 import { getJupiterV1Quotes } from "@/lib/solana/jupiter";
 import {
@@ -33,8 +33,6 @@ import {
   CHART_SAMPLE_ATTRIBUTION,
   ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
 } from "./sample-labels";
-
-const CG_PRO_BASE = "https://pro-api.coingecko.com/api/v3";
 
 /** Shown on BlinkSwapCard.estimatedOutUi when a pair has no pool to quote from. */
 export const NO_LIQUIDITY_ESTIMATE = "No liquidity pool yet";
@@ -156,7 +154,7 @@ async function fetchJsonWithTimeout<T>(
 async function fetchCoinGeckoPro<T>(path: string): Promise<T | null> {
   const apiKey = process.env.COINGECKO_API_KEY?.trim();
   if (!apiKey) return null;
-  return fetchJsonWithTimeout<T>(`${CG_PRO_BASE}${path}`, {
+  return fetchJsonWithTimeout<T>(`${resolveCoinGeckoProBaseUrl()}${path}`, {
     headers: {
       accept: "application/json",
       "x-cg-pro-api-key": apiKey,
