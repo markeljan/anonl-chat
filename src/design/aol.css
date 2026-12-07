@@ -582,6 +582,10 @@ button.aol-anon:hover {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The stick-to-bottom hook in AolChatChrome does its own anchoring. Native scroll anchoring
+     (Chromium, Firefox) would move scrollTop as cards above load, which the hook reads as the
+     reader scrolling, and the first screen then lands on the tail of the card. */
+  overflow-anchor: none;
   color: var(--chrome-900);
   font-size: 14px;
   line-height: 1.5;

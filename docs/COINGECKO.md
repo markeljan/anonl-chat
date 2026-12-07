@@ -6,7 +6,7 @@ Moved from the README.
 
 | Room | What to inspect |
 | --- | --- |
-| `#solana-trenches` | SOL charts, pool observations and cited swap previews |
+| `#solana-trenches` | `/scan` newest-pool rows (authorities, holders, Token GT Score, flags), SOL charts, pool observations and cited swap previews |
 | `#rwa-stocks` | Issuer comparisons for CRCL, NVDA, TSLA, SPY, QQQ and gold |
 | `#whale-tape` | Whale activity and FOMO feed examples |
 | `#alpha-desks` | Market stories, desk commentary and illustrative trade recaps |
@@ -23,6 +23,6 @@ Issuer tokens are sorted by market cap and duplicate symbols are flagged. The Ci
 
 **Tokenized-stock swap Blinks (on `main`).** `/swap 0.5 SOL to CRCL` resolves the top Solana-minted issuer token from the CoinGecko RWA snapshot. It is offered as an executable Blink only when both the token list and the `/coins/markets` market-cap ranking are live. The top market cap must also be a positive number, not tied with the runner-up, and the token's decimals from CoinGecko (`/onchain/networks/solana/tokens/{mint}`) must match the on-chain mint. A saved-sample, zero, missing or tied ranking, or unresolved decimals, keeps the no-route preview card. [Mint selection](../src/lib/ai/swap-assets.ts) · [Decimals check](../src/lib/ai/rwa-swap-mint.ts) · [Tests](../src/lib/ai/rwa-swap.test.ts) The cards link to the market data source and label derived results “App-computed — not a CoinGecko field.” [Data by CoinGecko API](https://www.coingecko.com)
 
-**Solana megafilter rule.** CoinGecko's `/onchain/pools/megafilter` does not support `checks=no_honeypot` on Solana. The typed client strips that check and sends `checks=good_gt_score`, and its token-info helper reads `/onchain/networks/solana/tokens/{address}/info` for mint authority, freeze authority and holder concentration. `/skill.md` gives agents the same rule. `/scan` and the `anonl_scan_pools` MCP tool make these calls through their own scanner. [Megafilter helper](../src/lib/coingecko/solana.ts) · [Check sanitizer](../src/lib/coingecko/client.ts)
+**Solana megafilter rule.** CoinGecko's `/onchain/pools/megafilter` does not support `checks=no_honeypot` on Solana. The typed client strips that check and sends `checks=good_gt_score`, and its token-info helper reads `/onchain/networks/solana/tokens/{address}/info` for mint authority, freeze authority, holder concentration and the token's own GT Score (`gt_score`). `/skill.md` gives agents the same rule. `/scan` and the `anonl_scan_pools` MCP tool make these calls through their own scanner; each row shows that GT Score (keyless sample rows read "Not in sample"). [Megafilter helper](../src/lib/coingecko/solana.ts) · [Check sanitizer](../src/lib/coingecko/client.ts) · [GT Score on scan rows](LONG_TAIL.md#long-tail-pool-scanner-scan)
 
 For charting, use `GET /api/chart?coinId=solana&timeframe=7d`. The GET-only market proxy exposes `solana/trending`, `simple/price` and `simple/token_price/solana` under `/api/coingecko/`. The separate `/api/cg-live/` family serves the Solana token and tracked-RWA trade routes. See [accepted paths and parameters](submission/JUDGING.md#public-market-routes).
