@@ -33,6 +33,7 @@ import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
 import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
 import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
+import { savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
@@ -414,6 +415,21 @@ function AnOnLAppInner({
     [activeRoom, referralCode],
   );
 
+  // What the seeded card reports as live (Jupiter quote, CoinGecko tape or figures). Reset on room change.
+  const [seededFreshness, setSeededFreshness] = useState<{ room: RoomSlug; freshness: SeededCardFreshness } | null>(null);
+  const activeSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
+  const featuredCallbacks = useMemo<CardCallbacks>(
+    () => ({
+      ...cardCallbacks,
+      onSeededFreshness: (patch) =>
+        setSeededFreshness((prev) => ({
+          room: activeRoom,
+          freshness: { ...(prev?.room === activeRoom ? prev.freshness : {}), ...patch },
+        })),
+    }),
+    [cardCallbacks, activeRoom],
+  );
+
   const citePulseMessage = (msg: ChatMessage) => {
     setCitedMessages((prev) => {
       if (prev.some((c) => c.messageId === msg.id)) return prev;
@@ -453,10 +469,10 @@ function AnOnLAppInner({
         </div>
       ))}
 
-      {/* Featured live card for the active room. Until the visitor sends something, the feed opens on its top. */}
+      {/* Seeded card for the active room; the line above it says what on it is saved and what is live. Until the visitor sends something, the feed opens on its top. */}
       <div className="my-2" {...(messages.length === 0 ? { [CHAT_OPEN_ANCHOR_ATTR]: "" } : {})}>
-        <p className="aol-sysline">Saved room sample</p>
-        <CardRenderer spec={featuredSpec} callbacks={cardCallbacks} />
+        <p className="aol-sysline" data-testid="seeded-card-label">{seededCardLabel(activeSeededFreshness)}</p>
+        <CardRenderer spec={featuredSpec} callbacks={featuredCallbacks} />
       </div>
 
       {/* Interactive AI SDK v7 + json-render streamed conversation */}
@@ -545,12 +561,14 @@ function AnOnLAppInner({
     <DualModeShell
       mode={mode}
       savedSamplesOnly={savedSamplesOnly}
+      savedSamplesTag={savedSamplesTag(activeSeededFreshness)}
       onModeChange={setMode}
       activeRoom={activeRoom}
       onRoomChange={(room) => {
         if (room !== activeRoom) {
           setCitedMessages([]);
           setComposerInput("");
+          setSeededFreshness(null);
           setActiveRoom(room);
         }
       }}

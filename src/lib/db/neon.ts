@@ -66,7 +66,28 @@ export function localNeonFetchEndpoint(value = process.env.NEON_LOCAL_FETCH_ENDP
   }
 }
 
-function createClient(databaseUrl: string): SqlClient {
+/**
+ * Local testing only: NEON_LOCAL_WS_PROXY ("localhost:PORT" or "127.0.0.1:PORT") points the Neon
+ * WebSocket `Pool` (used by the rewards store) at a loopback WebSocket-to-TCP proxy
+ * (scripts/pg/neon-ws-proxy.ts) in front of a throwaway Postgres. Anything else is ignored.
+ */
+export function localNeonWsProxy(value = process.env.NEON_LOCAL_WS_PROXY): string | null {
+  if (!value || !/^(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(value)) return null;
+  return value;
+}
+
+/** Applies NEON_LOCAL_WS_PROXY to the shared `neonConfig` before a `Pool` is created. No-op otherwise. */
+export function applyLocalNeonPoolConfig(value = process.env.NEON_LOCAL_WS_PROXY): boolean {
+  const proxy = localNeonWsProxy(value);
+  if (!proxy) return false;
+  neonConfig.wsProxy = (host, port) => `${proxy}/v1?address=${host}:${port}`;
+  neonConfig.useSecureWebSocket = false;
+  neonConfig.pipelineConnect = false;
+  return true;
+}
+
+/** A `neon()` HTTP client that honours the test factory and NEON_LOCAL_FETCH_ENDPOINT. */
+export function createSqlClient(databaseUrl: string): SqlClient {
   if (clientFactoryOverride) return clientFactoryOverride(databaseUrl);
   const local = localNeonFetchEndpoint();
   if (local) neonConfig.fetchEndpoint = local;
@@ -88,7 +109,7 @@ export async function getReadySqlClient(
   if (!databaseUrl) return null;
   let entry = tables.get(table);
   if (!entry) {
-    const client = createClient(databaseUrl);
+    const client = createSqlClient(databaseUrl);
     const ready = bootstrap(client);
     const created = { client, ready };
     entry = created;

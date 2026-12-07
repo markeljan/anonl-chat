@@ -5,7 +5,7 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
 
-const { getReadySqlClient, isConcurrentCreateError, localNeonFetchEndpoint, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
+const { applyLocalNeonPoolConfig, getReadySqlClient, isConcurrentCreateError, localNeonFetchEndpoint, localNeonWsProxy, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed, resetMemoryFeeds } = await import("./scout-feed-store");
 const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, isNewerScan, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
@@ -266,6 +266,18 @@ describe("concurrent table bootstrap", () => {
     expect(localNeonFetchEndpoint("http://localhost.evil.test/sql")).toBeNull();
     expect(localNeonFetchEndpoint("ftp://localhost/sql")).toBeNull();
     expect(localNeonFetchEndpoint("not a url")).toBeNull();
+  });
+
+  it("honours NEON_LOCAL_WS_PROXY only for a loopback host:port", () => {
+    expect(localNeonWsProxy(undefined)).toBeNull();
+    expect(localNeonWsProxy("")).toBeNull();
+    expect(localNeonWsProxy("localhost:5555")).toBe("localhost:5555");
+    expect(localNeonWsProxy("127.0.0.1:5555")).toBe("127.0.0.1:5555");
+    expect(localNeonWsProxy("ep-x.neon.tech:443")).toBeNull();
+    expect(localNeonWsProxy("localhost.evil.test:5555")).toBeNull();
+    expect(localNeonWsProxy("localhost:5555/v2")).toBeNull();
+    expect(localNeonWsProxy("ws://localhost:5555")).toBeNull();
+    expect(applyLocalNeonPoolConfig("ep-x.neon.tech:443")).toBe(false);
   });
 
   it("recognises the concurrent-create codes only", () => {

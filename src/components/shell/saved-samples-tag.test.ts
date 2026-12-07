@@ -21,3 +21,13 @@ describe("room topic on a keyless server", () => {
     expect(html).not.toContain("Saved samples");
   });
 });
+
+describe("topic-bar tag follows the seeded card", () => {
+  test("a live Jupiter quote on the seeded card: the tag names CoinGecko data as saved", () => {
+    const html = renderToStaticMarkup(
+      createElement(AolChatChrome, { room, savedSamplesOnly: true, savedSamplesTag: "Saved CoinGecko data" }),
+    );
+    expect(html).toContain(">Saved CoinGecko data</span>");
+    expect(html).not.toContain(">Saved samples</span>");
+  });
+});

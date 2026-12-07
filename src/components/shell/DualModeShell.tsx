@@ -54,6 +54,8 @@ export interface DualModeShellProps {
   boardUnlockPending?: boolean;
   /** The server has no market-data key: room topics are tagged "Saved samples". */
   savedSamplesOnly?: boolean;
+  /** Text of that tag, from the seeded card's freshness (defaults to "Saved samples"). */
+  savedSamplesTag?: string;
   className?: string;
 }
 
@@ -90,6 +92,7 @@ export function DualModeShell({
   boardPriceUsd,
   boardUnlockPending,
   savedSamplesOnly = false,
+  savedSamplesTag,
   className,
 }: DualModeShellProps) {
   const { enabled: pingEnabled, setEnabled: setPingEnabled, ping } = useAlphaPing();
@@ -138,6 +141,7 @@ export function DualModeShell({
             <AolChatChrome
               room={room}
               savedSamplesOnly={savedSamplesOnly}
+              savedSamplesTag={savedSamplesTag}
               participantCount={onlineCount}
               unreadTotal={unreadTotal}
               pingEnabled={pingEnabled}

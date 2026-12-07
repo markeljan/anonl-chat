@@ -6,9 +6,12 @@ import { baseURL, captureQaFailure, launch } from "./browser.mjs";
 // First screen: the chat opens on the top of the last seeded card (not its tail), the scout strip
 // stays above the composer, and once the visitor sends something the feed is at the bottom again.
 // FIRST_SCREEN_SHOTS=<dir> also writes <FIRST_SCREEN_LABEL or "after">-<width>x<height>.png.
-const SIZES = [
-  { width: 390, height: 844 },
-  { width: 1280, height: 800 },
+// #whale-tape at 390x844: the room card sits under pulse lines that grow after first paint, where
+// Chromium's native scroll anchoring used to unpin the first screen (it landed on the card's tail).
+const CASES = [
+  { width: 390, height: 844, room: null },
+  { width: 1280, height: 800, room: null },
+  { width: 390, height: 844, room: "whale-tape" },
 ];
 const shots = process.env.FIRST_SCREEN_SHOTS;
 const label = process.env.FIRST_SCREEN_LABEL ?? "after";
@@ -16,11 +19,11 @@ const assertAnchor = process.env.FIRST_SCREEN_ASSERT !== "0";
 
 const browser = await launch();
 try {
-  for (const size of SIZES) {
+  for (const { room, ...size } of CASES) {
     const ctx = await browser.newContext({ viewport: size });
     const page = await ctx.newPage();
     page.setDefaultTimeout(15_000);
-    await page.goto(baseURL);
+    await page.goto(room ? `${baseURL}/?room=${room}` : baseURL);
     const feed = page.getByRole("region", { name: "Chat messages" });
     const composer = page.getByRole("textbox", { name: /slash command/ });
     await composer.waitFor();
@@ -29,7 +32,8 @@ try {
     // Let the seeded cards finish their own loading (the swap card fetches a quote) and settle.
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(800);
-    await page.getByRole("region", { name: "Latest from the scout" }).waitFor();
+    // The scout strip is a #solana-trenches feature.
+    if (!room) await page.getByRole("region", { name: "Latest from the scout" }).waitFor();
 
     const geometry = () =>
       page.evaluate(() => {
@@ -52,16 +56,16 @@ try {
     const first = await geometry();
     if (shots) {
       await mkdir(shots, { recursive: true });
-      await page.screenshot({ path: join(shots, `${label}-${size.width}x${size.height}.png`) });
+      await page.screenshot({ path: join(shots, `${label}-${room ? `${room}-` : ""}${size.width}x${size.height}.png`) });
     }
-    const where = `${size.width}x${size.height}`;
+    const where = `${room ? `#${room} ` : ""}${size.width}x${size.height}`;
     if (assertAnchor) {
       assert.ok(first.anchorTop !== null, `${where}: last seeded card found`);
       assert.ok(
         first.anchorTop >= first.viewportTop - 1 && first.anchorTop < first.viewportBottom - 40,
         `${where}: top edge of the last seeded card is inside the message viewport (card top ${Math.round(first.anchorTop)}, viewport ${Math.round(first.viewportTop)}-${Math.round(first.viewportBottom)})`,
       );
-      assert.ok(first.stripVisible, `${where}: "Latest from the scout" strip is visible above the composer`);
+      if (!room) assert.ok(first.stripVisible, `${where}: "Latest from the scout" strip is visible above the composer`);
       assert.equal(first.docOverflow, false, `${where}: no horizontal page overflow`);
       // Still there once late layout (images, quotes) has settled.
       await page.waitForTimeout(1_500);

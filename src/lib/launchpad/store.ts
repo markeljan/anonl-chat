@@ -1,13 +1,13 @@
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { neon } from "@neondatabase/serverless";
 import { z } from "zod";
 import {
   DEFAULT_FEE_CONFIG,
   TokenLaunchSpecSchema,
   type TokenLaunchSpec,
 } from "@/contracts";
+import { createSqlClient } from "@/lib/db/neon";
 import { ANONL_NO_LIQUIDITY_MESSAGE, resolveAnonlMint } from "@/lib/solana/anonl-token";
 import {
   isLaunchQuoteAvailable,
@@ -291,7 +291,8 @@ function getValidDatabaseUrl(): string | null {
 }
 
 async function ensureNeonTableAndSeed(databaseUrl: string) {
-  const sql = neon(databaseUrl);
+  // Shared client: same Neon HTTP driver, plus the loopback-only local test endpoint seam.
+  const sql = createSqlClient(databaseUrl);
   await sql`
     CREATE TABLE IF NOT EXISTS anonl_launches (
       launch_id TEXT PRIMARY KEY,
