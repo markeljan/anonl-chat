@@ -13,11 +13,12 @@ import type {
 import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
-import { WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { SOL_SAMPLE_USD, SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { markBlinkOutput } from "./blink-quote";
+import { coveredTimeframe, recordedWindow, sampleChartSeries } from "./sample-chart";
 import { cgFetchJson, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
 import { getJupiterV1Quotes } from "@/lib/solana/jupiter";
@@ -44,7 +45,12 @@ const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "90d": 90,
 };
 
-const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: number; change24h: number; solanaMint?: string }> = {
+/**
+ * Name, symbol and verified Solana mint per CoinGecko coin id. The chart title and mint come only
+ * from a coin's own entry: a coin with no entry is titled by its symbol and gets no mint (never
+ * another coin's). price and change24h are older saved samples that the chart does not read.
+ */
+const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price?: number; change24h?: number; solanaMint?: string }> = {
   solana: {
     name: "Solana",
     symbol: "SOL",
@@ -85,6 +91,11 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
     change24h: -17.92,
     solanaMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
   },
+  "usd-coin": { name: "USDC", symbol: "USDC", solanaMint: USDC_SOLANA_MINT },
+  // No verified Solana mint in the repo for these three, so none is set.
+  "pyth-network": { name: "Pyth Network", symbol: "PYTH" },
+  "jito-governance-token": { name: "Jito", symbol: "JTO" },
+  "render-token": { name: "Render", symbol: "RENDER" },
   "circle-internet-group": {
     name: "Circle Internet Group",
     symbol: "CRCL",
@@ -162,37 +173,6 @@ async function fetchCoinGeckoPro<T>(path: string): Promise<T | null> {
   });
 }
 
-function buildDeterministicSeries(
-  basePrice: number,
-  changePct: number,
-  timeframe: ChartCardProps["timeframe"],
-  seedStr: string,
-): Array<{ ts: number; price: number }> {
-  const now = Date.now();
-  const days = TIMEFRAME_DAYS[timeframe];
-  const stepMs = (days * 24 * 60 * 60 * 1000) / 24;
-  const startPrice = basePrice / (1 + changePct / 100);
-  let hash = 0;
-  for (let i = 0; i < seedStr.length; i++) {
-    hash = (hash * 31 + seedStr.charCodeAt(i)) % 10000;
-  }
-
-  const points: Array<{ ts: number; price: number }> = [];
-  for (let i = 0; i <= 24; i++) {
-    const progress = i / 24;
-    const wave =
-      Math.sin((i + (hash % 7)) * 0.65) * 0.018 +
-      Math.cos((i + (hash % 5)) * 0.35) * 0.011;
-    const interpolated =
-      startPrice + (basePrice - startPrice) * progress * (1 + wave * (1 - progress * 0.5));
-    const price = i === 24 ? basePrice : Math.max(0.0000001, interpolated);
-    points.push({
-      ts: Math.round(now - (24 - i) * stepMs),
-      price: Number(price.toPrecision(6)),
-    });
-  }
-  return points;
-}
 
 export async function fetchChartCardProps(params: {
   coinId: string;
@@ -203,8 +183,11 @@ export async function fetchChartCardProps(params: {
 }): Promise<ChartCardProps> {
   const timeframe = params.timeframe ?? "7d";
   const coinId = params.coinId || "solana";
-  const sample = SAMPLE_SPOT_PRICES[coinId] ?? SAMPLE_SPOT_PRICES.solana;
-  const symbol = (params.symbol || sample.symbol).toUpperCase();
+  // Only this coin's own entry: no name or mint borrowed from another coin.
+  const known = SAMPLE_SPOT_PRICES[coinId];
+  const symbol = (params.symbol || known?.symbol || coinId).toUpperCase();
+  const title = known ? `${known.name} (${symbol})` : symbol;
+  const solanaMint = params.solanaMint ?? known?.solanaMint;
   const days = TIMEFRAME_DAYS[timeframe];
 
   if (coinId === "anonl" || symbol === "ANONL") {
@@ -229,10 +212,10 @@ export async function fetchChartCardProps(params: {
     const changePct = first > 0 ? Number((((last - first) / first) * 100).toFixed(2)) : 0;
 
     return {
-      title: `${sample.name} (${symbol})`,
+      title,
       symbol,
       coinId,
-      solanaMint: params.solanaMint ?? sample.solanaMint,
+      solanaMint,
       timeframe,
       currentPriceUsd: Number(last.toPrecision(6)),
       changePct,
@@ -244,21 +227,32 @@ export async function fetchChartCardProps(params: {
     };
   }
 
-  const periodMultiplier =
-    timeframe === "24h" ? 1 : timeframe === "7d" ? 1.35 : timeframe === "30d" ? 2.4 : 4.1;
-  const changePct = Number((sample.change24h * periodMultiplier).toFixed(2));
+  // No live data: the recorded CoinGecko series for this coin (never a generated one). The window
+  // shrinks to what the recording covers (the RWA recordings span 30 days).
+  const recorded = sampleChartSeries(coinId);
+  const shown = recorded ? coveredTimeframe(recorded, timeframe) : timeframe;
+  const window = recordedWindow(recorded, shown);
+  if (!window) throw new ChartSampleUnavailableError(coinId);
 
   return {
-    title: `${sample.name} (${symbol})`,
+    title,
     symbol,
     coinId,
-    solanaMint: params.solanaMint ?? sample.solanaMint,
-    timeframe,
-    currentPriceUsd: sample.price,
-    changePct,
-    points: buildDeterministicSeries(sample.price, changePct, timeframe, `${coinId}-${timeframe}`),
+    solanaMint,
+    timeframe: shown,
+    currentPriceUsd: window.currentPriceUsd,
+    changePct: window.changePct,
+    points: window.points,
     attribution: CHART_SAMPLE_ATTRIBUTION,
   };
+}
+
+/** No live chart data and no recorded series for this coin: there is nothing honest to draw. */
+export class ChartSampleUnavailableError extends Error {
+  constructor(coinId: string) {
+    super(`No live or recorded chart data for ${coinId}`);
+    this.name = "ChartSampleUnavailableError";
+  }
 }
 
 function computeNyseSplitFromPrices(prices: Array<[number, number]>): {

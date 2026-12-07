@@ -35,6 +35,16 @@ export const CardStackPropsSchema = z.object({
   title: z.string().optional(),
   subtitle: z.string().optional(),
   gap: z.enum(["sm", "md"]).default("md"),
+  /**
+   * One button under the heading that opens a token dossier (`/token <mint>`). The keyless
+   * "not looked up" reply uses it to offer the saved sample, which is a different token.
+   */
+  inspectAction: z
+    .object({
+      mint: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/),
+      label: z.string().min(1).max(80),
+    })
+    .optional(),
 });
 
 export type CardStackProps = z.infer<typeof CardStackPropsSchema>;

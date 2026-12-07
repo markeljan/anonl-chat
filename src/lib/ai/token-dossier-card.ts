@@ -217,15 +217,17 @@ export const TokenDossierCardPropsSchema = z.object({
 export type TokenDossierCardProps = z.infer<typeof TokenDossierCardPropsSchema>;
 
 /**
- * No card, no flags, no sample: CoinGecko has no data for the mint ("not_found"), or the new-mint
- * budget is spent ("busy", retry after retryAfterSeconds).
+ * No card, no flags, no sample: CoinGecko has no data for the mint ("not_found"), the new-mint
+ * budget is spent ("busy", retry after retryAfterSeconds), or live data is unavailable so the mint
+ * was not looked up ("live_unavailable"; `sampleMint` is the mint of the labelled saved sample).
  */
 export interface TokenDossierNotFound {
   found: false;
-  reason: "not_found" | "busy";
+  reason: "not_found" | "busy" | "live_unavailable";
   requestedMint: string;
   message: string;
   retryAfterSeconds?: number;
+  sampleMint?: string;
   attribution: string;
 }
 

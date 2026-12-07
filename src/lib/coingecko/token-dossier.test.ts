@@ -41,6 +41,7 @@ const { handleMcpRequest, listMcpToolNames } = await import("@/lib/agents/mcp");
 const { POST: mcpRoute } = await import("@/app/api/mcp/route");
 const { effectiveLimit, hitRateLimit, resetRateLimitsForTests, RATE_LIMITS } = await import("@/lib/http/rate-limit");
 const { TokenDossierCard } = await import("@/components/cards/TokenDossierCard");
+const { CardStack } = await import("@/components/cards/CardStack");
 const { PoolScanCard } = await import("@/components/cards/PoolScanCard");
 
 // Test-only token/pool ids (44 base58 chars). They never ship in product fallbacks.
@@ -595,7 +596,8 @@ describe("review fixes", () => {
   });
 
   it("not found reaches chat and MCP as a short message with no card", async () => {
-    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    // Keyless, only the sample's own mint gets a card (another mint is "live_unavailable", tested below).
+    const reply = await generateDeterministicFallback({ promptText: `/token ${SWAP_ASSETS.WIF.mint}` });
     // No key in tests: the sample path. Simulate 404s through the MCP/agent layer via a cached failure.
     expect(reply.cards[0]?.type).toBe("TokenDossierCard");
     for (const key of ["cg:sol:dossier-token-info", "cg:sol:dossier-pools"]) {
@@ -1250,12 +1252,45 @@ describe("keyless sample for another mint", () => {
   });
 
   it("the desk line names the requested mint as not looked up; asking for WIF itself shows no notice", async () => {
+    // Grounding audit: the sample describes another token, so the reply for this mint shows no card and no figure.
     const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
-    expect(reply.summaryText).toBe(`${TOKEN} was not looked up: live CoinGecko data is unavailable. Showing a saved WIF sample instead, not data for that mint.`);
+    expect(reply.summaryText).toBe(`${TOKEN} was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint. For the labelled saved sample (a different token), send /token ${SWAP_ASSETS.WIF.mint}.`);
+    expect(reply.cards).toEqual([]);
+    expect(JSON.stringify(reply.spec)).toContain("Not looked up: live CoinGecko data is unavailable");
+    expect(JSON.stringify(reply.spec)).not.toContain("TokenDossierCard");
     const own = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
     const html = renderToStaticMarkup(createElement(TokenDossierCard, own));
     expect(html).not.toContain("Requested mint not looked up");
     expect(html).toContain(`Mint ${SWAP_ASSETS.WIF.mint.slice(0, 6)}`);
+  });
+
+  it("the not-looked-up reply offers the saved sample one click away, named as a different token, with no figure", async () => {
+    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    expect(validateAnonlSpec(reply.spec).valid).toBe(true);
+    const stack = Object.values(reply.spec.elements)[0];
+    expect(stack.props).toMatchObject({
+      inspectAction: { mint: SWAP_ASSETS.WIF.mint, label: "Open the saved WIF sample instead" },
+    });
+    const sent: string[] = [];
+    const element = CardStack({ ...(stack.props as Parameters<typeof CardStack>[0]), onInspectToken: (mint) => sent.push(mint) });
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain(">Open the saved WIF sample instead</button>");
+    // No figure: the only text is the heading, the requested mint (an identifier) and the button.
+    expect(html.replace(/<[^>]+>/g, " ").replace(TOKEN, "")).not.toMatch(/\d/);
+    // The button calls back with the sample's mint (the chat sends /token <mint>).
+    const findButton = (node: unknown): { props: { onClick: () => void } } | null => {
+      if (!node || typeof node !== "object") return null;
+      const n = node as { type?: unknown; props?: { children?: unknown } };
+      if (n.type === "button") return n as { props: { onClick: () => void } };
+      const kids = n.props?.children;
+      for (const kid of Array.isArray(kids) ? kids : [kids]) {
+        const hit = findButton(kid);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    findButton(element)?.props.onClick();
+    expect(sent).toEqual([SWAP_ASSETS.WIF.mint]);
   });
 });
 
@@ -1287,7 +1322,7 @@ describe("chat entry points", () => {
   });
 
   it("the deterministic reply renders a valid TokenDossierCard spec, or a stub without a mint", async () => {
-    const reply = await generateDeterministicFallback({ promptText: `/token ${TOKEN}` });
+    const reply = await generateDeterministicFallback({ promptText: `/token ${SWAP_ASSETS.WIF.mint}` });
     expect(reply.cards[0]?.type).toBe("TokenDossierCard");
     expect(validateAnonlSpec(reply.spec).valid).toBe(true);
     expect(reply.summaryText).toContain("saved WIF sample");
@@ -1319,18 +1354,37 @@ describe("MCP tool", () => {
       jsonrpc: "2.0",
       id: 11,
       method: "tools/call",
-      params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+      // Keyless, the saved sample is returned only for its own mint.
+      params: { name: "anonl_token_dossier", arguments: { mint: SWAP_ASSETS.WIF.mint } },
     });
     const payload = (res.json as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
     expect(payload.isError).toBe(false);
     const data = payload.structuredContent;
     expect(data.freshness).toBe("saved_sample");
     expect(data.dataFreshness).toBe("saved_sample");
-    expect(data.requestedMint).toBe(TOKEN);
+    expect(data.requestedMint).toBe(SWAP_ASSETS.WIF.mint);
     expect(data.attribution).toEqual({ label: "Data by CoinGecko API · saved sample", url: "https://www.coingecko.com" });
     expect(data.disclaimer).toBe("App-computed — not a CoinGecko field.");
     expect(data.swapSymbol).toBeNull();
-    expect(data.chatCommand).toBe(`/token ${TOKEN}`);
+    expect(data.chatCommand).toBe(`/token ${SWAP_ASSETS.WIF.mint}`);
+  });
+
+  it("keyless, another mint is not looked up: no dossier fields and no figures, only the sample's mint", async () => {
+    const res = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: { name: "anonl_token_dossier", arguments: { mint: TOKEN } },
+    });
+    const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+    expect(data).toEqual({
+      found: false,
+      reason: "live_unavailable",
+      requestedMint: TOKEN,
+      message: "Live CoinGecko data is unavailable, so this mint was not looked up",
+      sampleMint: SWAP_ASSETS.WIF.mint,
+      attribution: { label: "Data by CoinGecko API", url: "https://www.coingecko.com" },
+    });
   });
 
   it("rejects an invalid mint as Invalid params scoped to the mint field", async () => {
