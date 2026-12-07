@@ -4,7 +4,7 @@ import { classifyFigure, collectLeaves, displays, liveClaims, type TraceContext 
 import { auditAnswer, claimSentences, type Answer } from "./audit";
 
 mock.module("server-only", () => ({}));
-const { sampleEstimateLeaves } = await import("./sources");
+const { chartIdentityFindings, sampleEstimateLeaves } = await import("./sources");
 
 const NOW = Date.parse("2026-12-07T18:30:00Z");
 
@@ -203,5 +203,15 @@ describe("swap estimate from saved prices (Jupiter down)", () => {
 
   test("a live Jupiter quote gets no derived leaf", () => {
     expect(sampleEstimateLeaves({ ...card("27.244"), estimatedOutUi: "27.244 USDC · Live Jupiter quote" }, "p")).toEqual([]);
+  });
+});
+
+describe("chart identity", () => {
+  const WSOL = "So11111111111111111111111111111111111111112";
+  test("a chart carrying another coin's mint is a finding; its own mint or none is not", () => {
+    expect(chartIdentityFindings({ coinId: "pyth-network", symbol: "PYTH", solanaMint: WSOL, title: "Solana (PYTH)" }, "card")).toHaveLength(1);
+    expect(chartIdentityFindings({ coinId: "usd-coin", symbol: "USDC", solanaMint: WSOL }, "card")).toHaveLength(1);
+    expect(chartIdentityFindings({ coinId: "solana", symbol: "SOL", solanaMint: WSOL }, "card")).toEqual([]);
+    expect(chartIdentityFindings({ coinId: "pyth-network", symbol: "PYTH", title: "Pyth Network (PYTH)" }, "card")).toEqual([]);
   });
 });

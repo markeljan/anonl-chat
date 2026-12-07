@@ -13,7 +13,7 @@ import type {
 import { rwaSnapshotCard, SAMPLE_RWA_CARDS } from "./rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
 import { DEFAULT_FEE_CONFIG, type ContextSourceRef } from "@/contracts/rewards";
-import { WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { SOL_SAMPLE_USD, SWAP_ASSETS, canRegisterResolvedSwap, swapCardTitle } from "./swap-assets";
 import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
@@ -45,7 +45,12 @@ const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "90d": 90,
 };
 
-const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: number; change24h: number; solanaMint?: string }> = {
+/**
+ * Name, symbol and verified Solana mint per CoinGecko coin id. The chart title and mint come only
+ * from a coin's own entry: a coin with no entry is titled by its symbol and gets no mint (never
+ * another coin's). price and change24h are older saved samples that the chart does not read.
+ */
+const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price?: number; change24h?: number; solanaMint?: string }> = {
   solana: {
     name: "Solana",
     symbol: "SOL",
@@ -86,6 +91,11 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price: 
     change24h: -17.92,
     solanaMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
   },
+  "usd-coin": { name: "USDC", symbol: "USDC", solanaMint: USDC_SOLANA_MINT },
+  // No verified Solana mint in the repo for these three, so none is set.
+  "pyth-network": { name: "Pyth Network", symbol: "PYTH" },
+  "jito-governance-token": { name: "Jito", symbol: "JTO" },
+  "render-token": { name: "Render", symbol: "RENDER" },
   "circle-internet-group": {
     name: "Circle Internet Group",
     symbol: "CRCL",
@@ -173,8 +183,11 @@ export async function fetchChartCardProps(params: {
 }): Promise<ChartCardProps> {
   const timeframe = params.timeframe ?? "7d";
   const coinId = params.coinId || "solana";
-  const sample = SAMPLE_SPOT_PRICES[coinId] ?? SAMPLE_SPOT_PRICES.solana;
-  const symbol = (params.symbol || sample.symbol).toUpperCase();
+  // Only this coin's own entry: no name or mint borrowed from another coin.
+  const known = SAMPLE_SPOT_PRICES[coinId];
+  const symbol = (params.symbol || known?.symbol || coinId).toUpperCase();
+  const title = known ? `${known.name} (${symbol})` : symbol;
+  const solanaMint = params.solanaMint ?? known?.solanaMint;
   const days = TIMEFRAME_DAYS[timeframe];
 
   if (coinId === "anonl" || symbol === "ANONL") {
@@ -199,10 +212,10 @@ export async function fetchChartCardProps(params: {
     const changePct = first > 0 ? Number((((last - first) / first) * 100).toFixed(2)) : 0;
 
     return {
-      title: `${sample.name} (${symbol})`,
+      title,
       symbol,
       coinId,
-      solanaMint: params.solanaMint ?? sample.solanaMint,
+      solanaMint,
       timeframe,
       currentPriceUsd: Number(last.toPrecision(6)),
       changePct,
@@ -222,10 +235,10 @@ export async function fetchChartCardProps(params: {
   if (!window) throw new ChartSampleUnavailableError(coinId);
 
   return {
-    title: `${sample.name} (${symbol})`,
+    title,
     symbol,
     coinId,
-    solanaMint: params.solanaMint ?? sample.solanaMint,
+    solanaMint,
     timeframe: shown,
     currentPriceUsd: window.currentPriceUsd,
     changePct: window.changePct,

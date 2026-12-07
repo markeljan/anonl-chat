@@ -50,7 +50,7 @@ export interface ClassifiedFigure {
 }
 
 export interface Finding {
-  kind: "untraced" | "missing_label" | "live_claim_over_saved" | "claim_word" | "figure_on_no_data_answer" | "error";
+  kind: "untraced" | "missing_label" | "live_claim_over_saved" | "claim_word" | "figure_on_no_data_answer" | "identity_mismatch" | "error";
   surface: string;
   detail: string;
 }

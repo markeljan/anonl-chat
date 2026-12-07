@@ -28,7 +28,7 @@ import { AUDIT_CASES, type AuditCase, type Dynamic } from "./grounding/cases";
 import { auditAnswer, countClasses, countWeak, CLASS_ORDER, type Answer, type AnswerReport } from "./grounding/audit";
 import { collectLeaves, type Leaf } from "./grounding/trace";
 import type { JupiterFault } from "./grounding/recorder";
-import { COMPUTED_COUNTS, COMPUTED_PATHS, RULE_CONSTANTS, sampleEstimateLeaves, sampleLeaves } from "./grounding/sources";
+import { chartIdentityFindings, COMPUTED_COUNTS, COMPUTED_PATHS, RULE_CONSTANTS, sampleEstimateLeaves, sampleLeaves } from "./grounding/sources";
 import { isRenderableCard, renderCardText } from "./grounding/render";
 import { createScoutState, formatCycle, runScoutCycle, type ScoutContext } from "@/lib/agents/scout-agent";
 
@@ -285,6 +285,9 @@ try {
       computedCounts: COMPUTED_COUNTS,
       nowMs: Date.now(),
     }, sampleEstimateLeaves);
+    for (const p of answer.payloads) {
+      for (const detail of chartIdentityFindings(p.doc, p.ref)) report.findings.push({ kind: "identity_mismatch", surface: p.ref, detail });
+    }
     reports.push(report);
     const counts = countClasses([report]);
     console.log(`${report.findings.length ? "FAIL" : "ok  "} ${c.id.padEnd(28)} ${report.freshness.join(",").padEnd(22)} ${CLASS_ORDER.map((k) => `${k}=${counts[k]}`).join(" ")} value_only=${countWeak([report])}`);

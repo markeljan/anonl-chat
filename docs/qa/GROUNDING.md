@@ -43,7 +43,8 @@ A match must fall within the precision shown: "$575.0K" matches 575,012 but not 
 - an app-computed or saved-sample figure whose surface lacks its label;
 - "live" claimed over saved data;
 - trend or advice words such as "pumping", "safe" or "buy now";
-- any figure in an answer that should have none.
+- any figure in an answer that should have none;
+- a chart that carries another coin's Solana mint. A chart's mint must be its symbol's own verified mint, or absent.
 
 The audit's own logic has unit tests in `scripts/grounding/grounding.test.ts`. One of them checks that a card figure changed by more than its rounding is reported as untraced.
 
@@ -176,6 +177,11 @@ The server must be fresh. It caches CoinGecko responses for 60 seconds or more, 
 5. **Scout CLI log.** The diff line now reads "diff (app-computed — not a CoinGecko field): …".
 6. **Chart coverage.** Every coin id chat can resolve now has a recorded series. A coin added later without one gets "No live CoinGecko chart for X right now and no recorded series to show instead, so no chart or price is shown." This applies in chat, in the chart-and-swap bundle and in the model tool. A unit test runs every symbol and tracked RWA over all four timeframes and expects a chart or that reply, never an error.
 7. **Keyless Inspect.** The "not looked up" reply has an **Open the saved WIF sample instead** button that opens the labelled sample, which is a different token. The reply itself has no figures. `scripts/qa/axe.mjs` clicks the button at 1280 and 390 and waits for the sample card.
+8. **Chart names and mints.** A chart took its name and Solana mint from its own entry in `SAMPLE_SPOT_PRICES`. A coin with no entry fell back to Solana's: `/chart PYTH` was titled "Solana (PYTH)" and carried wrapped SOL's mint, live and keyless, so Build Blink from it would target SOL. This predates this PR; the reviewer found it after this PR made these charts reachable keyless. USDC, PYTH, JTO and RENDER now have their own entries:
+   - USDC takes its mint from the repo.
+   - PYTH, JTO and RENDER have no mint, because none is verified in the repo.
+
+   A coin with no entry is titled by its symbol and gets no mint. A test checks every coin id chat resolves, in both the recorded and the mocked live branch. The audit now reports a chart that carries another coin's mint.
 
 Each fix has a unit test in `src/lib/ai/sample-chart.test.ts`, `src/lib/coingecko/token-dossier.test.ts` or `src/lib/agents/scout-agent.test.ts`.
 
@@ -187,4 +193,5 @@ Each fix has a unit test in `src/lib/ai/sample-chart.test.ts`, `src/lib/coingeck
 - **First paint only.** Cards are rendered once on the server, so client effects do not run. The RWA live trade tape and the swap card's live re-quote are not checked.
 - **Small integers can match more than one source.** A "1" or a "6" may match a flag count, a row count and a constant all at once. The closest, most related source wins, and value-only matches are counted separately; there were 0 in both final runs. A wrong small integer that happens to equal another value in the same answer would still pass.
 - **Keyless swaps call Jupiter.** The keyless run is not fully offline. When Jupiter is down, the swap cases show the saved-sample estimate and the audit still passes (checked with `--jupiter-fault refused`, `502` and `429`). The counts then differ from a normal run. A Jupiter answer that is up but wrong is not simulated.
+- **Names are not checked.** The audit checks numbers and chart mints, not names. A title naming a different coin, such as "Solana (PYTH)", would pass the audit; the unit test in `src/lib/ai/sample-chart.test.ts` covers chart titles instead.
 - **Production is not covered.** The audit runs against a local server built from this branch, not against anonl.fun.

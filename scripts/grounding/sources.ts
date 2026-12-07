@@ -204,3 +204,29 @@ export function sampleEstimateLeaves(doc: unknown, ref: string): Leaf[] {
   visit(doc, "");
   return out;
 }
+
+/**
+ * A chart (an object with coinId, symbol and solanaMint) must link only its own coin: the mint is
+ * the symbol's verified SWAP_ASSETS mint, or absent; never another asset's mint. Names are not
+ * checked (see GROUNDING.md limits).
+ */
+export function chartIdentityFindings(doc: unknown, ref: string): string[] {
+  const out: string[] = [];
+  const mintOwner = new Map(Object.entries(swapAssets.SWAP_ASSETS).map(([sym, a]) => [a.mint, sym]));
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== "object") return;
+    const o = node as Record<string, unknown>;
+    if (typeof o.coinId === "string" && typeof o.symbol === "string" && typeof o.solanaMint === "string") {
+      const symbol = o.symbol.toUpperCase();
+      const own = swapAssets.SWAP_ASSETS[symbol]?.mint;
+      const owner = mintOwner.get(o.solanaMint);
+      if (own ? o.solanaMint !== own : owner !== undefined && owner !== symbol) {
+        out.push(`${ref}: ${symbol} (${o.coinId}) carries ${owner ?? "an unknown"} mint ${o.solanaMint}`);
+      }
+    }
+    Object.values(o).forEach(visit);
+  };
+  visit(doc);
+  return out;
+}

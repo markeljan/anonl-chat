@@ -14,7 +14,10 @@ const recordedFile = (await import("./sample-chart-series.json")).default as unk
 };
 const { generateDeterministicFallback } = await import("./agent");
 const { handleMcpRequest } = await import("@/lib/agents/mcp");
-const { CHART_SAMPLE_ATTRIBUTION } = await import("./sample-labels");
+const { CHART_SAMPLE_ATTRIBUTION, CHART_LIVE_ATTRIBUTION } = await import("./sample-labels");
+const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
+const { SWAP_ASSETS } = await import("./swap-assets");
+const { WRAPPED_SOL_MINT } = await import("@/contracts/solana");
 
 const HOUR = 3_600_000;
 const realFetch = globalThis.fetch;
@@ -179,6 +182,73 @@ describe("keyless, every chartable coin gets a chart or a no-figure reply, never
       });
     } finally {
       recordedFile.series["pyth-network"] = saved;
+    }
+  });
+});
+
+describe("a chart names and links only the coin asked for", () => {
+  const ids = [...new Set(Object.values(SYMBOL_TO_COINGECKO_ID))].filter((id) => id !== "anonl");
+  const symbolFor = (id: string) => Object.entries(SYMBOL_TO_COINGECKO_ID).find(([, v]) => v === id)![0];
+
+  function assertOwnIdentity(props: { title: string; solanaMint?: string; symbol: string }, id: string) {
+    if (id === "solana") {
+      expect(props.solanaMint).toBe(WRAPPED_SOL_MINT);
+      return;
+    }
+    expect(props.title).not.toMatch(/Solana/);
+    expect(props.solanaMint).not.toBe(WRAPPED_SOL_MINT);
+    const swapMint = SWAP_ASSETS[props.symbol]?.mint;
+    // A mint is either the coin's own verified one or absent.
+    if (props.solanaMint !== undefined) expect(props.solanaMint).toBe(swapMint);
+  }
+
+  test("recorded branch (keyless), every coin id chat resolves", async () => {
+    keyless();
+    for (const id of ids) {
+      const props = await fetchChartCardProps({ coinId: id, symbol: symbolFor(id), timeframe: "7d" });
+      expect(props.attribution).toBe(CHART_SAMPLE_ATTRIBUTION);
+      assertOwnIdentity(props, id);
+    }
+  });
+
+  test("live branch (mocked CoinGecko), every coin id chat resolves", async () => {
+    process.env.COINGECKO_API_KEY = "test-key";
+    getCoinGeckoCache().invalidate();
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ prices: [[1_765_000_000_000, 1.5], [1_765_003_600_000, 1.6]] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    try {
+      for (const id of ids) {
+        const props = await fetchChartCardProps({ coinId: id, symbol: symbolFor(id), timeframe: "24h" });
+        expect(props.attribution).toBe(CHART_LIVE_ATTRIBUTION);
+        assertOwnIdentity(props, id);
+      }
+    } finally {
+      getCoinGeckoCache().invalidate();
+    }
+  });
+
+  test("named coins get their own names; a coin with no entry is titled by its symbol, with no mint", async () => {
+    keyless();
+    const title = async (coinId: string, symbol: string) => (await fetchChartCardProps({ coinId, symbol, timeframe: "7d" })).title;
+    expect(await title("pyth-network", "PYTH")).toBe("Pyth Network (PYTH)");
+    expect(await title("jito-governance-token", "JTO")).toBe("Jito (JTO)");
+    expect(await title("render-token", "RENDER")).toBe("Render (RENDER)");
+    expect(await title("usd-coin", "USDC")).toBe("USDC (USDC)");
+    expect((await fetchChartCardProps({ coinId: "usd-coin", symbol: "USDC", timeframe: "7d" })).solanaMint).toBe(SWAP_ASSETS.USDC.mint);
+
+    process.env.COINGECKO_API_KEY = "test-key";
+    getCoinGeckoCache().invalidate();
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ prices: [[1_765_000_000_000, 2], [1_765_003_600_000, 3]] }), { status: 200 })) as unknown as typeof fetch;
+    try {
+      const props = await fetchChartCardProps({ coinId: "some-new-coin", symbol: "NEWC", timeframe: "24h" });
+      expect(props.title).toBe("NEWC");
+      expect(props.solanaMint).toBeUndefined();
+    } finally {
+      getCoinGeckoCache().invalidate();
     }
   });
 });
