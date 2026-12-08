@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, captureQaFailure, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch, waitForTerminalText } from "./browser.mjs";
 
 // Never send the fixture header or exercise payments outside this local browser fixture.
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname));
@@ -240,21 +240,21 @@ try {
     assert.equal(await board.getByText("Read-only sample · free", {exact:true}).count(), 0);
     if (width < 1024) await board.getByRole("tab",{name:"terminal"}).click();
     const terminal = board.locator(".wterm");
-    await terminal.getByText(/type help to begin/).first().waitFor();
+    await waitForTerminalText(terminal, /type help to begin/);
     await terminal.click();
     await page.keyboard.type("helx");
-    await terminal.getByText(/helx/).first().waitFor();
+    await waitForTerminalText(terminal, /helx/);
     await page.keyboard.press("Backspace");
     await page.keyboard.type("p");
     await page.keyboard.press("Enter");
-    await terminal.getByText(/live health of the 7 data feeds/).first().waitFor();
+    await waitForTerminalText(terminal, /live health of the 7 data feeds/);
     for (const cmd of ["streams","rwa circle-internet-group","bin list","rewards","tail on"]) {
       await board.getByRole("button",{name:cmd,exact:true}).click();
     }
     await terminal.click();
     await page.keyboard.type("tail off");
     await page.keyboard.press("Enter");
-    await terminal.getByText(/live tail OFF/).first().waitFor();
+    await waitForTerminalText(terminal, /live tail OFF/);
     assert.equal(paymentFixtureCount, 2);
     assert.deepEqual(errors, []);
     console.log(`${width}px five quick actions, Escape, backdrop, reopen, six board rooms, paywall, payment fixtures, terminal: pass`);

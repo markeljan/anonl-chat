@@ -196,3 +196,81 @@ export function buildLineRedraw(
 ): string {
   return `${buildLineErase(promptText, oldBuffer, cols)}${promptText}${newBuffer}`;
 }
+
+// SGR/CSI sequences take no columns on screen.
+const TERMINAL_ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+function visibleColumns(text: string): number {
+  return [...text.replace(TERMINAL_ANSI_RE, "")].length;
+}
+
+/** Code points and whole ANSI sequences, so a hard break never splits an escape sequence. */
+function terminalTokens(text: string): string[] {
+  return text.match(/\x1b\[[0-9;?]*[A-Za-z]|[\s\S]/gu) ?? [];
+}
+
+/**
+ * Word-wrap one output line to the terminal width so words are not cut mid-word at the right
+ * edge (the terminal itself hard-wraps at `cols`). Breaks at spaces, keeps ANSI colours, indents
+ * continuation rows like the first row, and hard-breaks only a word longer than a whole row.
+ */
+export function wrapTerminalLine(line: string, cols: number): string[] {
+  const width = Math.max(10, Math.floor(cols || 80));
+  if (visibleColumns(line) <= width) return [line];
+  const visible = line.replace(TERMINAL_ANSI_RE, "");
+  const leading = visible.match(/^ */)?.[0] ?? "";
+  // Two-column rows ("  streams        live health of …") continue under the description column
+  // when it leaves at least 16 columns; other rows continue at their own indentation.
+  const column = visible.match(/^ *\S.*? {2,}(?=\S)/)?.[0].length ?? 0;
+  const indent = column > 0 && column <= width - 16 ? " ".repeat(column) : leading.length <= width / 2 ? leading : "";
+  const rows: string[] = [];
+  let row = "";
+  let rowLen = 0;
+  const pushRow = () => {
+    rows.push(row.replace(/ +$/, ""));
+    row = indent;
+    rowLen = indent.length;
+  };
+  for (const part of line.split(/( +)/)) {
+    if (!part) continue;
+    const len = visibleColumns(part);
+    if (/^ +$/.test(part)) {
+      if (rowLen + len <= width) {
+        row += part;
+        rowLen += len;
+      } else if (rowLen > indent.length) {
+        pushRow();
+      }
+      continue;
+    }
+    if (rowLen + len <= width) {
+      row += part;
+      rowLen += len;
+      continue;
+    }
+    if (rowLen > indent.length && len <= width - indent.length) {
+      pushRow();
+      row += part;
+      rowLen += len;
+      continue;
+    }
+    for (const token of terminalTokens(part)) {
+      const tokenLen = token.startsWith("\x1b") ? 0 : 1;
+      if (rowLen + tokenLen > width) pushRow();
+      row += token;
+      rowLen += tokenLen;
+    }
+  }
+  if (row.replace(TERMINAL_ANSI_RE, "").trim() || rows.length === 0) {
+    rows.push(row.replace(/ +$/, ""));
+  } else {
+    // Keep a trailing colour reset that ended up alone on an empty row.
+    rows[rows.length - 1] += (row.match(TERMINAL_ANSI_RE) ?? []).join("");
+  }
+  return rows;
+}
+
+/** Word-wrap every output line (see `wrapTerminalLine`). */
+export function wrapTerminalLines(lines: readonly string[], cols: number): string[] {
+  return lines.flatMap((line) => wrapTerminalLine(line, cols));
+}
