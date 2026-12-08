@@ -113,5 +113,5 @@ export function tokenSearchSummary(props: TokenSearchCardProps): string {
   const more = props.totalCandidates > n ? ` (top ${n} of ${props.totalCandidates})` : "";
   const shared = Math.max(...props.candidates.map((c) => c.sameTickerCount));
   const sharedNote = shared > 1 ? ` ${shared} different tokens in these search results use the same ticker.` : "";
-  return `${n === 1 ? "1 Solana token" : `${n} Solana tokens`} match "${props.query}"${more}.${sharedNote} Names and tickers are not unique; the mint is the identity. Pick one and press Inspect to open its dossier.`;
+  return `${n === 1 ? "1 Solana token matches" : `${n} Solana tokens match`} "${props.query}"${more}.${sharedNote} Names and tickers are not unique; the mint is the identity. Pick one and press Inspect to open its dossier.`;
 }
