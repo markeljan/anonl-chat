@@ -1,21 +1,24 @@
 #!/usr/bin/env bun
 /**
- * Judge path on a phone-sized viewport (docs/qa/MOBILE_PATH.md).
+ * Judge path on a phone-sized viewport (docs/qa/MOBILE_PATH.md, docs/qa/PHONE_TAP_TARGETS.md).
  *
  * Replays: first screen → /scan pools chip → Inspect on the first row (token dossier) → /scout log
  * (scrolled through the scorecard) → #rwa-stocks seeded card → two free-text prompts → /scan and
- * /scout as direct URLs → "Board + Terminal" mode.
+ * /scout as direct URLs → the five quick-action dialogs (Onboard, Referrals, Launchpad, Vault,
+ * Pay) → "Board + Terminal" mode (both Board and Terminal tabs).
  *
  * Fails on horizontal page overflow, a card wider than the viewport, text cut off at a message
- * bubble's edge, the composer off screen, or a
- * console error / uncaught page error at any step. Buttons under 40 px are reported, not failed.
+ * bubble's edge, the composer off screen, an unscrollable tall dialog, a console error / uncaught
+ * page error, or any visible interactive control below 40×40 CSS px on mobile viewports (<1024 px)
+ * outside ACCEPTED_SMALL_TARGETS.
  *
  * Default (as wired into `bun run qa`): Chromium (Chrome channel) at 390x844 against QA_BASE_URL.
- * Options (for the cross-browser pass, emulation only — not a real device):
+ * Options (for the cross-browser / Privy pass, emulation only — not a real device):
  *   MOBILE_PATH_BROWSER=chromium|webkit|firefox   MOBILE_PATH_VIEWPORT=390x844
  *   MOBILE_PATH_SHOTS=<dir>  (one PNG per step)   MOBILE_PATH_LABEL=<prefix for the PNGs>
  *   MOBILE_PATH_REPORT=<file.json>                (per-step measurements)
  *   MOBILE_PATH_SOFT=1                            (report failures, do not stop)
+ *   MOBILE_PATH_PRIVY=1 | NEXT_PUBLIC_PRIVY_APP_ID=<id>  (assert enabled "Connect Solana wallet")
  */
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -30,7 +33,31 @@ const label = process.env.MOBILE_PATH_LABEL ?? `${browserName}-${width}`;
 const reportPath = process.env.MOBILE_PATH_REPORT;
 /** MOBILE_PATH_SOFT=1: print FAIL lines and keep going (to capture a whole "before" pass). */
 const soft = process.env.MOBILE_PATH_SOFT === "1";
+/** MOBILE_PATH_PRIVY=1 (or NEXT_PUBLIC_PRIVY_APP_ID set): assert enabled Privy wallet button. */
+const expectPrivy = process.env.MOBILE_PATH_PRIVY === "1" || Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
 const mobile = width < 1024;
+const MIN_TAP_PX = 40;
+
+/**
+ * Named allowlist for interactive controls intentionally accepted below 40×40 CSS px on phones
+ * (documented in docs/qa/PHONE_TAP_TARGETS.md). Every other control on <1024 px fails.
+ */
+const ACCEPTED_SMALL_TARGETS = [
+  {
+    id: "wterm-hidden-textarea",
+    reason: "@wterm/react internal cursor-positioned IME textarea; tapping anywhere on .wterm focuses it",
+    match: (c) => c.tag === "textarea" && c.ariaLabel === "Terminal" && c.inWterm,
+  },
+  {
+    id: "wrapped-checkbox-input",
+    reason: "16×16 checkbox indicator wrapped inside a >=40×40 <label> tap target",
+    match: (c) => c.tag === "input" && c.inputType === "checkbox" && c.labelWidth >= MIN_TAP_PX && c.labelHeight >= MIN_TAP_PX,
+  },
+];
+
+function allowlistMatch(control) {
+  return ACCEPTED_SMALL_TARGETS.find((entry) => entry.match(control))?.id ?? null;
+}
 
 function launchBrowser() {
   if (browserName === "webkit") return webkit.launch({ headless: true });
@@ -49,9 +76,19 @@ try {
   });
   const page = await ctx.newPage();
   page.setDefaultTimeout(20_000);
+  if (expectPrivy) {
+    // Keep placeholder Privy app IDs offline and deterministic.
+    await page.route("**/*privy.io/**", (route) => route.abort());
+    await page.route("**/*walletconnect.com/**", (route) => route.abort());
+  }
   const consoleErrors = [];
+  let allowExpected402 = false;
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text().slice(0, 300));
+    if (msg.type() !== "error") return;
+    const text = msg.text().slice(0, 300);
+    // Opening Universal Pay probes /api/x402/board which intentionally replies HTTP 402.
+    if (allowExpected402 && /status of 402\b/.test(text)) return;
+    consoleErrors.push(text);
   });
   page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${error.message.slice(0, 300)}`));
 
@@ -110,15 +147,68 @@ try {
           if (!scroller) clippedText.push(`${(el.textContent || "").trim().slice(0, 40)} (+${Math.round(r.right - a.right)}px)`);
         }
       }
-      const smallButtons = [];
-      for (const el of document.querySelectorAll("button, [role=button], [role=tab]")) {
+      const openDialogs = [...document.querySelectorAll("dialog[open]")];
+      const activeDialog = openDialogs[openDialogs.length - 1] ?? null;
+      const scope = activeDialog ?? document;
+      const INTERACTIVE_SEL = [
+        "button",
+        "a[href]",
+        'input:not([type="hidden"])',
+        "select",
+        "textarea",
+        "summary",
+        '[role="button"]',
+        '[role="tab"]',
+        '[role="switch"]',
+      ].join(", ");
+      const rawSmallControls = [];
+      for (const el of scope.querySelectorAll(INTERACTIVE_SEL)) {
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) continue;
         const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > vh) continue;
-        if (getComputedStyle(el).visibility === "hidden") continue;
-        if (r.height < 40) {
-          const name = (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
-          smallButtons.push(`${name} (${Math.round(r.height)}px)`);
+        if (r.width === 0 || r.height === 0) continue;
+        // Skip sr-only controls and off-screen scrolled rows when inspecting the full document.
+        if (r.width <= 1.5 && r.height <= 1.5) continue;
+        if (!activeDialog && (r.bottom < 0 || r.top > vh)) continue;
+        if (r.width < 40 || r.height < 40) {
+          const ariaLabel = el.getAttribute("aria-label") || "";
+          const name = (ariaLabel || el.textContent || el.getAttribute("placeholder") || el.getAttribute("title") || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 50);
+          const lbl = el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio") ? el.closest("label") : null;
+          const lr = lbl ? lbl.getBoundingClientRect() : null;
+          rawSmallControls.push({
+            tag: el.tagName.toLowerCase(),
+            inputType: el.tagName === "INPUT" ? el.type : null,
+            ariaLabel,
+            name,
+            width: Math.round(r.width * 10) / 10,
+            height: Math.round(r.height * 10) / 10,
+            inWterm: Boolean(el.closest(".wterm")),
+            labelWidth: lr ? Math.round(lr.width * 10) / 10 : 0,
+            labelHeight: lr ? Math.round(lr.height * 10) / 10 : 0,
+          });
         }
+      }
+      let dialogCheck = null;
+      if (activeDialog) {
+        const dr = activeDialog.getBoundingClientRect();
+        const needsScroll = activeDialog.scrollHeight > activeDialog.clientHeight + 2;
+        let canScroll = !needsScroll;
+        if (needsScroll) {
+          const before = activeDialog.scrollTop;
+          activeDialog.scrollTop = before + 24;
+          canScroll = activeDialog.scrollTop > before;
+          activeDialog.scrollTop = before;
+        }
+        dialogCheck = {
+          overflowX: activeDialog.scrollWidth > activeDialog.clientWidth + 1,
+          tallerThanViewport: dr.height > vh + 1,
+          stuckScroll: needsScroll && !canScroll,
+          scrollHeight: activeDialog.scrollHeight,
+          clientHeight: activeDialog.clientHeight,
+        };
       }
       const box = document.querySelector('textarea, input[aria-label*="slash command"], [aria-label*="slash command"]');
       const c = box?.getBoundingClientRect();
@@ -128,7 +218,8 @@ try {
         horizontalOverflow: Math.max(doc.scrollWidth, document.body.scrollWidth) > vw,
         wideCards: [...new Set(wideCards)].slice(0, 8),
         clippedText: [...new Set(clippedText)].slice(0, 8),
-        smallButtons: [...new Set(smallButtons)].slice(0, 20),
+        rawSmallControls,
+        dialogCheck,
         composer: c && c.height > 0 ? { top: Math.round(c.top), bottom: Math.round(c.bottom), onScreen: c.top >= 0 && c.bottom <= vh } : null,
       };
     });
@@ -143,18 +234,57 @@ try {
     }
     const m = await measure();
     const errors = consoleErrors.splice(0);
-    const record = { step: stepIndex, name, browser: browserName, width, height, file: shots ? file : null, ...m, consoleErrors: errors };
+    const smallButtons = [];
+    const allowedSmallButtons = [];
+    for (const c of m.rawSmallControls) {
+      const desc = `${c.tag}:"${c.name}" (${c.width}x${c.height}px)`;
+      const matched = allowlistMatch(c);
+      if (matched) allowedSmallButtons.push(`${desc}[${matched}]`);
+      else smallButtons.push(desc);
+    }
+    const uniqueSmall = [...new Set(smallButtons)].slice(0, 20);
+    const uniqueAllowed = [...new Set(allowedSmallButtons)].slice(0, 10);
+    const dialogFailed = Boolean(m.dialogCheck && (m.dialogCheck.overflowX || m.dialogCheck.tallerThanViewport || m.dialogCheck.stuckScroll));
+    const tapFailed = mobile && uniqueSmall.length > 0;
+    const record = {
+      step: stepIndex,
+      name,
+      browser: browserName,
+      width,
+      height,
+      file: shots ? file : null,
+      scrollWidth: m.scrollWidth,
+      innerWidth: m.innerWidth,
+      horizontalOverflow: m.horizontalOverflow,
+      wideCards: m.wideCards,
+      clippedText: m.clippedText,
+      smallButtons: uniqueSmall,
+      allowedSmallButtons: uniqueAllowed,
+      dialogCheck: m.dialogCheck,
+      composer: m.composer,
+      consoleErrors: errors,
+    };
     steps.push(record);
     const where = `${browserName} ${width}x${height} step ${stepIndex} ${name}`;
+    const hasDefect = m.horizontalOverflow || m.wideCards.length || m.clippedText.length || errors.length || dialogFailed || tapFailed;
     console.log(
-      `${m.horizontalOverflow || m.wideCards.length || m.clippedText.length || errors.length ? "FAIL" : "ok  "} ${where}` +
-        (m.smallButtons.length ? ` · small buttons: ${m.smallButtons.join(", ")}` : ""),
+      `${hasDefect ? "FAIL" : "ok  "} ${where}` +
+        (uniqueSmall.length ? ` · small targets (<${MIN_TAP_PX}px): ${uniqueSmall.join(", ")}` : "") +
+        (uniqueAllowed.length ? ` · accepted: ${uniqueAllowed.join(", ")}` : ""),
     );
     if (soft) return;
     assert.equal(m.horizontalOverflow, false, `${where}: horizontal page overflow (scrollWidth ${m.scrollWidth} > ${m.innerWidth})`);
     assert.deepEqual(m.wideCards, [], `${where}: element wider than the viewport`);
     assert.deepEqual(m.clippedText, [], `${where}: text runs past its message bubble and is cut off`);
     assert.deepEqual(errors, [], `${where}: console errors`);
+    if (m.dialogCheck) {
+      assert.equal(m.dialogCheck.overflowX, false, `${where}: dialog horizontal overflow`);
+      assert.equal(m.dialogCheck.tallerThanViewport, false, `${where}: dialog taller than viewport`);
+      assert.equal(m.dialogCheck.stuckScroll, false, `${where}: tall dialog cannot scroll (${m.dialogCheck.scrollHeight} > ${m.dialogCheck.clientHeight})`);
+    }
+    if (mobile) {
+      assert.deepEqual(uniqueSmall, [], `${where}: interactive control(s) under ${MIN_TAP_PX}×${MIN_TAP_PX} CSS px`);
+    }
     if (composerExpected) assert.ok(m.composer?.onScreen, `${where}: composer is on screen (${JSON.stringify(m.composer)})`);
   }
 
@@ -198,6 +328,11 @@ try {
   await page.goto(baseURL);
   await composer.waitFor();
   await settle(800);
+  if (expectPrivy) {
+    const walletBtn = page.getByRole("button", { name: "Connect Solana wallet", exact: true });
+    await walletBtn.waitFor();
+    assert.equal(await walletBtn.isDisabled(), false, "Privy mode: Connect Solana wallet button must be enabled");
+  }
   await step("first-screen");
 
   // 2. /scan pools chip.
@@ -253,15 +388,58 @@ try {
     await step(`direct-${path}`);
   }
 
-  // 8. Board + Terminal mode.
+  // 8. Five quick-action dialogs (Onboard, Referrals, Launchpad, Vault, Pay).
+  const quick = page.getByRole("navigation", { name: "Quick actions" });
+  for (const [slug, actionName] of [
+    ["onboard", "Onboard Agent"],
+    ["referrals", "Referrals"],
+    ["launchpad", "Launchpad"],
+    ["vault", "Shielded Vault"],
+    ["pay", "Universal Pay"],
+  ]) {
+    if (slug === "pay") allowExpected402 = true;
+    await quick.getByRole("button", { name: new RegExp(actionName) }).click();
+    const dlg = page.getByRole("dialog").last();
+    await dlg.waitFor();
+    await page.waitForTimeout(250);
+    await step(`dialog-${slug}`, { composerExpected: false });
+    if (slug === "launchpad") {
+      await dlg.getByRole("tab", { name: /Launch from Alpha/ }).click();
+      await page.waitForTimeout(150);
+      await step("dialog-launchpad-create", { composerExpected: false });
+    } else if (slug === "pay") {
+      await dlg.getByRole("button", { name: /Any SPL/ }).click();
+      await page.waitForTimeout(150);
+      await step("dialog-pay-spl", { composerExpected: false });
+    }
+    await page.keyboard.press("Escape");
+    await dlg.waitFor({ state: "hidden" });
+    allowExpected402 = false;
+  }
+
+  // 9. Board + Terminal mode.
   await page.getByRole("group", { name: "Interface mode" }).getByRole("button", { name: /Board/ }).click();
-  await page.getByRole("region", { name: "Board and terminal console" }).waitFor();
+  const board = page.getByRole("region", { name: "Board and terminal console" });
+  await board.waitFor();
   await settle(1_200);
   await step("board-terminal", { composerExpected: false });
+  if (mobile) {
+    await board.getByRole("tab", { name: /terminal/i }).click();
+    await page.waitForTimeout(500);
+    await step("terminal-pane", { composerExpected: false });
+  }
 
-  const failed = steps.filter((s) => s.horizontalOverflow || s.wideCards.length || s.clippedText.length || s.consoleErrors.length);
+  const failed = steps.filter(
+    (s) =>
+      s.horizontalOverflow ||
+      s.wideCards.length ||
+      s.clippedText.length ||
+      s.consoleErrors.length ||
+      (mobile && s.smallButtons.length > 0) ||
+      Boolean(s.dialogCheck && (s.dialogCheck.overflowX || s.dialogCheck.tallerThanViewport || s.dialogCheck.stuckScroll)),
+  );
   if (soft && failed.length) console.log(`SOFT mobile path ${browserName} ${width}x${height}: ${failed.length} step(s) with defects`);
-  else console.log(`PASS mobile path ${browserName} ${width}x${height}: ${steps.length} steps, no overflow, no console errors`);
+  else console.log(`PASS mobile path ${browserName} ${width}x${height}: ${steps.length} steps, no overflow, no console errors, all tap targets >= ${MIN_TAP_PX}px`);
   await ctx.close();
 } catch (error) {
   await captureQaFailure("mobile-path");

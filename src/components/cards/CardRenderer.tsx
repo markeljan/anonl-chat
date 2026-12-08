@@ -588,7 +588,7 @@ export function AnOnLChatFeed({
             type="button"
             disabled={isBusy}
             onClick={() => void submitPrompt(item.prompt)}
-            className="min-h-7 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:border-cyan-400/60 hover:bg-slate-800 disabled:opacity-50"
+            className="min-h-7 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:border-cyan-400/60 hover:bg-slate-800 disabled:opacity-50 max-lg:min-h-10"
           >
             {item.label}
           </button>
@@ -603,7 +603,7 @@ export function AnOnLChatFeed({
           <button
             type="button"
             onClick={() => setCitedMessages([])}
-            className="inline-flex items-center gap-1 rounded border border-violet-400/40 px-2 py-0.5 text-[11px] hover:bg-violet-500/20"
+            className="inline-flex items-center gap-1 rounded border border-violet-400/40 px-2 py-0.5 text-[11px] hover:bg-violet-500/20 max-lg:min-h-10"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Clear</span>
@@ -645,7 +645,7 @@ export function AnOnLChatFeed({
           <button
             type="button"
             onClick={() => clearError()}
-            className="underline"
+            className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
           >
             Dismiss
           </button>
@@ -673,7 +673,7 @@ export function AnOnLChatFeed({
         <button
           type="submit"
           disabled={isBusy || !input.trim()}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50 max-lg:min-h-10"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{isBusy ? "Streaming…" : "Send"}</span>

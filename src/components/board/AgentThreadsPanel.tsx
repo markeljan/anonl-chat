@@ -204,7 +204,7 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
                 {preview ? <SampleLabel /> : agent && <button
                   onClick={() => flag(m.id)}
                   title="Flag this message"
-                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400"
+                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400 max-lg:min-h-10 max-lg:min-w-10"
                 >
                   <Flag className="h-3 w-3" />
                 </button>}
