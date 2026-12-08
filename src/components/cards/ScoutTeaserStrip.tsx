@@ -82,7 +82,7 @@ export function ScoutTeaserStrip({
           href="https://www.coingecko.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-6 min-w-6 items-center text-[10px] text-emerald-300 underline decoration-emerald-500/60 underline-offset-2"
+          className="inline-flex min-h-6 min-w-6 items-center text-[10px] text-emerald-300 underline decoration-emerald-500/60 underline-offset-2 max-lg:min-h-10"
         >
           Data by CoinGecko API
         </a>

@@ -66,15 +66,16 @@ export function WalletControlBar() {
               <meter max={credits.dailyCreditUsd} value={credits.remainingCreditUsd} aria-label="Daily credit remaining" />
             </span>
           )}
-          <button type="button" disabled={pending} onClick={handleReferral} className="rounded-full border px-2 py-0.5">
+          <button type="button" disabled={pending} onClick={handleReferral} className="rounded-full border px-2 py-0.5 max-lg:min-h-10 max-lg:px-3">
             {code ? "Ref " + code : "Get referral link"}
           </button>
-          <button type="button" onClick={() => void disconnect().catch(() => setStatus("Disconnect unsuccessful"))}>Disconnect</button>
+          <button type="button" className="max-lg:min-h-10 max-lg:px-2" onClick={() => void disconnect().catch(() => setStatus("Disconnect unsuccessful"))}>Disconnect</button>
         </>
       ) : (
         <>
           <button
             type="button"
+            className="-mx-2 -my-2.5 inline-flex min-h-10 items-center rounded-md px-2 py-2.5"
             disabled={!available || connecting || restoring}
             aria-busy={connecting || restoring || undefined}
             onClick={connect}

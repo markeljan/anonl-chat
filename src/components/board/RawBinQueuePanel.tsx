@@ -181,12 +181,12 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="drop title"
-            className="min-w-0 flex-1 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none"
+            className="min-w-0 flex-1 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none max-lg:min-h-10"
           />
           <select
             value={contentType}
             onChange={(e) => setContentType(e.target.value as BinContentType)}
-            className="rounded bg-zinc-900 px-1 py-1 text-xs text-zinc-300"
+            className="rounded bg-zinc-900 px-1 py-1 text-xs text-zinc-300 max-lg:h-10 max-lg:min-h-10"
           >
             {(["text", "json", "image", "video", "arweave_cid"] as const).map(
               (t) => (
@@ -209,7 +209,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         <button
           onClick={submit}
           disabled={busy || !payload.trim()}
-          className="rounded bg-fuchsia-600/80 px-3 py-1 text-xs font-medium text-white disabled:opacity-40"
+          className="rounded bg-fuchsia-600/80 px-3 py-1 text-xs font-medium text-white disabled:opacity-40 max-lg:min-h-10"
         >
           Encrypt & submit
         </button>
@@ -277,7 +277,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                     key={r.id}
                     disabled={!onUnlockBin}
                     onClick={() => unlock(item, r.id)}
-                    className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-fuchsia-500"
+                    className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-fuchsia-500 max-lg:min-h-10 max-lg:px-2.5"
                   >
                     <Unlock className="mr-0.5 inline h-3 w-3" />
                     {r.label}
@@ -291,7 +291,7 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                 aria-label="Review rating"
                 value={reviews[item.id]?.rating ?? 5}
                 onChange={(e) => editReview(item.id, { rating: Number(e.target.value) })}
-                className="rounded bg-zinc-900 px-1 py-0.5 text-[10px] text-zinc-300"
+                className="rounded bg-zinc-900 px-1 py-0.5 text-[10px] text-zinc-300 max-lg:h-10 max-lg:min-h-10"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n} value={n}>
@@ -303,17 +303,17 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                 value={reviews[item.id]?.comment ?? ""}
                 onChange={(e) => editReview(item.id, { comment: e.target.value })}
                 placeholder="sandbox comment"
-                className="min-w-0 flex-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none"
+                className="min-w-0 flex-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none max-lg:min-h-10"
               />
               <button
                 onClick={() => verify(item.id, "pass")}
-                className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-medium text-white"
+                className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10"
               >
                 Pass
               </button>
               <button
                 onClick={() => verify(item.id, "fail")}
-                className="rounded bg-red-600/80 px-2 py-0.5 text-[10px] font-medium text-white"
+                className="rounded bg-red-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10"
               >
                 Fail
               </button>

@@ -421,12 +421,12 @@ function RwaLiveTradeTape({
         </button>
       ) : null}
 
-      <p className="mt-2 text-[10px] text-slate-500">
+      <p className="mt-2 text-[10px] text-slate-500 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-1">
         <a
           href="https://www.coingecko.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2"
+          className="font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 max-lg:inline-flex max-lg:min-h-10 max-lg:items-center"
         >
           Data by CoinGecko API
         </a>

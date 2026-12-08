@@ -428,13 +428,13 @@ export function UniversalPayModal({
       className="m-auto w-[min(94vw,640px)] max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/80 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       {/* AOL 9.0 + Modern Terminal Title Bar */}
-      <div className="flex items-center justify-between border-b border-zinc-800 bg-gradient-to-r from-indigo-950/90 via-zinc-900 to-emerald-950/70 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/40 bg-emerald-500/15 text-emerald-300">
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-gradient-to-r from-indigo-950/90 via-zinc-900 to-emerald-950/70 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-500/40 bg-emerald-500/15 text-emerald-300">
             <Zap className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-300">
                 {meta.badge}
               </span>
@@ -453,7 +453,7 @@ export function UniversalPayModal({
           type="button"
           onClick={onClose}
           aria-label="Close payment modal"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700/80 bg-zinc-900 text-zinc-300 transition hover:border-zinc-500 hover:text-white"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700/80 bg-zinc-900 text-zinc-300 transition hover:border-zinc-500 hover:text-white"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -608,7 +608,7 @@ export function UniversalPayModal({
                     name="atomicSourceSymbol"
                     value={atomicSourceSymbol}
                     onChange={(e) => setAtomicSourceSymbol(e.target.value)}
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-base sm:text-sm text-zinc-100"
+                    className="h-10 min-h-10 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-base sm:text-sm text-zinc-100"
                   >
                     {SPL_ATOMIC_SOURCES.map((tok) => (
                       <option key={tok.symbol} value={tok.symbol}>
@@ -620,19 +620,19 @@ export function UniversalPayModal({
               ) : null}
 
               {purpose !== "swap_ticket" && <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs space-y-1.5">
-                <div className="flex justify-between text-zinc-400">
+                <div className="flex flex-wrap justify-between gap-x-2 text-zinc-400">
                   <span>Reference estimate</span>
                   <span className="font-mono font-semibold text-zinc-100">
                     {cryptoQuote.displayAmount}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-400">
+                <div className="flex flex-wrap justify-between gap-x-2 text-zinc-400">
                   <span>Route</span>
                   <span className="font-mono text-cyan-300">
                     {cryptoQuote.routeLabel}
                   </span>
                 </div>
-                {swap && <div className="flex justify-between text-zinc-400">
+                {swap && <div className="flex flex-wrap justify-between gap-x-2 text-zinc-400">
                   <span>Estimated trade fee ({(cryptoFeeBps / 100).toFixed(2)}%)</span>
                   <span className="font-mono text-zinc-200">
                     ~${cryptoQuote.feeUsd.toFixed(4)}

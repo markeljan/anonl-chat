@@ -232,7 +232,7 @@ function ScorecardSection({ scorecard }: { scorecard: ScoutScorecard }) {
           href={scorecard.attributionUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-6 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+          className="inline-flex min-h-6 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200 max-lg:min-h-10"
         >
           {scorecard.attribution}
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
