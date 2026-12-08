@@ -56,3 +56,25 @@ export async function captureQaFailure(label) {
     }
   }
 }
+
+/**
+ * Wait until a terminal shows text matching `pattern`. The terminal word-wraps its output, so a
+ * phrase can continue on the next row: rows are joined with single spaces (padding collapsed)
+ * before matching, unlike getByText, which only sees one row (or rows that ran edge to edge).
+ */
+export async function waitForTerminalText(term, pattern, { timeout = 11_000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let text = "";
+  for (;;) {
+    text = await term.evaluate((el) =>
+      [...el.querySelectorAll(".term-row")]
+        .map((r) => (r.textContent ?? "").trim())
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " "),
+    );
+    if (typeof pattern === "string" ? text.includes(pattern) : pattern.test(text)) return text;
+    if (Date.now() > deadline) throw new Error(`terminal never showed ${pattern} within ${timeout}ms; last rows: …${text.slice(-400)}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}

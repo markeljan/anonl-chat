@@ -702,4 +702,49 @@ describe("discovery documents match MCP contract", () => {
     expect(items.additionalProperties).toBe(false);
     for (const key of PULSE_FIELDS) expect(items.properties[key]?.description).toStartWith("Ignored");
   });
+
+  test("field trial 2: outputSchemas describe search candidate fields and scout outcomes/scorecard, and /skill.md + /llms.txt reflect query & /token catalog rules", async () => {
+    const initRes = await handleMcpRequest({ jsonrpc: "2.0", id: 11, method: "initialize" });
+    const instructions = String((initRes.json as { result: { instructions: string } }).result.instructions);
+    expect(instructions).toContain("choose_mint");
+    expect(instructions).toContain("upstreamFailed");
+    expect(instructions).toContain("retryAfterSeconds");
+
+    const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 12, method: "tools/list" });
+    const tools = (listRes.json as { result: { tools: Array<Record<string, unknown>> } }).result.tools;
+    expect(tools).toHaveLength(8);
+
+    const dossier = tools.find((t) => t.name === "anonl_token_dossier")!;
+    const dOut = (dossier.outputSchema as { properties: Record<string, Record<string, unknown>> }).properties;
+    for (const key of ["reason", "upstreamFailed", "rankingRule", "identityNote", "totalCandidates", "retryAfterSeconds", "sampleMint", "chatCommand"]) {
+      expect(typeof dOut[key]?.description, `dossier.outputSchema.${key}`).toBe("string");
+      expect(String(dOut[key]?.description).length).toBeGreaterThan(10);
+    }
+    const candProps = ((dOut.candidates as { items: { properties: Record<string, Record<string, unknown>> } }).items).properties;
+    for (const key of ["mint", "symbol", "name", "coingeckoCoinId", "poolAddress", "poolName", "dexId", "liquidityUsd", "volume24hUsd", "poolCreatedAt", "poolsInResults", "liquidityUnbacked", "sameTickerCount"]) {
+      expect(typeof candProps[key]?.description, `candidates[].${key}`).toBe("string");
+      expect(String(candProps[key]?.description).length).toBeGreaterThan(10);
+    }
+
+    const scout = tools.find((t) => t.name === "anonl_scout_log")!;
+    const sOut = (scout.outputSchema as { properties: Record<string, Record<string, unknown>> }).properties;
+    expect(String(sOut.outcomes?.description)).toContain("Then-vs-now");
+    expect(String(sOut.scorecard?.description)).toContain("minSample");
+    expect(String(scout.description)).toContain("lostMoreThanHalf");
+    expect(String(scout.description)).toContain("not price");
+
+    const skill = renderSkillMarkdown("https://anonl.fun");
+    expect(skill).not.toContain("two legacy paths");
+    expect(skill).toContain("anonl_token_dossier.query");
+    expect(skill).toContain("upstreamFailed");
+    expect(skill).toContain("rankingRule");
+    expect(skill).toContain("/token BONK");
+    expect(skill).toContain("lostMoreThanHalf");
+
+    const llms = renderLlmsTxt("https://anonl.fun");
+    expect(llms).toContain("/token BONK");
+    expect(llms).toContain("upstreamFailed");
+    expect(llms).toContain("rankingRule");
+    expect(llms).toContain("lostMoreThanHalf");
+  });
 });

@@ -267,7 +267,7 @@ export function buildScoutOutcomes(
     })),
     summary: outcomesSummary(list),
     lastCheckedAt: followCheckedAt ?? null,
-    note: `Then = the pool's values when the scout first logged it; now = the last re-check (scout tick or log read). ${SCOUT_OUTCOMES_NOT_ADVICE}`,
+    note: `Then = first sight; now = last re-check. age = time since first sight; status is awaiting_check, tracked, or liquidity_gone (not returned or reserves < $${SCOUT_LIQUIDITY_GONE_FLOOR_USD.toLocaleString("en-US")}). ${SCOUT_OUTCOMES_NOT_ADVICE}`,
   };
 }
 

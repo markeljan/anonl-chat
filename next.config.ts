@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   // Keep `next dev` from appending its own blocks to the tracked AGENTS.md in a fresh checkout.
   agentRules: false,
+  // README's "Run locally" is `bun dev`; the dev-only "N" badge sat on the footer's
+  // "Data by CoinGecko API" link at the bottom left of every screen. Build errors still overlay.
+  devIndicators: false,
   experimental: { agentUpgrade: false },
   images: {
     unoptimized: true,

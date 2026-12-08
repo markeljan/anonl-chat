@@ -657,3 +657,114 @@ describe("token search: thin-volume rule ($100K or more stated liquidity, under 
     expect(html).toContain("Data by CoinGecko API");
   });
 });
+
+describe("field trial 2 fixes: ticker normalization and MCP search answers", () => {
+  async function callMcpDossier(args: Record<string, unknown>) {
+    const res = await handleMcpRequest({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "anonl_token_dossier", arguments: args } });
+    return res.json as { result?: { structuredContent: Record<string, unknown>; isError?: boolean }; error?: { code: number; data: { issues: Array<{ path: string; message: string }> } } };
+  }
+
+  it("sameTickerCount ignores a leading $ so $WIF and Wif are counted as sharing the WIF ticker", async () => {
+    const realWif: [string, string, string] = [WIF, "$WIF", "dogwifhat"];
+    const copyWif: [string, string, string] = ["21AErpiB8uSb94oQKRcwuHqyHF93njAxBSbdUrpupump", "Wif", "Dog wif hat"];
+    const payload = {
+      data: [
+        pool("EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx", realWif, SOL, "3452116", "220940"),
+        pool("32vFAmd12dTHMwo9g5QuCE9sgvdv72yUfK9PMP2dtBj7", copyWif, SOL, "19234", "57"),
+      ],
+      included: [
+        { ...token(realWif), attributes: { ...token(realWif).attributes, coingecko_coin_id: "dogwifcoin" } },
+        { ...token(copyWif), attributes: { ...token(copyWif).attributes, coingecko_coin_id: "wif-secondchance" } },
+        token(SOL),
+      ],
+    };
+    const parsed = parseTokenSearchResponse(payload, "WIF");
+    expect(parsed.candidates.map((c) => [c.symbol, c.sameTickerCount])).toEqual([
+      ["$WIF", 2],
+      ["Wif", 2],
+    ]);
+
+    const { client } = fakeClient(payload);
+    const lookup = await lookupTokenSearchForAnswer("WIF", { client, now: () => NOW });
+    if (!lookup.found) throw new Error("expected WIF candidates");
+    expect(lookup.props.note).toContain("2 different tokens in these search results use the same ticker");
+  });
+
+  it("MCP query answers distinguish no_match, keyless live_unavailable (sampleMint), and keyed upstream failure (upstreamFailed: true) with MCP-native wording", async () => {
+    // 1. Keyless: sampleMint set, upstreamFailed absent, MCP wording (not chat /token)
+    const keyless = (await callMcpDossier({ query: "popcat" })).result!.structuredContent;
+    expect(keyless.reason).toBe("live_unavailable");
+    expect(keyless.sampleMint).toBe(WIF);
+    expect(keyless).not.toHaveProperty("upstreamFailed");
+    expect(String(keyless.message)).toContain("nothing was searched");
+    expect(String(keyless.message)).toContain("anonl_token_dossier");
+    expect(String(keyless.message)).not.toContain("Send /token");
+
+    // 2. Keyed no_match: no sampleMint, no upstreamFailed, MCP wording
+    const { client: emptyClient } = fakeClient({ data: [], included: [] });
+    await searchSolanaTokens("qxjzvkp", { client: emptyClient, now: () => NOW });
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const noMatch = (await callMcpDossier({ query: "qxjzvkp" })).result!.structuredContent;
+      expect(noMatch).toEqual({
+        found: false,
+        reason: "no_match",
+        query: "qxjzvkp",
+        message: expect.stringContaining("anonl_token_dossier"),
+        attribution: { label: "Data by CoinGecko API", url: "https://www.coingecko.com" },
+      });
+      expect(String(noMatch.message)).not.toContain("send /token");
+
+      // 3. Keyed upstream failure: upstreamFailed: true, NO sampleMint, MCP wording
+      await searchSolanaTokens("moodeng", { client: fakeClient({}, 502).client, now: () => NOW });
+      const upstream = (await callMcpDossier({ query: "moodeng" })).result!.structuredContent;
+      expect(upstream.reason).toBe("live_unavailable");
+      expect(upstream.upstreamFailed).toBe(true);
+      expect(upstream).not.toHaveProperty("sampleMint");
+      expect(String(upstream.message)).toContain("CoinGecko did not answer");
+      expect(String(upstream.message)).toContain("anonl_token_dossier");
+      expect(String(upstream.message)).not.toContain("send /token");
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+  });
+
+  it("MCP choose_mint reports totalCandidates accurately when truncated, and invalid query/empty args explain the real limits", async () => {
+    const sixTokens: Array<[string, string, string]> = Array.from({ length: 6 }, (_, i) => [
+      `SixTok${i + 1}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1`,
+      `SIXT${i + 1}`,
+      `SixToken ${i + 1}`,
+    ]);
+    const payload = {
+      data: sixTokens.map((t, i) => pool(`SixPooL${i + 1}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1`, t, SOL, String(100_000 - i * 1000), "5000")),
+      included: [...sixTokens.map(token), token(SOL)],
+    };
+    const { client } = fakeClient(payload);
+    await searchSolanaTokens("SixToken", { client, now: () => NOW });
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const truncated = (await callMcpDossier({ query: "SixToken" })).result!.structuredContent;
+      expect(truncated.totalCandidates).toBe(6);
+      expect((truncated.candidates as unknown[]).length).toBe(5);
+      expect(String(truncated.message)).toStartWith('6 Solana tokens match "SixToken" (showing top 5).');
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+
+    // 25-char single word fails with the 24-char unbroken-word rule stated; 24-char single word passes validation
+    const tooLongWord = await callMcpDossier({ query: "qxjzvkpwertyuiopasdfghjkl" });
+    expect(tooLongWord.error?.code).toBe(-32602);
+    expect(tooLongWord.error?.data.issues[0]?.message).toContain("24 characters");
+    expect(tooLongWord.error?.data.issues[0]?.message).toContain("32 characters");
+
+    const ok24Word = await callMcpDossier({ query: "qxjzvkpwertyuiopasdfghjk" });
+    expect(ok24Word.error).toBeUndefined();
+    expect(ok24Word.result?.structuredContent.reason).toBe("live_unavailable");
+
+    // Empty {} tells the caller about both mint and query
+    const empty = await callMcpDossier({});
+    expect(empty.error?.code).toBe(-32602);
+    expect(empty.error?.data.issues[0]?.message).toContain(WIF);
+    expect(empty.error?.data.issues[0]?.message).toContain("query");
+  });
+});

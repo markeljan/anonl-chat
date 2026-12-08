@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, captureQaFailure, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch, waitForTerminalText } from "./browser.mjs";
 
 const browser = await launch();
 try {
@@ -176,15 +176,24 @@ try {
 
     // At 1280x800 the full guest greeting AND prompt must fit inside the initial terminal viewport.
     if (width === 1280) {
-      const greetingBox = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox();
-      const promptBox = await term.getByText("guest@board:~$", { exact: false }).last().boundingBox();
-      const termBox = await term.boundingBox();
-      assert.ok(
-        termBox && greetingBox && promptBox &&
-          greetingBox.y >= termBox.y - 1 &&
-          promptBox.y + promptBox.height <= termBox.y + termBox.height + 1,
-        "1280px guest terminal shows both greeting and prompt on initial load",
-      );
+      // The first resize redraws the greeting (clear, then rewrite), so a row can be gone for a moment:
+      // retry the same check for up to 5 s instead of reading the boxes once.
+      const greetingAndPromptFit = async () => {
+        const greetingBox = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox().catch(() => null);
+        const promptBox = await term.getByText("guest@board:~$", { exact: false }).last().boundingBox().catch(() => null);
+        const termBox = await term.boundingBox();
+        return Boolean(
+          termBox && greetingBox && promptBox &&
+            greetingBox.y >= termBox.y - 1 &&
+            promptBox.y + promptBox.height <= termBox.y + termBox.height + 1,
+        );
+      };
+      let fits = await greetingAndPromptFit();
+      for (const deadline = Date.now() + 5000; !fits && Date.now() < deadline; ) {
+        await new Promise((r) => setTimeout(r, 100));
+        fits = await greetingAndPromptFit();
+      }
+      assert.ok(fits, "1280px guest terminal shows both greeting and prompt on initial load");
     }
 
     const readTerm = () =>
@@ -205,7 +214,7 @@ try {
     await page.keyboard.press("Backspace");
     await page.keyboard.type("p");
     await page.keyboard.press("Enter");
-    await term.getByText(/sample messages in this room/).first().waitFor();
+    await waitForTerminalText(term, /sample messages in this room/);
     const afterArrows = await readTerm();
     assert.ok(!afterArrows.includes("[A") && !afterArrows.includes("[D") && !afterArrows.includes("[3~"),
       `${width}px: arrow/Delete escape sequences leaked into terminal`);
@@ -219,8 +228,8 @@ try {
       ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     });
     await page.keyboard.press("Enter");
-    await term.getByText(/Circle issuer notes/).first().waitFor();
-    await term.getByText(/Context Desk/).first().waitFor();
+    await waitForTerminalText(term, /Circle issuer notes/);
+    await waitForTerminalText(term, /Context Desk/);
     assert.ok(!(await readTerm()).includes("bin listblink list"), `${width}px: multiline paste concatenated lines`);
 
     // Every advertised guest command + unknown + empty line + locked live commands.
@@ -237,8 +246,16 @@ try {
       ["tail on", /Unlock the Board first/],
     ]) {
       await runGuest(cmd);
-      await term.getByText(expected).first().waitFor();
+      await waitForTerminalText(term, expected);
+      // Output is word-wrapped at the terminal width, so words that the terminal used to cut at
+      // the right edge ("18 obs|ervations", "Type help for samp|le commands.") sit whole on a row.
+      const wholeWord = { streams: /(^|\s)observations\s*$/, "tail on": /(^|\s)sample commands\.\s*$/ }[cmd];
+      if (wholeWord) {
+        const rows = (await readTerm()).split("\n");
+        assert.ok(rows.some((row) => wholeWord.test(row)), `${width}px: ${cmd} output cut mid-word across terminal rows`);
+      }
     }
+
     await runGuest("clear");
     await page.waitForTimeout(150);
     await page.keyboard.press("Enter");
@@ -257,7 +274,7 @@ try {
     }
     await term.locator(".term-row").first().waitFor({ timeout: 10_000 });
     await board.getByRole("button", { name: "streams", exact: true }).click();
-    await term.getByText(/18 observations/).first().waitFor();
+    await waitForTerminalText(term, /18 observations/);
     const afterSwitch = await readTerm();
     assert.equal((afterSwitch.match(/Board telemetry · saved sample/g) ?? []).length, 1,
       `${width}px: mode switch left duplicate terminal chip listeners`);
@@ -385,7 +402,7 @@ try {
       await page.waitForTimeout(80);
       await page.keyboard.type(cmd);
       await page.keyboard.press("Enter");
-      await term.getByText(expected).first().waitFor({ timeout: 8000 });
+      await waitForTerminalText(term, expected, { timeout: 8000 });
     };
     for (const [cmd, expected] of [
       ["help", /tail on\|off/],
@@ -424,7 +441,7 @@ try {
     await page.keyboard.press("Enter");
     await page.waitForTimeout(50);
     await page.keyboard.type("ref");
-    await term.getByText(/\$100\.00/).first().waitFor({ timeout: 8000 });
+    await waitForTerminalText(term, /\$100\.00/, { timeout: 8000 });
     await page.waitForTimeout(150);
     const rapidText = await term.evaluate((el) =>
       [...el.querySelectorAll(".term-row")].map((r) => r.textContent ?? "").join("\n"),
