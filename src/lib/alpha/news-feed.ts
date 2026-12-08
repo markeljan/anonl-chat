@@ -2,7 +2,7 @@ import "server-only";
 
 import { UnifiedAlphaFeedItemSchema, WRAPPED_SOL_MINT, type UnifiedAlphaFeedItem } from "@/contracts";
 import { getCoinGeckoCache } from "@/lib/coingecko/cache";
-import { resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
+import { resolveCoinGeckoApiKey, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 import { cleanLine, sanitizeUpstreamText } from "@/lib/http/text";
 
 export const COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field";
@@ -225,7 +225,7 @@ export function savedUnifiedAlphaFeed(generatedAt = SAMPLE_STAMP): UnifiedAlphaF
 }
 
 function coinGeckoRequest(): { base: string; headers: Record<string, string> } {
-  const key = process.env.COINGECKO_API_KEY?.trim();
+  const key = resolveCoinGeckoApiKey();
   if (key && !key.toLowerCase().includes("your-coingecko")) {
     return {
       base: resolveCoinGeckoProBaseUrl(),
@@ -264,17 +264,35 @@ function parseNews(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[] {
     const title = asString(entry.title);
     if (!title) continue;
     const id = String(entry.id ?? title);
-    const summary = asString(entry.description) ?? asString(entry.content) ?? title;
+    const relatedCoinIds = Array.isArray(entry.related_coin_ids)
+      ? entry.related_coin_ids
+          .map(asString)
+          .filter((coinId): coinId is string => coinId !== null && /^[a-z0-9-]{1,100}$/i.test(coinId))
+          .slice(0, 8)
+      : [];
+    const sourceName = asString(entry.source_name);
+    const articleType = asString(entry.type);
+    const handle = asString(entry.author) ?? sourceName ?? undefined;
+    const metadataSummary = sourceName
+      ? `${sourceName}${articleType ? ` (${articleType})` : ""} — ${
+          relatedCoinIds.length > 0 ? relatedCoinIds.slice(0, 3).join(", ") : title
+        }`
+      : null;
+    const summary = asString(entry.description) ?? asString(entry.content) ?? metadataSummary ?? title;
     const built = finishItem({
       id: `cg-news:${id}`.slice(0, 120),
       source: "coingecko_news",
       title,
       summary,
-      publishedAt: publishedFrom(entry.updated_at ?? entry.created_at ?? entry.published_at, nowIso),
+      handle,
+      publishedAt: publishedFrom(
+        entry.posted_at ?? entry.updated_at ?? entry.created_at ?? entry.published_at,
+        nowIso,
+      ),
       attributionKind: "coingecko",
       url: asString(entry.url) ?? undefined,
       convictionScore: convictionFromChange(null, null),
-      relatedCoinIds: [],
+      relatedCoinIds,
     });
     if (built) items.push(built);
   }
