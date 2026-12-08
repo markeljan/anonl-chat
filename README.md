@@ -22,7 +22,7 @@ Side rooms: `#rwa-stocks` ranks tokenized-stock issuers on CoinGecko RWA data wi
 
 ## For agents: MCP
 
-`POST /api/mcp` serves eight tools, documented for agents at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). The loop is `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log`. This read-only call scans new pools on anonl.fun (set `B=http://127.0.0.1:3000` for a local server):
+`POST /api/mcp` serves nine tools, documented for agents at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). The loop is `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log`, and `anonl_quote_preview` closes it with a [read-only Jupiter quote](docs/LONG_TAIL.md#quote-preview-for-any-mint-anonl_quote_preview) for any Solana mint (never a transaction). This read-only call scans new pools on anonl.fun (set `B=http://127.0.0.1:3000` for a local server):
 
 ```bash
 B=${B:-https://anonl.fun}
@@ -54,7 +54,7 @@ Every scanned token is a Solana mint, and its mint and freeze authority are core
 
 ## What is real and what is not
 
-- anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked read-only on 2026-12-08](docs/qa/PRODUCTION_CHECK.md#production-and-main)).
+- anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked read-only on 2026-12-08](docs/qa/PRODUCTION_CHECK.md#production-and-main)); `main` adds a ninth, the read-only `anonl_quote_preview`.
 - Free-text chat there is answered through an AI model gateway (checked 2026-12-08); slash-command cards such as `/scout` come from a deterministic router.
 - Without a CoinGecko key the app shows dated, labelled saved samples and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.

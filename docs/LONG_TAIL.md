@@ -70,6 +70,24 @@ On a keyless server this prints `Token dossier · saved sample (WIF) saved_sampl
 
 [Dossier loader](../src/lib/coingecko/token-dossier.ts) · [Card](../src/components/cards/TokenDossierCard.tsx) · [Tests](../src/lib/coingecko/token-dossier.test.ts)
 
+## Quote preview for any mint (`anonl_quote_preview`)
+
+On `main` (not yet checked on anonl.fun). The scanner and the dossier surface mints that the swap path does not list: `anonl_create_blink` and `POST /api/x402/swap` accept only the verified catalog (SOL, USDC, BONK, JUP, WIF), and that gate stays. `anonl_quote_preview` answers the remaining question, "what would a trade cost", without making one possible: it asks Jupiter for a SOL -> mint quote and returns figures only.
+
+- **Input:** `mint` (32 to 44 base58 characters, not wrapped SOL) and optional `amountSol` (0.01 to 10, default 0.1, rounded to 0.01 SOL). A bad mint or amount returns JSON-RPC `-32602` with `error.data.issues` saying how to fix the call.
+- **Output:** `expectedOut` and `minOut` in UI units, `outAmountBaseUnits`, `outDecimals` with `decimalsSource` (the verified catalog or the mint account read over Solana RPC; when neither is available `expectedOut` is `null`, never guessed), `priceImpactPct`, `routeLabels`, `slippageBps` (100), `quotedAt`, `cached` and `source: "Jupiter"`. The quote is Jupiter's, not CoinGecko data.
+- **Not executable:** `executable` is always `false`. The tool never returns a transaction, a Blink or an Action URL, signs nothing, reads no wallet, and shows no platform fee because none applies.
+- **Risk context:** `riskContext` carries the flag count, the flags, and mint/freeze authority status from one dossier lookup (the dossier's own cache; Data by CoinGecko API). Flags and `riskTag` are app-computed: "App-computed — not a CoinGecko field."
+- **No route and failures:** `routeFound: false` is a normal tool result with `reason` `no_route`, `upstream_timeout` (5 s budget), `upstream_rate_limited`, `upstream_unavailable` or `busy`, and `retryable`. $ANONL has no pool and answers `no_route` without a Jupiter call.
+- **Limits:** one Jupiter call per mint and 0.01 SOL step per 30 seconds (upstream failures are retried after 5 s), 10 calls a minute per client on top of the MCP limit, and 60 new Jupiter quotes a minute per instance.
+
+`GET /api/agents/quote-preview?mint=<mint>&amountSol=0.1` returns the same payload over plain HTTP (`200` for a quote or no route, `400` for bad input, `429` over the limit, `503` when Jupiter could not be asked). Code: [`src/lib/agents/quote-preview.ts`](../src/lib/agents/quote-preview.ts); tests: [`src/lib/agents/quote-preview.test.ts`](../src/lib/agents/quote-preview.test.ts).
+
+```bash
+curl -s -X POST "$B/api/mcp" -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"anonl_quote_preview","arguments":{"mint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm","amountSol":0.1}}}'
+```
+
 ## Find a token by name (`/token <name>`)
 
 **Live on anonl.fun.** On 2026-12-08 (19:04 UTC) production's `anonl_token_dossier` with `query: "popcat"` answered `choose_mint` with five candidates, `live`.

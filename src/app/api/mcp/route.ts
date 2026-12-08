@@ -11,6 +11,7 @@ import {
   wantsMcpSse,
 } from "@/lib/agents/mcp";
 import { AGENT_CORS_HEADERS, resolveAppOrigin } from "@/lib/agents/origin";
+import { QUOTE_PREVIEW_RATE_LIMIT, QUOTE_PREVIEW_TOOL } from "@/lib/agents/quote-preview";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { clientAddress, hitRateLimit, RATE_LIMITS, type RateLimitRule } from "@/lib/http/rate-limit";
 
@@ -23,14 +24,16 @@ function rpcShape(body: unknown): { method?: unknown; id?: unknown; toolName?: u
 /**
  * Per-client limits, most specific first: every `tools/call` counts against `mcpToolCall`;
  * `anonl_register` also counts against the shared registration bucket (same as
- * POST /api/agents/register); everything else counts against the generous `mcpRequest` bucket.
+ * POST /api/agents/register); `anonl_quote_preview` also counts against its own bucket (shared
+ * with GET /api/agents/quote-preview); everything else counts against the generous `mcpRequest` bucket.
  */
 function rulesFor(body: unknown): RateLimitRule[] {
   const { method, toolName } = rpcShape(body);
   if (method !== "tools/call") return [RATE_LIMITS.mcpRequest];
-  return toolName === "anonl_register"
-    ? [RATE_LIMITS.mcpToolCall, RATE_LIMITS.agentRegister]
-    : [RATE_LIMITS.mcpToolCall];
+  if (toolName === "anonl_register") return [RATE_LIMITS.mcpToolCall, RATE_LIMITS.agentRegister];
+  // Each uncached quote preview is a Jupiter call (and at most one dossier lookup): its own bucket.
+  if (toolName === QUOTE_PREVIEW_TOOL) return [RATE_LIMITS.mcpToolCall, QUOTE_PREVIEW_RATE_LIMIT];
+  return [RATE_LIMITS.mcpToolCall];
 }
 
 export const runtime = "nodejs";
