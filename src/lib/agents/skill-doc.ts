@@ -77,7 +77,7 @@ Tools (7 read-only/preview + 1 mutating):
 | \`anonl_create_blink\` | Yes (preview only) | Swap Blink preview for verified catalog symbols \`SOL\`, \`USDC\`, \`BONK\`, \`JUP\`, or \`WIF\` ONLY (long-tail mints with \`swapSymbol: null\` are unsupported) with resolved mints, 1% / 0.5% / 0.5% fee split, and normalized \`contextSources\` (warns via \`contextWarning\` if \`citedMessageIds\` excludes passed messages) |
 | \`anonl_scan_pools\` | Yes | Up to 6 newest or trending long-tail Solana pools (CoinGecko onchain \`checks=good_gt_score\`) with mint/freeze authority, \`gtScore\`, top-10 holder facts, and 6 app-computed flags (\`flagChecks\`, \`flagRules\`); \`no_flags\` does not catch equal-size holder splitting or single-candle spikes — inspect with \`anonl_token_dossier\`; does not advance \`anonl_scout_log\`; \`saved_sample\` means not live |
 | \`anonl_scout_log\` | Yes (posts nothing) | Read-only scout findings over \`anonl_scan_pools\` (\`mode\`: \`new\` or \`trending\`): new pools, flags gained or lost, liquidity moves >= 25% and $5K, 24h volume moves >= 50% and $10K; wait >60s between calls; \`anonl_scan_pools\` does not seed this log; baseline pools are watched for diffs but only pools logged as new on later scans enter \`outcomes\` and \`scorecard\` on \`mode: "new"\`; \`status\`: \`baseline\`, \`changes\`, \`no_changes\`, \`not_live\`, or \`from_store\` |
-| \`anonl_token_dossier\` | Yes | One Solana mint (\`mint\`, 32–44 base58 chars): CoinGecko token info including the token's own \`gtScore\` (a CoinGecko field) with \`gtScoreStatus\`/\`gtScoreNote\` (same statuses as \`anonl_scan_pools\` rows; \`not_recorded\` on the saved sample), top pool, USD candles (\`t\` Unix seconds UTC), recent trades, \`holdersTraders\`, and six app-computed flags (\`flagRules\`); keyless, \`saved_sample\` is returned only for \`sampleMint\` (\`EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm\`, WIF) — any other mint returns \`found: false, reason: "live_unavailable"\` with \`sampleMint\` and no figures |
+| \`anonl_token_dossier\` | Yes | One Solana mint (\`mint\`, 32–44 base58 chars): CoinGecko token info including the token's own \`gtScore\` (a CoinGecko field) with \`gtScoreStatus\`/\`gtScoreNote\` (same statuses as \`anonl_scan_pools\` rows; \`not_recorded\` on the saved sample), top pool, USD candles (\`t\` Unix seconds UTC), recent trades, \`holdersTraders\`, and six app-computed flags (\`flagRules\`); keyless, \`saved_sample\` is returned only for \`sampleMint\` (\`EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm\`, WIF) — any other mint returns \`found: false, reason: "live_unavailable"\` with \`sampleMint\` and no figures. Only a name or ticker? Pass \`query\` instead of \`mint\` (e.g. \`{"query":"popcat"}\`): it never returns a dossier, only \`found: false, reason: "choose_mint"\` with up to 5 \`candidates[]\` (full \`mint\`, symbol, name, \`coingeckoCoinId\`, deepest pool liquidity, 24h volume, pool age); names and tickers are not unique, so call again with the \`mint\` you mean (\`no_match\` when nothing matched; keyless: \`live_unavailable\`, nothing searched) |
 | \`anonl_check_rewards\` | Yes | \`$ANONL\` UTC-daily credit schedule (tier allowance, not live remaining balance after spend), payment rails, and optional public handle lookup (\`anon#XXXX\`) |
 
 ### Worked MCP examples
@@ -339,6 +339,30 @@ Response (\`structuredContent\`, keyless \`saved_sample\` trimmed; non-sample mi
   "attribution": { "label": "Data by CoinGecko API · saved sample", "url": "https://www.coingecko.com" },
   "computedDisclaimer": "App-computed — not a CoinGecko field.",
   "chatCommand": "/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
+}
+\`\`\`
+
+Name or ticker only (live server; CoinGecko onchain search, never a dossier for a guessed token):
+\`\`\`json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"query":"popcat"}}}
+\`\`\`
+
+Response (\`structuredContent\`, trimmed to 2 of 5 candidates; a keyless server returns \`{"found":false,"reason":"live_unavailable","query":"popcat","message":"Live token search is unavailable ...","sampleMint":"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",...}\`):
+\`\`\`json
+{
+  "found": false,
+  "reason": "choose_mint",
+  "query": "popcat",
+  "message": "5 Solana tokens match \\"popcat\\". No dossier was returned: names and tickers are not unique, so call anonl_token_dossier again with mint set to the candidate's mint you mean.",
+  "candidates": [
+    { "mint": "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", "symbol": "POPCAT", "name": "POPCAT", "coingeckoCoinId": "popcat", "poolName": "POPCAT / SOL", "liquidityUsd": 1963009.79, "volume24hUsd": 114996.5, "poolCreatedAt": "2023-12-12T22:00:11Z", "poolsInResults": 17, "liquidityUnbacked": false, "sameTickerCount": 3 },
+    { "mint": "6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY", "symbol": "POPCAT", "name": "POPCAT", "coingeckoCoinId": null, "poolName": "POPCAT / USDC", "liquidityUsd": 214633985.94, "volume24hUsd": 54.32, "poolCreatedAt": "2026-05-25T09:43:13Z", "poolsInResults": 1, "liquidityUnbacked": true, "sameTickerCount": 3 }
+  ],
+  "totalCandidates": 5,
+  "identityNote": "Names and tickers are not unique: anyone can launch a token with the same name or ticker. The mint address is the token's identity, so pick by mint, not by name.",
+  "attribution": { "label": "Data by CoinGecko API", "url": "https://www.coingecko.com" },
+  "computedDisclaimer": "App-computed — not a CoinGecko field.",
+  "chatCommand": "/token popcat"
 }
 \`\`\`
 

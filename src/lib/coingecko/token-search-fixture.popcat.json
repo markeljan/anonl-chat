@@ -1,0 +1,1018 @@
+{
+  "captured": "2026-12-08T00:00:00Z",
+  "request": "GET /onchain/search/pools?query=popcat&network=solana&include=base_token,quote_token (API key header removed)",
+  "response": {
+    "data": [
+      {
+        "id": "solana_FRhB8L7Y9Qq41qZXYLtC2nw8An1RJfLLxRF2x9RwLLMo",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0236461205827194614897999029579719161562398547",
+          "base_token_price_native_currency": "0.000398826277233805",
+          "quote_token_price_usd": "59.581283406947686721659767419",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003988262772",
+          "quote_token_price_base_token": "2507.357356029",
+          "address": "FRhB8L7Y9Qq41qZXYLtC2nw8An1RJfLLxRF2x9RwLLMo",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2023-12-12T22:00:11Z",
+          "fdv_usd": "23171552.984432",
+          "market_cap_usd": "23172693.7957022",
+          "volume_usd": {
+            "h1": "1489.5891619741",
+            "h24": "114996.49593828"
+          },
+          "reserve_in_usd": "1963009.7915"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "raydium",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_HBS7a3br8GMMWuqVa7VB3SMFa7xVi1tSFdoF5w4ZZ3kS",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0237336555374918246047310278810954694330337672",
+          "base_token_price_native_currency": "0.000396871621935591",
+          "quote_token_price_usd": "0.9976371809927177554475003934707870639721987",
+          "quote_token_price_native_currency": "0.0166943649455393",
+          "base_token_price_quote_token": "0.0237727894",
+          "quote_token_price_base_token": "42.0648996371",
+          "address": "HBS7a3br8GMMWuqVa7VB3SMFa7xVi1tSFdoF5w4ZZ3kS",
+          "name": "POPCAT / USDC",
+          "pool_created_at": "2023-12-14T00:01:11Z",
+          "fdv_usd": "23257331.1549681",
+          "market_cap_usd": "23258476.189378",
+          "volume_usd": {
+            "h1": "620.4451576497",
+            "h24": "44077.1885953695"
+          },
+          "reserve_in_usd": "432590.5423"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "raydium",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_3vLdPpJQcCHASNJnp8gJXx3Q6Wx9cUjXadhRSyimk16z",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.023444091339188029324053199793587809824",
+          "base_token_price_native_currency": "0.000395203396",
+          "quote_token_price_usd": "0.000706875293409421347846262896313372146617072",
+          "quote_token_price_native_currency": "0.000011915988231838",
+          "base_token_price_quote_token": "33.1658095251",
+          "quote_token_price_base_token": "0.03015153299",
+          "address": "3vLdPpJQcCHASNJnp8gJXx3Q6Wx9cUjXadhRSyimk16z",
+          "name": "POPCAT / Coinomi",
+          "pool_created_at": "2025-11-21T08:25:35Z",
+          "fdv_usd": "22973578.3854602",
+          "market_cap_usd": "22974709.449794",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "303.3011084308"
+          },
+          "reserve_in_usd": "41459.7539"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_GaDLUkaMH1XG784V1kny54BJnSHkrWuxESDsJ9kSEZ1f",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0530903059820380626501663180101134500400767366",
+          "base_token_price_native_currency": "0.00089943214030568",
+          "quote_token_price_usd": "1.0000016008289457087225532917155310482280944",
+          "quote_token_price_native_currency": "0.0169379773570376",
+          "base_token_price_quote_token": "0.05310150801",
+          "quote_token_price_base_token": "18.8318568995",
+          "address": "GaDLUkaMH1XG784V1kny54BJnSHkrWuxESDsJ9kSEZ1f",
+          "name": "POPCAT / USDC",
+          "pool_created_at": "2026-05-25T09:43:13Z",
+          "fdv_usd": "53144857294.585",
+          "market_cap_usd": null,
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "54.31562611"
+          },
+          "reserve_in_usd": "214633985.9401"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_4my19rfJCT6AAL56ai4ZGRtjFocF1nYts5kXmSFLfhvH",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.024022203000810133826503546056921941384568779396021447855965442",
+          "base_token_price_native_currency": "0.000406787952630377",
+          "quote_token_price_usd": "0.000013856378926750634863780785940400516498193124876718698357731322",
+          "quote_token_price_native_currency": "0.000000234641594457157",
+          "base_token_price_quote_token": "1733.6566160466",
+          "quote_token_price_base_token": "0.0005768154955",
+          "address": "4my19rfJCT6AAL56ai4ZGRtjFocF1nYts5kXmSFLfhvH",
+          "name": "POPCAT / TOPCAT",
+          "pool_created_at": "2026-09-18T23:11:51Z",
+          "fdv_usd": "23540087.590016",
+          "market_cap_usd": "23541246.5454491",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "342.2381671498"
+          },
+          "reserve_in_usd": "7950.8189"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_BT845WxZtv9qmmEiGXB9rueBi1LT1ViHr6gbYx142FFP",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "raydium",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_2rjth8g3nqN3ULvmMXs9FnsU1vdnq6dFxhATjwmAfBQo",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0000067522993369050373767768832100803994736962692245644582838071776",
+          "base_token_price_native_currency": "0.000000113705291804887",
+          "quote_token_price_usd": "59.384213608031943603780346561770869206900626224",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0000001137052918",
+          "quote_token_price_base_token": "8794665.43840329",
+          "address": "2rjth8g3nqN3ULvmMXs9FnsU1vdnq6dFxhATjwmAfBQo",
+          "name": "POPCATWIF / SOL",
+          "pool_created_at": "2026-12-07T17:57:24Z",
+          "fdv_usd": "13504.598674",
+          "market_cap_usd": null,
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "2718.1131598321"
+          },
+          "reserve_in_usd": "3352.9416"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_TjbM4Hfv8xt62r1JyA1Ts4sxeoKC4pp1FjPPexapump",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "pump-fun",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_AHTTzwf3GmVMJdxWM8v2MSxyjZj8rQR6hyAC3g9477Yj",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.02382150482553184542609629970652",
+          "base_token_price_native_currency": "0.000396871621935591",
+          "quote_token_price_usd": "59.9177027493781",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003968716219",
+          "quote_token_price_base_token": "2519.706486251",
+          "address": "AHTTzwf3GmVMJdxWM8v2MSxyjZj8rQR6hyAC3g9477Yj",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2026-05-01T00:03:14Z",
+          "fdv_usd": "23343417.3470347",
+          "market_cap_usd": "23344566.6197491",
+          "volume_usd": {
+            "h1": "1.6519204661",
+            "h24": "169.5925842916"
+          },
+          "reserve_in_usd": "8132.6792"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_FgsT4wjBd5kUQUK5gSJ4HHXW37KpgHm121A5zMtx6bfp",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.000016778885596443127955587953596491788365250669292623695010867966",
+          "base_token_price_native_currency": "0.000000281386175293089",
+          "quote_token_price_usd": "59.629388611456870888716088360022942647768338494",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0000002813861753",
+          "quote_token_price_base_token": "3553834.86398509",
+          "address": "FgsT4wjBd5kUQUK5gSJ4HHXW37KpgHm121A5zMtx6bfp",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2026-12-07T07:07:23Z",
+          "fdv_usd": "16778.8856",
+          "market_cap_usd": null,
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "40837.7400374011"
+          },
+          "reserve_in_usd": "16790.6061"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7gbuPaHWAQ5mcr6DYwVJ8D4RmTaMxQ42zoKgTFUQBAGS",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "bags-fm",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_5vNGkfrRf74x5t8ghKMuYWaFYC98F6e6WC2K1yjkmuVM",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.02370849489149304070292192263494898203217311080370347245403724",
+          "base_token_price_native_currency": "0.00039792881098548",
+          "quote_token_price_usd": "0.25098086771102927952923627354834811010919886292245632622840257",
+          "quote_token_price_native_currency": "0.00421252039513439",
+          "base_token_price_quote_token": "0.09446335535",
+          "quote_token_price_base_token": "10.5861156037",
+          "address": "5vNGkfrRf74x5t8ghKMuYWaFYC98F6e6WC2K1yjkmuVM",
+          "name": "POPCAT / SPX",
+          "pool_created_at": "2024-06-04T02:32:00Z",
+          "fdv_usd": "23232675.4685258",
+          "market_cap_usd": "23233819.2890557",
+          "volume_usd": {
+            "h1": "3.1365914174",
+            "h24": "127.1065559237"
+          },
+          "reserve_in_usd": "2784.3354"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "raydium",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_GSCUB5daWhw8KZt6vP52GpcrHfqSYZqrB6Pd7vhBxoQ5",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.024024645802039323687889142893613396425419039960198727541392936",
+          "base_token_price_native_currency": "0.000405221984659454",
+          "quote_token_price_usd": "0.00000455102719307495068481288500341636336122767101776745364090035984",
+          "quote_token_price_native_currency": "0.0000000767618505851368",
+          "base_token_price_quote_token": "5278.9501760386",
+          "quote_token_price_base_token": "0.0001894316041",
+          "address": "GSCUB5daWhw8KZt6vP52GpcrHfqSYZqrB6Pd7vhBxoQ5",
+          "name": "POPCAT / POPDAT",
+          "pool_created_at": "2026-09-08T23:58:23Z",
+          "fdv_usd": "23542481.3640577",
+          "market_cap_usd": "23543640.4373441",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "39.0111400207"
+          },
+          "reserve_in_usd": "4179.3239"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_AB2XFaiL9ZCPtJhFC1xMGfYR19kJuwBpoWgi67EVQZic",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "raydium",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_53nb67RHfUyfFD8BYUQrnx1A5Ro69aw14bYEaKQzzCed",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0235087374884473014061637062261632943825831502",
+          "base_token_price_native_currency": "0.000397224097274339",
+          "quote_token_price_usd": "59.387240508897659359157902646",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003972240973",
+          "quote_token_price_base_token": "2517.470633987",
+          "address": "53nb67RHfUyfFD8BYUQrnx1A5Ro69aw14bYEaKQzzCed",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2023-12-16T04:53:02Z",
+          "fdv_usd": "23036927.1146902",
+          "market_cap_usd": "23038061.297889",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "29.0691138688"
+          },
+          "reserve_in_usd": "4055.6532"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_82vnbMa6vxm1a9TWy54s1dYRCYeGYZUPQnn7iVLBvmtx",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0237136543811578176212184377458330680584385834",
+          "base_token_price_native_currency": "0.000396871621935591",
+          "quote_token_price_usd": "0.9975737175160715124037447550144914712528268",
+          "quote_token_price_native_currency": "0.0166933029538052",
+          "base_token_price_quote_token": "0.02377430177",
+          "quote_token_price_base_token": "42.0622237297",
+          "address": "82vnbMa6vxm1a9TWy54s1dYRCYeGYZUPQnn7iVLBvmtx",
+          "name": "POPCAT / USDC",
+          "pool_created_at": "2024-03-13T18:35:02Z",
+          "fdv_usd": "23237731.4097532",
+          "market_cap_usd": "23238875.4792035",
+          "volume_usd": {
+            "h1": "0.1231701373",
+            "h24": "95.6760584903"
+          },
+          "reserve_in_usd": "1025.6149"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_EbLiu3GfBYh9cfxrdrfhQgbZJmXqch38NmzZKZSkFGGq",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0237205813959000134951592377581500047662200648062977086417035517",
+          "base_token_price_native_currency": "0.000397224097274339",
+          "quote_token_price_usd": "59.421022254198927082158428062081235282329180851",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003972240973",
+          "quote_token_price_base_token": "2517.470633987",
+          "address": "EbLiu3GfBYh9cfxrdrfhQgbZJmXqch38NmzZKZSkFGGq",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2024-11-30T09:38:00Z",
+          "fdv_usd": "23244519.4074043",
+          "market_cap_usd": "23245663.8110499",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "36.6975181903"
+          },
+          "reserve_in_usd": "2146.2992"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "meteora",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_GJCD53zyMypX3xuP7Y1vaTmQEnY99HfJgz5kSwNJnkkB",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0235981357407727671028608343955110648762809947445308518643412",
+          "base_token_price_native_currency": "0.000396597039354581",
+          "quote_token_price_usd": "59.47170066742330770720732219953146008492531491",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003965970394",
+          "quote_token_price_base_token": "2521.450996274",
+          "address": "GJCD53zyMypX3xuP7Y1vaTmQEnY99HfJgz5kSwNJnkkB",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2024-03-19T03:11:43Z",
+          "fdv_usd": "23124531.1797876",
+          "market_cap_usd": "23125669.6760207",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "4.1841739367"
+          },
+          "reserve_in_usd": "5552.1453"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "meteora",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_GMyXr7G67S98ruWvbaTiAqp2eFTsLZyRdRypNoxYWuwC",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0236830205794525503065948560029",
+          "base_token_price_native_currency": "0.000399940986117039",
+          "quote_token_price_usd": "0.5055178141387501425323719868119",
+          "quote_token_price_native_currency": "0.00853680350477723",
+          "base_token_price_quote_token": "0.04684903265",
+          "quote_token_price_base_token": "21.3451579136",
+          "address": "GMyXr7G67S98ruWvbaTiAqp2eFTsLZyRdRypNoxYWuwC",
+          "name": "POPCAT / TERRA",
+          "pool_created_at": "2026-09-27T12:27:28Z",
+          "fdv_usd": "23207712.4171065",
+          "market_cap_usd": "23208855.0086237",
+          "volume_usd": {
+            "h1": "0.5493634767",
+            "h24": "37.5908729258"
+          },
+          "reserve_in_usd": "521.9655"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_B712zUtuvAq9UkQ4uPeXsXQKRQfQ6M5G1X9c18ZQJgEe",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_DrMWtF94bw5frf6dt2EdkJfreCNv8EaUpKBpS1taui3x",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.023729595895299235360416556803719724347183904",
+          "base_token_price_native_currency": "0.000399672339252888",
+          "quote_token_price_usd": "0.36523652024280700072442760904156368150201216",
+          "quote_token_price_native_currency": "0.00615159799054752",
+          "base_token_price_quote_token": "0.06497049057",
+          "quote_token_price_base_token": "15.3916030367",
+          "address": "DrMWtF94bw5frf6dt2EdkJfreCNv8EaUpKBpS1taui3x",
+          "name": "POPCAT / DFN",
+          "pool_created_at": "2026-04-03T20:40:54Z",
+          "fdv_usd": "23253352.9902185",
+          "market_cap_usd": "23254497.8287703",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "23.0101808586"
+          },
+          "reserve_in_usd": "614.9751"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_8ZZanFyAvTnHu7tarkmpSQ7koAjf5XWfhKs49FjZCSNm",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_4g9NkVnQ2tHeuWpCavYGmiizRFawwrsq8TFkB8adieDh",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.023815334524864896972839273305181698729357895041916267400526011",
+          "base_token_price_native_currency": "0.000396871621935591",
+          "quote_token_price_usd": "0.0612956153284789326710102444812755347830531743027986294434516",
+          "quote_token_price_native_currency": "0.0010214633032996",
+          "base_token_price_quote_token": "0.3885324325",
+          "quote_token_price_base_token": "2.5737877108",
+          "address": "4g9NkVnQ2tHeuWpCavYGmiizRFawwrsq8TFkB8adieDh",
+          "name": "POPCAT / Fartcoin",
+          "pool_created_at": "2025-04-20T19:14:27Z",
+          "fdv_usd": "23337370.8725354",
+          "market_cap_usd": "23338519.8475621",
+          "volume_usd": {
+            "h1": "1.1781842716",
+            "h24": "44.6009007045"
+          },
+          "reserve_in_usd": "294.229"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "meteora",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_FqHddf1hxUL3jp3Qge8sYoKsCLDGZ7WagDXAXqrDXA1U",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0235719171550153955466400429516719000611647186750844444048162395",
+          "base_token_price_native_currency": "0.000397224097274339",
+          "quote_token_price_usd": "59.421021747317688852698147979897289047764839795",
+          "quote_token_price_native_currency": "1.0",
+          "base_token_price_quote_token": "0.0003972240973",
+          "quote_token_price_base_token": "2517.470633987",
+          "address": "FqHddf1hxUL3jp3Qge8sYoKsCLDGZ7WagDXAXqrDXA1U",
+          "name": "POPCAT / SOL",
+          "pool_created_at": "2024-03-20T03:23:17Z",
+          "fdv_usd": "23098838.795551",
+          "market_cap_usd": "23099976.0268641",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "11.4639889758"
+          },
+          "reserve_in_usd": "859.3627"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_So11111111111111111111111111111111111111112",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "meteora",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_AishPhdJXUHpo3zg2gt5AVfdUg3MPmf8DV8FButvbRJ6",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.0237277249234345772445452397387402875825557",
+          "base_token_price_native_currency": "0.000399910298147068",
+          "quote_token_price_usd": "0.12214951894867509759852017473978094867975175",
+          "quote_token_price_native_currency": "0.00205872458058717",
+          "base_token_price_quote_token": "0.1942514807",
+          "quote_token_price_base_token": "5.1479659067",
+          "address": "AishPhdJXUHpo3zg2gt5AVfdUg3MPmf8DV8FButvbRJ6",
+          "name": "POPCAT / $WIF",
+          "pool_created_at": "2024-08-20T11:15:05Z",
+          "fdv_usd": "23251519.5599923",
+          "market_cap_usd": "23252664.3082783",
+          "volume_usd": {
+            "h1": "0.01324315673",
+            "h24": "4.8624397179"
+          },
+          "reserve_in_usd": "1874.7879"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      },
+      {
+        "id": "solana_CyJG5PGm5hKrdnmszBUJQfjpSHVJqwUSYffXyTyTAyXv",
+        "type": "pool",
+        "attributes": {
+          "base_token_price_usd": "0.024075959795935427608166296799604333705392062",
+          "base_token_price_native_currency": "0.000404396645865679",
+          "quote_token_price_usd": "0.12616410428739473490038093165856902226631826",
+          "quote_token_price_native_currency": "0.00211914046355417",
+          "base_token_price_quote_token": "0.1908305055",
+          "quote_token_price_base_token": "5.2402523246",
+          "address": "CyJG5PGm5hKrdnmszBUJQfjpSHVJqwUSYffXyTyTAyXv",
+          "name": "POPCAT / $WIF",
+          "pool_created_at": "2024-01-21T01:03:02Z",
+          "fdv_usd": "23592765.513875",
+          "market_cap_usd": "23593927.0628144",
+          "volume_usd": {
+            "h1": "0.0",
+            "h24": "16.3190075951"
+          },
+          "reserve_in_usd": "407.4533"
+        },
+        "relationships": {
+          "base_token": {
+            "data": {
+              "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+              "type": "token"
+            }
+          },
+          "quote_token": {
+            "data": {
+              "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+              "type": "token"
+            }
+          },
+          "dex": {
+            "data": {
+              "id": "orca",
+              "type": "dex"
+            }
+          }
+        }
+      }
+    ],
+    "included": [
+      {
+        "id": "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+        "type": "token",
+        "attributes": {
+          "address": "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+          "name": "POPCAT",
+          "symbol": "POPCAT",
+          "decimals": 9,
+          "image_url": "https://coin-images.coingecko.com/coins/images/33760/large/image.jpg?1702964227",
+          "coingecko_coin_id": "popcat"
+        }
+      },
+      {
+        "id": "solana_So11111111111111111111111111111111111111112",
+        "type": "token",
+        "attributes": {
+          "address": "So11111111111111111111111111111111111111112",
+          "name": "Wrapped SOL",
+          "symbol": "SOL",
+          "decimals": 9,
+          "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+          "coingecko_coin_id": "wrapped-solana"
+        }
+      },
+      {
+        "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "type": "token",
+        "attributes": {
+          "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "name": "USD Coin",
+          "symbol": "USDC",
+          "decimals": 6,
+          "image_url": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
+          "coingecko_coin_id": "usd-coin"
+        }
+      },
+      {
+        "id": "solana_EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump",
+        "type": "token",
+        "attributes": {
+          "address": "EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump",
+          "name": "Coinomi wallet$",
+          "symbol": "Coinomi",
+          "decimals": 6,
+          "image_url": "https://assets.geckoterminal.com/b8adp93onp4uh15xkz7huvq41b4v",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY",
+        "type": "token",
+        "attributes": {
+          "address": "6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY",
+          "name": "POPCAT",
+          "symbol": "POPCAT",
+          "decimals": 6,
+          "image_url": "https://assets.geckoterminal.com/247ti9gakbck4j91c4svuj0u0nmr",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_BT845WxZtv9qmmEiGXB9rueBi1LT1ViHr6gbYx142FFP",
+        "type": "token",
+        "attributes": {
+          "address": "BT845WxZtv9qmmEiGXB9rueBi1LT1ViHr6gbYx142FFP",
+          "name": "Topcat",
+          "symbol": "TOPCAT",
+          "decimals": 6,
+          "image_url": "https://assets.geckoterminal.com/z2i8hkku0n2j09qfi693uqzfnsiu",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_TjbM4Hfv8xt62r1JyA1Ts4sxeoKC4pp1FjPPexapump",
+        "type": "token",
+        "attributes": {
+          "address": "TjbM4Hfv8xt62r1JyA1Ts4sxeoKC4pp1FjPPexapump",
+          "name": "Popcat Wif Glasses",
+          "symbol": "POPCATWIF",
+          "decimals": 6,
+          "image_url": "https://assets.geckoterminal.com/49ykazvfi3pcq3zr64iysjf8nmte",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_7gbuPaHWAQ5mcr6DYwVJ8D4RmTaMxQ42zoKgTFUQBAGS",
+        "type": "token",
+        "attributes": {
+          "address": "7gbuPaHWAQ5mcr6DYwVJ8D4RmTaMxQ42zoKgTFUQBAGS",
+          "name": "POPCAT",
+          "symbol": "POPCAT",
+          "decimals": 9,
+          "image_url": "https://assets.geckoterminal.com/ytr7z3i40fv27ertykkj2cv0j3lu",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+        "type": "token",
+        "attributes": {
+          "address": "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+          "name": "SPX6900 (Wormhole)",
+          "symbol": "SPX",
+          "decimals": 8,
+          "image_url": "https://coin-images.coingecko.com/coins/images/31401/large/centeredcoin_%281%29.png?1737048493",
+          "coingecko_coin_id": "spx6900"
+        }
+      },
+      {
+        "id": "solana_AB2XFaiL9ZCPtJhFC1xMGfYR19kJuwBpoWgi67EVQZic",
+        "type": "token",
+        "attributes": {
+          "address": "AB2XFaiL9ZCPtJhFC1xMGfYR19kJuwBpoWgi67EVQZic",
+          "name": "Popcat Digital Asset Treasury",
+          "symbol": "POPDAT",
+          "decimals": 6,
+          "image_url": "https://assets.geckoterminal.com/a6ztauh1phqf334penzbr1o2blwj",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_B712zUtuvAq9UkQ4uPeXsXQKRQfQ6M5G1X9c18ZQJgEe",
+        "type": "token",
+        "attributes": {
+          "address": "B712zUtuvAq9UkQ4uPeXsXQKRQfQ6M5G1X9c18ZQJgEe",
+          "name": "TERRA",
+          "symbol": "TERRA",
+          "decimals": 9,
+          "image_url": "https://assets.geckoterminal.com/cd9alz2ezz4krkse0ka303kxhc4d",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_8ZZanFyAvTnHu7tarkmpSQ7koAjf5XWfhKs49FjZCSNm",
+        "type": "token",
+        "attributes": {
+          "address": "8ZZanFyAvTnHu7tarkmpSQ7koAjf5XWfhKs49FjZCSNm",
+          "name": "DeFender",
+          "symbol": "DFN",
+          "decimals": 9,
+          "image_url": "https://assets.geckoterminal.com/i554b67xgh55obenny1ayo4d6xff",
+          "coingecko_coin_id": null
+        }
+      },
+      {
+        "id": "solana_9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+        "type": "token",
+        "attributes": {
+          "address": "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+          "name": "Fartcoin",
+          "symbol": "Fartcoin",
+          "decimals": 6,
+          "image_url": "https://coin-images.coingecko.com/coins/images/50891/large/fart.jpg?1729503972",
+          "coingecko_coin_id": "fartcoin"
+        }
+      },
+      {
+        "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        "type": "token",
+        "attributes": {
+          "address": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+          "name": "dogwifhat",
+          "symbol": "$WIF",
+          "decimals": 6,
+          "image_url": "https://coin-images.coingecko.com/coins/images/33566/large/dogwifhat.jpg?1702499428",
+          "coingecko_coin_id": "dogwifcoin"
+        }
+      }
+    ]
+  }
+}

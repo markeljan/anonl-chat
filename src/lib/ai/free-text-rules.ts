@@ -263,6 +263,48 @@ export function namedTokenDossierMint(text: string): string | null {
   return null;
 }
 
+/** A token name or ticker: one to three words of letters, digits, `.`, `-` or `_`, optional leading `$`. */
+const SEARCH_NAME = String.raw`\$?([\p{L}\p{N}][\p{L}\p{N}._-]{0,31}(?:\s+[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}){0,2}?)`;
+
+/**
+ * Whole-message asks to look a token up by name or ticker: "what about moodeng", "look up $popcat",
+ * "find token fartcoin", "search for the coin called moo deng". Anchored to the whole message so
+ * longer asks keep their current routes.
+ */
+const TOKEN_SEARCH_PATTERNS: readonly RegExp[] = [
+  new RegExp(String.raw`^\s*(?:and\s+|so\s+)?(?:what|how)\s+about\s+${SEARCH_NAME}\s*\??\s*$`, "iu"),
+  new RegExp(
+    String.raw`^\s*(?:(?:please|pls|can\s+you|could\s+you)\s+)?(?:look\s*up|lookup|find|search(?:\s+for)?)\s+(?:me\s+)?(?:the\s+|a\s+)?(?:(?:solana\s+)?(?:token|coin|ticker|memecoin|meme\s+coin)\s+)?(?:(?:named|called|ticker)\s+)?${SEARCH_NAME}(?:\s+(?:token|coin|on\s+solana))?(?:\s+(?:please|pls))?\s*[?.!]?\s*$`,
+    "iu",
+  ),
+];
+
+/** Words that make a "name" part of another ask (pools, news, follow-ups) rather than a token. */
+const NOT_A_TOKEN_NAME = new Set([
+  "that", "it", "this", "them", "these", "those", "one", "ones", "other", "others", "first", "second", "third", "last", "next",
+  "pool", "pools", "pair", "pairs", "token", "tokens", "coin", "coins", "memecoin", "memecoins", "new", "fresh", "trending",
+  "hot", "top", "risky", "latest", "recent", "news", "alpha", "tweet", "tweets", "price", "prices", "chart", "charts",
+  "holders", "traders", "scout", "scan", "board", "blink", "swap", "rwa", "stocks", "you", "me", "us", "help", "commands",
+  "my", "wallet", "rewards", "credits", "fees", "payments", "x402", "today", "now", "everything", "anything", "something",
+  "solana", "sol", "a", "an", "the", "some", "any",
+]);
+
+/**
+ * The name or ticker in a whole-message lookup ask, or null. The caller still drops names the
+ * chart router already knows (SOL, USDC, BONK, JUP, WIF, …) so their answers stay the same.
+ */
+export function extractTokenSearchName(text: string): string | null {
+  if (text.length > 120) return null;
+  for (const pattern of TOKEN_SEARCH_PATTERNS) {
+    const name = text.match(pattern)?.[1]?.trim();
+    if (!name) continue;
+    const words = name.toLowerCase().split(/\s+/);
+    if (words.some((w) => NOT_A_TOKEN_NAME.has(w.replace(/^\$/, "")))) return null;
+    return name;
+  }
+  return null;
+}
+
 /**
  * Demonstrative follow-ups referring to earlier pools/tokens ("which of these pools would you avoid",
  * "what about the third pool?"). Checked before pool-scan rules when no mint/symbol/citation is given.

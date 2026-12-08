@@ -20,10 +20,11 @@ import {
   parseChatSseStream,
   ROUND_2_REGRESSION_CASES,
   ROUND_3_HUNT_CASES,
+  TOKEN_SEARCH_CASES,
   type FreeTextCase,
 } from "./freetext-cases";
 
-type CaseSet = "tuned" | "round-2" | "round-3";
+type CaseSet = "tuned" | "round-2" | "round-3" | "token-search";
 
 interface SweepRow {
   set: CaseSet;
@@ -51,7 +52,7 @@ function parseArgs(argv: string[]): { base: string | null; jsonOut: string | nul
       base = argv[++i];
     } else if (arg === "--json" && argv[i + 1]) {
       jsonOut = argv[++i];
-    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2" || argv[i + 1] === "round-3")) {
+    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2" || argv[i + 1] === "round-3" || argv[i + 1] === "token-search")) {
       only = argv[++i] as CaseSet;
     }
   }
@@ -184,6 +185,9 @@ try {
     ...(args.only === "all" || args.only === "round-3"
       ? ROUND_3_HUNT_CASES.map((tc) => ({ set: "round-3" as const, tc }))
       : []),
+    ...(args.only === "all" || args.only === "token-search"
+      ? TOKEN_SEARCH_CASES.map((tc) => ({ set: "token-search" as const, tc }))
+      : []),
   ];
 
   console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${selected.length} questions\n`);
@@ -222,6 +226,8 @@ try {
   const tunedPassed = tunedRows.filter((r) => r.pass).length;
   const round2Passed = round2Rows.filter((r) => r.pass).length;
   const round3Passed = round3Rows.filter((r) => r.pass).length;
+  const searchRows = rows.filter((r) => r.set === "token-search");
+  const searchPassed = searchRows.filter((r) => r.pass).length;
 
   const byGroup = new Map<string, { pass: number; total: number }>();
   for (const row of rows) {
@@ -238,6 +244,7 @@ try {
   if (tunedRows.length > 0) console.log(`\nTuned regression set: ${tunedPassed}/${tunedRows.length} passed.`);
   if (round2Rows.length > 0) console.log(`Round-2 regression set: ${round2Passed}/${round2Rows.length} passed.`);
   if (round3Rows.length > 0) console.log(`Round-3 (Q6–Q9 + hunt) set: ${round3Passed}/${round3Rows.length} passed.`);
+  if (searchRows.length > 0) console.log(`Token name/ticker search set: ${searchPassed}/${searchRows.length} passed.`);
   console.log(`Regression suite total: ${passed}/${rows.length} passed, ${failed} failed (post-fix regression check, not unseen accuracy).`);
 
   if (args.jsonOut) {
@@ -253,6 +260,7 @@ try {
           tuned: { passed: tunedPassed, total: tunedRows.length },
           round2: { passed: round2Passed, total: round2Rows.length },
           round3: { passed: round3Passed, total: round3Rows.length },
+          tokenSearch: { passed: searchPassed, total: searchRows.length },
           byGroup: Object.fromEntries(byGroup),
           rows,
         },

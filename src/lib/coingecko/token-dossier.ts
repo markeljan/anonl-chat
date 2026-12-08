@@ -204,6 +204,20 @@ function admitMint(mint: string, callerKey: string | undefined, now: number): nu
   return undefined;
 }
 
+/**
+ * Shared with the name/ticker search (`./token-search`): the same per-caller and global budget
+ * (a search spends one slot keyed by its query) and the same account-wide 429 breaker.
+ */
+export function admitDossierLookup(key: string, callerKey: string | undefined, now: number): number | undefined {
+  return admitMint(key, callerKey, now);
+}
+export function isDossierBreakerOpen(now: number = Date.now()): boolean {
+  return now < guards().breakerUntil;
+}
+export function openDossierBreaker(now: number = Date.now()): void {
+  guards().breakerUntil = Math.max(guards().breakerUntil, now + DOSSIER_BREAKER_MS);
+}
+
 /** Thrown inside the loader while the breaker is open; it never re-arms the breaker. */
 class BreakerOpenError extends Error {
   readonly status = 429;

@@ -4,8 +4,10 @@ import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 import { isScoutLogRequest } from "./scout-log-card";
 import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint } from "./token-dossier-card";
+import { normalizeTokenSearchQuery } from "./token-search-card";
 import {
   detectMetaTopic,
+  extractTokenSearchName,
   hasRwaSpecificCue,
   isAdviceSeeking,
   isDemonstrativeFollowup,
@@ -84,6 +86,12 @@ export interface ParsedChatIntent {
   scanMode: PoolScanMode;
   /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
   tokenMint: string | null;
+  /**
+   * Token name or ticker to search (`/token moodeng`, "what about moodeng", "look up $popcat"),
+   * sanitized; set only when `kind === "token"` and there is no mint. Answered with candidates,
+   * never with a guessed token's dossier.
+   */
+  tokenQuery: string | null;
   /**
    * Chart asks only: the coin the user named when it is not one the app knows ("price of FOO",
    * "/chart FOO"). The reply then shows no price instead of falling back to SOL. null otherwise.
@@ -563,6 +571,27 @@ function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symb
   return { coinId: "solana", symbol: "SOL" };
 }
 
+/** The five swap-catalog tickers (and their aliases) keep their existing `/token` and chat answers. */
+function isCatalogSymbol(name: string): boolean {
+  const known = lookupKnownSymbol(name);
+  return known !== null && Object.prototype.hasOwnProperty.call(SWAP_ASSETS, known.symbol);
+}
+
+/** `/token <name>`: the sanitized name, unless it is a catalog ticker (those keep the mint hint). */
+function slashTokenSearchQuery(text: string): string | null {
+  const arg = text.replace(/^\s*\/\w+/, " ").trim();
+  if (!arg || isCatalogSymbol(arg)) return null;
+  return normalizeTokenSearchQuery(arg);
+}
+
+/** Free-text lookup asks naming a coin the chart router does not know ("what about moodeng"). */
+function freeTextTokenSearchQuery(text: string): string | null {
+  const name = extractTokenSearchName(text);
+  if (!name || extractSolanaMint(name)) return null;
+  if (name.split(/\s+/).some((word) => lookupKnownSymbol(word) !== null)) return null;
+  return normalizeTokenSearchQuery(name);
+}
+
 export function detectChatIntent(
   promptText: string,
   roomInput?: string,
@@ -578,6 +607,7 @@ export function detectChatIntent(
   let metaTopic: MetaTopic | null = null;
   let unknownStyle: UnknownReplyStyle | null = null;
   let resolvedNamedMint: string | null = null;
+  let freeTextSearch: string | null = null;
   const adviceSeeking = !slashCommand && isAdviceSeeking(text);
   const compareOtherSymbol = !slashCommand ? extractCompareOtherSymbol(text) : null;
 
@@ -726,6 +756,10 @@ export function detectChatIntent(
       /\b(news|tweet|alpha|sentiment|conviction|narrative|headline)\b/i.test(lower)
     ) {
       kind = "alpha";
+    } else if ((freeTextSearch = freeTextTokenSearchQuery(text)) !== null) {
+      // "what about moodeng", "look up $popcat": candidates by name, after the swap, RWA and alpha
+      // routes and before the chart's unknown-coin answer.
+      kind = "token";
     } else if (
       !isUnsupportedActionRequest(text) &&
       (unknownChartSymbol(text) !== null ||
@@ -754,6 +788,7 @@ export function detectChatIntent(
   const rwaAssetId = resolveRwaAssetId(text);
   const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
   const parsedTimeframe = parseChartTimeframe(text);
+  const tokenMint = kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null;
 
   return {
     kind,
@@ -768,7 +803,9 @@ export function detectChatIntent(
     timeframeExplicit: parsedTimeframe.explicit,
     unsupportedTimeframe: parsedTimeframe.unsupportedRequested,
     scanMode: /\bhottest\b/i.test(text) ? "trending" : detectPoolScanMode(text),
-    tokenMint: kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null,
+    tokenMint,
+    tokenQuery:
+      kind === "token" && !tokenMint ? (slashCommand ? slashTokenSearchQuery(text) : freeTextSearch) : null,
     unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
     query: text,
     metaTopic,
