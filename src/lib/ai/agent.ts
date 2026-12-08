@@ -371,7 +371,12 @@ async function resolveDeterministicFallback(
           return {
             summaryText: withTail(search.message + (search.reason === "busy" ? "." : "")),
             spec:
-              search.reason === "live_unavailable"
+              search.reason === "live_unavailable" && search.upstreamFailed
+                ? tokenDossierUnavailableSpec(
+                    "Not shown: CoinGecko did not answer this search. Try again",
+                    `Token search · ${search.query}`,
+                  )
+                : search.reason === "live_unavailable"
                 ? tokenDossierUnavailableSpec(
                     `Not searched: live CoinGecko data is unavailable`,
                     `Token search · ${search.query}`,

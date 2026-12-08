@@ -157,7 +157,7 @@ export function emitStreamTick(
     actorTrueKind: "agent",
     actorFramework: "custom",
     summary: summary ?? `${meta.label} sample tick #${h.ticksPerMin}`,
-    payload: { sourceId, ticksPerMin: h.ticksPerMin, ...payload },
+    payload: { ...payload, sourceId, ticksPerMin: h.ticksPerMin, status: h.status },
   });
 }
 

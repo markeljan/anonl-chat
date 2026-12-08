@@ -40,6 +40,12 @@ import {
   TOKEN_DOSSIER_MAX_TRADERS,
   TOKEN_DOSSIER_MAX_TRADES,
 } from "@/lib/ai/token-dossier-card";
+import {
+  THIN_VOLUME_MAX_VOLUME_SHARE,
+  THIN_VOLUME_MIN_LIQUIDITY_USD,
+  TOKEN_SEARCH_MAX_CANDIDATES,
+} from "@/lib/ai/token-search-card";
+import { TOP_POOL_MIN_VOLUME_TO_RESERVE, TOP_POOL_RESERVE_CHECK_USD } from "@/lib/coingecko/token-dossier";
 import { LIVE_TRADE_IDLE_MS, LIVE_TRADE_POLL_MS } from "@/components/cards/useRwaLiveTrades";
 import { collectLeaves, type Leaf, type RuleConstant } from "./trace";
 
@@ -105,6 +111,12 @@ export const RULE_CONSTANTS: RuleConstant[] = [
   plain("TOKEN_DOSSIER_MAX_HOLDERS", TOKEN_DOSSIER_MAX_HOLDERS),
   plain("TOKEN_DOSSIER_MAX_TRADERS", TOKEN_DOSSIER_MAX_TRADERS),
   plain("TOKEN_DOSSIER_MAX_TRADES", TOKEN_DOSSIER_MAX_TRADES),
+  // Unbacked-liquidity rules (dossier TOP_POOL_RULE, token search ranking rule and mark).
+  usd("TOP_POOL_RESERVE_CHECK_USD", TOP_POOL_RESERVE_CHECK_USD),
+  pct("TOP_POOL_MIN_VOLUME_TO_RESERVE", TOP_POOL_MIN_VOLUME_TO_RESERVE * 100),
+  usd("THIN_VOLUME_MIN_LIQUIDITY_USD", THIN_VOLUME_MIN_LIQUIDITY_USD),
+  pct("THIN_VOLUME_MAX_VOLUME_SHARE", THIN_VOLUME_MAX_VOLUME_SHARE * 100),
+  plain("TOKEN_SEARCH_MAX_CANDIDATES", TOKEN_SEARCH_MAX_CANDIDATES),
   // Fee config: shown in bps and as percentages.
   plain("DEFAULT_FEE_CONFIG.totalFeeBps", DEFAULT_FEE_CONFIG.totalFeeBps),
   plain("DEFAULT_FEE_CONFIG.protocolShareBps", DEFAULT_FEE_CONFIG.protocolShareBps),
@@ -149,6 +161,9 @@ export const COMPUTED_PATHS: RegExp[] = [
   /(?:^|\.)flagChecks$/,
   /(?:^|\.)missingSafetyFacts$/,
   /(?:^|\.)retryAfterSeconds$/,
+  // Token search: counts the app makes over CoinGecko's search page (pools per mint, tokens sharing a ticker, tokens matched).
+  /(?:^|\.)candidates\[\]\.(?:poolsInResults|sameTickerCount)$/,
+  /(?:^|\.)totalCandidates$/,
   // Context weights are normalized by the app to sum to 1.
   /(?:^|\.)contextSources\[\]\.weight$/,
   // The scout CLI's own diff counts.
