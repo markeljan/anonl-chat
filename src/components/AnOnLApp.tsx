@@ -11,12 +11,13 @@ import {
   type PaymentRail,
   type ChatMessage,
   type RoomSlug,
+  type RwaBreakdownCardProps,
 } from "@/contracts";
 import type { UiMode } from "@/design/modes";
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import { swapReviewTitle } from "@/lib/ai/swap-assets";
 import { SEED_SWAP_AMOUNT, SEED_SWAP_CARD_ID, seedSampleEstimate } from "@/lib/ai/seed-swap";
-import { DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
+import { CHAT_OPEN_ANCHOR_ATTR, DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { WalletControlBar } from "@/components/wallet/WalletControlBar";
 import { ConfidentialVaultDrawer, type VaultSelection } from "@/components/wallet/ConfidentialVaultDrawer";
@@ -31,7 +32,11 @@ import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bond
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
-import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
+import { requestSeededRwaCard } from "@/lib/ai/seeded-rwa-client";
+import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
+import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
+import { figuresFreshness, savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
+import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
@@ -70,10 +75,14 @@ const FALLBACK_ROSTER: RosterParticipant[] = [
   SELF_PARTICIPANT,
 ];
 
-function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
+function buildRoomFeaturedSpec(
+  room: RoomSlug,
+  referralCode?: string | null,
+  seededRwaCard: RwaBreakdownCardProps = SAMPLE_RWA_CARDS["circle-internet-group"],
+) {
   switch (room) {
     case "rwa-stocks":
-      return specFromCard("RwaBreakdownCard", SAMPLE_RWA_CARDS["circle-internet-group"]);
+      return specFromCard("RwaBreakdownCard", seededRwaCard);
     case "whale-tape":
       return specFromCard("NewsTweetCard", {
         itemId: "alpha-crcl-whale-01",
@@ -111,7 +120,7 @@ function buildRoomFeaturedSpec(room: RoomSlug, referralCode?: string | null) {
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
         outAmountUi: "139.00 USDC",
-        realizedPnlUsd: 64.25,
+        realizedPnlUsd: ILLUSTRATIVE_RECAP_FIGURES.realizedPnlUsd,
         feePaidUsd: 2.78,
         protocolEarnedUsd: 1.39,
         creatorEarnedUsd: 0.70,
@@ -163,6 +172,10 @@ export interface AnOnLAppProps {
   initialReferralCode?: string | null;
   /** The server has no market-data key, so room data are saved samples. */
   savedSamplesOnly?: boolean;
+  /** "Latest from the scout" strip, built server-side from the stored log or the recorded sample. */
+  scoutTeaser?: ScoutTeaser | null;
+  /** Seeded #rwa-stocks CRCL card: live snapshot on a keyed server, else today's saved sample. */
+  seededRwaCard?: RwaBreakdownCardProps;
 }
 
 function AnOnLAppInner({
@@ -171,11 +184,15 @@ function AnOnLAppInner({
   initialPrompt = null,
   initialReferralCode = null,
   savedSamplesOnly = false,
+  scoutTeaser = null,
+  seededRwaCard = SAMPLE_RWA_CARDS["circle-internet-group"],
 }: AnOnLAppProps) {
   const wallet = useAnonWallet();
 
   const [mode, setMode] = useState<UiMode>(initialMode);
   const [activeRoom, setActiveRoom] = useState<RoomSlug>(initialRoom);
+  const [clientSeededRwaCard, setClientSeededRwaCard] = useState<RwaBreakdownCardProps | null>(null);
+  const rwaCard = clientSeededRwaCard ?? seededRwaCard;
   const [roster, setRoster] = useState<RosterParticipant[]>(FALLBACK_ROSTER);
   const [pulseMessages, setPulseMessages] = useState<ChatMessage[]>([]);
   const [boardExpiresAt, setBoardExpiresAt] = useState(0);
@@ -202,6 +219,20 @@ function AnOnLAppInner({
     const timer = setTimeout(() => setBoardExpiresAt(0), Math.max(0, boardExpiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [boardExpiresAt]);
+
+  // Keyed switch into #rwa-stocks: one GET /api/rwa/circle-internet-group. Sample stays until it arrives or fails.
+  // Do not abort that GET on effect cleanup — a Strict Mode remount would cancel it and leave the sample.
+  useEffect(() => {
+    if (savedSamplesOnly || activeRoom !== "rwa-stocks") return;
+    if (figuresFreshness(rwaCard.attribution) !== "saved") return;
+    let cancelled = false;
+    void requestSeededRwaCard(new AbortController().signal).then((card) => {
+      if (!cancelled && card) setClientSeededRwaCard(card);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedSamplesOnly, activeRoom, rwaCard.attribution]);
   const [referralCode, setReferralCode] = useState<string | null>(initialReferralCode);
   const [citedMessages, setCitedMessages] = useState<CitedMessageInput[]>([]);
   const [alphaPingKey, setAlphaPingKey] = useState<number>(0);
@@ -405,8 +436,25 @@ function AnOnLAppInner({
   );
 
   const featuredSpec = useMemo(
-    () => buildRoomFeaturedSpec(activeRoom, referralCode),
-    [activeRoom, referralCode],
+    () => buildRoomFeaturedSpec(activeRoom, referralCode, rwaCard),
+    [activeRoom, referralCode, rwaCard],
+  );
+
+  // What the seeded card reports as live (Jupiter quote, CoinGecko tape or figures). Reset on room change.
+  // Only the card on screen reports (`onSeededFreshness`), never a fetched snapshot it has not
+  // applied yet, so the label cannot say live over saved figures.
+  const [seededFreshness, setSeededFreshness] = useState<{ room: RoomSlug; freshness: SeededCardFreshness } | null>(null);
+  const activeSeededFreshness = seededFreshness?.room === activeRoom ? seededFreshness.freshness : undefined;
+  const featuredCallbacks = useMemo<CardCallbacks>(
+    () => ({
+      ...cardCallbacks,
+      onSeededFreshness: (patch) =>
+        setSeededFreshness((prev) => ({
+          room: activeRoom,
+          freshness: { ...(prev?.room === activeRoom ? prev.freshness : {}), ...patch },
+        })),
+    }),
+    [cardCallbacks, activeRoom],
   );
 
   const citePulseMessage = (msg: ChatMessage) => {
@@ -448,17 +496,17 @@ function AnOnLAppInner({
         </div>
       ))}
 
-      {/* Featured live card for the active room */}
-      <div className="my-2">
-        <p className="aol-sysline">Saved room sample</p>
-        <CardRenderer spec={featuredSpec} callbacks={cardCallbacks} />
+      {/* Seeded card for the active room; the line above it says what on it is saved and what is live. Until the visitor sends something, the feed opens on its top. */}
+      <div className="my-2" {...(messages.length === 0 ? { [CHAT_OPEN_ANCHOR_ATTR]: "" } : {})}>
+        <p className="aol-sysline" data-testid="seeded-card-label">{seededCardLabel(activeSeededFreshness)}</p>
+        <CardRenderer spec={featuredSpec} callbacks={featuredCallbacks} />
       </div>
 
       {/* Interactive AI SDK v7 + json-render streamed conversation */}
       {messages.map((message) => (
         <article
           key={message.id}
-          className="rounded-xl border border-slate-700/70 bg-slate-950/90 p-3 text-slate-100 shadow-sm"
+          className="rounded-xl border border-slate-700/70 bg-slate-950/90 p-3 text-slate-100 shadow-sm break-words"
         >
           <header className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <span className="text-cyan-300">
@@ -490,6 +538,10 @@ function AnOnLAppInner({
 
   const chatComposerSlot = (
     <div className="w-full space-y-1.5">
+      {/* First screen only: the long-tail scout's latest, until the visitor sends something. */}
+      {scoutTeaser && activeRoom === "solana-trenches" && messages.length === 0 ? (
+        <ScoutTeaserStrip teaser={scoutTeaser} onRun={(prompt) => void dispatchPrompt(prompt)} disabled={isBusy} />
+      ) : null}
       {citedMessages.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-violet-500/40 bg-violet-950/50 px-2.5 py-1 text-[11px] text-violet-100">
           <span className="flex items-center gap-1">
@@ -536,12 +588,14 @@ function AnOnLAppInner({
     <DualModeShell
       mode={mode}
       savedSamplesOnly={savedSamplesOnly}
+      savedSamplesTag={savedSamplesTag(activeSeededFreshness)}
       onModeChange={setMode}
       activeRoom={activeRoom}
       onRoomChange={(room) => {
         if (room !== activeRoom) {
           setCitedMessages([]);
           setComposerInput("");
+          setSeededFreshness(null);
           setActiveRoom(room);
         }
       }}

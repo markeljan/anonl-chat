@@ -16,23 +16,26 @@ export function parseOptions(args: string[]) {
   let base = new URL("http://localhost:3000");
   let readOnly = false;
   let expectSamples = false;
+  let forcePostgres = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === "--") continue;
     if (flag === "--read-only") readOnly = true;
     else if (flag === "--expect-samples" || flag === "--no-live") expectSamples = true;
+    // A local origin backed by a (throwaway) Postgres, e.g. scripts/rehearse-deploy.ts.
+    else if (flag === "--expect-postgres") forcePostgres = true;
     else if (flag === "--base") {
       const url = URL.parse(args[++i] ?? "");
       if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
           url.pathname !== "/" || url.search || url.hash) throw new CheckFailure("Expected an HTTP(S) origin for --base");
       base = url;
     } else {
-      throw new CheckFailure("Unknown option. Use --base ORIGIN, --read-only, and/or --expect-samples");
+      throw new CheckFailure("Unknown option. Use --base ORIGIN, --read-only, --expect-samples and/or --expect-postgres");
     }
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
   if (!local && base.protocol !== "https:") throw new CheckFailure("Use HTTPS for a remote deploy check");
-  return { base, readOnly, expectPostgres: !local, expectSamples };
+  return { base, readOnly, expectPostgres: !local || forcePostgres, expectSamples };
 }
 
 // A bare documented prefix such as "anonl_sk_..." is not a credential.

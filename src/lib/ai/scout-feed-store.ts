@@ -5,6 +5,7 @@ import { ScoutMemorySchema } from "@/lib/agents/scout-diff";
 import { getReadySqlClient, type SqlClient } from "@/lib/db/neon";
 import type { PoolScanMode } from "./pool-scan-card";
 import { SCOUT_LOG_MAX_EVENTS, ScoutLogEventSchema, createScoutFeed, type ScoutFeed } from "./scout-log-card";
+import { SCOUT_FOLLOW_MAX, ScoutFollowedPoolSchema } from "./scout-outcomes";
 
 /**
  * Durable Scout log feed: one row per scan mode in `anonl_scout_feed` when DATABASE_URL is set,
@@ -28,6 +29,10 @@ const StoredFeedSchema = z.object({
   watchingSince: z.string().max(40).nullable(),
   scansCompared: z.number().int().nonnegative(),
   lastScanAt: z.string().max(40).nullable().default(null),
+  // Added for scout outcomes; optional so rows stored before them still parse (and stay absent).
+  followed: z.array(ScoutFollowedPoolSchema).max(SCOUT_FOLLOW_MAX).optional(),
+  followCheckedAt: z.string().max(40).nullable().optional(),
+  followClaimedAt: z.string().max(40).nullable().optional(),
 });
 
 async function bootstrapScoutFeed(sql: SqlClient): Promise<void> {

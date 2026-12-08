@@ -31,6 +31,7 @@ import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
+import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
 import { CardStack } from "./CardStack";
 import { ChartCard } from "./ChartCard";
@@ -86,13 +87,15 @@ export interface CardCallbacks {
     launch: TokenLaunchCardProps,
     amount: number,
   ) => Promise<unknown> | void;
+  /** Passed only to a room's seeded card: it reports which of its parts are live. */
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }
 
 export function createCardRegistry(callbacks: CardCallbacks = {}) {
   const { registry, handlers, executeAction } = defineRegistry(anonlCatalog, {
     components: {
       CardStack: ({ props, children }) => (
-        <CardStack {...props}>{children}</CardStack>
+        <CardStack {...props} onInspectToken={callbacks.onInspectToken}>{children}</CardStack>
       ),
       ChartCard: ({ props }) => (
         <ChartCard {...props} onBuildBlink={callbacks.onBuildBlink} />
@@ -102,6 +105,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
           {...props}
           onExecuteSwap={callbacks.onExecuteSwap}
           onCopyBlink={callbacks.onCopyBlink}
+          onSeededFreshness={callbacks.onSeededFreshness}
         />
       ),
       TradeRecapCard: ({ props }) => <TradeRecapCard {...props} />,
@@ -109,7 +113,11 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
         <NewsTweetCard {...props} onCiteAlpha={callbacks.onCiteAlpha} />
       ),
       RwaBreakdownCard: ({ props }) => (
-        <RwaBreakdownCard {...props} onSwitchAsset={callbacks.onSwitchRwaAsset} />
+        <RwaBreakdownCard
+          {...props}
+          onSwitchAsset={callbacks.onSwitchRwaAsset}
+          onSeededFreshness={callbacks.onSeededFreshness}
+        />
       ),
       ConfidentialVaultCard: ({ props }) => (
         <ConfidentialVaultCard {...props} onVaultAction={callbacks.onVaultAction} />
@@ -279,6 +287,7 @@ function DirectSpecFallbackRenderer({
                 {...(props as unknown as BlinkSwapCardProps)}
                 onExecuteSwap={callbacks?.onExecuteSwap}
                 onCopyBlink={callbacks?.onCopyBlink}
+                onSeededFreshness={callbacks?.onSeededFreshness}
               />
             );
           case "TradeRecapCard":
@@ -302,6 +311,7 @@ function DirectSpecFallbackRenderer({
                 key={key}
                 {...(props as unknown as RwaBreakdownCardProps)}
                 onSwitchAsset={callbacks?.onSwitchRwaAsset}
+                onSeededFreshness={callbacks?.onSeededFreshness}
               />
             );
           case "ConfidentialVaultCard":

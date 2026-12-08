@@ -11,7 +11,7 @@ import {
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
-import { ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
+import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "./sample-labels";
 import { SAMPLE_RWA_CARDS } from "./rwa-card";
 import { markBlinkOutput } from "./blink-quote";
 import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCardProps } from "./pool-scan-card";
@@ -35,6 +35,16 @@ export const CardStackPropsSchema = z.object({
   title: z.string().optional(),
   subtitle: z.string().optional(),
   gap: z.enum(["sm", "md"]).default("md"),
+  /**
+   * One button under the heading that opens a token dossier (`/token <mint>`). The keyless
+   * "not looked up" reply uses it to offer the saved sample, which is a different token.
+   */
+  inspectAction: z
+    .object({
+      mint: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/),
+      label: z.string().min(1).max(80),
+    })
+    .optional(),
 });
 
 export type CardStackProps = z.infer<typeof CardStackPropsSchema>;
@@ -155,7 +165,7 @@ export const anonlCatalog = defineCatalog(schema, {
         pair: "SOL/USDC",
         inAmountUi: "2.50 SOL",
         outAmountUi: "139.00 USDC",
-        realizedPnlUsd: 64.25,
+        realizedPnlUsd: ILLUSTRATIVE_RECAP_FIGURES.realizedPnlUsd,
         feePaidUsd: 2.78,
         protocolEarnedUsd: 1.39,
         creatorEarnedUsd: 0.70,
@@ -253,24 +263,24 @@ export const anonlCatalog = defineCatalog(schema, {
         network: "solana",
         checksUsed: "good_gt_score",
         dataFreshness: "saved_sample",
-        asOf: null,
+        asOf: "2026-12-05T18:30:30Z",
         rows: [
           {
-            pair: "WIF / SOL",
-            dexName: "",
-            poolAddress: null,
-            tokenSymbol: "WIF",
-            tokenMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
-            poolCreatedAt: null,
-            liquidityUsd: null,
-            volume24hUsd: null,
-            mintAuthority: "unknown",
-            freezeAuthority: "unknown",
-            top10HoldersPct: null,
-            holdersCount: null,
-            riskTag: "unchecked",
+            pair: "ACR / SOL",
+            dexName: "PumpSwap",
+            poolAddress: "Hqqjq5b2K77keZWy3aXpxNFPkQD2TAjUh2WTiC25GgwY",
+            tokenSymbol: "ACR",
+            tokenMint: "381E7MMqoA7CTjMty79hceWsZJ8W9oLL93krkd5fpump",
+            poolCreatedAt: "2026-12-05T17:39:32Z",
+            liquidityUsd: 575023.0638,
+            volume24hUsd: 283126.893542552,
+            mintAuthority: "revoked",
+            freezeAuthority: "revoked",
+            top10HoldersPct: 9.965,
+            holdersCount: 128,
+            riskTag: "no_flags",
             flags: [],
-            swapSymbol: "WIF",
+            swapSymbol: null,
           },
         ],
         note: "Saved sample, not live.",

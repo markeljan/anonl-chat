@@ -1,5 +1,5 @@
 import "server-only";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { PublicRosterEntry } from "./registry";
 import { findAgentBySessionKey } from "./store";
 
@@ -28,17 +28,30 @@ export async function authenticateAgent(request: Request): Promise<AgentAuth> {
   return agent ? { kind: "agent", agent } : { kind: "invalid" };
 }
 
+/** A BIN_MODERATOR_KEY shorter than this is treated as unset: nobody is a moderator. */
+export const MIN_MODERATOR_KEY_LENGTH = 32;
+
+/**
+ * True only when `supplied` matches a configured `BIN_MODERATOR_KEY` of at least
+ * MIN_MODERATOR_KEY_LENGTH characters. Both sides are hashed to a fixed length before the
+ * constant-time comparison, so neither the secret's length nor its content leaks through timing.
+ */
+export function isAuthorizedModeratorKey(supplied: string, secret: string | undefined): boolean {
+  if (!secret || secret.length < MIN_MODERATOR_KEY_LENGTH) return false;
+  const given = createHash("sha256").update(supplied).digest();
+  const expected = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(given, expected);
+}
+
 /**
  * Moderator key check (`BIN_MODERATOR_KEY`, at least 32 characters), sent as
- * `x-anonl-moderator-key`. Constant-time compare. Unset or short key: nobody is a moderator.
+ * `x-anonl-moderator-key`. Unset or short key: nobody is a moderator.
  */
 export function isModerator(request: Request): boolean {
-  const key = process.env.BIN_MODERATOR_KEY ?? "";
-  const supplied = request.headers.get("x-anonl-moderator-key") ?? "";
-  if (key.length < 32 || !supplied) return false;
-  const a = Buffer.from(key);
-  const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return isAuthorizedModeratorKey(
+    request.headers.get("x-anonl-moderator-key") ?? "",
+    process.env.BIN_MODERATOR_KEY,
+  );
 }
 
 export const AGENT_AUTH_REQUIRED =

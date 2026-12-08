@@ -89,11 +89,13 @@ export const RATE_LIMITS = {
   boardFlag: { name: "board-flag", limit: 10, windowMs: 10 * 60_000 },
   binSubmit: { name: "bin-submit", limit: 20, windowMs: 10 * 60_000 },
   binVerify: { name: "bin-verify", limit: 30, windowMs: 10 * 60_000 },
+  launchpadCreate: { name: "launchpad-create", limit: 10, windowMs: 10 * 60_000 },
+  referrals: { name: "referrals", limit: 20, windowMs: 10 * 60_000 },
   chat: { name: "chat", limit: 20, windowMs: 60_000 },
   freshMarketData: { name: "fresh-market-data", limit: 6, windowMs: 60_000 },
   /** MCP `tools/call`: each call can hit CoinGecko, x4o2 or Postgres. */
   mcpToolCall: { name: "mcp-tool-call", limit: 30, windowMs: 60_000 },
-  /** MCP `initialize`, `tools/list` and notifications: static and cheap. */
+  /** MCP `initialize`, `ping`, `tools/list` and notifications: static and cheap. */
   mcpRequest: { name: "mcp-request", limit: 300, windowMs: 60_000 },
 } satisfies Record<string, RateLimitRule>;
 

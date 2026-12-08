@@ -1,11 +1,12 @@
 "use client";
 
 import { formatUtcTime } from "@/lib/utc-time";
-import React, { useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Building2, Clock3, Pause, Radio } from "lucide-react";
 import type { RwaBreakdownCardProps } from "@/contracts/cards";
-import { rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
+import { rwaCardSnapshotKey, rwaSnapshotCard, rwaSolanaMintAvailabilityCopy } from "@/lib/ai/rwa-card";
 import { RWA_TRACKED_ASSETS, type RwaAnalyticsSnapshot } from "@/contracts/coingecko";
+import { figuresFreshness, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
@@ -22,13 +23,27 @@ import {
 
 export interface RwaBreakdownCardInteractiveProps extends RwaBreakdownCardProps {
   onSwitchAsset?: (assetId: string) => void;
+  /** Set only on a room's seeded card: reports whether its figures and trade tape are live. */
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }
 
 export function RwaBreakdownCard({
   onSwitchAsset,
-  ...initialProps
+  onSeededFreshness,
+  ...incoming
 }: RwaBreakdownCardInteractiveProps) {
-  const [state, setState] = useState<RwaBreakdownCardProps>(initialProps);
+  const [state, setState] = useState<RwaBreakdownCardProps>(incoming);
+  const incomingKey = rwaCardSnapshotKey(incoming);
+  const [appliedKey, setAppliedKey] = useState(incomingKey);
+  if (incomingKey !== appliedKey) {
+    setAppliedKey(incomingKey);
+    setState(incoming);
+  }
+  const coingeckoFigures = figuresFreshness(state.attribution);
+  // Before paint, so the line above the card cannot say live while these figures are still the sample.
+  useLayoutEffect(() => {
+    onSeededFreshness?.({ coingeckoFigures });
+  }, [onSeededFreshness, coingeckoFigures]);
   const [failure, setFailure] = useState("");
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
@@ -60,7 +75,7 @@ export function RwaBreakdownCard({
       subtitle={`${state.issuerCount} issuers · ${rwaSolanaMintAvailabilityCopy(state.solanaIssuerCount, state.attribution)}`}
       rightSlot={
         <div className="flex items-center gap-2">
-          <span className="font-mono text-base font-bold tabular-nums text-white">
+          <span className="font-mono text-base font-bold tabular-nums text-white" data-testid="rwa-spot-price">
             {formatUsd(state.priceUsd)}
           </span>
           <span
@@ -213,7 +228,11 @@ export function RwaBreakdownCard({
       </div>
 
       {failure && <p role="status">{failure}</p>}
-      <RwaLiveTradeTape assetId={state.assetId} hasSolanaMint={state.solanaIssuerCount > 0} />
+      <RwaLiveTradeTape
+        assetId={state.assetId}
+        hasSolanaMint={state.solanaIssuerCount > 0}
+        onSeededFreshness={onSeededFreshness}
+      />
       <CoinGeckoAttributionFooter attribution={state.attribution} />
     </CardShell>
   );
@@ -272,14 +291,27 @@ function tapePollHint(tape: RwaLiveTradeState): string {
   return "5s poll · pauses when this tab is hidden or idle 3 min";
 }
 
+/** The tape's freshness as its own heading states it: live only while the latest poll was live. */
+export function tapeFreshness(tape: RwaLiveTradeState): NonNullable<SeededCardFreshness["coingeckoTape"]> {
+  if (tapeIsLive(tape) && !tape.rankedBySavedMarketCaps) return "live";
+  if (tape.dataFreshness === "saved_sample") return "saved";
+  return "idle";
+}
+
 function RwaLiveTradeTape({
   assetId,
   hasSolanaMint,
+  onSeededFreshness,
 }: {
   assetId: string;
   hasSolanaMint: boolean;
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }) {
   const tape: RwaLiveTradeState = useRwaLiveTrades(assetId, hasSolanaMint);
+  const coingeckoTape = tapeFreshness(tape);
+  useEffect(() => {
+    onSeededFreshness?.({ coingeckoTape });
+  }, [onSeededFreshness, coingeckoTape]);
   const [tapeExpanded, setTapeExpanded] = useState(false);
   const paused = tape.status === "paused";
   const retrying = tape.status === "retrying";
@@ -383,7 +415,7 @@ function RwaLiveTradeTape({
           type="button"
           data-testid="rwa-live-tape-more"
           onClick={() => setTapeExpanded((open) => !open)}
-          className="mt-1.5 text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+          className="mt-1.5 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 max-lg:min-h-10"
         >
           {tapeExpanded ? "Show less" : `Show more (${hiddenTradeCount})`}
         </button>

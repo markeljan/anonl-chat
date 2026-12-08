@@ -133,13 +133,13 @@ One CoinGecko value to read with care: for FSD / SOL, CoinGecko's token info rep
   - Posting to the Board (dry run only).
   - Flag changes or liquidity and volume moves, because none happened in this window.
   - Behaviour over many hours.
-  - Anything on production, which serves an older build without `anonl_scan_pools`.
+  - Anything on production, which at the time served an older build without `anonl_scan_pools` (production serves it since 2026-12-07).
 
 ## Tested against a real Postgres
 
 The Scout log feed store (one row per mode in `anonl_scout_feed`, advanced by compare-and-set) was run against a real PostgreSQL 18 cluster. The cluster was a throwaway one, created with `initdb` in a temp directory on a free localhost port and deleted afterwards. No hosted or production database was used.
 
-**Integration tests: `bun run test:pg`, 6 of 6 passing, three runs in a row.** They use the real `pg` driver ([tests](../../src/lib/ai/scout-feed-store.pg.test.ts)). The concurrency checks run in separate `bun` processes that start together at a shared barrier.
+**Integration tests: `bun run test:pg`, 6 of 6 passing, three runs in a row** (at that PR's revision; `main` later added a seventh test covering scout outcomes, so `bun run test:pg` now runs 7 tests in [`scout-feed-store.pg.test.ts`](../../src/lib/ai/scout-feed-store.pg.test.ts)). They use the real `pg` driver. The concurrency checks run in separate `bun` processes that start together at a shared barrier.
 - **Bootstrap.** The table is created on an empty database, with the expected columns.
 - **Cold-start race.** Four cold processes run `CREATE TABLE IF NOT EXISTS` at once, five times over. All four end up on Postgres every time.
 - **Concurrent writers.** Three processes tick the same scan at once, for six rounds (a baseline, then five rounds that each bring one new pool):
@@ -291,6 +291,11 @@ The scout's 18:33:50 scan listed STEADY / SOL (pool `FxpwNmYefw1StEjZwBYVZ9mRnvY
 - Its GT Score at 18:37:05 was 58.17. CoinGecko documents `good_gt_score` as a GT Score of at least 75.
 
 The scanner builds its rows only from that one megafilter response (`src/lib/coingecko/pool-scan.ts`), so the most likely cause is that CoinGecko's filtered list briefly included the pool. That is not proven. I found no app defect that would produce this row, so there is no failing test to write and no code change. A possible hardening, not done here, would be for the scanner to recheck `gt_score` from token info itself.
+
+**Follow-up (later PR): settled as far as live data allows, and the scanner and scout now guard against it.**
+- Live checks at 19:03 to 19:14 UTC found no listed pool whose own GT Score was under 75 (202 readings, lowest 75.03). They did find that the filtered list's membership changes between calls a few minutes apart. The numbers are in [docs/LONG_TAIL.md](../LONG_TAIL.md#long-tail-pool-scanner-scan). Whether STEADY scored 75 or more at the moment it was listed is still unknown.
+- Every scan row now shows its token's own GT Score from the token info call the scan already makes, and a row says so when the score is below 75 or missing.
+- The scout reports a new pool at once only when its own GT Score meets 75. Otherwise the pool is "unconfirmed" until the next scan lists it again. With that rule, STEADY / SOL (GT Score 58.17) would have been printed as unconfirmed at 18:33 and not posted. The CoinGecko call count per scan is unchanged.
 
 ### Not observed in this run
 

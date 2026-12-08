@@ -8,6 +8,7 @@
  */
 import { runDeployCheck } from "./check-deploy";
 import { startKeylessProductionServer } from "./keyless-server";
+import { runMcpSdkConformance } from "./mcp-sdk-client";
 
 const SMOKE_PORT = 3005;
 
@@ -16,8 +17,10 @@ try {
   const { base, stop: stopServer } = await startKeylessProductionServer(SMOKE_PORT);
   stop = stopServer;
   console.log(`AnOnL.fun keyless production smoke — ${base}`);
-  const code = await runDeployCheck(["--base", base, "--read-only", "--expect-samples"]);
-  process.exitCode = code;
+  const deployCode = await runDeployCheck(["--base", base, "--read-only", "--expect-samples"]);
+  console.log(`AnOnL.fun MCP SDK client — ${base}/api/mcp`);
+  const { code: mcpCode } = await runMcpSdkConformance({ base, expectSamples: true });
+  process.exitCode = deployCode !== 0 ? deployCode : mcpCode;
 } catch (error) {
   console.error(error instanceof Error ? error.message : "smoke failed");
   process.exitCode = 1;

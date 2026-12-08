@@ -27,13 +27,30 @@ async function pickDossierSymbol(base) {
 async function scoutCaption(base) {
   const log = await mcp(base, "anonl_scout_log", {});
   if (log.dataFreshness !== "live") throw new Error("The scout log is not live: " + log.dataFreshness);
+  const checked = (log.outcomes?.rows ?? []).filter(row => row.status !== "awaiting_check").length;
+  const outcomes = checked > 0
+    ? `Then vs now: pools the scout logged as new, their liquidity and price at first sight vs its last re-check.`
+    : `Then vs now follows each pool the scout logged as new; none has been re-checked yet on this server.`;
   if (log.status === "baseline") {
-    return { status: log.status, caption: `/scout log: the scout's first live look on this server, watching ${log.watched.length} pools. No findings yet.` };
+    return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), caption: `/scout log: the scout's first live look on this server, watching ${log.watched.length} pools. No findings yet.` };
   }
   if (log.events.length === 0) {
-    return { status: log.status, caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
+    return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
   }
-  return { status: log.status, caption: `/scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
+  return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log),
+    caption: `The /scout link opens the scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
+}
+
+// The scorecard caption follows the same cached log the card shows, and names the
+// "counts only" wording only when a group on the card is a small sample.
+function scorecardCaption(log) {
+  const card = log.scorecard;
+  if (!card || card.state !== "observed") {
+    return { observed: false, rechecked: 0, caption: "Scorecard: no followed pools on this server yet, so it shows no numbers." };
+  }
+  const small = [...card.byFlags, ...card.byGtScore].some(b => b.smallSample && b.followed > 0);
+  const lead = `Scorecard: ${card.followed} pools followed, ${card.rechecked} re-checked, grouped by flags at first sight`;
+  return { observed: true, followed: card.followed, rechecked: card.rechecked, small, caption: small ? `${lead}; small groups show counts only.` : `${lead}.` };
 }
 
 // Each action leaves the real UI in the state its caption describes. The recorder
@@ -76,22 +93,28 @@ export async function playStory(page, base, shot) {
 
   const chip = name => newCard(() => page.getByRole("button", { name, exact: true }).click());
   const boardPanel = name => board.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }).last();
-  async function terminalCommand(input, expected) {
-    await term.click();
-    await page.keyboard.type(input, { delay: 110 });
-    await page.keyboard.press("Enter");
-    await term.getByText(expected).first().waitFor();
-  }
 
   let rwa;
   let scan;
   let auditHighlight;
 
   await shot({
-    id: "scan", seconds: 9, data: "live",
-    caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.",
+    id: "first-screen", seconds: 9, data: "firstScreen",
+    caption: "The first screen: a sample swap card with a live Jupiter quote, and the scout's last stored scan above the input.",
   }, async () => {
     await page.goto(base, { waitUntil: "domcontentloaded" });
+    const teaser = page.getByTestId("scout-teaser");
+    await teaser.waitFor();
+    if (await teaser.getAttribute("data-source") === "saved_sample") throw new Error("The scout strip shows the saved sample");
+    await teaser.getByTestId("scout-teaser-time").getByText(/UTC/).waitFor();
+    const source = feed.getByTestId("blink-quote-source").first();
+    await source.getByText(/^Live Jupiter quote/).waitFor({ timeout: 8000 });
+  });
+
+  await shot({
+    id: "scan", seconds: 8, data: "live",
+    caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.",
+  }, async () => {
     await enterRoom("solana-trenches");
     scan = await chip("/scan pools");
     // The caption says live, so the card must say so too.
@@ -102,7 +125,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "scan-flags", seconds: 8, data: "live",
+    id: "scan-flags", seconds: 5, data: "live",
     caption: "Each row counts six app-computed red flags: a checklist, not advice.",
   }, async () => {
     await scan.getByText(/Not investment advice\./).waitFor();
@@ -114,7 +137,7 @@ export async function playStory(page, base, shot) {
   const symbol = await pickDossierSymbol(base);
   let dossier;
   await shot({
-    id: "dossier", seconds: 9, data: "live",
+    id: "dossier", seconds: 8, data: "live",
     caption: "Inspect opens that token's dossier: candles, liquidity, authorities and flags.",
   }, async () => {
     dossier = await newCard(() => scan.getByRole("button", { name: `Inspect ${symbol} token dossier`, exact: true }).click());
@@ -122,19 +145,12 @@ export async function playStory(page, base, shot) {
     if (await dossier.getByText(/Saved sample|Partly live/).count()) throw new Error("The dossier is not fully live");
     await dossier.getByText("Mint auth", { exact: false }).first().waitFor();
     await dossier.getByRole("region", { name: "Red flags" }).waitFor();
+    await dossier.getByRole("region", { name: "Recent trades" }).waitFor();
     await frame(dossier.getByRole("img", { name: /price candles in USD/ }), "start");
   });
 
   await shot({
-    id: "dossier-trades", seconds: 8, data: "live",
-    caption: "Below the flag count, recent trades come from CoinGecko onchain data.",
-  }, async () => {
-    await frame(dossier.getByRole("region", { name: "Red flags" }), "start");
-    await dossier.getByRole("region", { name: "Recent trades" }).waitFor();
-  });
-
-  await shot({
-    id: "dossier-holders", seconds: 10, data: "live",
+    id: "dossier-holders", seconds: 7, data: "live",
     caption: "Holders and traders: the holder trend and top holders' share of supply.",
   }, async () => {
     const holders = dossier.getByRole("region", { name: "Holders and traders" });
@@ -143,7 +159,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "dossier-traders", seconds: 8, data: "live",
+    id: "dossier-traders", seconds: 6, data: "live",
     caption: "Top traders in CoinGecko's order, then the deployer's own links, marked unverified.",
   }, async () => {
     await dossier.getByRole("list", { name: "Top traders" }).waitFor();
@@ -153,37 +169,83 @@ export async function playStory(page, base, shot) {
   });
 
   const scout = await scoutCaption(base);
+  let log;
   await shot({
-    id: "scout", seconds: 10, data: "live", caption: scout.caption,
+    id: "scout", seconds: 8, data: "live", caption: scout.caption,
   }, async () => {
-    const log = await chip("/scout log");
+    // The /scout path lands on the app with /scout in the composer.
+    await page.goto(base + "/scout", { waitUntil: "load" });
+    await page.waitForFunction(() => [...document.querySelectorAll("textarea, input")].some(input => input.value === "/scout"));
+    await page.getByTestId("scout-teaser").waitFor();
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await send.waitFor();
+    log = await newCard(() => send.click());
     await log.getByText("Live", { exact: true }).first().waitFor();
     await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
   });
 
   await shot({
-    id: "ask-rwa", seconds: 5, data: "sample",
-    caption: "Ask /rwa CRCL; the saved Circle sample above stays labelled as a sample.",
+    id: "scout-outcomes", seconds: 10, data: "live", caption: scout.outcomes,
   }, async () => {
-    await enterRoom("rwa-stocks");
-    await composer.click();
-    await composer.pressSequentially("/rwa CRCL", { delay: 110 });
-    await frame(feed.getByText("*** You are in #rwa-stocks.", { exact: false }), "start");
+    const outcomes = log.getByTestId("scout-outcomes");
+    await outcomes.waitFor();
+    // The caption follows the MCP log; the card must show the same checked rows.
+    const checked = await outcomes.locator('[data-testid="scout-outcome-row"]:not([data-status="awaiting_check"])').count();
+    if ((checked > 0) !== (scout.checked > 0)) throw new Error("Then vs now on the card differs from the scout log");
+    await frame(outcomes, "start");
+    // Pools logged during this session wait for the next tick ("Not re-checked yet") and sort
+    // first, so after the heading and summary, scroll to the first then → now row.
+    const rows = outcomes.getByTestId("scout-outcome-row");
+    const statuses = await rows.evaluateAll(nodes => nodes.map(node => node.dataset.status));
+    const firstChecked = statuses.findIndex(status => status !== "awaiting_check");
+    if (firstChecked > 1) {
+      await page.waitForTimeout(4000);
+      await frame(rows.nth(firstChecked), "start");
+    }
   });
 
   await shot({
-    id: "rwa-issuers", seconds: 8, data: "live",
+    id: "scout-scorecard", seconds: 12, data: "live", caption: scout.scorecard.caption,
+  }, async () => {
+    const card = log.getByTestId("scout-scorecard");
+    await card.waitFor();
+    const state = await card.getAttribute("data-state");
+    if ((state === "observed") !== scout.scorecard.observed) {
+      throw new Error("The scorecard on the card differs from the scout log: " + state);
+    }
+    if (state === "observed") {
+      const counts = new RegExp(`^${scout.scorecard.followed} followed · ${scout.scorecard.rechecked} re-checked · window`);
+      if (!await card.getByText(counts).count()) throw new Error("The scorecard's counts differ from the caption");
+      const small = await card.getByText("small sample: counts only", { exact: true }).count();
+      if ((small > 0) !== Boolean(scout.scorecard.small)) throw new Error("Counts-only wording differs from the caption");
+    }
+    await frame(card, "start");
+  });
+
+  await shot({
+    id: "rwa-live", seconds: 8, data: "live",
+    caption: "#rwa-stocks opens on Circle (CRCL) with live CoinGecko figures, not the saved sample.",
+  }, async () => {
+    await enterRoom("rwa-stocks");
+    const label = feed.getByTestId("seeded-card-label");
+    await label.getByText("Seeded room card · live CoinGecko data", { exact: true }).waitFor({ timeout: 12_000 });
+    rwa = feed.locator("section").filter({ has: page.getByRole("heading", { name: /CRCL/ }) }).first();
+    await rwa.waitFor();
+    if (await rwa.getByText(/saved sample|partly saved/i).count()) throw new Error("The seeded Circle card is not live");
+    await frame(label, "start");
+  });
+
+  await shot({
+    id: "rwa-issuers", seconds: 6, data: "live",
     caption: "Circle’s issuer breakdown flags the versions available on Solana.",
   }, async () => {
-    rwa = await newCard(() => composer.press("Enter"));
-    await rwa.getByRole("heading", { name: /CRCL/ }).waitFor();
     const issuers = rwa.getByRole("region", { name: /Top tokenized CRCL issuers/ });
     await issuers.getByText("Solana", { exact: true }).first().waitFor();
     await frame(issuers);
   });
 
   await shot({
-    id: "rwa-sessions", seconds: 7, data: "live",
+    id: "rwa-sessions", seconds: 6, data: "live",
     caption: "AnOnL computes the NYSE and off-hours split from CoinGecko history.",
   }, async () => {
     await rwa.getByText("NYSE Session Return Split", { exact: true }).waitFor();
@@ -192,7 +254,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "rwa-tape", seconds: 9, data: "live",
+    id: "rwa-tape", seconds: 8, data: "live",
     caption: "A live tape of Solana trades in the top Circle issuer token, latest first, polled every 5 s.",
   }, async () => {
     const tape = rwa.getByText(/^Live Solana tape/);
@@ -204,22 +266,37 @@ export async function playStory(page, base, shot) {
       { timeout: 8000 });
   });
 
+  let swap;
   await shot({
-    id: "blink", seconds: 10, data: "jupiter",
-    caption: "A SOL-to-USDC Blink shows a live Jupiter quote and a 2% fee split preview.",
+    id: "ask-swap", seconds: 6, data: "jupiter",
+    caption: "Plain English works too: “buy 2 sol of bonk” needs no slash command.",
   }, async () => {
     await enterRoom("solana-trenches");
-    const blink = await chip("/swap Blink");
-    const source = blink.getByTestId("blink-quote-source");
+    await composer.click();
+    await composer.pressSequentially("buy 2 sol of bonk", { delay: 70 });
+    const question = feed.locator("article").nth(await feed.locator("article").count());
+    swap = await newCard(() => composer.press("Enter"));
+    await question.getByText("buy 2 sol of bonk", { exact: false }).waitFor();
+    const source = swap.getByTestId("blink-quote-source");
     await source.waitFor();
-    if (!/^Live Jupiter quote/.test(await source.innerText())) throw new Error("The Blink quote is not live");
-    const origin = await blink.getByTestId("blink-quote-origin").innerText();
-    if (origin !== "Live quote from Jupiter · not CoinGecko data") throw new Error("The Blink quote has no Jupiter source label");
-    await frame(blink.getByLabel("Pay (SOL)"));
+    if (!/^Live Jupiter quote/.test(await source.innerText())) throw new Error("The BONK quote is not live");
+    const origin = await swap.getByTestId("blink-quote-origin").innerText();
+    if (origin !== "Live quote from Jupiter · not CoinGecko data") throw new Error("The BONK quote has no Jupiter source label");
+    if (await swap.getByLabel("Pay (SOL)").inputValue() !== "2") throw new Error("The router did not carry the 2 SOL amount");
+    await swap.getByText(/BONK/).first().waitFor();
+    // The typed question stays in frame above the reply and the card it produced.
+    await frame(question, "start");
   });
 
   await shot({
-    id: "board", seconds: 8, data: "sample",
+    id: "ask-swap-quote", seconds: 6, data: "jupiter",
+    caption: "It becomes a 2 SOL to BONK Blink with a live Jupiter quote and a 2% fee split. Nothing is signed.",
+  }, async () => {
+    await frame(swap.getByTestId("blink-quote-origin"));
+  });
+
+  await shot({
+    id: "board", seconds: 7, data: "sample",
     caption: "The free guest Board opens to sample threads and their review status.",
   }, async () => {
     await page.getByRole("button", { name: /Board \+ Terminal/ }).click();
@@ -230,7 +307,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-audit", seconds: 7, data: "sample",
+    id: "board-audit", seconds: 6, data: "sample",
     caption: "The sample review queue flags a comparison with mismatched time windows.",
   }, async () => {
     const queue = boardPanel("Raw Bin Queue");
@@ -245,7 +322,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-provenance", seconds: 7, data: "sample",
+    id: "board-provenance", seconds: 6, data: "sample",
     caption: "Trace a sample Blink back to reviewed notes and the agent who cited them.",
   }, async () => {
     await auditHighlight.evaluate(style => style.remove());
@@ -254,15 +331,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "terminal-streams", seconds: 7, data: "sample",
-    caption: "The guest terminal's streams command lists sample observations.",
-  }, async () => {
-    await frame(boardPanel("Data Streams").getByText("Solana pool observations", { exact: true }));
-    await terminalCommand("streams", /18 observations/);
-  });
-
-  await shot({
-    id: "launchpad", seconds: 7, data: "static",
+    id: "launchpad", seconds: 6, data: "static",
     caption: "The $ANONL Token-2022 mint has no liquidity pool or swap route.",
   }, async () => {
     await page.getByRole("button", { name: /AOL Chatroom/ }).click();

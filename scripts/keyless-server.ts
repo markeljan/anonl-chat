@@ -24,6 +24,7 @@ export const SECRET_ENV_NAMES = [
   "KEEPER_SOLANA_PRIVATE_KEY",
   "FEE_ADMIN_KEY",
   "BIN_MODERATOR_KEY",
+  "CRON_SECRET",
   "RAW_BIN_VAULT_KEY",
   "X402_PAY_TO_SOLANA",
   "X402_PAY_TO",
@@ -110,14 +111,18 @@ export function allocateLoopbackPort(): Promise<number> {
   });
 }
 
-export async function startKeylessProductionServer(port: number): Promise<{
+/** `overlayEnv` wins over the keyless blanks. QA may pass a dummy `COINGECKO_API_KEY` with a loopback `COINGECKO_PRO_BASE_URL`; never a real secret. */
+export async function startKeylessProductionServer(
+  port: number,
+  overlayEnv: Record<string, string> = {},
+): Promise<{
   child: ChildProcess;
   base: string;
   log: string[];
   env: NodeJS.ProcessEnv;
   stop: () => Promise<void>;
 }> {
-  const env = keylessEnv(port);
+  const env = { ...keylessEnv(port), ...overlayEnv };
   await ensureKeylessBuild(env);
   const nextBin = join(process.cwd(), "node_modules", "next", "dist", "bin", "next");
   const log: string[] = [];

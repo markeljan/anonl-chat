@@ -1,13 +1,14 @@
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { neon } from "@neondatabase/serverless";
 import { z } from "zod";
 import {
   DEFAULT_FEE_CONFIG,
   TokenLaunchSpecSchema,
   type TokenLaunchSpec,
 } from "@/contracts";
+import { createSqlClient } from "@/lib/db/neon";
+import { cleanLine, cleanText } from "@/lib/http/text";
 import { ANONL_NO_LIQUIDITY_MESSAGE, resolveAnonlMint } from "@/lib/solana/anonl-token";
 import {
   isLaunchQuoteAvailable,
@@ -179,7 +180,10 @@ export const SEEDED_LAUNCHES: TokenLaunchSpec[] = [
 ];
 
 export const CreateLaunchInputSchema = z.object({
-  name: z.string().trim().min(2, "Token name must be at least 2 characters").max(32),
+  name: z
+    .string()
+    .transform((s) => cleanLine(s, 32))
+    .pipe(z.string().min(2, "Token name must be at least 2 characters").max(32)),
   symbol: z
     .string()
     .trim()
@@ -191,11 +195,18 @@ export const CreateLaunchInputSchema = z.object({
         .max(10)
         .regex(/^[A-Z0-9_]+$/, "Symbol must be uppercase letters, numbers, or _"),
     ),
-  description: z.string().trim().min(4, "Provide a brief alpha thesis").max(280),
+  description: z
+    .string()
+    .transform((s) => cleanText(s, 280).trim())
+    .pipe(z.string().min(4, "Provide a brief alpha thesis").max(280)),
   quoteAsset: z
     .enum(["SOL", "USDC", "CRCL", "NVDA", "SPY", "ANONL"])
     .refine(isLaunchQuoteAvailable, { message: ANONL_NO_LIQUIDITY_MESSAGE }),
-  sourceAlphaMessageId: z.string().trim().min(1).optional(),
+  sourceAlphaMessageId: z
+    .string()
+    .transform((s) => cleanLine(s, 120))
+    .pipe(z.string().min(1).max(120))
+    .optional(),
   transferFeeBps: z
     .number()
     .int()
@@ -204,8 +215,16 @@ export const CreateLaunchInputSchema = z.object({
     .default(DEFAULT_FEE_CONFIG.totalFeeBps),
   confidentialEnabled: z.boolean().default(true),
   initialBuyQuoteUi: z.number().nonnegative().max(1_000_000).optional(),
-  creatorAnonId: z.string().trim().min(2).optional(),
-  creatorHandle: z.string().trim().min(2).optional(),
+  creatorAnonId: z
+    .string()
+    .transform((s) => cleanLine(s, 64))
+    .pipe(z.string().min(2).max(64))
+    .optional(),
+  creatorHandle: z
+    .string()
+    .transform((s) => cleanLine(s, 32))
+    .pipe(z.string().min(2).max(32))
+    .optional(),
 });
 
 export type CreateLaunchInput = z.input<typeof CreateLaunchInputSchema>;
@@ -291,7 +310,8 @@ function getValidDatabaseUrl(): string | null {
 }
 
 async function ensureNeonTableAndSeed(databaseUrl: string) {
-  const sql = neon(databaseUrl);
+  // Shared client: same Neon HTTP driver, plus the loopback-only local test endpoint seam.
+  const sql = createSqlClient(databaseUrl);
   await sql`
     CREATE TABLE IF NOT EXISTS anonl_launches (
       launch_id TEXT PRIMARY KEY,

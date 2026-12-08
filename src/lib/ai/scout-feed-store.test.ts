@@ -5,12 +5,12 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
 
-const { getReadySqlClient, isConcurrentCreateError, localNeonFetchEndpoint, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
+const { applyLocalNeonPoolConfig, getReadySqlClient, isConcurrentCreateError, localNeonFetchEndpoint, localNeonWsProxy, isRealDatabaseBlockedForTests, setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed, resetMemoryFeeds } = await import("./scout-feed-store");
 const { advanceScoutFeed, buildScoutLogProps, createScoutFeed, isNewerScan, staleScanLabel, SCOUT_STALE_AFTER_MS } = await import("./scout-log-card");
 const { fetchScoutLog, resetScoutFeeds, SCOUT_LOG_TTL_MS } = await import("./scout-log-props");
-const { isAuthorizedCronRequest, runScoutTick, MIN_CRON_SECRET_LENGTH } = await import("./scout-tick");
+const { isAuthorizedCronRequest, runScoutTick, MIN_CRON_SECRET_LENGTH, SCOUT_TICK_BUDGET_MS } = await import("./scout-tick");
 const { GET: tickGet } = await import("@/app/api/scout/tick/route");
 const { handleMcpRequest } = await import("@/lib/agents/mcp");
 type SqlClient = import("@/lib/db/neon").SqlClient;
@@ -124,7 +124,7 @@ function cgClient(pools: () => Array<{ address: string; mint: string; reserve: s
         tokens: {
           info: {
             get: async (mint: string) => ({
-              data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } },
+              data: { id: `solana_${mint}`, type: "token", attributes: { address: mint, gt_score: 80.5, mint_authority: "no", freeze_authority: "no", holders: { count: 1234, distribution_percentage: { top_10: "20" } } } },
             }),
           },
         },
@@ -266,6 +266,18 @@ describe("concurrent table bootstrap", () => {
     expect(localNeonFetchEndpoint("http://localhost.evil.test/sql")).toBeNull();
     expect(localNeonFetchEndpoint("ftp://localhost/sql")).toBeNull();
     expect(localNeonFetchEndpoint("not a url")).toBeNull();
+  });
+
+  it("honours NEON_LOCAL_WS_PROXY only for a loopback host:port", () => {
+    expect(localNeonWsProxy(undefined)).toBeNull();
+    expect(localNeonWsProxy("")).toBeNull();
+    expect(localNeonWsProxy("localhost:5555")).toBe("localhost:5555");
+    expect(localNeonWsProxy("127.0.0.1:5555")).toBe("127.0.0.1:5555");
+    expect(localNeonWsProxy("ep-x.neon.tech:443")).toBeNull();
+    expect(localNeonWsProxy("localhost.evil.test:5555")).toBeNull();
+    expect(localNeonWsProxy("localhost:5555/v2")).toBeNull();
+    expect(localNeonWsProxy("ws://localhost:5555")).toBeNull();
+    expect(applyLocalNeonPoolConfig("ep-x.neon.tech:443")).toBe(false);
   });
 
   it("recognises the concurrent-create codes only", () => {
@@ -529,8 +541,9 @@ describe("/api/scout/tick", () => {
       const res = await tickGet(req(`Bearer ${SECRET}`));
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
-      const body = (await res.json()) as { ok: boolean; modes: Array<Record<string, unknown>> };
+      const body = (await res.json()) as { ok: boolean; modes: Array<Record<string, unknown>>; budgetExceeded?: boolean };
       expect(body.ok).toBe(true);
+      expect("budgetExceeded" in body).toBe(false);
       expect(body.modes.map((m) => m.mode)).toEqual(["new", "trending"]);
       for (const m of body.modes) {
         expect(Object.keys(m).sort()).toEqual(["added", "dataFreshness", "events", "mode", "scansCompared", "status", "storageBackend"]);
@@ -552,5 +565,21 @@ describe("/api/scout/tick", () => {
     const out = await runScoutTick(fake);
     expect(seen).toEqual(["new", "trending"]);
     expect(out.modes[0]).toEqual({ mode: "new", status: "baseline", added: 0, events: 0, scansCompared: 1, dataFreshness: "live", storageBackend: "postgres" });
+  });
+
+  it("runScoutTick returns labelled saved_sample within the budget when a step hangs", async () => {
+    expect(SCOUT_TICK_BUDGET_MS).toBe(15_000);
+    const hang = () => new Promise(() => {});
+    const started = Date.now();
+    const out = await runScoutTick(hang as never, hang as never, 40);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(out.ok).toBe(true);
+    expect(out.budgetExceeded).toBe(true);
+    expect(out.coingeckoCalls).toBe(0);
+    expect(out.followUp.status).toBe("not_live");
+    expect("storageBackend" in out.followUp).toBe(false);
+    expect(out.modes.map((m) => m.dataFreshness)).toEqual(["saved_sample", "saved_sample"]);
+    expect(out.modes.map((m) => m.status)).toEqual(["not_live", "not_live"]);
+    expect(out.modes.every((m) => !("storageBackend" in m))).toBe(true);
   });
 });

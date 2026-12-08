@@ -16,7 +16,11 @@ import {
   generateDeterministicFallback,
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
+  sanitizeChatReferralCode,
+  sanitizeChatWallet,
 } from "@/lib/ai/agent";
+import { resolveAppOrigin } from "@/lib/agents/origin";
+import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 import {
   isCardType,
   specDataPartsFromSpec,
@@ -337,6 +341,24 @@ export function OPTIONS() {
   } });
 }
 
+/**
+ * Local/CI servers bound to loopback must mint Blink URLs for their own loopback origin
+ * even when NEXT_PUBLIC_APP_URL is set to production (e.g. CI browser QA). On Vercel or
+ * for any non-loopback Host header, pin to resolveAppOrigin(request) so a forged Host
+ * cannot spoof minted links when NEXT_PUBLIC_APP_URL is configured.
+ */
+function resolveChatOrigin(request: Request): string {
+  if (process.env.VERCEL !== "1") {
+    try {
+      const reqOrigin = new URL(request.url).origin;
+      if (isLoopbackHttpUrl(reqOrigin)) return reqOrigin;
+    } catch {
+      // Ignore malformed request URLs and fall back to resolveAppOrigin.
+    }
+  }
+  return resolveAppOrigin(request);
+}
+
 export async function POST(request: Request) {
   // Each turn can call the AI Gateway and CoinGecko: bound per-client rate and body size.
   const limited = rateLimited(request, RATE_LIMITS.chat);
@@ -347,7 +369,9 @@ export async function POST(request: Request) {
   const uiMessages = normalizeIncomingMessages(body.messages);
   const promptText = extractLatestUserText(uiMessages);
   if (!promptText) return Response.json({ error: "A user message with text is required" }, { status: 400 });
-  const origin = new URL(request.url).origin;
+  const origin = resolveChatOrigin(request);
+  const activeWallet = sanitizeChatWallet(body.activeWallet);
+  const referralCode = sanitizeChatReferralCode(body.referralCode);
   const intent = detectChatIntent(promptText, body.room, body.citedMessages);
   // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
   const callerKey = clientAddress(request);
@@ -358,8 +382,8 @@ export async function POST(request: Request) {
     const fallback = await generateDeterministicFallback({
       promptText,
       room: body.room,
-      activeWallet: body.activeWallet,
-      referralCode: body.referralCode,
+      activeWallet,
+      referralCode,
       citedMessages: body.citedMessages,
       origin,
       callerKey,
@@ -401,8 +425,8 @@ export async function POST(request: Request) {
         const agent = createAnOnLAgent({
           room: body.room,
           origin,
-          activeWallet: body.activeWallet,
-          referralCode: body.referralCode,
+          activeWallet,
+          referralCode,
           citedMessages: body.citedMessages,
           callerKey,
         });
@@ -426,8 +450,8 @@ export async function POST(request: Request) {
             const fallback = await generateDeterministicFallback({
               promptText,
               room: body.room,
-              activeWallet: body.activeWallet,
-              referralCode: body.referralCode,
+              activeWallet,
+              referralCode,
               citedMessages: body.citedMessages,
               origin,
               callerKey,

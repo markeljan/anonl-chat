@@ -6,6 +6,7 @@ import {
   fetchAlphaNewsProps,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
+  ChartSampleUnavailableError,
   fetchChartCardProps,
   fetchConfidentialVaultProps,
   fetchRawBinDropProps,
@@ -16,6 +17,7 @@ import {
 import { resolveCoinGeckoId, resolveRwaAssetId, type CitedMessageInput } from "./intent";
 import { isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { fetchPoolScanProps } from "./pool-scan-props";
+import { chartUnavailableReply } from "./sample-chart";
 import { fetchTokenDossier } from "./token-dossier-props";
 import { SOLANA_MINT_PATTERN } from "./token-dossier-card";
 
@@ -46,13 +48,19 @@ export function createAnOnLTools(context: AnOnLToolContext = {}) {
           const props = buildAnonlNoLiquiditySwapProps({ inputSymbol: "SOL", outputSymbol: "ANONL", origin: context.origin });
           return { cardType: "BlinkSwapCard" as const, props };
         }
-        const props = await fetchChartCardProps({
-          coinId: resolved.coinId,
-          symbol: resolved.symbol,
-          timeframe,
-          origin: context.origin,
-        });
-        return { cardType: "ChartCard" as const, props };
+        try {
+          const props = await fetchChartCardProps({
+            coinId: resolved.coinId,
+            symbol: resolved.symbol,
+            timeframe,
+            origin: context.origin,
+          });
+          return { cardType: "ChartCard" as const, props };
+        } catch (error) {
+          if (!(error instanceof ChartSampleUnavailableError)) throw error;
+          // No live data and no recorded series: no card, and nothing for the model to quote.
+          return { found: false as const, reason: "chart_unavailable" as const, message: chartUnavailableReply(resolved.symbol) };
+        }
       },
     }),
 

@@ -8,6 +8,7 @@ mock.module("server-only", () => ({}));
 const { getCoinGeckoCache } = await import("./cache");
 const {
   SAMPLE_POOL_SCAN_ROWS,
+  POOL_SCAN_SAMPLE_CAPTURED_AT,
   extractSafetyFacts,
   parseAuthorityStatus,
   parseHoneypot,
@@ -138,7 +139,7 @@ describe("safety facts", () => {
 
   it("extracts top-10 share and holder count, rejecting out-of-range percentages", () => {
     const facts = extractSafetyFacts(tokenInfo(TOKEN_A, "no", null, "31.4") as never);
-    expect(facts).toEqual({ safetyChecked: true, isHoneypot: false, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234 });
+    expect(facts).toEqual({ safetyChecked: true, isHoneypot: false, mintAuthority: "revoked", freezeAuthority: "unknown", top10HoldersPct: 31.4, holdersCount: 1234, gtScore: null });
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", "140") as never).top10HoldersPct).toBeNull();
     expect(extractSafetyFacts(tokenInfo(TOKEN_A, "no", "no", undefined) as never).top10HoldersPct).toBeNull();
   });
@@ -471,8 +472,9 @@ describe("honest fallback", () => {
     const props = buildPoolScanCardProps(result);
     expect(props.dataFreshness).toBe("saved_sample");
     expect(props.note).toContain("Saved sample, not live");
+    expect(props.note).toContain("recorded scan from 2026-12-05 18:30 UTC");
     expect(props.title).toBe("Solana pools · saved sample");
-    expect(props.asOf).toBeNull();
+    expect(props.asOf).toBe(POOL_SCAN_SAMPLE_CAPTURED_AT);
     expect(props.attribution).toContain("Data by CoinGecko API");
     expect(props.attribution).toContain("saved sample");
   });
@@ -486,21 +488,32 @@ describe("honest fallback", () => {
     expect(infoCalls).toHaveLength(0);
   });
 
-  it("sample rows use only real mints already listed by the app, no pool addresses, and no claimed safety facts", () => {
-    const knownMints = new Set(Object.values(SWAP_ASSETS).map((asset) => asset.mint));
-    expect(SAMPLE_POOL_SCAN_ROWS.length).toBeGreaterThan(0);
+  it("sample rows are a recorded live scan with pool, mint, figures and named flags", () => {
+    expect(SAMPLE_POOL_SCAN_ROWS).toHaveLength(6);
+    expect(POOL_SCAN_SAMPLE_CAPTURED_AT).toBe("2026-12-05T18:30:30Z");
     for (const row of SAMPLE_POOL_SCAN_ROWS) {
-      expect(row.tokenMint === null || knownMints.has(row.tokenMint)).toBe(true);
-      expect(row.poolAddress).toBeNull();
-      expect(row.mintAuthority).toBe("unknown");
-      expect(row.freezeAuthority).toBe("unknown");
-      expect(row.top10HoldersPct).toBeNull();
-      expect(row.riskTag).toBe("unchecked");
-      expect(row.liquidityUsd).toBeNull();
-      expect(row.volume24hUsd).toBeNull();
-      expect(row.poolCreatedAt).toBeNull();
-      expect(row.dexName).toBe("");
-      expect(row.holdersCount).toBeNull();
+      expect(row.poolAddress).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+      expect(row.tokenMint).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+      expect(row.dexName.length).toBeGreaterThan(0);
+      expect(row.poolCreatedAt).toBeTruthy();
+      expect(row.liquidityUsd).toBeGreaterThan(0);
+      expect(row.volume24hUsd).toBeGreaterThan(0);
+      expect(row.mintAuthority).toBe("revoked");
+      expect(row.freezeAuthority).toBe("revoked");
+      expect(row.top10HoldersPct).toBeGreaterThanOrEqual(0);
+      expect(row.holdersCount).toBeGreaterThan(0);
+      expect(row.riskTag).not.toBe("unchecked");
+      const computed = computePoolRisk({
+        safetyChecked: true,
+        mintAuthority: row.mintAuthority,
+        freezeAuthority: row.freezeAuthority,
+        top10HoldersPct: row.top10HoldersPct,
+        holdersCount: row.holdersCount,
+        liquidityUsd: row.liquidityUsd,
+        volume24hUsd: row.volume24hUsd,
+      });
+      expect(row.riskTag).toBe(computed.riskTag);
+      expect(row.flags).toEqual(computed.flags);
     }
   });
 });
@@ -594,7 +607,10 @@ describe("chat intent and agent surfaces", () => {
       expect(result.isError).toBe(false);
       expect(result.structuredContent.mode).toBe("trending");
       expect(result.structuredContent.dataFreshness).toBe("saved_sample");
+      expect(result.structuredContent.asOf).toBe(POOL_SCAN_SAMPLE_CAPTURED_AT);
       expect(result.structuredContent.computedDisclaimer).toBe("App-computed — not a CoinGecko field.");
+      expect(result.structuredContent.attribution).toContain("Data by CoinGecko API");
+      expect(result.structuredContent.attribution).toContain("saved sample");
     } finally {
       if (prev !== undefined) process.env.COINGECKO_API_KEY = prev;
       if (prevPro !== undefined) process.env.COINGECKO_PRO_API_KEY = prevPro;

@@ -4,8 +4,12 @@ import React from "react";
 import { ArrowLeftRight, ListChecks, Radar, Search, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
+  GOOD_GT_SCORE_FLOOR,
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
+  formatGtScore,
+  gtScoreRowNote,
+  gtScoreStatus,
   formatPoolAge,
   formatPoolRiskTag,
   type AuthorityStatus,
@@ -35,14 +39,14 @@ const AUTHORITY_TONE: Record<AuthorityStatus, string> = {
   unknown: "text-amber-300",
 };
 
-/** "Not checked" when no token info came back (or a saved sample); otherwise the reported status. */
+/** "Not checked" when no token info came back; otherwise the reported status. */
 function authorityFact(status: AuthorityStatus, checked: boolean): { value: string; tone: string } {
   return checked
     ? { value: AUTHORITY_LABEL[status], tone: AUTHORITY_TONE[status] }
     : { value: "Not checked", tone: "text-slate-400" };
 }
 
-/** Missing live values read "n/a" (never "$0"); saved-sample rows read "sample". */
+/** Missing live values read "n/a" (never "$0"); missing saved-sample values read "sample". */
 export function formatScanUsd(value: number | null, saved: boolean): string {
   if (value === null) return saved ? "sample" : "n/a";
   return formatUsd(value, true);
@@ -70,6 +74,22 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
       <dd className={`truncate font-mono text-xs ${tone}`}>{value}</dd>
     </div>
   );
+}
+
+/** The token's own GT Score as CoinGecko token info returned it; amber when it does not meet the good_gt_score floor. */
+function gtFact(row: PoolScanRow, saved: boolean): { value: string; tone: string } {
+  switch (gtScoreStatus(row)) {
+    case "meets_floor":
+      return { value: formatGtScore(row.gtScore), tone: "text-slate-100" };
+    case "below_floor":
+      return { value: `${formatGtScore(row.gtScore)} < ${GOOD_GT_SCORE_FLOOR}`, tone: "text-amber-300" };
+    case "missing":
+      return { value: "Not returned", tone: "text-amber-300" };
+    case "info_unavailable":
+      return { value: "Info unavailable", tone: "text-amber-300" };
+    default:
+      return { value: saved ? "Not in sample" : "n/a", tone: "text-slate-400" };
+  }
 }
 
 function PoolRow({
@@ -117,7 +137,7 @@ function PoolRow({
           {formatPoolRiskTag(row)}*
         </span>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-6">
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4">
         <Fact label="Liquidity" value={formatScanUsd(row.liquidityUsd, saved)} tone={row.liquidityUsd === null ? "text-slate-400" : undefined} />
         <Fact label="24h volume" value={formatScanUsd(row.volume24hUsd, saved)} tone={row.volume24hUsd === null ? "text-slate-400" : undefined} />
         <Fact label="Mint auth" {...authorityFact(row.mintAuthority, checked)} />
@@ -138,7 +158,13 @@ function PoolRow({
                 : "text-slate-100"
           }
         />
+        <Fact label="Token GT Score" {...gtFact(row, saved)} />
       </dl>
+      {gtScoreRowNote(row) ? (
+        <p className="mt-1.5 text-[11px] leading-snug text-amber-200" role="note">
+          {gtScoreRowNote(row)}
+        </p>
+      ) : null}
       {row.flags.length > 0 ? (
         <ul className="mt-2 flex flex-wrap gap-1">
           {row.flags.map((flag) => (
@@ -183,9 +209,11 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
       title={props.title}
       subtitleWrap
       subtitle={
-        props.asOf
-          ? `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf.slice(0, 16).replace("T", " ")} UTC`
-          : "Saved sample · no live CoinGecko pool data"
+        saved
+          ? props.asOf
+            ? `Saved scan capture from ${props.asOf.slice(0, 16).replace("T", " ")} UTC`
+            : "Saved sample · no live CoinGecko pool data"
+          : `CoinGecko onchain · checks=${props.checksUsed} · as of ${props.asOf ? props.asOf.slice(0, 16).replace("T", " ") : "—"} UTC`
       }
       rightSlot={
         <span
@@ -219,6 +247,9 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
       ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
         * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}
+      </p>
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">
+        Token GT Score is each token&apos;s own score from CoinGecko token info. checks=good_gt_score is CoinGecko&apos;s filter on the pool list and asks for at least {GOOD_GT_SCORE_FLOOR}; a row says so when its token&apos;s score is below that, not returned, or unknown because token info was unavailable.
       </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
     </CardShell>

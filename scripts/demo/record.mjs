@@ -94,6 +94,8 @@ try {
     static: "LOCAL BUILD · FIXED UI, NO MARKET DATA",
     // A Jupiter quote is live on any server, keyed or not, and is not CoinGecko data.
     jupiter: "LOCAL BUILD · LIVE JUPITER QUOTE, NOT COINGECKO",
+    // The opening frame: the room's sample swap card (live Jupiter quote) and the stored scout scan.
+    firstScreen: "LOCAL BUILD · LIVE JUPITER QUOTE · STORED SCOUT SCAN",
   };
 
   async function shot({ id, caption, seconds, data }, prepare) {
@@ -121,10 +123,10 @@ try {
 
   await playStory(page, base, shot);
   if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
-  await shot({ id: "reference-agent", seconds: 11, data: "live",
+  await shot({ id: "reference-agent", seconds: 10, data: "live",
     caption: "A read-only agent discovers the tools and checks the Circle snapshot." },
   () => showAgentOutput(page, "Reference agent", "demo:agent", ["--read-only", "--base", base]));
-  await shot({ id: "scout-dry-run", seconds: 14, data: "live",
+  await shot({ id: "scout-dry-run", seconds: 12, data: "live",
     caption: "Scout agent dry run: the live scan becomes a draft Board note, not sent." },
   async () => {
     const output = await showAgentOutput(page, "Long-tail scout agent · dry run", "agent:scout", ["--base", base, "--once", "--no-state"], 17);

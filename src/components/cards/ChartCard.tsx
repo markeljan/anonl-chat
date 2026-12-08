@@ -101,7 +101,8 @@ export function ChartCard({
         if (Array.isArray(data.points) && data.points.length >= 2) {
           setChartState((prev) => ({
             ...prev,
-            timeframe: tf,
+            // A recorded sample can cover less than the asked-for window: show the window the data spans.
+            timeframe: data.timeframe ?? tf,
             currentPriceUsd: data.currentPriceUsd ?? prev.currentPriceUsd,
             changePct: data.changePct ?? prev.changePct,
             points: data.points as ChartCardProps["points"],

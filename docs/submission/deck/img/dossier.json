@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-07T20:16:44.153Z",
+  "baseURL": "http://localhost:3590",
+  "live": true,
+  "savedSample": false,
+  "attribution": true,
+  "appComputed": true,
+  "firstLines": [
+    "Dossier for QBTC from CoinGecko onchain data: 1 of 6 flags (app-computed red-flag count, not advice).",
+    "",
+    "DOSSIER",
+    "Token dossier · QBTC",
+    "",
+    "QUANTUM SAFE BITCOIN · CoinGecko onchain · as of 2026-12-07 20:15 UTC"
+  ]
+}

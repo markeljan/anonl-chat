@@ -64,7 +64,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     pair: "SOL/USDC",
     inAmountUi: "2.50 SOL",
     outAmountUi: "139.00 USDC",
-    realizedPnlUsd: 64.25,
+    realizedPnlUsd: 4.97,
     feePaidUsd: 2.78,
     protocolEarnedUsd: 1.39,
     creatorEarnedUsd: 0.70,
@@ -319,15 +319,15 @@ describe("AnOnL json-render catalog", () => {
     }
   });
 
-  it("the PoolScanCard prompt example claims no figures, dates or capture time", () => {
+  it("the PoolScanCard prompt example is a labelled saved sample with a capture time", () => {
     const example = (anonlCatalog.data.components.PoolScanCard as { example: Record<string, unknown> }).example;
-    expect(example.asOf).toBeNull();
-    for (const row of example.rows as Array<Record<string, unknown>>) {
-      expect(row.liquidityUsd).toBeNull();
-      expect(row.volume24hUsd).toBeNull();
-      expect(row.poolCreatedAt).toBeNull();
-      expect(row.dexName).toBe("");
-    }
+    expect(example.dataFreshness).toBe("saved_sample");
+    expect(example.asOf).toBe("2026-12-05T18:30:30Z");
+    expect(String(example.attribution)).toContain("saved sample");
+    const rows = example.rows as Array<Record<string, unknown>>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]?.liquidityUsd).toBeGreaterThan(0);
+    expect(rows[0]?.poolAddress).toBeTruthy();
   });
 
   it("generates inline prompt instructions documenting all 8 card types", () => {

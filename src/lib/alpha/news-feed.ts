@@ -1,6 +1,9 @@
 import "server-only";
 
 import { UnifiedAlphaFeedItemSchema, WRAPPED_SOL_MINT, type UnifiedAlphaFeedItem } from "@/contracts";
+import { getCoinGeckoCache } from "@/lib/coingecko/cache";
+import { resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
+import { cleanLine, sanitizeUpstreamText } from "@/lib/http/text";
 
 export const COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field";
 
@@ -81,6 +84,17 @@ function publishedFrom(value: unknown, fallback: string): string {
   return fallback;
 }
 
+function safeHttpsUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return undefined;
+    return parsed.href.length <= 300 ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function finishItem(input: {
   id: string;
   source: FeedSource;
@@ -96,18 +110,22 @@ function finishItem(input: {
   convictionScore: number;
   url?: string;
 }): UnifiedAlphaFeedItem | null {
+  const title = sanitizeUpstreamText(input.title, 180) || cleanLine(input.title, 180);
+  const summary = sanitizeUpstreamText(input.summary, 400) || cleanLine(input.summary, 400);
+  const handle = input.handle ? sanitizeUpstreamText(input.handle, 64) || undefined : undefined;
+  const symbol = input.symbol ? sanitizeUpstreamText(input.symbol, 24) || undefined : undefined;
   const parsed = UnifiedAlphaFeedItemSchema.safeParse({
-    id: input.id,
+    id: cleanLine(input.id, 120),
     source: input.source,
-    title: input.title.slice(0, 180),
-    summary: input.summary.slice(0, 400),
-    handle: input.handle,
+    title,
+    summary,
+    handle,
     relatedCoinIds: input.relatedCoinIds ?? [],
     solanaMint: input.solanaMint,
-    symbol: input.symbol,
+    symbol,
     priceDeltaSincePostPct: input.priceDeltaSincePostPct ?? null,
     convictionScore: clampScore(input.convictionScore),
-    url: input.url,
+    url: safeHttpsUrl(input.url),
     publishedAt: input.publishedAt,
     attributionLabel: labelFor(input.attributionKind),
   });
@@ -210,7 +228,7 @@ function coinGeckoRequest(): { base: string; headers: Record<string, string> } {
   const key = process.env.COINGECKO_API_KEY?.trim();
   if (key && !key.toLowerCase().includes("your-coingecko")) {
     return {
-      base: "https://pro-api.coingecko.com/api/v3",
+      base: resolveCoinGeckoProBaseUrl(),
       headers: { accept: "application/json", "x-cg-pro-api-key": key },
     };
   }
@@ -224,6 +242,7 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
   try {
     const response = await fetch(url, {
       headers: { ...headers, "user-agent": "AnOnL.fun/0.1" },
+      redirect: "error",
       signal: AbortSignal.timeout(2500),
       cache: "no-store",
     });
@@ -416,7 +435,24 @@ function dedupe(items: UnifiedAlphaFeedItem[]): UnifiedAlphaFeedItem[] {
   return kept;
 }
 
-export async function loadUnifiedAlphaFeed(now = Date.now()): Promise<UnifiedAlphaFeed> {
+/** Shared TTL for the unified alpha feed so repeated GET /api/alpha/feed or MCP calls share one upstream round. */
+export const ALPHA_FEED_CACHE_TTL_MS = 45_000;
+const ALPHA_FEED_CACHE_KEY = "alpha:unified-feed";
+
+export async function loadUnifiedAlphaFeed(
+  now = Date.now(),
+  opts?: { bypassCache?: boolean },
+): Promise<UnifiedAlphaFeed> {
+  const { value } = await getCoinGeckoCache().getOrLoad(
+    ALPHA_FEED_CACHE_KEY,
+    ALPHA_FEED_CACHE_TTL_MS,
+    () => loadUnifiedAlphaFeedUncached(now),
+    { bypassCache: opts?.bypassCache },
+  );
+  return value;
+}
+
+async function loadUnifiedAlphaFeedUncached(now: number): Promise<UnifiedAlphaFeed> {
   const generatedAt = new Date(now).toISOString();
   try {
     const { base, headers } = coinGeckoRequest();

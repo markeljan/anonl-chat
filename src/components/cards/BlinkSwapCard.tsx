@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { ArrowRightLeft, Ban, Sparkles, Zap } from "lucide-react";
 import {
   blinkDisplayedSymbol,
@@ -11,6 +11,7 @@ import {
 import { readBlinkOutput } from "@/lib/ai/blink-quote";
 import { useSeedLiveQuote } from "./useSeedLiveQuote";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
+import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import type { PaymentRail } from "@/contracts/rewards";
 import {
   ANONL_NO_LIQUIDITY_MESSAGE,
@@ -30,6 +31,8 @@ export interface BlinkSwapCardInteractiveProps extends BlinkSwapCardProps {
     rail: PaymentRail,
   ) => Promise<unknown> | void;
   onCopyBlink?: (blinkUrl: string) => void;
+  /** Set only on a room's seeded card: reports whether it holds a live Jupiter quote. */
+  onSeededFreshness?: (patch: Partial<SeededCardFreshness>) => void;
 }
 
 const AMOUNT_PRESETS = [0.1, 0.5, 1, 2.5];
@@ -39,10 +42,16 @@ const jupiterImpact = new Intl.NumberFormat("en-US", { style: "percent", maximum
 export function BlinkSwapCard({
   onExecuteSwap,
   onCopyBlink,
+  onSeededFreshness,
   ...cardProps
 }: BlinkSwapCardInteractiveProps) {
   // The seeded sample card switches to a live Jupiter quote when the server can get one.
   const props = useSeedLiveQuote(cardProps);
+  // At the card's own amount: a visitor-scaled estimate still comes from that live quote.
+  const holdsLiveQuote = readBlinkOutput(props).origin === "jupiter_live";
+  useEffect(() => {
+    onSeededFreshness?.({ jupiterQuote: holdsLiveQuote });
+  }, [onSeededFreshness, holdsLiveQuote]);
   const amountInputId = useId();
   const [amountText, setAmountText] = useState(String(props.suggestedAmount));
   const amount = Number(amountText);
@@ -186,8 +195,8 @@ export function BlinkSwapCard({
         </div>
 
         <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/75 p-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Out ({outSymbol})</span>
+          <div className="flex items-center justify-between text-xs text-slate-400 max-lg:flex-wrap max-lg:gap-x-2">
+            <span className="max-lg:whitespace-nowrap">Estimated Out ({outSymbol})</span>
             {estimate.showImpact && <span className="tabular-nums text-slate-300">
               Jupiter price impact {jupiterImpact.format(props.priceImpactPct)}
             </span>}

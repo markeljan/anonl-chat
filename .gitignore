@@ -22,6 +22,7 @@
 
 # Browser QA failure screenshots (CI uploads these on failure only)
 /qa-screenshots/
+/docs/qa/fault-drill-last-run.json
 
 # Logs & OS
 npm-debug.log*

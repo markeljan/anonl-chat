@@ -12,17 +12,24 @@ import {
   changeNotes,
   changedPools,
   diffScan,
+  rowKey,
   type ScoutMemory,
 } from "@/lib/agents/scout-diff";
 import { cleanFlag, formatCompactUsd, quotedPoolName, shortMint } from "@/lib/agents/scout-text";
 import {
   POOL_SCAN_COMPUTED_DISCLAIMER,
+  GOOD_GT_SCORE_FLOOR,
+  formatGtScore,
   formatPoolAge,
   formatPoolRiskTag,
+  gtScoreStatus,
+  gtScoreUnbacked,
   type PoolScanCardProps,
   type PoolScanMode,
   type PoolScanRow,
 } from "./pool-scan-card";
+import { SCOUT_OUTCOMES_MODE, ScoutOutcomesSchema, buildScoutOutcomes, followNewPools, pruneFollowed, type ScoutFollowedPool } from "./scout-outcomes";
+import { ScoutScorecardSchema, buildScoutScorecard } from "./scout-scorecard";
 
 export const SCOUT_LOG_MAX_EVENTS = 24;
 
@@ -64,6 +71,8 @@ export const ScoutLogWatchedSchema = z.object({
   liquidityUsd: z.number().nonnegative().nullable(),
   volume24hUsd: z.number().nonnegative().nullable(),
   age: z.string().max(24),
+  /** Set when the row's own GT Score does not back the good_gt_score listing, or the pool is unconfirmed. */
+  note: z.string().max(200).optional(),
 });
 export type ScoutLogWatched = z.infer<typeof ScoutLogWatchedSchema>;
 
@@ -72,7 +81,7 @@ export const ScoutLogCardPropsSchema = z.object({
   mode: z.enum(["new", "trending"]),
   network: z.literal("solana"),
   dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
-  /** Time of the scan shown; null for the saved sample. */
+  /** Time of the scan shown, or the capture time of the saved sample. */
   asOf: z.string().nullable(),
   /** First live scan the feed compared against (stored per deployment when Postgres is set). */
   watchingSince: z.string().nullable(),
@@ -93,6 +102,10 @@ export const ScoutLogCardPropsSchema = z.object({
   readOnlyNote: z.literal(SCOUT_LOG_READ_ONLY_NOTE),
   attribution: z.string().max(80),
   computedDisclaimer: z.literal(POOL_SCAN_COMPUTED_DISCLAIMER),
+  /** Then vs now for pools the scout logged as new (optional: props recorded before it existed have none). */
+  outcomes: ScoutOutcomesSchema.optional(),
+  /** Followed pools grouped by flags and GT Score at first sight (optional: older props have none). */
+  scorecard: ScoutScorecardSchema.optional(),
 });
 export type ScoutLogCardProps = z.infer<typeof ScoutLogCardPropsSchema>;
 
@@ -105,6 +118,12 @@ export interface ScoutFeed {
   scansCompared: number;
   /** Last live scan that advanced the feed. */
   lastScanAt: string | null;
+  /** Pools logged as new that the scout re-checks on a tick or a log read (absent in feeds stored before outcomes existed). */
+  followed?: ScoutFollowedPool[];
+  /** Last successful batched follow-up check. */
+  followCheckedAt?: string | null;
+  /** A follow-up check in progress (tick or reader): no other caller sends the call until it expires. */
+  followClaimedAt?: string | null;
 }
 
 export function createScoutFeed(mode: PoolScanMode): ScoutFeed {
@@ -136,12 +155,35 @@ function fullMint(mint: string | null): string | null {
   return mint && MINT_RE.test(mint) ? mint : null;
 }
 
-function newPoolNotes(row: PoolScanRow, asOf: string | null): string[] {
+/** Short GT Score fact for a row, or null when the score is not recorded. */
+export function gtScoreFact(row: Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>): string | null {
+  switch (gtScoreStatus(row)) {
+    case "meets_floor":
+      return `GT Score ${formatGtScore(row.gtScore)}`;
+    case "below_floor":
+      return `GT Score ${formatGtScore(row.gtScore)}, below the ${GOOD_GT_SCORE_FLOOR} good_gt_score asks for`;
+    case "missing":
+      return "CoinGecko token info returned no GT Score";
+    case "info_unavailable":
+      return "token info unavailable, GT Score unknown";
+    default:
+      return null;
+  }
+}
+
+export const SCOUT_UNCONFIRMED_NOTE =
+  "Unconfirmed: listed once and its own GT Score does not back the listing; logged as new only if the next scan lists it again." as const;
+
+function newPoolNotes(row: PoolScanRow, asOf: string | null, confirmedBySecondScan = false): string[] {
   const flags = row.flags.map(cleanFlag);
+  const gt = gtScoreFact(row);
   return [
-    `first seen · age ${formatPoolAge(row.poolCreatedAt, asOf)}`,
+    confirmedBySecondScan
+      ? `listed in two consecutive scans · age ${formatPoolAge(row.poolCreatedAt, asOf)}`
+      : `first seen · age ${formatPoolAge(row.poolCreatedAt, asOf)}`,
     `liq ${formatCompactUsd(row.liquidityUsd)} · 24h vol ${formatCompactUsd(row.volume24hUsd)}`,
     flags.length ? `${formatPoolRiskTag(row)}: ${flags.join("; ")}` : formatPoolRiskTag(row),
+    ...(gt ? [gt] : []),
   ];
 }
 
@@ -156,6 +198,17 @@ export function isNewerScan(asOf: string | null, lastScanAt: string | null): boo
   const b = Date.parse(lastScanAt);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return true;
   return a > b;
+}
+
+function wasPending(memory: ScoutMemory | null, row: PoolScanRow): boolean {
+  const key = rowKey(row);
+  return Boolean(memory && Object.prototype.hasOwnProperty.call(memory.pools, key) && memory.pools[key]?.pending);
+}
+
+/** Watched-row note: unconfirmed first, else a GT Score that does not back the listing. */
+function watchedNote(memory: ScoutMemory | null, row: PoolScanRow): string | undefined {
+  if (wasPending(memory, row)) return SCOUT_UNCONFIRMED_NOTE;
+  return gtScoreUnbacked(row) ? (gtScoreFact(row) ?? undefined) : undefined;
 }
 
 export function advanceScoutFeed(
@@ -187,12 +240,14 @@ export function advanceScoutFeed(
     notes: notes.slice(0, 6),
   });
   const fresh: ScoutLogEvent[] = [
-    ...diff.newRows.map((row) => event(row, "new_pool", newPoolNotes(row, scan.asOf))),
+    ...diff.newRows.map((row) => event(row, "new_pool", newPoolNotes(row, scan.asOf, wasPending(feed.memory, row)))),
     ...changedPools(diff).map(({ row, flag, metric }) => event(row, flag ? "flag_change" : "metric_move", changeNotes(flag, metric))),
   ];
   return {
     feed: {
       ...feed,
+      // Outcomes are followed on the newest-pools feed only: that is the feed the follow-up re-checks.
+      ...(scan.mode === SCOUT_OUTCOMES_MODE && diff.newRows.length > 0 ? { followed: followNewPools(feed.followed ?? [], diff.newRows, at, now) } : {}),
       memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
       events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
       scansCompared: feed.scansCompared + 1,
@@ -217,7 +272,7 @@ export function buildScoutLogProps(
   const note =
     status === "not_live"
       ? saved
-        ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Pools listed are well-known Solana tokens, not a scan."
+        ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Rows are a recorded scan, not a live look."
         : "Partly saved data: some CoinGecko calls failed, so this scan was not compared or used as the baseline."
       : status === "baseline"
         ? `First live look ${where}: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
@@ -247,6 +302,10 @@ export function buildScoutLogProps(
       liquidityUsd: row.liquidityUsd,
       volume24hUsd: row.volume24hUsd,
       age: saved ? "sample" : formatPoolAge(row.poolCreatedAt, scan.asOf).slice(0, 24),
+      ...(saved ? {} : (() => {
+        const note = watchedNote(feed.memory, row);
+        return note ? { note } : {};
+      })()),
     })),
     note,
     readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
@@ -256,6 +315,12 @@ export function buildScoutLogProps(
         ? "Data by CoinGecko API · partly saved"
         : "Data by CoinGecko API",
     computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+    outcomes: buildScoutOutcomes(scan.mode, feed.followed, feed.followCheckedAt, scan.dataFreshness !== "saved_sample", opts.now ?? Date.now()),
+    scorecard: buildScoutScorecard(
+      scan.mode,
+      scan.dataFreshness !== "saved_sample" ? pruneFollowed(feed.followed ?? [], opts.now ?? Date.now()) : [],
+      scan.dataFreshness !== "saved_sample",
+    ),
   });
 }
 
@@ -271,7 +336,8 @@ function scoutLogSummaryBase(props: ScoutLogCardProps): string {
       : "This scan was only partly live, so the scout did not compare it.";
   }
   if (props.status === "baseline") return `The scout took its first live look and is watching ${props.watched.length} pool(s). Findings appear as later scans differ. Flags are app-computed, not advice.`;
-  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s). Flags and moves are app-computed, not advice. Nothing was posted.`;
+  const outcomes = props.outcomes?.summary ? ` ${props.outcomes.summary}` : "";
+  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s).${outcomes} Flags, moves and outcome changes are app-computed, not advice. Nothing was posted.`;
 }
 
 /** "/scout", "/scout trending", "scout log", "what did the scout find". */

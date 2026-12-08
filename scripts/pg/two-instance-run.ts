@@ -8,6 +8,7 @@
  * the 60s cache, and reads MCP `anonl_scout_log` on both after each round. Prints counts only.
  *
  * Usage: COINGECKO_API_KEY=... bun --no-env-file scripts/pg/two-instance-run.ts [rounds]
+ * APP_PORTS=3761,3762 pins the two app servers' ports (default: free loopback ports).
  * Without a key the scans are the saved sample and nothing advances (still a valid wiring check).
  * Never reads .env files; never uses DATABASE_URL from the environment; prints no secrets.
  */
@@ -23,6 +24,7 @@ const GAP_MS = 65_000;
 const cronSecret = randomBytes(24).toString("hex");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+interface TickFollowUp { status: string; coingeckoCalls: number; storeWrites?: number }
 interface TickMode { mode: string; status: string; added: number; events: number; scansCompared: number; dataFreshness: string; storageBackend: string }
 
 const cluster = await startThrowawayCluster();
@@ -30,8 +32,10 @@ const bridge = await startNeonHttpBridge(await allocateLoopbackPort());
 const servers: ChildProcess[] = [];
 const db = new pg.Pool({ connectionString: cluster.url, max: 2 });
 
+const fixedPorts = (process.env.APP_PORTS ?? "").split(",").map(Number).filter((p) => Number.isInteger(p) && p > 0);
+
 async function startServer(): Promise<string> {
-  const port = await allocateLoopbackPort();
+  const port = fixedPorts.shift() ?? (await allocateLoopbackPort());
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? "",
@@ -52,10 +56,10 @@ async function startServer(): Promise<string> {
   return base;
 }
 
-async function tick(base: string): Promise<{ status: number; modes: TickMode[] }> {
+async function tick(base: string): Promise<{ status: number; modes: TickMode[]; followUp?: TickFollowUp }> {
   const res = await fetch(`${base}/api/scout/tick`, { headers: { authorization: `Bearer ${cronSecret}` } });
-  const body = (await res.json()) as { modes?: TickMode[] };
-  return { status: res.status, modes: body.modes ?? [] };
+  const body = (await res.json()) as { modes?: TickMode[]; followUp?: TickFollowUp };
+  return { status: res.status, modes: body.modes ?? [], followUp: body.followUp };
 }
 
 async function mcp(base: string, mode: string) {
@@ -74,6 +78,10 @@ async function storedRows() {
 }
 
 const advanced: Record<string, number> = { new: 0, trending: 0 };
+// The follow-up (newest-pools row only) also bumps the version: once for its claim and once for
+// the stored check. Every write is counted from the tick responses, so version stays exact.
+const followUpWrites: Record<string, number> = { new: 0, trending: 0 };
+const followUpCalls = { multi: 0, checked: 0 };
 let failures = 0;
 const check = (ok: boolean, what: string) => {
   if (!ok) {
@@ -93,23 +101,39 @@ try {
     const ticks = together ? await Promise.all([tick(a), tick(b)]) : [await tick(a), await tick(b)];
     for (const t of ticks) {
       check(t.status === 200, "tick 200");
+      check(typeof t.followUp?.storeWrites === "number", "tick reports followUp.storeWrites");
+      followUpWrites.new = (followUpWrites.new ?? 0) + (t.followUp?.storeWrites ?? 0);
+      followUpCalls.multi += t.followUp?.coingeckoCalls ?? 0;
+      if (t.followUp?.status === "checked") followUpCalls.checked += 1;
       for (const m of t.modes) if (m.status !== "from_store" && m.status !== "not_live") advanced[m.mode] = (advanced[m.mode] ?? 0) + 1;
     }
     const rows = await storedRows();
-    const line = (t: { modes: TickMode[] }) => t.modes.map((m) => `${m.mode}:${m.status}/+${m.added}/sc${m.scansCompared}/${m.storageBackend}`).join(" ");
+    const line = (t: { modes: TickMode[]; followUp?: TickFollowUp }) =>
+      `follow:${t.followUp?.status}/w${t.followUp?.storeWrites ?? "?"} ` + t.modes.map((m) => `${m.mode}:${m.status}/+${m.added}/sc${m.scansCompared}/${m.storageBackend}`).join(" ");
     console.log(`round ${round} (${together ? "at once" : "A then B"}): A ${line(ticks[0]!)} | B ${line(ticks[1]!)}`);
     for (const mode of ["new", "trending"]) {
       const [ma, mb] = await Promise.all([mcp(a, mode), mcp(b, mode)]);
       const stored = rows.find((r) => r.mode === mode);
-      console.log(`  ${mode}: MCP A sc${ma.scansCompared} B sc${mb.scansCompared} · backend ${ma.storageBackend}/${mb.storageBackend} · same watchingSince ${ma.watchingSince === mb.watchingSince} · row v${stored?.version} sc${stored?.scans} events ${stored?.events} · advances so far ${advanced[mode]}`);
+      const rowSummary = stored ? `v${stored.version} sc${stored.scans} events ${stored.events}` : "none";
+      console.log(`  ${mode}: MCP A sc${ma.scansCompared} B sc${mb.scansCompared} · backend ${ma.storageBackend}/${mb.storageBackend} · same watchingSince ${ma.watchingSince === mb.watchingSince} · row ${rowSummary} · advances so far ${advanced[mode]} · follow-up writes ${followUpWrites[mode]}`);
       check(ma.storageBackend === "postgres" && mb.storageBackend === "postgres", `${mode} storageBackend postgres on both`);
-      check(ma.watchingSince === mb.watchingSince && ma.watchingSince === stored?.since, `${mode} same watchingSince`);
-      check(stored?.scans === advanced[mode] && stored?.version === advanced[mode], `${mode} row scansCompared == version == advances`);
+      if (advanced[mode] === 0) {
+        check(stored === undefined, `${mode} no row written without live scans`);
+        check(ma.watchingSince === null && mb.watchingSince === null, `${mode} watchingSince null before live scans`);
+        check(ma.scansCompared === 0 && mb.scansCompared === 0, `${mode} scansCompared 0 before live scans`);
+      } else {
+        check(ma.watchingSince === mb.watchingSince && ma.watchingSince === stored?.since, `${mode} same watchingSince`);
+        check(stored?.scans === advanced[mode], `${mode} row scansCompared == advances`);
+        check(stored?.version === (advanced[mode] ?? 0) + (followUpWrites[mode] ?? 0), `${mode} row version == advances + follow-up writes (claims + stored checks)`);
+      }
     }
     if (round < ROUNDS) await sleep(GAP_MS);
   }
   const final = await storedRows();
-  console.log(`final rows: ${final.map((r) => `${r.mode} v${r.version} scansCompared ${r.scans} events ${r.events}`).join("; ")}; bridge queries ${bridge.queries()}; failures ${failures}`);
+  const finalSummary = final.length ? final.map((r) => `${r.mode} v${r.version} scansCompared ${r.scans} events ${r.events}`).join("; ") : "none";
+  check(followUpCalls.checked <= followUpCalls.multi, "every stored check made its own pools/multi call");
+  check(followUpWrites.new === 2 * followUpCalls.checked + (followUpCalls.multi - followUpCalls.checked), "follow-up writes == 2 per stored check + 1 per failed claimed call");
+  console.log(`final rows: ${finalSummary}; follow-ups checked ${followUpCalls.checked}, pools/multi calls ${followUpCalls.multi}, follow-up writes ${followUpWrites.new}; bridge queries ${bridge.queries()}; failures ${failures}`);
 } finally {
   await Promise.all(servers.map((s) => stopServer(s)));
   await db.end();

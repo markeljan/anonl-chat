@@ -1,5 +1,6 @@
 import { ACTIONS_CORS_HEADERS } from "@solana/actions";
 import { CheckFailure, type DeployChecks } from "./checks";
+import { checkKeylessLongTailTools } from "./long-tail-samples";
 
 const flagshipMint = "CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i";
 const mainnet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -128,4 +129,6 @@ export async function checkPublic(c: DeployChecks) {
     expectStatus(response);
     checkActionHeaders(response.headers);
   });
+
+  if (c.expectSamples) await checkKeylessLongTailTools(c);
 }

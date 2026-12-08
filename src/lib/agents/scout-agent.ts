@@ -36,6 +36,9 @@ import {
   PoolScanRowSchema,
   formatPoolAge,
   formatPoolRiskTag,
+  GOOD_GT_SCORE_FLOOR,
+  formatGtScore,
+  gtScoreStatus,
   type PoolScanCardProps,
   type PoolScanRow,
 } from "../ai/pool-scan-card";
@@ -192,7 +195,22 @@ function rowLine(row: PoolScanRow, asOf: string | null, notes: string[] = []): s
   // The flag count change stays in parentheses; gained/lost flags and metric moves follow it.
   const [first, ...rest] = notes;
   const delta = first ? (first.startsWith("flags ") ? ` (${first})${rest.map((n) => ` · ${n}`).join("")}` : notes.map((n) => ` · ${n}`).join("")) : "";
-  return `• ${quotedPoolName(row.pair)} · ${shortMint(row.tokenMint)} · age ${formatPoolAge(row.poolCreatedAt, asOf)} · liq ${formatCompactUsd(row.liquidityUsd)} · ${tag}${flags}${delta}`;
+  const gt = gtScoreNote(row);
+  return `• ${quotedPoolName(row.pair)} · ${shortMint(row.tokenMint)} · age ${formatPoolAge(row.poolCreatedAt, asOf)} · liq ${formatCompactUsd(row.liquidityUsd)} · ${tag}${flags}${gt ? ` · ${gt}` : ""}${delta}`;
+}
+
+/** Shown on a pool line only when its own GT Score does not back the good_gt_score listing. */
+function gtScoreNote(row: PoolScanRow): string | null {
+  const status = gtScoreStatus(row);
+  if (status === "below_floor") return `GT Score ${formatGtScore(row.gtScore)} is below the ${GOOD_GT_SCORE_FLOOR} good_gt_score asks for`;
+  if (status === "missing") return "CoinGecko token info returned no GT Score";
+  if (status === "info_unavailable") return "token info unavailable, GT Score unknown";
+  return null;
+}
+
+/** Console line for a pool listed once and not yet confirmed (never posted). */
+export function unconfirmedLine(row: PoolScanRow, asOf: string | null): string {
+  return `${rowLine(row, asOf)} · unconfirmed: listed in this scan only`;
 }
 
 export const SCOUT_POST_FOOTER =
@@ -337,7 +355,9 @@ export interface ScoutCycleResult {
   rows?: number;
   /** Rows refused by readScan (malformed, too many flags, or beyond the row cap). */
   dropped?: number;
-  diff?: { new: number; flagChanges: number; metricMoves: number; unchanged: number; reentered: number };
+  diff?: { new: number; flagChanges: number; metricMoves: number; unchanged: number; reentered: number; unconfirmed?: number };
+  /** Pools listed in this scan only: printed, never posted, reported as new if the next scan lists them again. */
+  unconfirmed?: string[];
   post: string | null;
   reason: string;
   posted?: { id?: string; status: number };
@@ -462,7 +482,11 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
   if (scan.dropped > 0) ctx.log(`dropped ${scan.dropped} malformed or excess row(s) from the tool result`);
 
   const firstCycle = state.baseline === null;
-  const diff = diffScan(state.baseline, scan.rows, ctx.now?.() ?? Date.now());
+  // Saved-sample and partly-saved rows are never compared: they are not new findings.
+  const diff =
+    scan.dataFreshness === "live"
+      ? diffScan(state.baseline, scan.rows, ctx.now?.() ?? Date.now())
+      : { newRows: [], unconfirmedRows: [], flagChanges: [], metricMoves: [], unchanged: 0, reentered: 0 };
   const composed = composeScoutPost(scan, diff, firstCycle);
   // Only fully live data may move the baseline, and only once its changes are out (printed in
   // dry-run, accepted by the Board in --post). A failed post leaves them to be posted next cycle.
@@ -484,7 +508,9 @@ async function runScoutCycleInner(ctx: ScoutContext, state: ScoutState): Promise
       metricMoves: diff.metricMoves.length,
       unchanged: diff.unchanged,
       reentered: diff.reentered,
+      ...(diff.unconfirmedRows.length ? { unconfirmed: diff.unconfirmedRows.length } : {}),
     },
+    ...(diff.unconfirmedRows.length ? { unconfirmed: diff.unconfirmedRows.map((row) => unconfirmedLine(row, scan.asOf)) } : {}),
     post: composed.post,
     reason: composed.reason,
   };
@@ -508,9 +534,12 @@ export function formatCycle(result: ScoutCycleResult, ctx: Pick<ScoutContext, "p
     lines.push(`cycle failed: ${result.error ?? "unknown error"}`);
   } else {
     lines.push(
-      `diff: ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.metricMoves ?? 0} liquidity/volume moves · ${result.diff?.unchanged ?? 0} unchanged` +
-        (result.diff?.reentered ? ` · ${result.diff.reentered} back in the top six (not new)` : ""),
+      // The diff counts are the scout's own comparison of two scans, not CoinGecko fields.
+      `diff (app-computed — not a CoinGecko field): ${result.diff?.new ?? 0} new · ${result.diff?.flagChanges ?? 0} flag changes · ${result.diff?.metricMoves ?? 0} liquidity/volume moves · ${result.diff?.unchanged ?? 0} unchanged` +
+        (result.diff?.reentered ? ` · ${result.diff.reentered} back in the top six (not new)` : "") +
+        (result.diff?.unconfirmed ? ` · ${result.diff.unconfirmed} unconfirmed (listed once; reported if the next scan lists it again)` : ""),
     );
+    if (result.unconfirmed?.length) lines.push("unconfirmed, not posted:", ...result.unconfirmed.map((line) => `  ${line}`));
     if (result.reason === "saved_sample" || result.reason === "partly_saved") {
       lines.push(`dataFreshness is ${result.reason} (not fully live CoinGecko data): nothing to post.`);
     } else if (result.reason === "no_changes") {

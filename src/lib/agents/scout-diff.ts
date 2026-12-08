@@ -9,10 +9,17 @@
  * - material liquidity and 24h volume moves (both a percentage and a dollar floor).
  * A pool that left the top six and came back within the window is compared with its last
  * snapshot instead of being reported as new again.
+ *
+ * A pool first seen after the baseline must be backed by its own record before it is reported:
+ * its token's GT Score (from the same Token Info call the scan already makes) must meet the
+ * good_gt_score floor. CoinGecko's filtered list once listed a pool whose token scored 58
+ * (docs/LONG_TAIL.md). A pool whose score is below the floor or missing is unconfirmed: it is
+ * reported as new only when the next scan lists it again, and forgotten without a finding if the
+ * next scan does not. Rows saved before the GT Score field existed count as backed.
  */
 
 import { z } from "zod";
-import type { PoolScanMode, PoolScanRow } from "../ai/pool-scan-card";
+import { gtScoreUnbacked, type PoolScanMode, type PoolScanRow } from "../ai/pool-scan-card";
 import { SCOUT_FLAG_IDS, cleanFlag, flagRuleId, formatCompactUsd, sanitizeUpstreamText, type ScoutFlagId } from "./scout-text";
 
 /** A pool that leaves the top six and returns within this window is not reported as new. */
@@ -42,6 +49,8 @@ export const ScoutPoolSnapshotSchema = z.object({
   liquidityUsd: nullableUsd,
   volume24hUsd: nullableUsd,
   seenAt: z.string().max(40),
+  /** First seen in the latest scan with no GT Score backing it, not yet confirmed by a second consecutive scan. Absent = confirmed. */
+  pending: z.boolean().optional(),
 });
 export type ScoutPoolSnapshot = z.infer<typeof ScoutPoolSnapshotSchema>;
 
@@ -82,7 +91,10 @@ export interface ScoutMetricChange {
 }
 
 export interface ScoutDiff {
+  /** New pools: backed by their own GT Score, confirmed by a second consecutive scan, or the baseline's starting list. */
   newRows: PoolScanRow[];
+  /** Pools first seen in this scan whose GT Score is below the floor or missing: reported only if the next scan lists them again. */
+  unconfirmedRows: PoolScanRow[];
   flagChanges: ScoutFlagChange[];
   metricMoves: ScoutMetricChange[];
   /** Pools seen again with nothing to report. */
@@ -118,6 +130,11 @@ function carriedFlags(prev: ScoutPoolSnapshot | null, row: PoolScanRow): { check
   return { checked: true, entries: [...carried, ...entries.filter((f) => TOKEN_INFO_FREE_FLAGS.has(f.id))] };
 }
 
+/** A first sighting needs a second scan when the row's own GT Score does not meet the floor. */
+export function needsConfirmation(row: Pick<PoolScanRow, "gtScore"> & Partial<Pick<PoolScanRow, "riskTag">>): boolean {
+  return gtScoreUnbacked(row);
+}
+
 function hasOwn(record: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }
@@ -128,6 +145,8 @@ function remembered(memory: ScoutMemory | null, key: string, now: number): Scout
   const snap = memory && hasOwn(memory.pools, key) ? memory.pools[key] : undefined;
   if (!snap || !memory) return null;
   if (memory.current.includes(key)) return snap;
+  // An unconfirmed pool that the next scan did not list is forgotten, never a re-entry.
+  if (snap.pending) return null;
   const seen = Date.parse(snap.seenAt);
   return Number.isFinite(seen) && now - seen <= SCOUT_REENTRY_WINDOW_MS ? snap : null;
 }
@@ -147,7 +166,7 @@ export function materialMove(
 }
 
 export function diffScan(previous: ScoutMemory | null, rows: readonly PoolScanRow[], now = Date.now()): ScoutDiff {
-  const diff: ScoutDiff = { newRows: [], flagChanges: [], metricMoves: [], unchanged: 0, reentered: 0 };
+  const diff: ScoutDiff = { newRows: [], unconfirmedRows: [], flagChanges: [], metricMoves: [], unchanged: 0, reentered: 0 };
   const seen = new Set<string>();
   for (const row of rows) {
     const key = rowKey(row);
@@ -155,6 +174,12 @@ export function diffScan(previous: ScoutMemory | null, rows: readonly PoolScanRo
     seen.add(key);
     const prev = remembered(previous, key, now);
     if (!prev) {
+      // No baseline yet: this scan is the starting list. After it, a listing its own score does not back waits for a second scan.
+      (previous && needsConfirmation(row) ? diff.unconfirmedRows : diff.newRows).push(row);
+      continue;
+    }
+    if (prev.pending) {
+      // Listed in two consecutive scans: now a confirmed new pool (nothing earlier to compare).
       diff.newRows.push(row);
       continue;
     }
@@ -223,11 +248,14 @@ export function baselineFrom(
       liquidityUsd: prev && prev.liquidityUsd !== null && !liquidityMoved ? prev.liquidityUsd : row.liquidityUsd,
       volume24hUsd: prev && prev.volume24hUsd !== null && !volumeMoved ? prev.volume24hUsd : row.volume24hUsd,
       seenAt,
+      // First listed after the baseline without a backing GT Score: unconfirmed until the next scan lists it again.
+      ...(previous !== null && !prev && needsConfirmation(row) ? { pending: true } : {}),
     };
   }
   // Keep departed pools inside the re-entry window, newest first, up to the cap.
   const departed = Object.entries(previous?.pools ?? {})
     .filter(([key]) => !hasOwn(pools, key))
+    .filter(([, snap]) => !snap.pending)
     .filter(([key]) => remembered(previous, key, now) !== null)
     .sort(([, a], [, b]) => Date.parse(b.seenAt) - Date.parse(a.seenAt))
     .slice(0, Math.max(0, MAX_REMEMBERED_POOLS - current.length));

@@ -63,13 +63,29 @@ export interface AolChatChromeProps {
    * so the topic bar tags them "Saved samples".
    */
   savedSamplesOnly?: boolean;
+  /** Text of that tag: "Saved CoinGecko data" while the seeded card holds a live Jupiter quote. */
+  savedSamplesTag?: string;
   className?: string;
 }
 
 /** Distance from the bottom, in px, within which the feed keeps following new messages. */
 const STICK_THRESHOLD_PX = 56;
 
-/** Keeps a scroll viewport pinned to the bottom while the reader is already there. */
+/** Gap kept above an anchored message so its top edge is clearly inside the viewport. */
+const ANCHOR_GAP_PX = 8;
+
+/**
+ * Feed elements marked with this attribute are where the feed opens: while one is present and the
+ * reader has not scrolled, the viewport aligns the top of the last marked element with its own top
+ * instead of the bottom (so a tall seeded card opens on its title, not its tail). Remove the mark
+ * once the reader sends something; the feed then sticks to the bottom as usual.
+ */
+export const CHAT_OPEN_ANCHOR_ATTR = "data-chat-open-anchor";
+
+/**
+ * Keeps a scroll viewport pinned to the bottom while the reader is already there, except on the
+ * first screen, where it opens on the top of the marked anchor element (see CHAT_OPEN_ANCHOR_ATTR).
+ */
 function useStickToBottom() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -80,11 +96,45 @@ function useStickToBottom() {
     if (!viewport || !content) return;
 
     let pinned = true;
+    /** The anchor the viewport is aligned to, and whether the reader has scrolled away from it. */
+    let anchored: Element | null = null;
+    let readerMoved = false;
+    /**
+     * Where this hook last put the viewport. Its own scroll events arrive a frame later, possibly
+     * after more content landed (a whole reply at once); judging "pinned" from them would unpin the
+     * feed mid-reply. Only scrolls that end somewhere else are the reader's.
+     */
+    let ownTop: number | null = null;
+    const scrollTo = (top: number) => {
+      viewport.scrollTop = top;
+      ownTop = viewport.scrollTop;
+    };
+
     const onScroll = () => {
-      pinned = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < STICK_THRESHOLD_PX;
+      if (ownTop !== null && Math.abs(viewport.scrollTop - ownTop) <= 2) return;
+      ownTop = null;
+      if (anchored) readerMoved = true;
+      pinned = viewport.scrollTop + viewport.clientHeight > viewport.scrollHeight - STICK_THRESHOLD_PX;
     };
     const follow = () => {
-      if (pinned) viewport.scrollTop = viewport.scrollHeight;
+      const anchors = content.querySelectorAll(`[${CHAT_OPEN_ANCHOR_ATTR}]`);
+      const anchor = anchors.length > 0 ? anchors[anchors.length - 1]! : null;
+      if (anchor) {
+        if (anchor !== anchored) {
+          anchored = anchor;
+          readerMoved = false;
+        }
+        if (!readerMoved) {
+          const top = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop - ANCHOR_GAP_PX;
+          scrollTo(Math.max(0, top));
+          return;
+        }
+      } else if (anchored) {
+        // The first screen is over (the reader sent something): follow the newest message again.
+        anchored = null;
+        pinned = true;
+      }
+      if (pinned) scrollTo(viewport.scrollHeight);
     };
 
     viewport.addEventListener("scroll", onScroll, { passive: true });
@@ -124,6 +174,7 @@ export function AolChatChrome({
   mobilePane,
   onMobilePaneChange,
   savedSamplesOnly = false,
+  savedSamplesTag = "Saved samples",
   className,
 }: AolChatChromeProps) {
   const baseId = useId();
@@ -180,7 +231,7 @@ export function AolChatChrome({
         </p>
         {savedSamplesOnly ? (
           <span className="aol-tag" title="Saved samples refers to CoinGecko market data on this keyless server. Swap quotes can still be live Jupiter.">
-            Saved samples
+            {savedSamplesTag}
           </span>
         ) : null}
         {room.isEncryptedByDefault ? (
