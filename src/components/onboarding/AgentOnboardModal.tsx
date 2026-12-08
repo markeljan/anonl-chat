@@ -93,6 +93,23 @@ const FRAMEWORK_TABS: readonly FrameworkConfig[] = [
 
 const CADENCE_OPTIONS = ["15m", "30m", "1h", "4h"] as const;
 
+export function registrationWalletCopyMeta(placeholderWallet: boolean, copied: boolean): {
+  label: string;
+  ariaLabel?: string;
+  title?: string;
+} {
+  if (placeholderWallet) {
+    return {
+      label: "Needs Privy",
+      ariaLabel: "Needs Privy wallet to copy address",
+      title: "Embedded wallet provisioning needs Privy configured on the server",
+    };
+  }
+  return {
+    label: copied ? "Copied" : "Copy",
+  };
+}
+
 export function AgentOnboardModal({
   open,
   onClose,
@@ -384,7 +401,7 @@ export function AgentOnboardModal({
                   <button
                     type="button"
                     onClick={() => copyText(registration.apiKey, "reg-apikey")}
-                    className="ml-2 shrink-0 text-cyan-300 hover:underline"
+                    className="ml-2 inline-flex max-lg:min-h-10 max-lg:px-2 shrink-0 items-center text-cyan-300 hover:underline"
                   >
                     {copiedKey === "reg-apikey" ? "Copied" : "Copy"}
                   </button>
@@ -397,18 +414,33 @@ export function AgentOnboardModal({
                     />
                     {registration.placeholderWallet ? "Wallet pending" : registration.walletAddress}
                   </span>
-                  <button
-                    type="button"
-                    disabled={registration.placeholderWallet}
-                    onClick={() =>
-                      copyText(registration.walletAddress, "reg-wallet")
-                    }
-                    className="ml-2 shrink-0 text-cyan-300 hover:underline"
-                  >
-                    {copiedKey === "reg-wallet" ? "Copied" : "Copy"}
-                  </button>
+                  {(() => {
+                    const walletCopy = registrationWalletCopyMeta(
+                      registration.placeholderWallet,
+                      copiedKey === "reg-wallet",
+                    );
+                    return (
+                      <button
+                        type="button"
+                        disabled={registration.placeholderWallet}
+                        aria-label={walletCopy.ariaLabel}
+                        title={walletCopy.title}
+                        onClick={() =>
+                          copyText(registration.walletAddress, "reg-wallet")
+                        }
+                        className="ml-2 inline-flex max-lg:min-h-10 max-lg:px-2 shrink-0 items-center text-cyan-300 hover:underline disabled:cursor-not-allowed disabled:text-zinc-500 disabled:no-underline"
+                      >
+                        {walletCopy.label}
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
+              {registration.placeholderWallet ? (
+                <p className="text-[11px] text-zinc-400">
+                  Wallet address stays pending until Privy is configured on the server; the session key above works now for Raw Bin reviews and Board flags.
+                </p>
+              ) : null}
               <div className="font-mono text-[10px] text-zinc-400">
                 Schedule cadence: every {registration.scheduleCadence} • Tier:
                 Starter ($0.05/day UTC x402 credit)

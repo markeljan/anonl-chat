@@ -36,6 +36,15 @@ export function isApplicableInviteCode(input: string): boolean {
   return /^[a-z0-9]{3,32}$/.test(input.trim().toLowerCase());
 }
 
+export function referralGenerateButtonLabel(options: {
+  ownerWallet?: string | null;
+  walletAvailable: boolean;
+}): string {
+  if (options.ownerWallet) return "Generate referral link";
+  if (!options.walletAvailable) return "Generate referral link — needs wallet sign-in";
+  return "Connect a wallet to generate a referral link";
+}
+
 export function ReferralModal({
   open,
   onClose,
@@ -224,8 +233,9 @@ export function ReferralModal({
             <button
               type="button"
               disabled={!inviteUrl}
+              title={!inviteUrl ? "Generate a referral link first" : undefined}
               onClick={() => copyText(inviteUrl, "invite-url")}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-amber-400 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {copiedKey === "invite-url" ? (
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,11 +275,22 @@ export function ReferralModal({
         </div>
 
         {!savedRecord && (
-          <button type="button" disabled={loading || (!ownerWallet && !wallet.available)}
-            onClick={() => ownerWallet ? void generateInvite() : wallet.connect()}
-            className="rounded-md border border-zinc-700 px-3 py-2 text-xs disabled:opacity-60">
-            {ownerWallet ? "Generate referral link" : "Connect a wallet to generate a referral link"}
-          </button>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              disabled={loading || (!ownerWallet && !wallet.available)}
+              aria-describedby={!ownerWallet && !wallet.available ? "referral-keyless-note" : undefined}
+              onClick={() => ownerWallet ? void generateInvite() : wallet.connect()}
+              className="min-h-10 rounded-md border border-zinc-700 px-3 py-2 text-xs text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {referralGenerateButtonLabel({ ownerWallet, walletAvailable: wallet.available })}
+            </button>
+            {!ownerWallet && !wallet.available ? (
+              <p id="referral-keyless-note" className="text-[11px] text-amber-200/90">
+                Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to create your own referral link). You can still test an invite code below.
+              </p>
+            ) : null}
+          </div>
         )}
         {/* Apply an Invitee Referral Code */}
         <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
@@ -297,7 +318,7 @@ export function ReferralModal({
               type="button"
               disabled={loading || !isApplicableInviteCode(applyCodeInput)}
               onClick={handleApplyInviteCode}
-              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+              className="max-lg:min-h-10 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
             >
               Apply Code
             </button>

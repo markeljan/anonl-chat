@@ -8,6 +8,19 @@ describe("Shielded Vault preview labelling", () => {
     }
   });
 
+  test("disconnected claim warns upfront instead of promising an example plan, with keyless note when wallet sign-in is off", () => {
+    const keyless = vaultPreviewNotice({ connected: false, proofAttached: false, operation: "claim", walletAvailable: false });
+    expect(keyless).toContain("Shielded claims require a connected wallet");
+    expect(keyless).toContain("wallet sign-in is disabled on this keyless server");
+    expect(keyless).toContain("Deposit, Apply pending balance, Private tip, or Withdraw");
+
+    const configured = vaultPreviewNotice({ connected: false, proofAttached: false, operation: "claim", walletAvailable: true });
+    expect(configured).toContain("Shielded claims require a connected wallet");
+    expect(configured).not.toContain("keyless server");
+
+    expect(vaultPreviewNotice({ connected: true, proofAttached: false, operation: "claim", walletAvailable: true })).toBeNull();
+  });
+
   test("a connected wallet without proof keys is a preview only where proofs are needed", () => {
     expect(vaultPreviewNotice({ connected: true, proofAttached: false, operation: "withdraw" })).toMatch(/^Preview: no proof keys attached/);
     expect(vaultPreviewNotice({ connected: true, proofAttached: false, operation: "confidential_transfer" })).toMatch(/cannot be signed/);

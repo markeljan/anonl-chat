@@ -172,6 +172,83 @@ function getUtcResetCountdown(): string {
   return `${hrs}h ${String(mins).padStart(2, "0")}m`;
 }
 
+export function x402PrimaryButtonLabel(options: {
+  submitting: boolean;
+  previewOnly: boolean;
+  x402Available: boolean;
+  hasSigner: boolean;
+  chargeUsd: number | null;
+  networkChoice: "svm" | "base";
+}): string {
+  if (options.submitting) return "Verifying x402 Settlement...";
+  if (options.previewOnly) return "Preview only — x402 settlement disabled";
+  if (!options.x402Available) return "x402 settlement needs server payout config";
+  if (!options.hasSigner) return "Use a signed header below";
+  if (options.chargeUsd === null) return "Awaiting payment quote";
+  return `Sign x402 (${options.networkChoice.toUpperCase()}) & Pay $${options.chargeUsd.toFixed(options.chargeUsd < 1 ? 4 : 2)}`;
+}
+
+export function x402EmptyAcceptsNote(options: {
+  previewOnly: boolean;
+  paymentsPaused: boolean;
+  swapWithoutWallet: boolean;
+}): string {
+  if (options.previewOnly) {
+    return "Preview only — saved launch samples do not return live settlement addresses.";
+  }
+  if (options.paymentsPaused) {
+    return "Settlement networks are paused until payment receipt storage is available.";
+  }
+  if (options.swapWithoutWallet) {
+    return "Connect a Solana wallet to request an account-specific swap quote.";
+  }
+  return "No settlement networks are configured on this keyless server (set X402_PAY_TO_SOLANA to enable live x402 payouts).";
+}
+
+export function cryptoPrimaryButtonLabel(options: {
+  submitting: boolean;
+  previewOnly: boolean;
+  walletAddress?: string | null;
+  walletAvailable: boolean;
+}): string {
+  if (options.submitting) return "Submitting Solana Settlement...";
+  if (options.previewOnly) return "Preview only — settlement disabled";
+  if (options.walletAddress) return "Verify finalized transfer";
+  if (!options.walletAvailable) return "Connect a wallet to pay (needs Privy config)";
+  return "Connect a wallet to pay";
+}
+
+export function creditsPrimaryButtonLabel(options: {
+  submitting: boolean;
+  previewOnly: boolean;
+  walletAddress?: string | null;
+  walletAvailable: boolean;
+  chargeUsd: number | null;
+}): string {
+  if (options.submitting) return "Applying credit…";
+  if (options.previewOnly) return "Preview only — credits disabled";
+  if (!options.walletAddress) {
+    return options.walletAvailable
+      ? "Connect a wallet to use credits"
+      : "Connect a wallet to use credits (needs Privy config)";
+  }
+  return `Pay with Sponsored Credit • $${options.chargeUsd?.toFixed(3) ?? "—"}`;
+}
+
+export function creditsRemainingDisplay(options: {
+  remainingCreditUsd: number | null;
+  walletAddress?: string | null;
+  walletAvailable: boolean;
+}): string {
+  if (options.remainingCreditUsd !== null) {
+    return `$${options.remainingCreditUsd.toFixed(2)}`;
+  }
+  if (!options.walletAddress) {
+    return options.walletAvailable ? "Connect wallet" : "Keyless session";
+  }
+  return "Unavailable";
+}
+
 const PAYMENT_TABS: readonly { id: PaymentTab; label: string; shortLabel: string }[] = [
   { id: "crypto", label: "Crypto (SOL / USDC / Atomic)", shortLabel: "Crypto" },
   { id: "x402", label: "x402 Protocol (SVM / Base)", shortLabel: "x402" },
@@ -506,7 +583,7 @@ export function UniversalPayModal({
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative rounded-md px-2.5 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                className={`relative max-lg:min-h-10 rounded-md px-2.5 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-emerald-400 ${
                   selected
                     ? "bg-zinc-800 text-white border-b-2 border-emerald-400"
                     : "text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent"
@@ -546,11 +623,26 @@ export function UniversalPayModal({
                     Connect Wallet
                   </button>
                 ) : (
-                  <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                    {walletAddress ? "Solana wallet" : "Wallet disconnected"}
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] ${
+                      walletAddress
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "border border-zinc-700 bg-zinc-800/80 text-zinc-300"
+                    }`}
+                  >
+                    {walletAddress
+                      ? "Solana wallet"
+                      : wallet.available
+                        ? "Wallet disconnected"
+                        : "Keyless session"}
                   </span>
                 )}
               </div>
+              {!walletAddress && !wallet.available && !previewOnly ? (
+                <p className="text-[11px] text-amber-200/90">
+                  Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to connect a Solana wallet). You can still inspect the fee estimate and quote preview.
+                </p>
+              ) : null}
 
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium text-zinc-300">
@@ -653,12 +745,15 @@ export function UniversalPayModal({
                 type="button"
                 disabled={submitting || paymentsPaused || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()}
                 onClick={() => void submitPayment("crypto")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Coins className="h-4 w-4" aria-hidden="true" />
-                {submitting
-                  ? "Submitting Solana Settlement..."
-                  : walletAddress ? "Verify finalized transfer" : "Connect a wallet to pay"}
+                {cryptoPrimaryButtonLabel({
+                  submitting,
+                  previewOnly,
+                  walletAddress,
+                  walletAvailable: wallet.available,
+                })}
               </button>
             </>
           ) : null}
@@ -681,7 +776,7 @@ export function UniversalPayModal({
                   type="button"
                   disabled={loadingChallenge}
                   onClick={inspectX402Challenge}
-                  className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-500"
+                  className="max-lg:min-h-10 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loadingChallenge ? "Probing 402..." : "Refresh 402 Challenge"}
                 </button>
@@ -713,36 +808,46 @@ export function UniversalPayModal({
                     </p>
                   ) : null}
 
-                  {challenge.accepts.length === 0 && <p>No settlement networks are available for this quote.</p>}
+                  {challenge.accepts.length === 0 ? (
+                    <p className="text-[11px] text-amber-200/90">
+                      {x402EmptyAcceptsNote({
+                        previewOnly,
+                        paymentsPaused,
+                        swapWithoutWallet: swap && !walletAddress,
+                      })}
+                    </p>
+                  ) : null}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       disabled={!challenge.accepts.some((offer) => offer.network.startsWith("solana:"))}
                       onClick={() => setX402NetworkChoice("svm")}
-                      className={`rounded border px-2.5 py-2 text-left font-mono text-[11px] ${
-                        x402NetworkChoice === "svm"
+                      className={`min-h-10 rounded border px-2.5 py-2 text-left font-mono text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
+                        x402NetworkChoice === "svm" && challenge.accepts.some((offer) => offer.network.startsWith("solana:"))
                           ? "border-emerald-500 bg-emerald-500/10 text-emerald-200"
                           : "border-zinc-800 bg-zinc-950 text-zinc-400"
                       }`}
                     >
                       <div className="font-semibold">Solana (SVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ?? "Unavailable"}
+                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ??
+                          (previewOnly ? "Preview only" : !x402Available && !paymentsPaused && !(swap && !walletAddress) ? "Not configured" : "Unavailable")}
                       </div>
                     </button>
                     <button
                       type="button"
                       disabled={!challenge.accepts.some((offer) => offer.network.startsWith("eip155:"))}
                       onClick={() => setX402NetworkChoice("base")}
-                      className={`rounded border px-2.5 py-2 text-left font-mono text-[11px] ${
-                        x402NetworkChoice === "base"
+                      className={`min-h-10 rounded border px-2.5 py-2 text-left font-mono text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
+                        x402NetworkChoice === "base" && challenge.accepts.some((offer) => offer.network.startsWith("eip155:"))
                           ? "border-cyan-500 bg-cyan-500/10 text-cyan-200"
                           : "border-zinc-800 bg-zinc-950 text-zinc-400"
                       }`}
                     >
                       <div className="font-semibold">Base (EVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ?? "Unavailable"}
+                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ??
+                          (previewOnly ? "Preview only" : !x402Available && !paymentsPaused && !(swap && !walletAddress) ? "Not configured" : "Unavailable")}
                       </div>
                     </button>
                   </div>
@@ -755,7 +860,7 @@ export function UniversalPayModal({
                         onClick={() =>
                           copyText(challenge.rawHeader, "x402-header")
                         }
-                        className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
+                        className="inline-flex max-lg:min-h-10 max-lg:px-2 items-center gap-1 text-cyan-400 hover:text-cyan-300"
                       >
                         {copiedKey === "x402-header" ? (
                           <Check className="h-3 w-3" aria-hidden="true" />
@@ -778,12 +883,17 @@ export function UniversalPayModal({
                 type="button"
                 disabled={submitting || previewOnly || !onSignX402 || !x402Available || chargeUsd === null}
                 onClick={() => void submitPayment("x402")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:opacity-60"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Key className="h-4 w-4" aria-hidden="true" />
-                {submitting
-                  ? "Verifying x402 Settlement..."
-                  : !onSignX402 ? "Use a signed header below" : chargeUsd === null ? "Awaiting payment quote" : `Sign x402 (${x402NetworkChoice.toUpperCase()}) & Pay $${chargeUsd.toFixed(chargeUsd < 1 ? 4 : 2)}`}
+                {x402PrimaryButtonLabel({
+                  submitting,
+                  previewOnly,
+                  x402Available,
+                  hasSigner: Boolean(onSignX402),
+                  chargeUsd,
+                  networkChoice: x402NetworkChoice,
+                })}
               </button>
 
               <div className="space-y-1.5 pt-1">
@@ -808,11 +918,20 @@ export function UniversalPayModal({
                     type="button"
                     disabled={submitting || previewOnly || !x402Available || !manualPaymentSignature.trim()}
                     onClick={() => void submitPayment("x402", true)}
-                    className="self-end rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
+                    className="min-h-10 self-end rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Settle Header
                   </button>
                 </div>
+                {!x402Available && !paymentsPaused ? (
+                  <p className="text-[11px] text-zinc-400">
+                    {previewOnly
+                      ? "Preview only: saved launch samples do not settle headers."
+                      : swap && !walletAddress
+                        ? "Connect a wallet first to request a swap quote that can be settled."
+                        : "Settle Header stays disabled until X402_PAY_TO_SOLANA is configured on the server."}
+                  </p>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -846,8 +965,18 @@ export function UniversalPayModal({
                     <span className="block font-mono text-[10px] uppercase text-zinc-400">
                       Remaining Today
                     </span>
-                    <span className="font-mono text-lg font-bold text-violet-300">
-                      {remainingCreditUsd === null ? "Unavailable" : `$${remainingCreditUsd.toFixed(2)}`}
+                    <span
+                      className={`font-mono font-bold ${
+                        remainingCreditUsd === null
+                          ? "text-sm text-zinc-300"
+                          : "text-lg text-violet-300"
+                      }`}
+                    >
+                      {creditsRemainingDisplay({
+                        remainingCreditUsd,
+                        walletAddress,
+                        walletAvailable: wallet.available,
+                      })}
                     </span>
                   </div>
                 </div>
@@ -885,7 +1014,9 @@ export function UniversalPayModal({
                   })}
                 </div>
                 <p className="text-[11px] text-zinc-400">
-                  Daily credits reset at midnight UTC. Authorize your wallet to apply available credit to the fee.
+                  {!walletAddress && !wallet.available
+                    ? "Daily credits reset at midnight UTC. Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to check or spend $ANONL credits)."
+                    : "Daily credits reset at midnight UTC. Authorize your wallet to apply available credit to the fee."}
                 </p>
               </div>
 
@@ -893,12 +1024,16 @@ export function UniversalPayModal({
                 type="button"
                 disabled={submitting || paymentsPaused || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd}
                 onClick={() => void submitPayment("anonl_credits")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                {submitting
-                  ? "Applying credit…"
-                  : !walletAddress ? "Connect a wallet to use credits" : `Pay with Sponsored Credit • $${chargeUsd?.toFixed(3) ?? "—"}`}
+                {creditsPrimaryButtonLabel({
+                  submitting,
+                  previewOnly,
+                  walletAddress,
+                  walletAvailable: wallet.available,
+                  chargeUsd,
+                })}
               </button>
             </>
           ) : null}

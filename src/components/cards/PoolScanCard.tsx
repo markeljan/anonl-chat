@@ -29,6 +29,10 @@ export interface PoolScanCardInteractiveProps extends PoolScanCardProps {
 
 export { formatPoolAge };
 
+/** The one token mint that has a saved sample dossier in keyless mode (different from the scanned rows). */
+export const SAVED_DOSSIER_SAMPLE_MINT = SWAP_ASSETS.WIF.mint;
+export const SAVED_DOSSIER_SAMPLE_SYMBOL = "WIF" as const;
+
 const AUTHORITY_LABEL: Record<AuthorityStatus, string> = {
   revoked: "Revoked",
   unknown: "Not reported",
@@ -106,6 +110,7 @@ function PoolRow({
   onInspectToken?: PoolScanCardInteractiveProps["onInspectToken"];
 }) {
   const checked = row.riskTag !== "unchecked";
+  const inspectNeedsLive = saved && row.tokenMint !== SAVED_DOSSIER_SAMPLE_MINT;
   // Re-check on the client: only mints the verified Blink path already supports get a button.
   const canSwap = Boolean(
     onBuildBlink && row.swapSymbol && row.tokenMint && SWAP_ASSETS[row.swapSymbol]?.mint === row.tokenMint,
@@ -175,15 +180,28 @@ function PoolRow({
         </ul>
       ) : null}
       {onInspectToken && row.tokenMint ? (
-        <button
-          type="button"
-          onClick={() => onInspectToken(row.tokenMint as string)}
-          aria-label={`Inspect ${row.tokenSymbol} token dossier`}
-          className="mt-2 mr-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
-        >
-          <Search className="h-3.5 w-3.5" aria-hidden="true" />
-          Inspect
-        </button>
+        inspectNeedsLive ? (
+          <button
+            type="button"
+            disabled
+            aria-label={`Inspect · needs live CoinGecko data (${row.tokenSymbol} token dossier)`}
+            title="Inspecting this scanned mint needs live CoinGecko data"
+            className="mt-2 mr-2 inline-flex min-h-10 cursor-not-allowed items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-400"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            Inspect · needs live CoinGecko data
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onInspectToken(row.tokenMint as string)}
+            aria-label={`Inspect ${row.tokenSymbol} token dossier`}
+            className="mt-2 mr-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            Inspect
+          </button>
+        )
       ) : null}
       {canSwap && row.swapSymbol && row.tokenMint ? (
         <button
@@ -235,15 +253,34 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
         </ul>
       )}
       {props.note ? <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.note}</p> : null}
-      {onOpenScoutLog ? (
-        <button
-          type="button"
-          onClick={() => onOpenScoutLog(props.mode)}
-          className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
-        >
-          <Radar className="h-3.5 w-3.5" aria-hidden="true" />
-          Open scout log
-        </button>
+      {saved && onInspectToken ? (
+        <p className="mt-2 text-[11px] leading-snug text-amber-200" role="note">
+          Row inspection needs live CoinGecko data. Only {SAVED_DOSSIER_SAMPLE_SYMBOL} (a different token, not these rows) has a saved sample dossier.
+        </p>
+      ) : null}
+      {(saved && onInspectToken) || onOpenScoutLog ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {saved && onInspectToken ? (
+            <button
+              type="button"
+              onClick={() => onInspectToken(SAVED_DOSSIER_SAMPLE_MINT)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              Open saved {SAVED_DOSSIER_SAMPLE_SYMBOL} dossier sample (different token)
+            </button>
+          ) : null}
+          {onOpenScoutLog ? (
+            <button
+              type="button"
+              onClick={() => onOpenScoutLog(props.mode)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-200 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+            >
+              <Radar className="h-3.5 w-3.5" aria-hidden="true" />
+              {saved ? "Open scout log (saved sample)" : "Open scout log"}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
         * Risk tags: {props.computedDisclaimer} {POOL_RISK_RULES}

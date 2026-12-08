@@ -4,6 +4,7 @@ import { formatUtcDateTime } from "@/lib/utc-time";
 import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
+import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import { chartFreshness } from "@/lib/ai/sample-labels";
 import {
@@ -16,6 +17,16 @@ import {
 } from "./CardChrome";
 
 const TIMEFRAMES: Array<ChartCardProps["timeframe"]> = ["24h", "7d", "30d", "90d"];
+const RWA_COIN_IDS = new Set<string>(RWA_TRACKED_ASSETS.map((asset) => asset.id));
+
+/** Recorded RWA samples span 30d; 90d needs live CoinGecko data. */
+export function isTimeframeUnavailableInSample(
+  coinId: string,
+  timeframe: ChartCardProps["timeframe"],
+  sampleSeries: boolean,
+): boolean {
+  return sampleSeries && timeframe === "90d" && RWA_COIN_IDS.has(coinId);
+}
 
 export interface ChartCardInteractiveProps extends ChartCardProps {
   onBuildBlink?: (info: {
@@ -102,16 +113,20 @@ export function ChartCard({
       if (res.ok) {
         const data = (await res.json()) as Partial<ChartCardProps>;
         if (Array.isArray(data.points) && data.points.length >= 2) {
+          const returnedTf = data.timeframe ?? tf;
           setChartState((prev) => ({
             ...prev,
             // A recorded sample can cover less than the asked-for window: show the window the data spans.
-            timeframe: data.timeframe ?? tf,
+            timeframe: returnedTf,
             currentPriceUsd: data.currentPriceUsd ?? prev.currentPriceUsd,
             changePct: data.changePct ?? prev.changePct,
             points: data.points as ChartCardProps["points"],
             attribution: data.attribution ?? prev.attribution,
           }));
           setHoverIdx(null);
+          if (returnedTf !== tf) {
+            setTimeframeError(`Saved sample covers up to ${returnedTf}; ${tf} needs live CoinGecko data. Showing ${returnedTf}.`);
+          }
           return;
         }
       }
@@ -165,18 +180,21 @@ export function ChartCard({
         >
           {TIMEFRAMES.map((tf) => {
             const selected = chartState.timeframe === tf;
+            const unavailableInSample = isTimeframeUnavailableInSample(chartState.coinId, tf, sampleSeries);
             return (
               <button
                 key={tf}
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                disabled={loadingTf !== null}
+                aria-label={unavailableInSample ? `${tf} — needs live CoinGecko data (saved sample covers 30d)` : undefined}
+                title={unavailableInSample ? "90d needs live CoinGecko data; saved sample covers up to 30d" : undefined}
+                disabled={loadingTf !== null || unavailableInSample}
                 onClick={() => handleSelectTimeframe(tf)}
-                className={`relative min-h-10 min-w-10 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 ${
+                className={`relative min-h-10 min-w-10 rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-45 ${
                   selected
                     ? "border-b-2 border-cyan-400 bg-slate-800 text-cyan-200"
-                    : "text-slate-400 hover:text-slate-200"
+                    : "text-slate-400 hover:enabled:text-slate-200"
                 }`}
               >
                 {loadingTf === tf ? `${tf}…` : tf}
@@ -293,6 +311,9 @@ export function ChartCard({
           className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100"
         >
           Saved sample, not live: CoinGecko was unavailable, so this series is illustrative.
+          {RWA_COIN_IDS.has(chartState.coinId)
+            ? " Saved RWA samples span 30d; 90d needs live CoinGecko data."
+            : ""}
         </p>
       ) : null}
       {timeframeError ? (

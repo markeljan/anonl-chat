@@ -75,8 +75,10 @@ export function WalletControlBar() {
         <>
           <button
             type="button"
-            className="-mx-2 -my-2.5 inline-flex min-h-10 items-center rounded-md px-2 py-2.5"
+            className="-mx-2 -my-2.5 inline-flex min-h-10 items-center rounded-md px-2 py-2.5 disabled:cursor-default disabled:opacity-80"
             disabled={!available || connecting || restoring}
+            aria-label={!available ? "Anonymous session — wallet sign-in needs NEXT_PUBLIC_PRIVY_APP_ID" : undefined}
+            title={!available ? "Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to enable Privy Solana wallets)" : undefined}
             aria-busy={connecting || restoring || undefined}
             onClick={connect}
             onPointerEnter={preload}
