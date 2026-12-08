@@ -60,6 +60,7 @@ export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCa
     network: "solana",
     checksUsed: result.checksUsed,
     dataFreshness: result.dataFreshness,
+    ...(result.liveLookups ? { liveLookups: result.liveLookups } : {}),
     asOf: result.asOf,
     rows,
     note,
