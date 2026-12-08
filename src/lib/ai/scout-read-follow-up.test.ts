@@ -10,6 +10,12 @@ import { WRAPPED_SOL_MINT } from "@/contracts/solana";
 
 mock.module("server-only", () => ({}));
 
+// Record what the read path hands to Next.js after() (on Vercel, after() passes it to the
+// platform's waitUntil, which keeps the function alive until the re-check is stored).
+const afterCalls: unknown[] = [];
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, after: (task: unknown) => void afterCalls.push(task) }));
+
 const { setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { readScoutFeed, writeScoutFeed } = await import("./scout-feed-store");
@@ -143,6 +149,7 @@ describe("read-through follow-up of followed pools", () => {
     process.env.DATABASE_URL = "postgres://fake:fake@localhost:5432/fake";
     getCoinGeckoCache().invalidate();
     resetScoutFeeds();
+    afterCalls.length = 0;
   });
 
   afterEach(async () => {
@@ -179,7 +186,9 @@ describe("read-through follow-up of followed pools", () => {
     multi = [{ ...POOL_B, reserve: "15000", price: "0.006" }];
     const third = await fetchScoutLog({ client });
     expect(third.props.outcomes?.rows[0]?.statusText).toBe("Not re-checked yet"); // the reader got the stored state
-    expect(await lastReadFollowUp()).toMatchObject({ status: "checked", coingeckoCalls: 1, followed: 1, tracked: 1, storageBackend: "postgres" });
+    const versionBefore = db.table.get("new")!.version;
+    expect(await lastReadFollowUp()).toMatchObject({ status: "checked", coingeckoCalls: 1, followed: 1, tracked: 1, storageBackend: "postgres", storeWrites: 2 });
+    expect(db.table.get("new")!.version).toBe(versionBefore + 2); // the claim and the stored check
     expect(counts.multi).toBe(1);
     expect(followedOf(db.table)[0]).toMatchObject({ lastLiquidityUsd: 15_000, lastPriceUsd: 0.006, status: "tracked", lastCheckedAt: iso(now) });
     expect((db.table.get("new")!.feed as Record<string, unknown>).followClaimedAt).toBeUndefined();
@@ -374,5 +383,42 @@ describe("read-through follow-up of followed pools", () => {
     expect(seen.slice(1)).toEqual([expect.objectContaining({ mode: "new", followUp: false }), expect.objectContaining({ mode: "trending", followUp: false })]);
     // The stored check is the tick's, once.
     expect((await readScoutFeed("new")).feed.followed?.[0]).toMatchObject({ status: "tracked" });
+  });
+
+  it("the background re-check is handed to after() (waitUntil on Vercel) while the reader returns at once", async () => {
+    Date.now = realNow;
+    now = realNow();
+    setSqlClientFactoryForTests(fakeNeon().factory);
+    let pools = [POOL_A];
+    const { client } = cgClient(() => pools, () => [POOL_B], 1_000);
+    const clock = () => now;
+    await fetchScoutLog({ client, now: clock }); // baseline
+    expect(afterCalls).toHaveLength(1); // a live baseline advances the log too (nothing followed: no call)
+    pools = [POOL_A, POOL_B];
+    now += SCOUT_LOG_TTL_MS + 1;
+    getCoinGeckoCache().invalidate();
+    await fetchScoutLog({ client, now: clock });
+    await lastReadFollowUp();
+    now += 10 * 60_000;
+    getCoinGeckoCache().invalidate();
+    afterCalls.length = 0;
+
+    const started = performance.now();
+    await fetchScoutLog({ client, now: clock });
+    expect(performance.now() - started).toBeLessThan(300);
+    // Exactly the re-check promise, still pending when the reader got its reply.
+    expect(afterCalls).toHaveLength(1);
+    expect(afterCalls[0]).toBe(lastReadFollowUp());
+    let settled = false;
+    void (afterCalls[0] as Promise<unknown>).then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(await (afterCalls[0] as Promise<unknown>)).toMatchObject({ status: "checked", coingeckoCalls: 1 });
+
+    // A cached read and a keyless read start nothing.
+    await fetchScoutLog({ client, now: clock });
+    nextRound();
+    await fetchScoutLog({ client: null, now: clock });
+    expect(afterCalls).toHaveLength(1);
   });
 });

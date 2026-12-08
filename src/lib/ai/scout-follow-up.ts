@@ -49,6 +49,11 @@ export interface ScoutFollowUpResult {
   coingeckoCalls: number;
   tracked: number;
   liquidityGone: number;
+  /**
+   * Postgres rows this step wrote (each bumps the row version): the claim and the stored check,
+   * so 2 for a claimed check, 1 for a claimed call that failed, 0 otherwise. Absent on fakes.
+   */
+  storeWrites?: number;
   /** Omitted when a tick budget fires before this step observes a store. */
   storageBackend?: ScoutStorageBackend;
 }
@@ -141,10 +146,12 @@ async function followUpUnclaimed(opts: Parameters<typeof followUpScoutPools>[0] 
   const write = opts.write ?? writeScoutFeed;
   const now = opts.now?.() ?? Date.now();
   let stored = await read(mode);
+  let storeWrites = 0;
   const result = (status: ScoutFollowUpStatus, feed: ScoutFeed, calls: number, backend: ScoutStorageBackend = stored.backend): ScoutFollowUpResult => ({
     mode,
     status,
     coingeckoCalls: calls,
+    storeWrites,
     storageBackend: backend,
     ...counts(feed),
   });
@@ -175,6 +182,7 @@ async function followUpUnclaimed(opts: Parameters<typeof followUpScoutPools>[0] 
       const next: ScoutFeed = { ...stored.feed, followClaimedAt: new Date(now).toISOString() };
       const outcome = await write(next, stored.version);
       if (outcome === "written") {
+        storeWrites += 1;
         stored = { ...stored, feed: next, version: (stored.version ?? 0) + 1 };
         claimed = true;
       } else if (outcome === "error") {
@@ -208,6 +216,7 @@ async function followUpUnclaimed(opts: Parameters<typeof followUpScoutPools>[0] 
     }
     const outcome = await write(next, current.version);
     if (outcome === "written") {
+      storeWrites += 1;
       rememberFeedInMemory(next);
       return result("checked", next, 1, "postgres");
     }
