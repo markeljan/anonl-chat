@@ -1,0 +1,93 @@
+"use client";
+
+import { memo, useEffect, useMemo, useState } from "react";
+import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
+import { toSolanaWalletConnectors, useSignAndSendTransaction, useSignMessage, useWallets } from "@privy-io/react-auth/solana";
+import { getBase58Decoder } from "@solana/kit";
+import { walletProofMessage } from "@/lib/solana/wallet-message";
+import type { AnonWallet } from "./PrivySolanaProvider";
+
+interface BridgeProps {
+  appId: string;
+  onValue(value: AnonWallet): void;
+}
+
+/**
+ * Privy and its wallet connectors (~270 KiB gzip) live in this module so they load after hydration,
+ * not in the first-paint bundle. It renders beside the app (not around it) and publishes the wallet
+ * value upward, so the app tree is never remounted when Privy arrives.
+ */
+function PrivyWalletPublisher({ onValue }: Pick<BridgeProps, "onValue">) {
+  const { authenticated, ready, user, login, logout } = usePrivy();
+  const { wallets } = useWallets();
+  const { signAndSendTransaction } = useSignAndSendTransaction();
+  const { signMessage } = useSignMessage();
+  const wallet = authenticated ? wallets[0] : undefined;
+  const walletAddress = wallet?.address ?? null;
+  const [status, setStatus] = useState<{ address: string; credits: AnonWallet["credits"] }>();
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (!walletAddress) return;
+    const abort = new AbortController();
+    fetch("/api/rewards?wallet=" + encodeURIComponent(walletAddress), { signal: abort.signal })
+      .then(async (response) => response.ok ? await response.json() : null)
+      .then((data) => {
+        if (!abort.signal.aborted) setStatus({ address: walletAddress, credits: data?.credits ?? null });
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [walletAddress, revision]);
+
+  const credits = status?.address === walletAddress ? status.credits : null;
+  const isEmbedded = Boolean(user?.linkedAccounts.some((item) => (
+    item.type === "wallet" && item.address === walletAddress && item.walletClientType === "privy"
+  )));
+  const value = useMemo<AnonWallet>(() => ({
+    connected: Boolean(wallet), address: walletAddress, isEmbedded,
+    credits, anonlCreditsUsd: credits?.remainingCreditUsd ?? 0, available: ready,
+    connect: () => { if (ready) login(); },
+    disconnect: async () => {
+      try { if (!isEmbedded) await wallet?.disconnect(); }
+      finally { if (authenticated) await logout(); }
+    },
+    signAndSendBase64Tx: async (base64) => {
+      if (!wallet) throw new Error("Connect a Solana wallet to sign");
+      const transaction = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const result = await signAndSendTransaction({ transaction, wallet, chain: "solana:mainnet" });
+      return getBase58Decoder().decode(result.signature);
+    },
+    authorize: async (scope) => {
+      if (!wallet) throw new Error("Connect a Solana wallet to authorize");
+      const timestamp = String(Date.now());
+      const nonce = crypto.randomUUID();
+      const origin = process.env.NEXT_PUBLIC_APP_URL ? new URL(process.env.NEXT_PUBLIC_APP_URL).origin : location.origin;
+      const message = new TextEncoder().encode(walletProofMessage(origin, wallet.address, scope, timestamp, nonce));
+      const { signature } = await signMessage({ wallet, message });
+      return {
+        "x-wallet-address": wallet.address, "x-wallet-timestamp": timestamp,
+        "x-wallet-nonce": nonce, "x-wallet-signature": getBase58Decoder().decode(signature),
+      };
+    },
+    refreshCredits: () => setRevision((value) => value + 1),
+  }), [wallet, walletAddress, isEmbedded, credits, ready, login, logout, authenticated, signAndSendTransaction, signMessage]);
+
+  useEffect(() => { onValue(value); }, [onValue, value]);
+  return null;
+}
+
+function PrivyWalletBridge({ appId, onValue }: BridgeProps) {
+  const connectors = useMemo(() => toSolanaWalletConnectors(), []);
+  return (
+    <PrivyProvider appId={appId} config={{
+      appearance: { walletChainType: "solana-only" },
+      loginMethods: ["wallet", "email"],
+      externalWallets: { solana: { connectors } },
+      embeddedWallets: { solana: { createOnLogin: "users-without-wallets" } },
+    }}>
+      <PrivyWalletPublisher onValue={onValue} />
+    </PrivyProvider>
+  );
+}
+
+export default memo(PrivyWalletBridge);
