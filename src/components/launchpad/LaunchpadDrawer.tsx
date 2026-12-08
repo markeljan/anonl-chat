@@ -295,13 +295,13 @@ export function LaunchpadDrawer({
         className="ml-auto mr-0 my-0 h-dvh max-h-dvh w-[min(100vw,820px)] overflow-y-auto overscroll-contain border-l border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/90 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
       >
         {/* Header Bar */}
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300">
               <Rocket className="h-4 w-4" aria-hidden="true" />
             </span>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-[11px] uppercase tracking-wider text-amber-300">
                   StonkFun × Token-2022 Launchpad
                 </span>
@@ -318,7 +318,7 @@ export function LaunchpadDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close launchpad drawer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -606,7 +606,7 @@ export function LaunchpadDrawer({
                     name="alphaPreset"
                     value={selectedPresetId}
                     onChange={(e) => handleSelectAlphaPreset(e.target.value)}
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100"
+                    className="h-10 min-h-10 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100"
                   >
                     {alphaPresets.map((p) => (
                       <option key={p.messageId} value={p.messageId}>

@@ -534,7 +534,11 @@ function AnOnLAppInner({
           className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs text-rose-100"
         >
           <span>{error.message}</span>
-          <button type="button" onClick={() => clearError()} className="underline">
+          <button
+            type="button"
+            onClick={() => clearError()}
+            className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
+          >
             Dismiss
           </button>
         </div>

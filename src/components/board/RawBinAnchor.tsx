@@ -39,7 +39,7 @@ function restorePending(key: string): PendingMemo | undefined {
   } catch { /* Tab storage is optional. */ }
 }
 
-const buttonStyle = "rounded border border-cyan-800 px-2 py-1 text-xs text-cyan-200 hover:border-cyan-400 disabled:opacity-50";
+const buttonStyle = "rounded border border-cyan-800 px-2 py-1 text-xs text-cyan-200 hover:border-cyan-400 disabled:opacity-50 max-lg:min-h-10";
 
 export default function RawBinAnchor({ id, known }: { id: string; known?: AnchorState }) {
   const wallet = useAnonWallet();
@@ -145,7 +145,7 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
     <div className="mt-2 space-y-1 text-xs" aria-live="polite">
       {signature ? (
         <>
-          <a className="text-emerald-300 underline" href={`https://explorer.solana.com/tx/${encodeURIComponent(signature)}`} target="_blank" rel="noopener noreferrer">
+          <a className="text-emerald-300 underline max-lg:inline-flex max-lg:min-h-10 max-lg:items-center" href={`https://explorer.solana.com/tx/${encodeURIComponent(signature)}`} target="_blank" rel="noopener noreferrer">
             Content commitment anchored on Solana · View transaction ↗
           </a>
           <p className="text-zinc-400">The receipt identifies the memo publisher. The drop may have a different author.</p>

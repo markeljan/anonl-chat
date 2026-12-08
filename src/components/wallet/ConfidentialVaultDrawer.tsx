@@ -147,11 +147,11 @@ export function ConfidentialVaultDrawer({
         ref={dialog}
         onClose={() => onClose?.()}
         aria-labelledby="confidential-vault-title"
-        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-md rounded-l-xl border bg-slate-950 p-5 text-slate-100 backdrop:bg-black/50"
+        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-l-xl border bg-slate-950 p-5 text-slate-100 backdrop:bg-black/50"
       >
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 id="confidential-vault-title" className="text-lg font-semibold">Confidential vault</h2>
-          <form method="dialog"><button aria-label="Close vault">Close</button></form>
+          <form method="dialog"><button aria-label="Close vault" className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md px-2">Close</button></form>
         </div>
         <p className="mb-4 text-sm">
           {balance?.ownerWallet === address ? `Public balance ${balance.publicBalanceUi} ANONL` : "Token-2022 Confidential Balances"}
@@ -163,7 +163,8 @@ export function ConfidentialVaultDrawer({
         )}
         {!connected && available && (
           <button type="button" disabled={connecting} aria-busy={connecting || undefined} onClick={connect}
-            onPointerEnter={preload} onFocus={preload} onTouchStart={preload}>
+            onPointerEnter={preload} onFocus={preload} onTouchStart={preload}
+            className="mb-3 inline-flex min-h-10 items-center rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/20">
             {connecting ? "Opening wallet…" : "Connect wallet"}
           </button>
         )}
@@ -172,7 +173,7 @@ export function ConfidentialVaultDrawer({
           <label className="grid gap-1">
             Operation
             <select value={operation} onChange={(event) => { setOperation(event.target.value as Operation); setProof(""); }}
-              className="rounded border bg-slate-900 p-2">
+              className="h-10 min-h-10 rounded border bg-slate-900 p-2">
               {Object.entries(operations).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
@@ -208,7 +209,7 @@ export function ConfidentialVaultDrawer({
             {plan.claimable?.map(({ mint, amountBaseUnits }) => (
               <p key={mint}>{amountBaseUnits} base units · {mint.slice(0, 8)}…</p>
             ))}
-            {plan.transaction && <button type="button" disabled={busy || !connected} onClick={sign}>Sign and send</button>}
+            {plan.transaction && <button type="button" disabled={busy || !connected} onClick={sign} className="inline-flex min-h-10 items-center justify-center rounded border px-3 py-2">Sign and send</button>}
           </section>
         )}
         {status && <p className="mt-3 break-all text-sm" role="status">{status}</p>}

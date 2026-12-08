@@ -189,7 +189,7 @@ function PoolRow({
         <button
           type="button"
           onClick={() => onBuildBlink?.({ symbol: row.swapSymbol as string, coinId: "", solanaMint: row.tokenMint as string })}
-          className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:border-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
+          className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:border-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 max-lg:min-h-10"
         >
           <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
           Build {row.swapSymbol} Blink
