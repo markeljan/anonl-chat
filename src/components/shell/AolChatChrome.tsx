@@ -1,6 +1,6 @@
 "use client";
 
-import { DoorOpen, EyeOff, Lock, MessagesSquare, Minus, Square, Users, X } from "lucide-react";
+import { DoorOpen, EyeOff, Lock, MessagesSquare, Minus, Radio, Square, Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { RoomDefinition } from "@/contracts/rooms";
@@ -13,7 +13,7 @@ import {
   createChatScrollController,
   type ChatScrollController,
 } from "./chat-scroll";
-import { WINDOW_TITLE, YOUVE_GOT_ALPHA } from "./copy";
+import { WINDOW_TITLE, PRODUCT_NAME, YOUVE_GOT_ALPHA } from "./copy";
 import { useTabPanelProps } from "./useTabPanelProps";
 
 export type AolMobilePane = "rooms" | "chat" | "people";
@@ -60,6 +60,9 @@ export interface AolChatChromeProps {
    * `pingEnabled`). The value present at mount never flashes.
    */
   alphaPingKey?: string | number;
+  /** Optional interactive 3-stage 56k dial-up overlay (`0` = hidden, `1..3` = progress stage). */
+  dialUpStage?: 0 | 1 | 2 | 3;
+  onDismissDialUp?: () => void;
   /** Controlled mobile pane. Leave unset for internal state. */
   mobilePane?: AolMobilePane;
   onMobilePaneChange?: (pane: AolMobilePane) => void;
@@ -135,8 +138,10 @@ export function AolChatChrome({
   quickPrompts = DEFAULT_QUICK_PROMPTS,
   onQuickPrompt,
   unreadTotal = 0,
-  pingEnabled = false,
+  pingEnabled = true,
   alphaPingKey,
+  dialUpStage = 0,
+  onDismissDialUp,
   mobilePane,
   onMobilePaneChange,
   savedSamplesOnly = false,
@@ -286,6 +291,47 @@ export function AolChatChrome({
           {rosterSlot}
         </div>
       </div>
+
+      {dialUpStage > 0 ? (
+        <aside className="aol-dialup-overlay" aria-label={`${PRODUCT_NAME} 56k sign-on sound`}>
+          <div className="aol-dialup-overlay__head">
+            <span className="inline-flex items-center gap-1.5">
+              <Radio size={13} aria-hidden="true" />
+              {PRODUCT_NAME} — 56k Sign-On Sound
+            </span>
+            {onDismissDialUp ? (
+              <button
+                type="button"
+                onClick={onDismissDialUp}
+                aria-label="Dismiss sign-on sound preview"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded border border-white/40 bg-slate-950/60 px-2 text-xs font-semibold text-white hover:bg-slate-950/80"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          <div className="aol-dialup-overlay__body">
+            <p aria-live="polite" className="font-semibold text-[var(--cobalt-900)]">
+              {dialUpStage === 1
+                ? "Sign-on sound 1/3: DTMF dial tones…"
+                : dialUpStage === 2
+                  ? "Sign-on sound 2/3: 56k modem synth…"
+                  : `Sign-on sound 3/3: Welcome — ${YOUVE_GOT_ALPHA}!`}
+            </p>
+            <progress
+              className="aol-dialup-progress"
+              max={3}
+              value={dialUpStage}
+              aria-label="Sign-on sound sequence progress"
+            />
+            <p className="font-mono text-[11px] text-[var(--chrome-700)]">
+              {pingEnabled
+                ? "Synthesised 56k sign-on sound (Web Audio preview only)"
+                : `Audio muted — enable ${YOUVE_GOT_ALPHA} to hear the synth`}
+            </p>
+          </div>
+        </aside>
+      ) : null}
 
       <footer className="aol-statusbar hidden lg:flex">
         <span className="aol-status-field aol-status-field--grow">

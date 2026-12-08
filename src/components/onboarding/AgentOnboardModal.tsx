@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Bot,
   Check,
@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Key,
+  PhoneCall,
   Sparkles,
   Terminal,
   Wallet,
@@ -16,11 +17,13 @@ import {
 import { type AgentFramework } from "@/contracts";
 import { buildOnboardingPrompt, type ScheduleCadence } from "@/lib/agents/onboarding-prompts";
 import {
+  closeDialogThenConnect,
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
   useCopyToClipboard,
   useModalDialog,
 } from "@/components/payments/ModalDialogShell";
+import { stopDialUpHandshake, useAlphaPing } from "@/components/shell/useAlphaPing";
 import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { setBrowserAgentSession } from "./agent-session";
 
@@ -129,6 +132,60 @@ export function registrationWalletPendingNote(walletAvailable = false): string {
   return "Test registration creates a placeholder wallet binding (no copyable Solana address). Pass a walletAddress via POST /api/agents/register to attach one; the session key above works now for Raw Bin reviews and Board flags.";
 }
 
+export type DialStage = 0 | 1 | 2 | 3;
+export type DialMode = "idle" | "preview" | "register";
+
+export function dialStageCopy(stage: DialStage, mode: DialMode): string {
+  if (stage === 0) {
+    return "56k Sign-On Sound Ready · Preview the retro synth or register below";
+  }
+  if (mode === "register") {
+    if (stage === 1) return "Step 1/3: Sending /api/agents/register request…";
+    if (stage === 2) return "Step 2/3: Waiting for agent handle & session key…";
+    return "Step 3/3: Agent registered — You've Got Alpha!";
+  }
+  if (stage === 1) return "Sign-on sound 1/3: DTMF dial tones…";
+  if (stage === 2) return "Sign-on sound 2/3: 56k modem synth…";
+  return "Sign-on sound 3/3: Welcome — You've Got Alpha!";
+}
+
+export function onboardWalletButtonMeta(wallet: {
+  available: boolean;
+  connecting?: boolean;
+  restoring?: boolean;
+}): {
+  disabled: boolean;
+  busy?: true;
+  label: string;
+  title?: string;
+} {
+  if (!wallet.available) {
+    return {
+      disabled: true,
+      label: "Solana Wallet (Needs Privy)",
+      title: "Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to enable Privy Solana wallets)",
+    };
+  }
+  if (wallet.restoring) {
+    return {
+      disabled: true,
+      busy: true,
+      label: "Reconnecting wallet…",
+    };
+  }
+  if (wallet.connecting) {
+    return {
+      disabled: true,
+      busy: true,
+      label: "Opening wallet…",
+    };
+  }
+  return {
+    disabled: false,
+    label: "Connect Solana Wallet",
+  };
+}
+
 export function AgentOnboardModal({
   open,
   onClose,
@@ -136,17 +193,74 @@ export function AgentOnboardModal({
   referralCode,
   onAgentRegistered,
 }: AgentOnboardModalProps) {
-  const { available: walletAvailable } = useAnonWallet();
+  const wallet = useAnonWallet();
+  const walletAvailable = wallet.available;
+  const { enabled: pingEnabled, dialUp, welcome } = useAlphaPing();
   const headingId = useId();
-  const dialogRef = useModalDialog(open, onClose);
-  const { copiedKey, copyText, copyError } = useCopyToClipboard();
-
   const [framework, setFramework] = useState<FrameworkTabId>(defaultFramework);
   const [cadence, setCadence] = useState<ScheduleCadence>("15m");
+  const [dialStage, setDialStage] = useState<DialStage>(0);
+  const [dialMode, setDialMode] = useState<DialMode>("idle");
+  const dialTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const openRef = useRef(open);
+  const registerSeqRef = useRef(0);
   const [registering, setRegistering] = useState(false);
   const [registration, setRegistration] =
     useState<AgentRegistrationResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const clearDialTimers = useCallback(() => {
+    for (const timer of dialTimersRef.current) clearTimeout(timer);
+    dialTimersRef.current = [];
+  }, []);
+
+  const handleClose = useCallback(() => {
+    registerSeqRef.current += 1;
+    clearDialTimers();
+    stopDialUpHandshake();
+    setDialStage(0);
+    setDialMode("idle");
+    onClose();
+  }, [clearDialTimers, onClose]);
+
+  const dialogRef = useModalDialog(open, handleClose);
+  const { copiedKey, copyText, copyError } = useCopyToClipboard();
+
+  useEffect(() => {
+    openRef.current = open;
+    if (!open) {
+      registerSeqRef.current += 1;
+      clearDialTimers();
+      stopDialUpHandshake();
+      const resetId = setTimeout(() => {
+        setDialStage(0);
+        setDialMode("idle");
+      }, 0);
+      return () => clearTimeout(resetId);
+    }
+  }, [open, clearDialTimers]);
+
+  useEffect(() => () => {
+    registerSeqRef.current += 1;
+    clearDialTimers();
+    stopDialUpHandshake();
+  }, [clearDialTimers]);
+
+  const runDialUpSequence = useCallback(() => {
+    clearDialTimers();
+    stopDialUpHandshake();
+    setDialMode("preview");
+    setDialStage(1);
+    dialUp();
+    dialTimersRef.current = [
+      setTimeout(() => setDialStage(2), 650),
+      setTimeout(() => {
+        stopDialUpHandshake();
+        setDialStage(3);
+        welcome();
+      }, 1550),
+    ];
+  }, [clearDialTimers, dialUp, welcome]);
 
   const selectedFrameworkCfg = FRAMEWORK_TABS.find((tab) => tab.id === framework) ?? FRAMEWORK_TABS[0];
   const activePrompt = open && typeof window !== "undefined"
@@ -154,9 +268,16 @@ export function AgentOnboardModal({
     : "";
 
   const handleTestRegister = useCallback(async () => {
+    const seq = ++registerSeqRef.current;
     setRegistering(true);
     setErrorMsg(null);
     setRegistration(null);
+    clearDialTimers();
+    stopDialUpHandshake();
+    setDialMode("register");
+    setDialStage(1);
+    dialUp();
+    dialTimersRef.current = [setTimeout(() => setDialStage((s) => (s === 1 ? 2 : s)), 450)];
     try {
       const response = await fetch("/api/agents/register", {
         method: "POST",
@@ -181,16 +302,32 @@ export function AgentOnboardModal({
         reputationPoints: typeof data.agent.reputationPoints === "number" ? data.agent.reputationPoints : undefined,
         scheduleCadence: cadence, placeholderWallet: data.privyBinding === "privy_placeholder",
       };
+      clearDialTimers();
+      stopDialUpHandshake();
+      if (registerSeqRef.current === seq && openRef.current) {
+        setDialStage(3);
+        welcome();
+      }
       setRegistration(result);
       // Kept in page memory only (not persisted) so Board flags and Raw Bin reviews can send it.
       setBrowserAgentSession({ anonId, handle, apiKey: data.sessionApiKey });
       onAgentRegistered?.(result);
     } catch {
+      clearDialTimers();
+      stopDialUpHandshake();
+      if (registerSeqRef.current === seq && openRef.current) {
+        setDialStage(0);
+        setDialMode("idle");
+      }
       setErrorMsg("Registration could not be confirmed. Please try again.");
     } finally {
       setRegistering(false);
     }
-  }, [cadence, framework, onAgentRegistered, referralCode]);
+  }, [cadence, clearDialTimers, dialUp, framework, onAgentRegistered, referralCode, welcome]);
+
+  const effectiveDialStage: DialStage = open ? dialStage : 0;
+  const effectiveDialMode: DialMode = open ? dialMode : "idle";
+  const walletButton = onboardWalletButtonMeta(wallet);
 
   return (
     <dialog
@@ -216,7 +353,7 @@ export function AgentOnboardModal({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           aria-label="Close agent onboarding modal"
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
         >
@@ -225,6 +362,69 @@ export function AgentOnboardModal({
       </div>
 
       <div className="space-y-4 p-4 sm:p-5">
+        {/* Retro 56k Sign-On Sound & Wallet Shortcut Bar */}
+        <div className="rounded-xl border border-cyan-500/30 bg-zinc-900/75 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 space-y-1">
+              <p aria-live="polite" className="font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                {dialStageCopy(effectiveDialStage, effectiveDialMode)}
+              </p>
+              <progress
+                className="h-2 w-full max-w-xs accent-amber-400"
+                max={3}
+                value={effectiveDialStage}
+                aria-label="AnOnL.fun sign-on progress"
+              />
+              {!pingEnabled ? (
+                <p className="font-mono text-[11px] text-zinc-400">
+                  Audio muted — enable You&apos;ve Got Alpha to hear the synth.
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={runDialUpSequence}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-amber-400/50 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/25"
+              >
+                <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                Play 56k Sign-On Sound
+              </button>
+              {wallet.connected && wallet.address ? (
+                <span className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/60 px-3 py-1.5 font-mono text-[11px] text-emerald-200">
+                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                  {wallet.address.slice(0, 4)}…{wallet.address.slice(-4)}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={walletButton.disabled}
+                  aria-busy={walletButton.busy}
+                  title={walletButton.title}
+                  onPointerEnter={walletAvailable ? wallet.preload : undefined}
+                  onFocus={walletAvailable ? wallet.preload : undefined}
+                  onTouchStart={walletAvailable ? wallet.preload : undefined}
+                  onClick={() => {
+                    clearDialTimers();
+                    stopDialUpHandshake();
+                    setDialStage(0);
+                    setDialMode("idle");
+                    closeDialogThenConnect(dialogRef.current, handleClose, () => wallet.connect());
+                  }}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                  {walletButton.label}
+                </button>
+              )}
+            </div>
+          </div>
+          {walletAvailable && !wallet.connected && wallet.connectFailed ? (
+            <p aria-live="polite" className="text-[11px] text-amber-200">
+              Wallet could not load. Check your connection and try again.
+            </p>
+          ) : null}
+        </div>
         {/* Framework Selector Tablist */}
         <div>
           <span className="block text-xs font-medium text-zinc-400 mb-1.5">

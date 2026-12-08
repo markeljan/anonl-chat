@@ -140,8 +140,14 @@ try {
     const rooms = page.getByRole("tab", { name: /Rooms/ });
     if (width < 1024) await rooms.click();
     const ping = page.getByRole("switch");
-    assert.equal(await ping.getAttribute("aria-checked"), "false");
+    assert.equal(await ping.getAttribute("aria-checked"), "true");
     await ping.click();
+    assert.equal(await ping.getAttribute("aria-checked"), "false");
+    await page.reload();
+    if (width < 1024) await rooms.click();
+    await page.locator('[role="switch"][aria-checked="false"]').waitFor();
+    await ping.click();
+    await page.locator('[role="switch"][aria-checked="true"]').waitFor();
     await page.reload();
     if (width < 1024) await rooms.click();
     await page.locator('[role="switch"][aria-checked="true"]').waitFor();

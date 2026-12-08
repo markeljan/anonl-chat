@@ -17,10 +17,11 @@
 .board-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-height: 38px;
-  padding: 0 14px;
+  padding: 4px 14px;
   border-bottom: 1px solid var(--void-700);
   background: var(--void-950);
   font-family: var(--ff-mono);
@@ -48,13 +49,61 @@
   text-overflow: ellipsis;
 }
 
+.board-bar-actions {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.board-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--void-600);
+  border-radius: 999px;
+  background: var(--void-900);
+  color: var(--void-100);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.board-audio-btn[aria-checked="true"] {
+  border-color: rgb(255 184 28 / 0.55);
+  color: #ffe08a;
+}
+
+@media (width < 64rem) {
+  .board-audio-btn {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+.board-ping-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid rgb(20 241 149 / 0.55);
+  border-radius: 999px;
+  background: #0a241b;
+  color: #7dffcb;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .board-access {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 7px;
   height: 22px;
-  margin-left: auto;
   padding: 0 8px;
   border: 1px solid var(--void-600);
   border-radius: 999px;

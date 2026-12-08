@@ -1,7 +1,7 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
-import { BellOff, BellRing, DoorOpen, Flame, Hash, Landmark, Lock, Newspaper, PackageOpen, Rocket, Waves } from "lucide-react";
+import { BellOff, BellRing, DoorOpen, Flame, Hash, Landmark, Lock, Newspaper, PackageOpen, PhoneCall, Rocket, Waves } from "lucide-react";
 
 import { ROOM_DEFINITIONS, type RoomDefinition, type RoomSlug } from "@/contracts/rooms";
 import { cx } from "@/design/cx";
@@ -18,6 +18,8 @@ export interface AolRoomSidebarProps {
   /** State of the "You've Got Alpha" audio + visual ping. */
   pingEnabled: boolean;
   onPingToggle: (next: boolean) => void;
+  /** Replays the retro 56k sign-on sound sequence. */
+  onReplayDialUp?: () => void;
   className?: string;
 }
 
@@ -42,6 +44,7 @@ export function AolRoomSidebar({
   unreadCounts,
   pingEnabled,
   onPingToggle,
+  onReplayDialUp,
   className,
 }: AolRoomSidebarProps) {
   const totalUnread = rooms.reduce(
@@ -103,10 +106,20 @@ export function AolRoomSidebar({
         </span>
         <span className="min-w-0">
           <span className="aol-ping__title">{YOUVE_GOT_ALPHA}</span>
-          <span className="aol-ping__hint">{pingEnabled ? "Chime + flash when alpha lands" : "Ping is muted"}</span>
+          <span className="aol-ping__hint">{pingEnabled ? "Audio + alerts on" : "Audio + alerts muted"}</span>
         </span>
         <span className="aol-switch" aria-hidden="true" />
       </button>
+      {onReplayDialUp ? (
+        <button
+          type="button"
+          className="aol-dialup-btn"
+          onClick={onReplayDialUp}
+        >
+          <PhoneCall size={13} aria-hidden="true" />
+          <span>56k Sign-On Sound</span>
+        </button>
+      ) : null}
     </nav>
   );
 }

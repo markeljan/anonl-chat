@@ -13,7 +13,19 @@ export { BrandMark, type BrandMarkProps } from "./BrandMark";
 export { CoinGeckoAttributionFooter, type CoinGeckoAttributionFooterProps } from "./CoinGeckoAttributionFooter";
 export { DualModeShell, type DualModeShellProps } from "./DualModeShell";
 export { TopModeToggle, type TopModeToggleProps } from "./TopModeToggle";
-export { playAlphaChime, useAlphaPing, type AlphaPing } from "./useAlphaPing";
+export {
+  hasAlphaAudioGesture,
+  installAudioUnlock,
+  playAlphaChime,
+  playDialUpHandshake,
+  playDoorOpen,
+  playWelcomeChime,
+  stopAllAlphaAudio,
+  stopDialUpHandshake,
+  useAlphaPing,
+  type AlphaPing,
+  type PlayAlphaAudioOptions,
+} from "./useAlphaPing";
 export {
   maskParticipant,
   type MaskedAnon,

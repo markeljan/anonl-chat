@@ -1,12 +1,13 @@
 "use client";
 
-import { Layers, LockOpen, KeyRound } from "lucide-react";
+import { BellOff, BellRing, Layers, LockOpen, KeyRound } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { ROOM_DEFINITIONS, type RoomDefinition, type RoomSlug } from "@/contracts/rooms";
 import { cx } from "@/design/cx";
 
 import { handleTablistKeyDown } from "../payments/ModalDialogShell";
+import { YOUVE_GOT_ALPHA } from "./copy";
 import type { UnreadCounts } from "./types";
 import { useTabPanelProps } from "./useTabPanelProps";
 
@@ -29,6 +30,9 @@ export interface BoardConsoleChromeProps {
   boardViewSlot?: ReactNode;
   /** Right pane: the web terminal. */
   terminalSlot?: ReactNode;
+  pingEnabled?: boolean;
+  onPingToggle?: (next: boolean) => void;
+  alphaPingKey?: string | number;
   className?: string;
 }
 
@@ -43,12 +47,17 @@ export function BoardConsoleChrome({
   unlockPending,
   boardViewSlot,
   terminalSlot,
+  pingEnabled = true,
+  onPingToggle,
+  alphaPingKey,
   className,
 }: BoardConsoleChromeProps) {
   const baseId = useId();
   const [pane, setPane] = useState<BoardMobilePane>("board");
+  const [mountPingKey] = useState(alphaPingKey);
   const tabPanelProps = useTabPanelProps();
   const room = rooms.find((candidate) => candidate.slug === activeRoom);
+  const showPingToast = pingEnabled && alphaPingKey !== undefined && alphaPingKey !== mountPingKey;
 
   return (
     <section className={cx("board-console", className)} aria-label="Board and terminal console">
@@ -66,9 +75,32 @@ export function BoardConsoleChrome({
           <i aria-hidden="true">/</i>
           <strong>{room?.label ?? `#${activeRoom}`}</strong>
         </h1>
-        {unlocked && <span className="board-access" data-state="granted">
-          <LockOpen size={12} aria-hidden="true" /> Access granted
-        </span>}
+        <div className="board-bar-actions">
+          {showPingToast ? (
+            <span key={alphaPingKey} className="board-ping-toast" role="status">
+              {YOUVE_GOT_ALPHA}!
+            </span>
+          ) : null}
+          {onPingToggle ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pingEnabled}
+              className="board-audio-btn"
+              onClick={() => onPingToggle(!pingEnabled)}
+              title={`Toggle ${YOUVE_GOT_ALPHA} sound effects and alerts`}
+            >
+              {pingEnabled ? <BellRing size={13} aria-hidden="true" /> : <BellOff size={13} aria-hidden="true" />}
+              <span>Alpha audio</span>
+              <span aria-hidden="true">· {pingEnabled ? "on" : "off"}</span>
+            </button>
+          ) : null}
+          {unlocked && (
+            <span className="board-access" data-state="granted">
+              <LockOpen size={12} aria-hidden="true" /> Access granted
+            </span>
+          )}
+        </div>
       </div>
 
       {!unlocked && (
