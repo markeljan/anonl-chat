@@ -13,9 +13,16 @@ const { values } = parseArgs({ options: {
   out: { type: "string", default: join(tmpdir(), "anonl-demo") },
   gif: { type: "string" },
   live: { type: "boolean", default: false },
+  // Required for any server that is not local (the hosted app). The take then makes no
+  // write: see the read-only notes below.
+  "read-only": { type: "boolean", default: false },
 } });
 const base = new URL(values.base).origin;
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname);
+const readOnly = values["read-only"];
+if (!local && !readOnly) throw new Error("Pass --read-only to record against a server that is not local");
+// A hosted take sends at most this many free-text chat messages (they use the model budget).
+const freeTextLimit = 2;
 const out = resolve(values.out);
 await mkdir(out, { recursive: true });
 const work = await mkdtemp(join(out, ".recording-"));
@@ -72,6 +79,22 @@ try {
   const page = await newCapturePage(browser, base, screen);
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.name));
+  // Read-only takes: the capture context already aborts every request that is not a GET
+  // or a chat POST, and both agents below run without --post (the reference agent with
+  // --read-only), so nothing registers, posts, drops, pays or signs. This counts the chat
+  // messages that are not slash commands and, on a read-only take, refuses to send one
+  // past the limit, so the story cannot overspend the hosted model budget.
+  const freeText = [];
+  await page.route("**/api/chat", async route => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const last = (request.postDataJSON()?.messages ?? []).findLast(message => message.role === "user");
+    const text = (last?.parts ?? []).map(part => part.text ?? "").join("").trim();
+    if (text.startsWith("/")) return route.fallback();
+    if (readOnly && freeText.length >= freeTextLimit) return route.abort();
+    freeText.push(text);
+    return route.fallback();
+  });
   const strip = await browser.newPage({ viewport: { width: 1280, height: 72 } });
   await strip.setContent(`<style>
     *{box-sizing:border-box}body{margin:0;display:flex;align-items:center;gap:22px;padding:0 36px;height:72px;
@@ -84,18 +107,20 @@ try {
   const freshness = (await snapshot.json()).dataFreshness;
   // The story's captions call the scan, tape, quote and scout output live, so only
   // record against a local server whose CoinGecko data is live.
-  if (!values.live || !local || freshness !== "live") {
-    throw new Error("Pass --live and a local server with live CoinGecko data (Circle snapshot: " + freshness + ")");
+  if (!values.live || freshness !== "live") {
+    throw new Error("Pass --live and a server with live CoinGecko data (Circle snapshot: " + freshness + ")");
   }
+  // The strip names the server in frame: the hosted app by its host name, anything else as a local build.
+  const where = local ? "LOCAL BUILD" : new URL(base).hostname.toUpperCase();
   // The strip's tag names the data in frame, so a sample shot is never tagged live.
   const badges = {
-    live: "LOCAL BUILD · LIVE COINGECKO DATA",
-    sample: "LOCAL BUILD · SAVED SAMPLE DATA",
-    static: "LOCAL BUILD · FIXED UI, NO MARKET DATA",
+    live: where + " · LIVE COINGECKO DATA",
+    sample: where + " · SAVED SAMPLE DATA",
+    static: where + " · FIXED UI, NO MARKET DATA",
     // A Jupiter quote is live on any server, keyed or not, and is not CoinGecko data.
-    jupiter: "LOCAL BUILD · LIVE JUPITER QUOTE, NOT COINGECKO",
+    jupiter: where + " · LIVE JUPITER QUOTE, NOT COINGECKO",
     // The opening frame: the room's sample swap card (live Jupiter quote) and the stored scout scan.
-    firstScreen: "LOCAL BUILD · LIVE JUPITER QUOTE · STORED SCOUT SCAN",
+    firstScreen: where + " · LIVE JUPITER QUOTE · STORED SCOUT SCAN",
   };
 
   async function shot({ id, caption, seconds, data }, prepare) {
@@ -112,7 +137,10 @@ try {
       await prepare();
       // Keep a few seconds of real navigation/typing and dwell on the resulting
       // view. A slow network request never takes time away from the final frame.
-      const actionMs = Math.min(performance.now() - start, 2600);
+      const waitedMs = performance.now() - start;
+      // Printed so a slow reply is noticed: the film keeps only the last moments of a wait.
+      console.log("      ready after " + (waitedMs / 1000).toFixed(1) + " s");
+      const actionMs = Math.min(waitedMs, 2600);
       await delay(seconds * 1000 - actionMs + 100);
     } finally {
       await page.screencast.stop();
@@ -122,6 +150,7 @@ try {
   }
 
   await playStory(page, base, shot);
+  console.log("Free-text chat messages sent:", freeText.length, JSON.stringify(freeText));
   if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
   await shot({ id: "reference-agent", seconds: 10, data: "live",
     caption: "A read-only agent discovers the tools and checks the Circle snapshot." },
