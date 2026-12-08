@@ -440,7 +440,7 @@ export async function POST(request: Request) {
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         isGroundedCardSlashCommand(intent) ||
-        !hasGatewayCredentials()
+        !hasGatewayCredentials(request.headers)
       ) {
         await runFallback(writer);
         return;
