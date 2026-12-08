@@ -12,6 +12,8 @@ import {
   MAX_TERMINAL_INPUT_CHARS,
   parseTerminalInput,
   type TerminalInputToken,
+  wrapTerminalLine,
+  wrapTerminalLines,
 } from "@/lib/board/terminal-input";
 
 export interface BoardTerminalProps {
@@ -32,6 +34,8 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
   const { ref, write } = useTerminal();
   const bufferRef = useRef("");
   const colsRef = useRef(80);
+  /** Only the greeting is on screen (nothing typed or run yet), so a resize can redraw it re-wrapped. */
+  const greetingOnlyRef = useRef(true);
   const disposedRef = useRef(false);
   const historyRef = useRef<string[]>([]);
   const historyIdxRef = useRef(-1);
@@ -56,11 +60,12 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
     (line: string) => {
       if (disposedRef.current) return;
       if (runningRef.current) {
-        safeWrite(`${line}\r\n`);
+        safeWrite(`${wrapTerminalLine(line, colsRef.current).join("\r\n")}\r\n`);
         return;
       }
       const current = bufferRef.current;
-      safeWrite(`${buildLineErase(promptText, current, colsRef.current)}${line}\r\n${promptText}${current}`);
+      const wrapped = wrapTerminalLine(line, colsRef.current).join("\r\n");
+      safeWrite(`${buildLineErase(promptText, current, colsRef.current)}${wrapped}\r\n${promptText}${current}`);
     },
     [promptText, safeWrite],
   );
@@ -275,7 +280,7 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
           safeWrite("\x1b[3J\x1b[2J\x1b[H");
         }
         if (result.lines.length > 0) {
-          safeWrite(`${result.lines.join("\r\n")}\r\n`);
+          safeWrite(`${wrapTerminalLines(result.lines, colsRef.current).join("\r\n")}\r\n`);
         }
         safeWrite(promptText);
         if (result.effect?.type === "tail") {
@@ -300,6 +305,7 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
     (data: string) => {
       const tokens = parseTerminalInput(data);
       if (!tokens.length) return;
+      greetingOnlyRef.current = false;
       if (runningRef.current) {
         if (tokens.some((t) => t.type === "interrupt")) {
           pendingTokensRef.current = [];
@@ -320,6 +326,7 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
     const onChip = (e: Event) => {
       const cmd = (e as CustomEvent<string>).detail;
       if (typeof cmd !== "string") return;
+      greetingOnlyRef.current = false;
       queueRef.current.push({ raw: cmd, echoed: false });
       void drainRef.current();
     };
@@ -333,24 +340,33 @@ export default function WtermTerminalInner({ previewRoom, onReady }: BoardTermin
     };
   }, [stopTail]);
 
+  const greetingText = (cols: number) =>
+    wrapTerminalLines(
+      previewRoom
+        ? [
+            `${ANSI.bold}${ANSI.cyan}AnOnL guest terminal${ANSI.reset}`,
+            ...previewFeedLines(previewRoom, true),
+            "Commands: help, feed, bin list, streams",
+          ]
+        : [`${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type help to begin.`],
+      cols,
+    ).join("\r\n");
+
   return (
     <Terminal
       ref={ref}
       wasmUrl="/wterm.wasm"
       autoResize
       onResize={(cols) => {
+        const changed = cols !== colsRef.current;
         colsRef.current = cols;
+        // A terminal mounted in a hidden phone tab is measured only when shown: redraw the greeting
+        // at the real width while nothing else is on screen, so it is not cut mid-word.
+        if (changed && greetingOnlyRef.current) safeWrite(`\x1b[3J\x1b[2J\x1b[H${greetingText(cols)}\r\n${promptText}`);
       }}
       onReady={(terminal) => {
         colsRef.current = terminal.cols || 80;
-        const greeting = previewRoom
-          ? [
-              `${ANSI.bold}${ANSI.cyan}AnOnL guest terminal${ANSI.reset}`,
-              ...previewFeedLines(previewRoom, true),
-              "Commands: help, feed, bin list, streams",
-            ].join("\r\n")
-          : `${ANSI.bold}${ANSI.cyan}AnOnL board terminal${ANSI.reset} — type help to begin.`;
-        terminal.write(`${greeting}\r\n${promptText}`);
+        terminal.write(`${greetingText(colsRef.current)}\r\n${promptText}`);
         onReady?.();
       }}
       onData={onData}

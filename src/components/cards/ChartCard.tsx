@@ -208,6 +208,9 @@ export function ChartCard({
           role="img"
           aria-label={`${chartState.title} ${chartState.timeframe} price chart, current price ${formatUsd(chartState.currentPriceUsd)}, change ${formatSignedPct(chartState.changePct)}`}
           viewBox="0 0 420 132"
+          // Stretch the series across the full card width (the default "meet" left it in the middle
+          // half of a wide card); strokes and the hover dot stay round via non-scaling-stroke.
+          preserveAspectRatio="none"
           className="h-32 w-full overflow-visible"
           onMouseLeave={() => setHoverIdx(null)}
         >
@@ -226,6 +229,7 @@ export function ChartCard({
             strokeWidth="2.25"
             strokeLinecap="round"
             strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
           />
           {activePoint ? (
             <g>
@@ -237,14 +241,23 @@ export function ChartCard({
                 stroke="#94a3b8"
                 strokeDasharray="3 3"
                 strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
               />
-              <circle
-                cx={activePoint.x}
-                cy={activePoint.y}
-                r="4"
-                fill={strokeColor}
+              {/* Zero-length round-capped strokes draw a round dot even when the SVG is stretched. */}
+              <path
+                d={`M ${activePoint.x} ${activePoint.y} l 0 0`}
                 stroke="#020617"
-                strokeWidth="1.5"
+                strokeWidth="11"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              <path
+                data-testid="chart-hover-dot"
+                d={`M ${activePoint.x} ${activePoint.y} l 0 0`}
+                stroke={strokeColor}
+                strokeWidth="8"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
               />
             </g>
           ) : null}
