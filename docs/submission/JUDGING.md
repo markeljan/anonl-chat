@@ -31,7 +31,7 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 ### 3. Inspect a token
 
 - **Do:** click **Inspect** on a scan row, or send `/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` (WIF).
-- **See:** a dossier with USD candles for the top pool, price, liquidity, volume, the last eight trades, authorities, the same six flags by name, and a "Holders and traders" section quoting CoinGecko's labels. On 2026-12-07 the WIF dossier on anonl.fun returned `live`, 48 candles, 8 trades and holders and traders `ok`. A swap button appears only on live data, and never when CoinGecko flags a honeypot. Keyless, only the WIF mint returns a saved sample; any other mint says it "was not looked up" and shows no figures.
+- **See:** a dossier with USD candles for the top pool, price, liquidity, volume, the last eight trades, authorities, the same six flags by name, and a "Holders and traders" section quoting CoinGecko's labels. On 2026-12-07 the WIF dossier on anonl.fun returned `live`, 48 candles, 8 trades and holders and traders `ok`. A swap button appears only on live data, and never when CoinGecko flags a honeypot. Keyless, only the WIF mint returns a saved sample: on `main` the row **Inspect** buttons are disabled and the card offers the saved WIF dossier, labelled as a different token; any other mint sent by hand says it "was not looked up" and shows no figures.
 - **Data:** up to seven calls per new mint: token info, `tokens/{address}/pools`, `pools/{pool}/ohlcv/minute|hour`, `tokens/{address}/trades`, and on the Analyst plan `top_holders`, `top_traders` and `holders_chart`. Caching, rate budget and partial states: [Token dossier](../LONG_TAIL.md#token-dossier-token-mint).
 
 ### 4. Search by name (local build of `main`)
