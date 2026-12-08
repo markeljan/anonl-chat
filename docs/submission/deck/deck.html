@@ -237,7 +237,7 @@ code, .mono { font-family: var(--ff-mono); }
         <div class="text">
           <div class="kicker">Scout agent</div>
           <h2>It re-scans and remembers.</h2>
-          <p>Each scout tick diffs the scan and re-checks pools it first logged as new: then vs now, grouped by flags at first sight.</p>
+          <p>Each tick, or a read that advances the log, diffs the scan and re-checks pools logged as new: then vs now, grouped by first-sight flags.</p>
           <p>The log is read-only. The CLI scout is a dry run unless <code>--post</code>.</p>
           <div class="chips"><span class="chip">agent:scout</span><span class="chip">/scout</span><span class="chip">anonl_scout_log</span></div>
         </div>
@@ -316,16 +316,16 @@ AnOnL.fun reference agent · read-only
     <div class="body">
       <div class="kicker">How we checked</div>
       <div class="grid g3" style="margin-top:10px;align-items:start">
-        <div><div class="stat">823</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 9 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at 809c2a7, 93 files</p></div>
+        <div><div class="stat">852</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 10 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at c1d7e9e, 95 files</p></div>
         <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build, smoke, browser QA and docs check on every pull request and push to main</p></div>
-        <div><div class="stat">QA</div><p class="big" style="margin-top:16px">Browser QA, fault drill, fresh-clone walkthrough, scout evidence</p><p class="small mono" style="margin-top:10px">docs/qa · SCOUT_EVIDENCE.md</p></div>
+        <div><div class="stat">QA</div><p class="big" style="margin-top:16px">Browser QA, fault drill, fresh clone, scout; keyless local JS 884&rarr;425&nbsp;KiB gzip</p><p class="small mono" style="margin-top:10px">docs/qa · SCOUT_EVIDENCE.md</p></div>
       </div>
       <div class="term" style="margin-top:auto"><span class="p">$</span> bun test
- <span class="ok">823 pass</span>
- <span class="dim">9 skip</span>
+ <span class="ok">852 pass</span>
+ <span class="dim">10 skip</span>
  0 fail
- 25148 expect() calls
-Ran 832 tests across 93 files.</div>
+ 25887 expect() calls
+Ran 862 tests across 95 files.</div>
     </div>
   </div>
 </section>
@@ -337,13 +337,13 @@ Ran 832 tests across 93 files.</div>
     <div class="body">
       <div class="kicker">What is not there yet</div>
       <ul class="scope" style="margin-top:14px">
-        <li class="sm">anonl.fun runs main without PR #93&rsquo;s phone fixes: live data, /scan, /token, /scout, eight MCP tools. Chat is the deterministic router.</li>
-        <li class="no">The scout tick is off in production and the scout has never posted there; scorecard numbers come from local runs on live data.</li>
+        <li class="sm">anonl.fun serves build 8f7b95e (2026-12-07 21:21 UTC, before PRs #93&ndash;#102): live /scan, /token, /scout and 8 MCP tools; deterministic chat.</li>
+        <li class="no">Production (checked 2026-12-08 01:08 UTC): scout tick off and pools not re-checked yet, never posted. On main, log reads re-check pools (cron optional); scorecard numbers are local.</li>
         <li class="sm">Without a server key, the scan shows a dated, labelled saved sample; the dossier says live data is unavailable unless asked for that sample&rsquo;s own mint.</li>
         <li class="no">No real-funds payment, swap or payout through the app.</li>
         <li class="ok">Everything shown runs on main today.</li>
       </ul>
-      <p class="small" style="margin-top:auto">Production checked 2026-12-07 22:09 UTC, read-only: check:deploy 19 ok, 0 FAIL; /api/scout/tick 401. Not investment advice.</p>
+      <p class="small" style="margin-top:auto">Production: check:deploy 19 ok, 0 FAIL (2026-12-07 22:09 UTC); GET / and /api/scout/tick 401 re-checked 2026-12-08 01:08 UTC. Not investment advice.</p>
     </div>
   </div>
 </section>
@@ -359,7 +359,7 @@ Ran 832 tests across 93 files.</div>
         <li><b>Run locally</b><code>bun install &amp;&amp; bun dev</code></li>
         <li><b>Judge guide</b><code>docs/submission/JUDGING.md</code></li>
         <li><b>Walkthrough</b><code>docs/submission/media/anonl-fun-demo.mp4</code></li>
-        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">runs main before PR #93, see slide 10</span></span></li>
+        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">serves 8f7b95e (2026-12-07 21:21 UTC), see slide 10</span></span></li>
       </ul>
       <div class="foot"><span class="small">Not investment advice.</span></div>
     </div>
