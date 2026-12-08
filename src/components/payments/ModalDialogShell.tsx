@@ -25,6 +25,24 @@ export function returnFocusToOpener(opener: Pick<HTMLElement, "focus" | "isConne
   return true;
 }
 
+/**
+ * Native `<dialog>.showModal()` renders in the browser top layer above every `z-index`, trapping
+ * third-party portalled modals (such as Privy wallet login) behind the dialog and its inert
+ * backdrop. Close the native dialog first so wallet sign-in opens visibly and interactively on top.
+ */
+export function closeDialogThenConnect(
+  dialog: Pick<HTMLDialogElement, "open" | "close"> | null | undefined,
+  onClose: (() => void) | undefined,
+  connect: () => void,
+): void {
+  if (dialog?.open) {
+    dialog.close();
+  } else {
+    onClose?.();
+  }
+  connect();
+}
+
 export function useModalDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onClose);
