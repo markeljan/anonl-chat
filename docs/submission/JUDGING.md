@@ -19,7 +19,7 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 ### 1. First screen
 
 - **Do:** open [anonl.fun](https://anonl.fun).
-- **See:** `#solana-trenches` with a **Latest from the scout** strip above the composer, then ten command chips: the first is **/scan pools**, the fifth **/scout log**.
+- **See:** `#solana-trenches` with ten command chips (the first is **/scan pools**, the fifth **/scout log**), a **Latest from the scout** strip directly below them, and the composer at the bottom.
 - **Data:** the strip reads the stored scout log and makes no CoinGecko call on load. Keyless, it shows the top row of the saved scan sample.
 
 ### 2. Scan new pools
@@ -42,7 +42,7 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 
 ### 5. Track what changed
 
-- **Do:** open [anonl.fun/scout](https://anonl.fun/scout), or click **/scout log**.
+- **Do:** on [anonl.fun/scout](https://anonl.fun/scout) press **Send**, or click **/scout log**.
 - **See:** a read-only **Scout log**: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when watching started. The card adds "Then vs now" for each followed pool and a scorecard by flag count and GT Score at first sight; on anonl.fun on 2026-12-08 it read 30 followed, 30 re-checked, with no scheduled tick. Keyless, it shows the labelled saved sample and tracks nothing.
 - **Data:** the same scan calls as step 2, plus one batched `/onchain/networks/solana/pools/multi` call re-reads up to 30 pools first seen in the last 48 hours. Evidence runs: [Scout guide](../AGENT_SCOUT.md#scorecard-evidence-run-2026-12-07-live-coingecko-data-local-dev-server).
 
@@ -80,7 +80,7 @@ bun run agent:scout -- --base https://anonl.fun --once --no-state
 
 ### 9. Swap preview, fee split and the paid Board
 
-- **Do:** click **/swap Blink**, then **Cite alpha** on a room message; open [anonl.fun/board](https://anonl.fun/board), choose **Terminal** and type `help`, then `streams`; then run:
+- **Do:** click **/swap Blink**, then **Cite alpha** on a room message; open [anonl.fun/board](https://anonl.fun/board), use the **Terminal** pane (on desktop it is on the right; on narrow screens choose the **Terminal** tab) and type or click `help`, then `streams`; then run:
 
 ```bash
 curl -fsS -D - -o /dev/null https://anonl.fun/api/actions/swap | grep -Ei '^(access-control-allow-origin|x-action-version|x-blockchain-ids):'
@@ -88,7 +88,7 @@ curl -sS -o /dev/null -w 'unpaid Board %{http_code}\n' https://anonl.fun/api/x40
 ```
 
 - **See:** a swap card with a live Jupiter quote or a labelled saved estimate, and a 2% fee split (1% protocol, 0.5% card creator, 0.5% cited contributors). Nothing signs or sends. The guest Board and terminal read fixed, labelled samples. The curls print Action version `2.2.1` with the Solana mainnet chain ID, and `unpaid Board 402`.
-- **Data:** none from CoinGecko for a plain swap, which says so on the card (that note was not re-checked on anonl.fun). Solana details: [SOLANA.md](../SOLANA.md).
+- **Data:** none from CoinGecko for a plain swap, which says so on the card (checked on anonl.fun on 2026-12-08). Solana details: [SOLANA.md](../SOLANA.md).
 
 ## Track lens
 

@@ -22,7 +22,11 @@ describe("deep links", () => {
     expect(deepLinkHref("board")).toBe("/?mode=board");
     expect(deepLinkHref("scan")).toBe(`/?q=${DEEP_LINK_PROMPTS.scan}`);
     expect(deepLinkHref("scout")).toBe(`/?q=${DEEP_LINK_PROMPTS.scout}`);
-    expect(deepLinkHref("rwa")).toBe(`/?q=${DEEP_LINK_PROMPTS.rwa}`);
+    expect(deepLinkHref("rwa")).toBe(`/?room=rwa-stocks&q=${DEEP_LINK_PROMPTS.rwa}`);
+    const rwaUrl = new URL(deepLinkHref("rwa"), "https://anonl.fun");
+    expect(rwaUrl.searchParams.get("room")).toBe("rwa-stocks");
+    expect(rwaUrl.searchParams.get("q")).toBe(DEEP_LINK_PROMPTS.rwa);
+    expect(allowedInitialPrompt(rwaUrl.searchParams.get("q") ?? undefined)).toBe(DEEP_LINK_PROMPTS.rwa);
     expect(DEEP_LINK_NAMES).toEqual(["board", "scan", "scout", "rwa"]);
     for (const name of DEEP_LINK_NAMES) {
       const href = deepLinkHref(name);

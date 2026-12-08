@@ -56,6 +56,8 @@ export interface DualModeShellProps {
   savedSamplesOnly?: boolean;
   /** Text of that tag, from the seeded card's freshness (defaults to "Saved samples"). */
   savedSamplesTag?: string;
+  /** Increment whenever a new prompt is sent so the chat feed re-pins to the bottom. */
+  scrollToBottomKey?: string | number;
   className?: string;
 }
 
@@ -93,6 +95,7 @@ export function DualModeShell({
   boardUnlockPending,
   savedSamplesOnly = false,
   savedSamplesTag,
+  scrollToBottomKey,
   className,
 }: DualModeShellProps) {
   const { enabled: pingEnabled, setEnabled: setPingEnabled, ping } = useAlphaPing();
@@ -142,6 +145,7 @@ export function DualModeShell({
               room={room}
               savedSamplesOnly={savedSamplesOnly}
               savedSamplesTag={savedSamplesTag}
+              scrollToBottomKey={scrollToBottomKey}
               participantCount={onlineCount}
               unreadTotal={unreadTotal}
               pingEnabled={pingEnabled}

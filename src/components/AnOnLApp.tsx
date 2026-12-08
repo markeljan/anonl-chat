@@ -31,6 +31,8 @@ import {
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bonding-curve";
 import { buildLaunchBuyPayIntent } from "@/lib/launchpad/buy-preview";
+import { FEATURED_LAUNCH_CARD } from "@/lib/launchpad/featured-launch";
+import { FEATURED_WHALE_TAPE_CARD } from "@/lib/alpha/featured-whale-card";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
@@ -91,35 +93,11 @@ function buildRoomFeaturedSpec(
     case "rwa-stocks":
       return specFromCard("RwaBreakdownCard", seededRwaCard);
     case "whale-tape":
-      return specFromCard("NewsTweetCard", {
-        itemId: "alpha-crcl-whale-01",
-        authorLabel: "Whale Tape Wire",
-        handle: "anon#9910",
-        headline: "Top Solana FOMO wallets rotating +$410k into CRCL tokenized pools during NYSE off-hours",
-        body: "3 top-50 FOMO PnL wallets accumulated Solana CRCL pools with zero mint/freeze authority risk flagged on CoinGecko Token Info.",
-        relatedCoinIds: ["circle-internet-group", "solana"],
-        symbol: "CRCL",
-        priceDeltaSincePostPct: 3.4,
-        convictionScore: 86,
-        publishedAt: "2026-12-04T20:00:00.000Z",
-        disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
-      });
+      return specFromCard("NewsTweetCard", FEATURED_WHALE_TAPE_CARD);
     case "raw-bin":
       return specFromCard("RawBinDropCard", SAMPLE_BIN_CARD);
     case "launchpad":
-      return specFromCard("TokenLaunchCard", {
-        // Alpha-born launch preview (placeholder mint, app-computed curve). $ANONL itself is
-        // a live mainnet mint with no pool, so it is never shown on a bonding curve.
-        launchId: "launch-crcl-alpha-1",
-        name: "Circle Alpha Agent Index",
-        symbol: "CRCLAI",
-        quoteAsset: "CRCL",
-        mintAddress: "LaUnChToken2022CrclAi11111111111111111111111",
-        bondingCurveProgressPct: 68.4,
-        virtualMarketCapUsd: 47_250,
-        creatorHandle: "anon#0404",
-        blinkUrl: "https://anonl.fun/blink/launch-crcl-alpha-1",
-      });
+      return specFromCard("TokenLaunchCard", FEATURED_LAUNCH_CARD);
     case "alpha-desks":
       return specFromCard("TradeRecapCard", {
         txSignature: ILLUSTRATIVE_TRADE_RECAP_SIGNATURE,
@@ -243,6 +221,7 @@ function AnOnLAppInner({
   const [referralCode, setReferralCode] = useState<string | null>(initialReferralCode);
   const [citedMessages, setCitedMessages] = useState<CitedMessageInput[]>([]);
   const [alphaPingKey, setAlphaPingKey] = useState<number>(0);
+  const [chatSendKey, setChatSendKey] = useState<number>(0);
 
   // Modals & drawers
   const [payIntent, setPayIntent] = useState<
@@ -335,6 +314,7 @@ function AnOnLAppInner({
       const trimmed = text.trim();
       if (!trimmed || isBusy) return;
       setComposerInput("");
+      setChatSendKey((k) => k + 1);
       await sendMessage(
         { text: trimmed },
         {
@@ -603,6 +583,7 @@ function AnOnLAppInner({
       mode={mode}
       savedSamplesOnly={savedSamplesOnly}
       savedSamplesTag={savedSamplesTag(activeSeededFreshness)}
+      scrollToBottomKey={chatSendKey}
       onModeChange={setMode}
       activeRoom={activeRoom}
       onRoomChange={(room) => {

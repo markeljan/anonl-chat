@@ -17,7 +17,7 @@ const DEEP_LINK_HREFS: Record<DeepLinkName, string> = {
   board: "/?mode=board",
   scan: `/?q=${DEEP_LINK_PROMPTS.scan}`,
   scout: `/?q=${DEEP_LINK_PROMPTS.scout}`,
-  rwa: `/?q=${DEEP_LINK_PROMPTS.rwa}`,
+  rwa: `/?room=rwa-stocks&q=${DEEP_LINK_PROMPTS.rwa}`,
 };
 
 const ALLOWED_PROMPTS = new Set<string>(Object.values(DEEP_LINK_PROMPTS));

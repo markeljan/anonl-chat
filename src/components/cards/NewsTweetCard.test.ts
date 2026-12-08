@@ -9,6 +9,7 @@ const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { fetchAlphaNews } = await import("@/lib/ai/data-sources");
 const { alphaDeskLine } = await import("@/lib/ai/desk-lines");
 const { NewsTweetCard } = await import("./NewsTweetCard");
+const { FEATURED_WHALE_TAPE_CARD } = await import("@/lib/alpha/featured-whale-card");
 
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.COINGECKO_API_KEY;
@@ -213,5 +214,14 @@ describe("NewsTweetCard live & keyless truth", () => {
     expect(x4o2Html).toContain("+12.50% (24h)");
     expect(x4o2Html).toContain("x4o2 pulse · no CoinGecko data on this card");
     expect(x4o2Html).not.toContain('href="https://www.coingecko.com"');
+  });
+
+  test("#whale-tape featured sample card carries Saved sample badge and attribution", () => {
+    const html = renderToStaticMarkup(createElement(NewsTweetCard, FEATURED_WHALE_TAPE_CARD));
+    expect(html).toContain("Saved sample · not live");
+    expect(html).toContain("Saved sample");
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html).toContain('href="https://www.coingecko.com"');
+    expect(html).toContain("App-computed — not a CoinGecko field.");
   });
 });
