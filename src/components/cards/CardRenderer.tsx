@@ -32,7 +32,7 @@ import {
   isGatewayMessage,
   neutraliseGatewayText,
 } from "@/lib/ai/ground-gateway-text";
-import { SERVER_TEXT_PART_TYPE } from "@/lib/ai/gateway-reply-text";
+import { GROUNDED_TEXT_PART_TYPE, SERVER_TEXT_PART_TYPE } from "@/lib/ai/gateway-reply-text";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -436,8 +436,11 @@ export function MessagePartRenderer({
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
   const { spec, text: rawText, hasSpec } = useJsonRenderMessage(normalizedParts);
-  // The server replaced the model's prose with its own deterministic text: shown as written.
-  const serverText = (parts as UIMessage["parts"]).some(part => part.type === SERVER_TEXT_PART_TYPE);
+  // The server replaced the model's prose with its own deterministic text, or kept only model
+  // sentences whose every figure it checked against the chart shown: both are shown as written.
+  const serverText = (parts as UIMessage["parts"]).some(
+    part => part.type === SERVER_TEXT_PART_TYPE || part.type === GROUNDED_TEXT_PART_TYPE,
+  );
   const showProse = serverText || !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
   // AI-written prose carries no server evidence: its figures and "live" claims are removed.
   const gateway = isGatewayMessage(parts as UIMessage["parts"]);

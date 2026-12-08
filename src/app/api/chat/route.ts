@@ -58,8 +58,11 @@ import {
   gatewayReplyProse,
   isFillerOnlyProse,
   withAppendedText,
+  withGroundedText,
   withServerText,
 } from "@/lib/ai/gateway-reply-text";
+import { chartMarketRead, chartReadBrief, groundedModelRead } from "@/lib/ai/chart-read";
+import { isSampleChart } from "@/lib/ai/sample-labels";
 import { withAdviceDisclaimerText } from "@/lib/ai/free-text-rules";
 import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
@@ -82,6 +85,7 @@ export type AnOnLUIMessage = UIMessage<
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
     "server-text": true;
+    "grounded-text": true;
   }
 >;
 
@@ -545,7 +549,22 @@ export async function POST(request: Request) {
       // Free text only from here. The model's reply is held until it is complete, under a deadline:
       // a hung or slow model is aborted and the visitor gets the deterministic answer instead.
       const abort = new AbortController();
+      // What the model wrote before the narrative guard dropped it (market asks only).
+      let modelProse = "";
       const gatewayReply = (async (): Promise<AnOnLChunk[] | null> => {
+        // A chart question: the server loads the chart first (the same cached CoinGecko load the
+        // model's tool then reuses) and hands the model its computed facts as the only figures it
+        // may write. A saved sample gets no brief: its read is always the server's own.
+        let marketBrief: string | undefined;
+        if (intent.kind === "chart" && !intent.unknownSymbol && !isChartAndSwapAsk(intent, promptText)) {
+          const preload = await loadFallback().catch(() => null);
+          const card = preload?.chartRead && preload.cards.length === 1 ? preload.cards[0] : null;
+          if (card?.type === "ChartCard" && !isSampleChart(card.props)) {
+            marketBrief = chartReadBrief(card.props, chartMarketRead(card.props));
+          }
+        }
+        if (abort.signal.aborted) return null;
+
         const agent = createAnOnLAgent({
           room: body.room,
           origin,
@@ -556,6 +575,7 @@ export async function POST(request: Request) {
           // The guard below drops the model's prose for a market intent, so once a tool has
           // returned the card a further step could only re-type that card (measured: +20 s to +56 s).
           stopAfterToolCard: isMarketIntent(intent.kind) && !isChartAndSwapAsk(intent, promptText),
+          ...(marketBrief ? { marketBrief } : {}),
         });
 
         // Older turns stay on the page: the model reads the newest few only.
@@ -599,7 +619,16 @@ export async function POST(request: Request) {
                 : undefined,
         });
         if (!verified.ok) return null;
-        return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
+        const proseTap = new TransformStream<AnOnLChunk, AnOnLChunk>({
+          transform(chunk, controller) {
+            if (chunk.type === "text-delta") modelProse += chunk.delta;
+            controller.enqueue(chunk);
+          },
+        });
+        return collectGatewayReply(
+          verified.stream.pipeThrough(proseTap).pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)),
+          abort.signal,
+        );
       })().catch(() => null);
 
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -638,9 +667,19 @@ export async function POST(request: Request) {
         const shown = await gatewayReplyCards(out).catch(() => []);
         const fallback = await loadFallback().catch(() => null);
         let serverText: string | null = null;
+        // The model's own sentences, kept only when every figure in them is one of the shown chart's.
+        let grounded = false;
         if (fallback && cardsAgree(fallback.cards, shown)) {
           // Same cards as the deterministic answer: its summary (advice line included) fits as written.
           serverText = fallback.summaryText;
+          const chart = shown.length === 1 && shown[0].type === "ChartCard" ? shown[0].props : null;
+          if (fallback.chartRead && chart) {
+            // The read is written from the chart this reply shows, so text and card cannot differ.
+            const read = chartMarketRead(chart, fallback.chartRead);
+            const modelRead = isMarketIntent(intent.kind) && !prose.hidden ? groundedModelRead(modelProse, chart, read) : null;
+            grounded = modelRead !== null;
+            serverText = (modelRead ? [modelRead, read.why, read.disclaimer].filter(Boolean).join(" ") : read.text) + fallback.chartRead.tail;
+          }
         } else if (shown.length > 0) {
           // The model chose another card: describe that card from its own props, or not at all.
           const lines = shown.map(marketCardSummary);
@@ -654,7 +693,7 @@ export async function POST(request: Request) {
           await runFallback(writer);
           return;
         }
-        out = withServerText(out, serverText);
+        out = grounded ? withGroundedText(out, serverText) : withServerText(out, serverText);
       } else {
         // Same rule as the deterministic path (generateDeterministicFallback): an advice ask always
         // carries the "not investment advice" line, whatever the model wrote.

@@ -228,7 +228,10 @@ test("chat prose labels the swap source and leaves the chart range to the intera
   expect(bundle.summaryText).toContain("Saved-sample estimate · not a quote");
   const chart = await generateDeterministicFallback({ promptText: "/chart SOL 7d" });
   expect(chart.summaryText).toContain("The initial chart");
-  expect(chart.summaryText).not.toContain("7d");
+  // The market read names its window, always as the recorded or initial one: the card's tabs can
+  // show another. (Before the read this line had no figures and pinned that "7d" was absent.)
+  expect(chart.summaryText).toContain("its recorded 7d window ends at");
+  expect(chart.summaryText.match(/7d/g)).toHaveLength(1);
 });
 
 test("the quote carries its own source pill: Jupiter when live, a sample label otherwise", async () => {

@@ -40,6 +40,11 @@ export function neutraliseGatewayText(text: string): string {
     .replace(LIVE_RE, LIVE_PLACEHOLDER);
 }
 
+/** True when the text calls something live, real-time or "right now". */
+export function containsLiveClaim(text: string): boolean {
+  return text.replace(LIVE_RE, "") !== text;
+}
+
 export function containsUnsourcedFigure(text: string): boolean {
   return neutraliseGatewayText(text) !== text;
 }

@@ -13,6 +13,13 @@ import { FIGURE_PLACEHOLDER, LIVE_PLACEHOLDER, neutraliseGatewayText } from "./g
 /** Marks every text part of a gateway message as written by the server, not the model. */
 export const SERVER_TEXT_PART_TYPE = "data-server-text";
 
+/**
+ * Marks the text of a gateway message as the model's own sentences about a chart, each one checked
+ * by the server against the chart's figures (`groundedModelRead`) and followed by the server's own
+ * notes. The page shows it as written, like server text.
+ */
+export const GROUNDED_TEXT_PART_TYPE = "data-grounded-text";
+
 /** Fewer words than this after the guard's placeholders are taken out is filler, not an answer. */
 const MIN_PROSE_WORDS = 3;
 
@@ -104,6 +111,14 @@ export function withServerText<T extends UIMessageChunk>(chunks: readonly T[], t
     (chunk) => chunk.type !== "text-start" && chunk.type !== "text-delta" && chunk.type !== "text-end",
   );
   return withTextPart(withoutModelText, text, [{ type: SERVER_TEXT_PART_TYPE, data: true } as unknown as UIMessageChunk]);
+}
+
+/** The reply with the model's raw text taken out and its server-checked sentences, marked as such, in its place. */
+export function withGroundedText<T extends UIMessageChunk>(chunks: readonly T[], text: string): T[] {
+  const withoutModelText = chunks.filter(
+    (chunk) => chunk.type !== "text-start" && chunk.type !== "text-delta" && chunk.type !== "text-end",
+  );
+  return withTextPart(withoutModelText, text, [{ type: GROUNDED_TEXT_PART_TYPE, data: true } as unknown as UIMessageChunk]);
 }
 
 /** The reply with one more text part after the model's own prose. */
