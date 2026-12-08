@@ -66,7 +66,19 @@ try {
       const box = await card.getByTestId("blink-quote-origin").evaluate(el => [el.scrollWidth, el.clientWidth]);
       assert.ok(box[0] <= box[1] + 1, "quote source pill overflows");
     }
-    async function swap(card) {
+    // The swap quote is Jupiter's. A CoinGecko credit appears only for CoinGecko data on the card
+    // (a cited "coingecko" source or an RWA mint) and says which; otherwise the card says it has none.
+    async function swapCredit(card, scope) {
+      if (scope) {
+        await attribution(card);
+        assert.equal(await card.getByTestId("coingecko-credit-scope").innerText().then(t => t.replace(/\s+/g, " ").trim()), scope + ": Data by CoinGecko API");
+      } else {
+        assert.equal(await card.getByRole("link", { name: /CoinGecko API/ }).count(), 0, "swap card without CoinGecko data carries a CoinGecko credit");
+        await card.getByTestId("card-source-note").filter({ hasText: "No CoinGecko data on this card" }).waitFor();
+        await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
+      }
+    }
+    async function swap(card, scope) {
       await quoteOrigin(card);
       await card.getByRole("spinbutton").fill("");
       assert.equal(await button(card, "Review swap options").isEnabled(), false);
@@ -96,7 +108,7 @@ try {
       await options.getByRole("button", { name: "Close payment modal" }).click();
       await options.waitFor({ state: "hidden" });
       assert.ok(await review.evaluate(el => el === document.activeElement), "focus returns after the close button");
-      await attribution(card);
+      await swapCredit(card, scope);
     }
     async function verifyRecap(card) {
       await card.getByText("Illustrative sample", {exact:true}).waitFor();
@@ -109,7 +121,10 @@ try {
       await card.getByText("139.00 USDC", {exact:true}).waitFor();
       const amounts = await card.locator("dl dd").allTextContents();
       assert.deepEqual(amounts, ["$1.39", "$0.70", "$0.69", "$0.00"]);
-      await attribution(card);
+      // The illustrative example holds no CoinGecko figure: no credit, says so, keeps App-computed.
+      assert.equal(await card.getByRole("link", { name: /CoinGecko API/ }).count(), 0, "illustrative recap carries a CoinGecko credit");
+      await card.getByTestId("card-source-note").filter({ hasText: "No CoinGecko data on this card" }).waitFor();
+      await card.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
       // The receipt controls depend on whether the card has a shareable signature.
       const signature = button(card, "Copy Signature");
       if (await signature.count()) {
@@ -199,7 +214,8 @@ try {
       }
     }
     await room("solana-trenches");
-    await swap(feed.locator("section").first());
+    // The seeded card cites a CoinGecko-tagged pulse.
+    await swap(feed.locator("section").first(), "Cited context");
     const pulse = button(feed, "Cite alpha").first();
     await pulse.click();
     assert.match(await composer.inputValue(), /citing anon#/);
@@ -275,7 +291,8 @@ try {
     assert.doesNotMatch(tapeText, /no Solana mint to poll/);
     assert.doesNotMatch(tapeText, /No live CoinGecko Solana token list/);
     const blink = await command("/swap Blink");
-    await swap(blink);
+    // No citation (cleared above): nothing on this card is CoinGecko data, so no CoinGecko credit.
+    await swap(blink, null);
     const chart = await command("/chart SOL");
     for (const timeframe of ["24h","30d","90d","7d"]) {
       await chart.getByRole("tab",{name:timeframe,exact:true}).click();
@@ -298,6 +315,8 @@ try {
     assert.match(await composer.inputValue(), /^\/swap 0\.5 SOL to USDC citing /);
     const citedBlink = await command("", () => composer.press("Enter"));
     await citedBlink.getByText("Cited Alpha Contributors (1)", {exact:true}).waitFor();
+    // A cited news item ("tweet") is not CoinGecko data either.
+    await swapCredit(citedBlink, null);
     assert.equal(await button(citedBlink, "Review swap options").isEnabled(),true);
     assert.equal((await page.request.get(await copy(citedBlink, "Copy Blink URL"))).status(),200);
     await button(page,"Clear").click();
