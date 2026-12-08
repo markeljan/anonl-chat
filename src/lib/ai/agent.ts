@@ -31,6 +31,8 @@ import { createAnOnLTools, type AnOnLToolContext } from "./tools";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossier-props";
+import { lookupTokenSearchForAnswer } from "./token-search-props";
+import { tokenSearchSummary } from "./token-search-card";
 import { isValidSolanaMint } from "./token-dossier-card";
 import { scoutLogSummary } from "./scout-log-card";
 import { fetchScoutLogProps } from "./scout-log-props";
@@ -353,6 +355,31 @@ async function resolveDeterministicFallback(
     }
 
     case "token": {
+      if (!intent.tokenMint && intent.tokenQuery) {
+        const search = await lookupTokenSearchForAnswer(intent.tokenQuery, { callerKey: params.callerKey });
+        if (!search.found) {
+          return {
+            summaryText: search.message + (search.reason === "busy" ? "." : ""),
+            spec:
+              search.reason === "live_unavailable"
+                ? tokenDossierUnavailableSpec(
+                    `Not searched: live CoinGecko data is unavailable`,
+                    `Token search · ${search.query}`,
+                    { mint: search.sampleMint, label: savedSampleActionLabel(search.sampleMint) },
+                  )
+                : tokenDossierUnavailableSpec(
+                    search.reason === "busy" ? `Busy: try again in ${search.retryAfterSeconds} seconds` : "No matching Solana tokens on CoinGecko",
+                    `Token search · ${search.query}`,
+                  ),
+            cards: [],
+          };
+        }
+        return {
+          summaryText: tokenSearchSummary(search.props),
+          spec: specFromCard("TokenSearchCard", search.props),
+          cards: [{ type: "TokenSearchCard", props: search.props }],
+        };
+      }
       if (!intent.tokenMint) {
         return {
           summaryText: "Send /token followed by a Solana mint address (32 to 44 base58 characters).",

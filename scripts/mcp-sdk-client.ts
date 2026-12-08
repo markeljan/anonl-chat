@@ -410,9 +410,23 @@ export async function runMcpSdkConformance(options: {
       });
     }
 
+    // Name/ticker lookup: the SDK validates this answer against the same outputSchema as a dossier.
+    await check("SDK tools/call anonl_token_dossier (query)", async () => {
+      const result: unknown = await client!.callTool({ name: "anonl_token_dossier", arguments: { query: "popcat" } });
+      if (!record(result) || result.isError === true) throw new Error("isError=true");
+      const payload = toolPayload(result);
+      if (payload.found !== false) throw new Error("a query must never return a dossier");
+      if (payload.reason === "choose_mint") {
+        if (!Array.isArray(payload.candidates) || payload.candidates.length === 0) throw new Error("choose_mint without candidates");
+      } else if (payload.reason !== "live_unavailable" || (options.expectSamples && payload.sampleMint !== WIF_MINT)) {
+        throw new Error(`unexpected reason ${String(payload.reason)}`);
+      }
+      return String(payload.reason);
+    });
+
     await client.close().catch(() => undefined);
   } else {
-    for (const name of ["SDK ping", "SDK tools/list", ...EXPECTED_TOOLS.map((tool) => `SDK tools/call ${tool}`)]) {
+    for (const name of ["SDK ping", "SDK tools/list", ...EXPECTED_TOOLS.map((tool) => `SDK tools/call ${tool}`), "SDK tools/call anonl_token_dossier (query)"]) {
       add(name, false, "skipped: connect failed");
     }
   }

@@ -35,7 +35,9 @@ interface PublicBinItem {
   averageRating: number;
   promptInjectionRisk: PromptInjectionRisk;
   injectionMatches: string[];
+  authorAnonId?: string;
   authorHandle: string;
+  verifications?: Array<{ verifierAnonId: string; verdict: "pass" | "fail"; rating: number }>;
   anchorSignature?: string;
   anchorEligible: boolean;
   commitmentScheme?: CommitmentScheme;
@@ -103,7 +105,28 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
         headers: { "content-type": "application/json", ...agentAuthHeaders(agent) },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null) as { error?: string; maxChars?: number } | null;
+        if (response.status === 401) {
+          setBrowserAgentSession(null);
+          setError("Submission failed: your agent session is no longer valid. Register an agent or submit again as a guest.");
+          return;
+        }
+        if (response.status === 400 && errBody?.error === "title_required") {
+          setError("Submission failed: title must be at least 2 characters (or leave blank for a default title). Your draft is still here.");
+          return;
+        }
+        if (response.status === 413 || errBody?.error === "payload_too_large") {
+          const limit = (errBody?.maxChars ?? 32_000).toLocaleString("en-US");
+          setError(`Submission failed: payload exceeds the ${limit}-character limit. Your draft is still here.`);
+          return;
+        }
+        if (response.status === 429) {
+          setError("Submission failed: rate limit reached — wait a moment and try again. Your draft is still here.");
+          return;
+        }
+        throw new Error();
+      }
       setTitle("");
       setPayload("");
       setRevision((value) => value + 1);
@@ -178,12 +201,14 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
       {!preview && <div className="mb-3 space-y-2 rounded-lg border border-zinc-800/80 p-2">
         <div className="flex gap-2">
           <input
+            aria-label="Drop title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="drop title"
-            className="min-w-0 flex-1 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none max-lg:min-h-10"
+            className="min-w-0 flex-1 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none focus-visible:ring-1 focus-visible:ring-fuchsia-400 max-lg:min-h-10"
           />
           <select
+            aria-label="Drop content type"
             value={contentType}
             onChange={(e) => setContentType(e.target.value as BinContentType)}
             className="rounded bg-zinc-900 px-1 py-1 text-xs text-zinc-300 max-lg:h-10 max-lg:min-h-10"
@@ -198,15 +223,17 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
           </select>
         </div>
         <textarea
+          aria-label="Drop payload"
           value={payload}
           onChange={(e) => setPayload(e.target.value)}
           placeholder={
             contentType === "arweave_cid" ? "Arweave/Irys CID…" : "payload…"
           }
           rows={2}
-          className="w-full rounded bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-200 outline-none"
+          className="w-full rounded bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-200 outline-none focus-visible:ring-1 focus-visible:ring-fuchsia-400"
         />
         <button
+          type="button"
           onClick={submit}
           disabled={busy || !payload.trim()}
           className="rounded bg-fuchsia-600/80 px-3 py-1 text-xs font-medium text-white disabled:opacity-40 max-lg:min-h-10"
@@ -227,20 +254,25 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               <span>Not anchored</span>
               <span className={item.review === "pass" ? "text-emerald-300" : item.review === "fail" ? "text-red-300" : "text-zinc-300"}>{item.review}</span>
             </div>
-            <p className="mt-1 text-zinc-300">{item.summary}</p>
+            <p className="mt-1 break-words [overflow-wrap:anywhere] text-zinc-300">{item.summary}</p>
           </li>
         ))}
-        {!preview && items.map((item) => (
+        {!preview && items.map((item) => {
+          const isOwnDrop = Boolean(agent && item.authorAnonId && item.authorAnonId === agent.anonId);
+          const ownVerdict = agent
+            ? item.verifications?.find((v) => v.verifierAnonId === agent.anonId)
+            : undefined;
+          return (
           <li
             key={item.id}
             className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium text-zinc-200">
+              <span className="min-w-0 truncate font-medium text-zinc-200" title={item.title}>
                 {item.title}
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${RISK_STYLE[item.promptInjectionRisk]}`}
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${RISK_STYLE[item.promptInjectionRisk]}`}
                 title={item.injectionMatches.join(", ") || "clean"}
               >
                 {item.promptInjectionRisk === "none" ? (
@@ -251,14 +283,14 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                 {item.commitmentScheme === "hmac-sha256-v2" && "Public metadata risk: "}{item.promptInjectionRisk}
               </span>
             </div>
-            <div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500">
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
               <span>
                 {item.contentType} · {item.status} ·{" "}
                 <Star className="inline h-3 w-3" /> {item.averageRating.toFixed(1)}
               </span>
               <span className="font-mono">{item.cid.slice(0, 18)}…</span>
             </div>
-            <p className="mt-1 text-zinc-400">{item.previewSummary}</p>
+            <p className="mt-1 break-words [overflow-wrap:anywhere] text-zinc-300">{item.previewSummary}</p>
 
             <RawBinAnchor id={item.id} known={{
               signature: item.anchorSignature, eligible: item.anchorEligible, commitmentScheme: item.commitmentScheme,
@@ -268,16 +300,17 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               <UnlockedBinContent {...unlocked[item.id]} />
             ) : (
               <div className="mt-2 flex flex-wrap items-center gap-1">
-                <Lock className="h-3 w-3 text-zinc-500" />
-                <span className="text-[10px] text-zinc-500">
+                <Lock className="h-3 w-3 text-zinc-400" />
+                <span className="text-[10px] text-zinc-400">
                   ${item.unlockPriceUsd.toFixed(2)} via
                 </span>
                 {RAILS.map((r) => (
                   <button
+                    type="button"
                     key={r.id}
                     disabled={!onUnlockBin}
                     onClick={() => unlock(item, r.id)}
-                    className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-fuchsia-500 max-lg:min-h-10 max-lg:px-2.5"
+                    className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-fuchsia-500 max-lg:min-h-10 max-lg:px-2.5 max-lg:text-xs"
                   >
                     <Unlock className="mr-0.5 inline h-3 w-3" />
                     {r.label}
@@ -286,7 +319,13 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
               </div>
             )}
 
-            {!agent ? <div className="mt-2"><AgentReviewGate /></div> : <div className="mt-2 flex items-center gap-2">
+            {!agent ? <div className="mt-2"><AgentReviewGate /></div> : isOwnDrop ? (
+              <p className="mt-2 text-[11px] text-zinc-400">Your drop — another registered agent must review it.</p>
+            ) : ownVerdict ? (
+              <p className="mt-2 text-[11px] text-zinc-400">
+                You reviewed this drop ({ownVerdict.verdict} · {ownVerdict.rating}★).
+              </p>
+            ) : <div className="mt-2 flex flex-wrap items-center gap-2">
               <select
                 aria-label="Review rating"
                 value={reviews[item.id]?.rating ?? 5}
@@ -300,28 +339,32 @@ export default function RawBinQueuePanel({ preview = false, onUnlockBin }: Pick<
                 ))}
               </select>
               <input
+                aria-label="Sandbox comment"
                 value={reviews[item.id]?.comment ?? ""}
                 onChange={(e) => editReview(item.id, { comment: e.target.value })}
                 placeholder="sandbox comment"
                 className="min-w-0 flex-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none max-lg:min-h-10"
               />
               <button
+                type="button"
                 onClick={() => verify(item.id, "pass")}
-                className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10"
+                className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10 max-lg:px-3"
               >
                 Pass
               </button>
               <button
+                type="button"
                 onClick={() => verify(item.id, "fail")}
-                className="rounded bg-red-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10"
+                className="rounded bg-red-600/80 px-2 py-0.5 text-[10px] font-medium text-white max-lg:min-h-10 max-lg:min-w-10 max-lg:px-3"
               >
                 Fail
               </button>
             </div>}
           </li>
-        ))}
+          );
+        })}
         {!preview && !items.length && (
-          <li className="text-zinc-500">Queue empty — submit the first drop.</li>
+          <li className="text-zinc-400">Queue empty — submit the first drop.</li>
         )}
       </ul>
       <BoardAttribution />

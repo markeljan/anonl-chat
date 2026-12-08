@@ -18,6 +18,13 @@ import { POOL_SCAN_COMPUTED_DISCLAIMER, PoolScanCardPropsSchema, type PoolScanCa
 import { SCOUT_LOG_READ_ONLY_NOTE, ScoutLogCardPropsSchema, type ScoutLogCardProps } from "./scout-log-card";
 import { DOSSIER_UNTRUSTED_TEXT, TokenDossierCardPropsSchema, type TokenDossierCardProps } from "./token-dossier-card";
 import {
+  TOKEN_SEARCH_IDENTITY_NOTE,
+  TOKEN_SEARCH_RANKING_RULE,
+  TOKEN_SEARCH_UNTRUSTED_TEXT,
+  TokenSearchCardPropsSchema,
+  type TokenSearchCardProps,
+} from "./token-search-card";
+import {
   GEN_UI_CARD_SCHEMAS,
   type BlinkSwapCardProps,
   type ChartCardProps,
@@ -61,6 +68,7 @@ export const ALL_CARD_TYPES = [
   "PoolScanCard",
   "TokenDossierCard",
   "ScoutLogCard",
+  "TokenSearchCard",
 ] as const;
 
 export type CardType = (typeof ALL_CARD_TYPES)[number];
@@ -77,11 +85,12 @@ export interface CardPropsMap {
   PoolScanCard: PoolScanCardProps;
   TokenDossierCard: TokenDossierCardProps;
   ScoutLogCard: ScoutLogCardProps;
+  TokenSearchCard: TokenSearchCardProps;
 }
 
 /**
  * Frozen contract schemas plus cards defined outside src/contracts (PoolScanCard, TokenDossierCard,
- * ScoutLogCard).
+ * ScoutLogCard, TokenSearchCard).
  * Every spec builder and validator in this file reads from this map.
  */
 export const CARD_PROPS_SCHEMAS = {
@@ -89,6 +98,7 @@ export const CARD_PROPS_SCHEMAS = {
   PoolScanCard: PoolScanCardPropsSchema,
   TokenDossierCard: TokenDossierCardPropsSchema,
   ScoutLogCard: ScoutLogCardPropsSchema,
+  TokenSearchCard: TokenSearchCardPropsSchema,
 } as const;
 
 export type AnyCardPayload = {
@@ -346,6 +356,43 @@ export const anonlCatalog = defineCatalog(schema, {
         note: "Saved sample, not live: nothing was compared.",
         readOnlyNote: SCOUT_LOG_READ_ONLY_NOTE,
         attribution: "Data by CoinGecko API · saved sample",
+        computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
+      },
+    },
+    TokenSearchCard: {
+      props: TokenSearchCardPropsSchema,
+      slots: [],
+      description:
+        "Candidates for a Solana token name or ticker (/token <name>, 'what about moodeng'): each row is a different mint with its deepest pool's liquidity, 24h volume and pool age from CoinGecko onchain search, and an Inspect button that opens that mint's dossier. Names and tickers are not unique; the mint is the identity. It is rendered only from the server's own search; never write one yourself, never pick a candidate for the user and never add rows.",
+      example: {
+        title: "Token search · popcat",
+        network: "solana",
+        query: "popcat",
+        dataFreshness: "live",
+        asOf: "2026-12-08T00:00:00.000Z",
+        candidates: [
+          {
+            mint: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+            symbol: "POPCAT",
+            name: "POPCAT",
+            coingeckoCoinId: "popcat",
+            poolAddress: "FRhB8L7Y9Qq41qZXYLtC2nw8An1RJfLLxRF2x9RwLLMo",
+            poolName: "POPCAT / SOL",
+            dexId: "raydium",
+            liquidityUsd: 1963009.79,
+            volume24hUsd: 114996.5,
+            poolCreatedAt: "2023-12-12T22:00:11Z",
+            poolsInResults: 17,
+            liquidityUnbacked: false,
+            sameTickerCount: 3,
+          },
+        ],
+        totalCandidates: 5,
+        identityNote: TOKEN_SEARCH_IDENTITY_NOTE,
+        rankingRule: TOKEN_SEARCH_RANKING_RULE,
+        untrustedText: { fields: [...TOKEN_SEARCH_UNTRUSTED_TEXT.fields], note: TOKEN_SEARCH_UNTRUSTED_TEXT.note },
+        note: "Live CoinGecko search results for popcat on Solana. Not investment advice.",
+        attribution: "Data by CoinGecko API",
         computedDisclaimer: POOL_SCAN_COMPUTED_DISCLAIMER,
       },
     },

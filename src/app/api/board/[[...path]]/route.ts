@@ -8,6 +8,7 @@ import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 import { cleanLine, cleanText } from "@/lib/http/text";
 import { AGENT_AUTH_REQUIRED, authenticateAgent } from "@/lib/agents/auth";
 import { getBoardTeam, recordPostForGate, getFeeConfig } from "@/lib/board/instance";
+import { getStreamHealth } from "@/lib/board/event-bus";
 import { BOARD_CHANNELS } from "@/lib/board/posts";
 import {
   addBoardPostDurable,
@@ -40,6 +41,12 @@ async function handleCustom(
       if (error instanceof ReceiptStoreUnavailable) return boardStorageUnavailable(request);
       return json({ error: "Board access service unavailable" }, 503);
     }
+  }
+
+  if (head === "health" && request.method === "GET") {
+    const access = await requireBoardGrant(request);
+    if (access instanceof Response) return access;
+    return Response.json({ streams: getStreamHealth() }, { headers: access.headers });
   }
 
   if (head === "feed" && request.method === "GET") {

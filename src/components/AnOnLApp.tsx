@@ -636,8 +636,8 @@ function AnOnLAppInner({
       boardViewSlot={<VercelBoardView room={activeRoom} onUnlockBin={cardCallbacks.onUnlockBin} unlocked={boardUnlocked} hideTerminal panels={wideBoard ? "main" : "all"} />}
       terminalSlot={wideBoard ? (
         <div className="h-full overflow-y-auto">
-          {/* The guest sample session prints a few lines; the paid terminal needs room for the full help list. */}
-          <div className={boardUnlocked ? "h-80" : "h-52"}><AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} /></div>
+          {/* Guest mode needs enough rows for the greeting plus the prompt; paid mode needs room for help/streams. */}
+          <div className={boardUnlocked ? "h-96" : "h-64"}><AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} /></div>
           <VercelBoardView room={activeRoom} unlocked={boardUnlocked} hideTerminal panels="aside" />
         </div>
       ) : <AnOnLTerminal previewRoom={boardUnlocked ? undefined : activeRoom} />}
