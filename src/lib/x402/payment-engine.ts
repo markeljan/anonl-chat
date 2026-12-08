@@ -103,7 +103,7 @@ async function nativeAmount(usd: number) {
     if (!key) return;
     try {
       const response = await fetch("https://api.jup.ag/price/v3?ids=" + WRAPPED_SOL_MINT, {
-        headers: { "x-api-key": key }, signal: AbortSignal.timeout(3_000), cache: "no-store",
+        headers: { "x-api-key": key }, redirect: "error", signal: AbortSignal.timeout(3_000), cache: "no-store",
       });
       if (!response.ok) return;
       const { usdPrice } = z.object({ usdPrice: z.number().finite().positive() }).parse((await response.json())[WRAPPED_SOL_MINT]);
