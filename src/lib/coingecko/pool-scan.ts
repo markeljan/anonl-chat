@@ -12,6 +12,7 @@ import { sanitizeUpstreamText } from "@/lib/http/text";
 import {
   POOL_SCAN_MAX_ROWS,
   computePoolRisk,
+  type PoolScanLiveLookups,
   type PoolScanMode,
   type PoolScanRow,
 } from "@/lib/ai/pool-scan-card";
@@ -31,6 +32,8 @@ export interface SolanaPoolScanResult {
   checksUsed: string;
   rows: ScannedPoolRow[];
   dataFreshness: DataFreshness;
+  /** Whether this server has CoinGecko configured for live lookups (never a key). */
+  liveLookups?: PoolScanLiveLookups;
   /** Scan time for live data, or the capture time of the saved sample. */
   asOf: string | null;
   /** Number of rows whose token info call failed (safety facts shown as unknown). */
@@ -260,12 +263,19 @@ async function loadTokenSafetyFacts(
   }
 }
 
-function sampleResult(mode: PoolScanMode, checksUsed: string, limit: number, error?: string): SolanaPoolScanResult {
+function sampleResult(
+  mode: PoolScanMode,
+  checksUsed: string,
+  limit: number,
+  error?: string,
+  liveLookups?: PoolScanLiveLookups,
+): SolanaPoolScanResult {
   return {
     mode,
     checksUsed,
     rows: SAMPLE_POOL_SCAN_ROWS.slice(0, limit).map((row) => ({ ...row, flags: [...row.flags] })),
     dataFreshness: "saved_sample",
+    ...(liveLookups ? { liveLookups } : {}),
     asOf: POOL_SCAN_SAMPLE_CAPTURED_AT,
     missingSafetyFacts: 0,
     ...(error ? { error } : {}),
@@ -283,7 +293,8 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
   const limit = Math.max(1, Math.min(POOL_SCAN_MAX_ROWS, Math.floor(opts.limit ?? POOL_SCAN_MAX_ROWS)));
   const checksUsed = sanitizeMegafilterChecksForNetworks("solana", "good_gt_score");
   const client = opts.client !== undefined ? opts.client : getCoinGeckoClient({ apiKey: opts.apiKey });
-  if (!client) return sampleResult(mode, checksUsed, limit, "Live market data is unavailable");
+  const liveLookups: PoolScanLiveLookups = client ? "available" : "no_key";
+  if (!client) return sampleResult(mode, checksUsed, limit, "Live market data is unavailable", liveLookups);
 
   const sort: MegafilterGetParams["sort"] = mode === "new" ? "pool_created_at_desc" : "h24_trending";
   const params: MegafilterGetParams = {
@@ -299,7 +310,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
   let amounts: Map<string, RawPoolAmounts>;
   const listKey = `cg:sol:scan:${sort}:${checksUsed}:${MIN_RESERVE_USD}`;
   if (recentlyFailed(listKey, opts.bypassCache)) {
-    return sampleResult(mode, checksUsed, limit, getCoinGeckoCache().get<string>(failureKey(listKey)));
+    return sampleResult(mode, checksUsed, limit, getCoinGeckoCache().get<string>(failureKey(listKey)), liveLookups);
   }
   try {
     const { value } = await getCoinGeckoCache().getOrLoad<MegafilterGetResponse>(
@@ -314,7 +325,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
   } catch (err) {
     const message = redactErrorMessage(err);
     rememberFailure(listKey, message);
-    return sampleResult(mode, checksUsed, limit, message);
+    return sampleResult(mode, checksUsed, limit, message, liveLookups);
   }
 
   // Trending lists often lead with SOL/USDC-style pools; they have no long-tail side to scan.
@@ -334,6 +345,7 @@ export async function scanSolanaLongTailPools(opts: SolanaPoolScanOptions = {}):
     checksUsed,
     rows,
     dataFreshness: "live",
+    liveLookups,
     asOf: new Date(opts.now?.() ?? Date.now()).toISOString(),
     missingSafetyFacts: facts.filter((f) => f === null).length,
   };

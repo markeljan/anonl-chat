@@ -80,12 +80,20 @@ export const PoolScanUntrustedTextSchema = z.object({
   note: z.string().max(240),
 });
 
+export const PoolScanLiveLookupsSchema = z.enum(["available", "no_key"]);
+export type PoolScanLiveLookups = z.infer<typeof PoolScanLiveLookupsSchema>;
+
 export const PoolScanCardPropsSchema = z.object({
   title: z.string().min(1).max(80),
   mode: z.enum(["new", "trending"]),
   network: z.literal("solana"),
   checksUsed: z.string().max(64),
   dataFreshness: z.enum(["live", "partly_saved", "saved_sample"]),
+  /**
+   * Server-reported CoinGecko lookup availability (never a key or key fragment).
+   * Absent on legacy/external cards, where row Inspect stays enabled.
+   */
+  liveLookups: PoolScanLiveLookupsSchema.optional(),
   /** Scan time for live data, or the capture time of the saved sample. */
   asOf: z.string().nullable(),
   rows: z.array(PoolScanRowSchema).max(POOL_SCAN_MAX_ROWS),

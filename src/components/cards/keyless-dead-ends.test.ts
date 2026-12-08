@@ -53,10 +53,11 @@ const BASE_CHART: ChartCardProps = {
 };
 
 describe("PoolScanCard keyless vs live inspect controls", () => {
-  test("saved-sample rows without a saved dossier disable Inspect and offer a labelled WIF shortcut", () => {
+  test("saved-sample rows with liveLookups=no_key disable Inspect and offer a labelled WIF shortcut", () => {
     const html = renderToStaticMarkup(
       createElement(PoolScanCard, {
         ...BASE_SCAN,
+        liveLookups: "no_key",
         onInspectToken: () => {},
         onOpenScoutLog: () => {},
       }),
@@ -72,11 +73,12 @@ describe("PoolScanCard keyless vs live inspect controls", () => {
     expect(inspectMatch?.[0]).toContain("min-h-10");
   });
 
-  test("saved-sample row matching the saved WIF dossier mint keeps Inspect enabled", () => {
+  test("saved-sample row matching the saved WIF dossier mint keeps Inspect enabled even with no_key", () => {
     const wifRow = { ...SAMPLE_ROW, pair: "WIF / SOL", tokenSymbol: "WIF", tokenMint: SAVED_DOSSIER_SAMPLE_MINT };
     const html = renderToStaticMarkup(
       createElement(PoolScanCard, {
         ...BASE_SCAN,
+        liveLookups: "no_key",
         rows: [wifRow],
         onInspectToken: () => {},
       }),
@@ -85,11 +87,42 @@ describe("PoolScanCard keyless vs live inspect controls", () => {
     expect(html).not.toContain("Inspect · needs live CoinGecko data");
   });
 
+  test("saved-sample card on a keyed server (liveLookups=available) keeps Inspect enabled and omits the WIF shortcut", () => {
+    const html = renderToStaticMarkup(
+      createElement(PoolScanCard, {
+        ...BASE_SCAN,
+        liveLookups: "available",
+        onInspectToken: () => {},
+        onOpenScoutLog: () => {},
+      }),
+    );
+    expect(html).toContain('aria-label="Inspect ACR token dossier"');
+    expect(html).not.toContain("Inspect · needs live CoinGecko data");
+    expect(html).not.toContain("Open saved WIF dossier sample");
+    expect(html).not.toContain("Only WIF (a different token");
+    expect(html).toContain("Open scout log (saved sample)");
+  });
+
+  test("saved-sample card with liveLookups absent (legacy/external cards) keeps Inspect enabled", () => {
+    const html = renderToStaticMarkup(
+      createElement(PoolScanCard, {
+        ...BASE_SCAN,
+        onInspectToken: () => {},
+        onOpenScoutLog: () => {},
+      }),
+    );
+    expect(html).toContain('aria-label="Inspect ACR token dossier"');
+    expect(html).not.toContain("Inspect · needs live CoinGecko data");
+    expect(html).not.toContain("Open saved WIF dossier sample");
+    expect(html).not.toContain("Only WIF (a different token");
+  });
+
   test("live scan card keeps row Inspect enabled and omits the saved WIF shortcut", () => {
     const html = renderToStaticMarkup(
       createElement(PoolScanCard, {
         ...BASE_SCAN,
         dataFreshness: "live",
+        liveLookups: "available",
         onInspectToken: () => {},
         onOpenScoutLog: () => {},
       }),

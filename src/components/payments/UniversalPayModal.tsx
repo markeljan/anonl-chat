@@ -172,37 +172,118 @@ function getUtcResetCountdown(): string {
   return `${hrs}h ${String(mins).padStart(2, "0")}m`;
 }
 
+export type X402AvailabilityReason =
+  | "available"
+  | "preview_only"
+  | "loading"
+  | "paused"
+  | "swap_without_wallet"
+  | "no_payout_config"
+  | "no_live_challenge";
+
+/**
+ * Classifies x402 settlement availability from loaded challenge state so every x402 UI surface
+ * (primary CTA, network tile sublabels, empty-accepts note, manual header hint) agrees.
+ * Only returns `"no_payout_config"` when a live HTTP 402 challenge has finished loading with
+ * empty `accepts`, payments are not paused, and it is not preview-only or a swap without a wallet.
+ */
+export function resolveX402AvailabilityReason(options: {
+  previewOnly: boolean;
+  loadingChallenge: boolean;
+  challenge: Pick<X402ChallengePreview, "source" | "accepts" | "paymentAvailable"> | null;
+  swapWithoutWallet: boolean;
+}): X402AvailabilityReason {
+  if (options.previewOnly) return "preview_only";
+  if (options.swapWithoutWallet) return "swap_without_wallet";
+  if (options.challenge === null || options.loadingChallenge) return "loading";
+  if (options.challenge.paymentAvailable === false) return "paused";
+  if (options.challenge.source !== "live_402") return "no_live_challenge";
+  if (options.challenge.accepts.length === 0) return "no_payout_config";
+  return "available";
+}
+
 export function x402PrimaryButtonLabel(options: {
   submitting: boolean;
-  previewOnly: boolean;
-  x402Available: boolean;
+  reason: X402AvailabilityReason;
   hasSigner: boolean;
   chargeUsd: number | null;
   networkChoice: "svm" | "base";
 }): string {
   if (options.submitting) return "Verifying x402 Settlement...";
-  if (options.previewOnly) return "Preview only — x402 settlement disabled";
-  if (!options.x402Available) return "x402 settlement needs server payout config";
-  if (!options.hasSigner) return "Use a signed header below";
-  if (options.chargeUsd === null) return "Awaiting payment quote";
-  return `Sign x402 (${options.networkChoice.toUpperCase()}) & Pay $${options.chargeUsd.toFixed(options.chargeUsd < 1 ? 4 : 2)}`;
+  switch (options.reason) {
+    case "preview_only":
+      return "Preview only — x402 settlement disabled";
+    case "loading":
+      return "Loading x402 quote…";
+    case "paused":
+      return "x402 payments are temporarily paused";
+    case "swap_without_wallet":
+      return "Connect a wallet to request a swap quote";
+    case "no_payout_config":
+      return "x402 settlement needs server payout config";
+    case "no_live_challenge":
+      return "x402 quote unavailable right now";
+    case "available":
+      if (!options.hasSigner) return "Use a signed header below";
+      if (options.chargeUsd === null) return "Awaiting payment quote";
+      return `Sign x402 (${options.networkChoice.toUpperCase()}) & Pay $${options.chargeUsd.toFixed(options.chargeUsd < 1 ? 4 : 2)}`;
+  }
 }
 
-export function x402EmptyAcceptsNote(options: {
-  previewOnly: boolean;
-  paymentsPaused: boolean;
-  swapWithoutWallet: boolean;
-}): string {
-  if (options.previewOnly) {
-    return "Preview only — saved launch samples do not return live settlement addresses.";
+export function x402EmptyAcceptsNote(reason: X402AvailabilityReason): string | null {
+  switch (reason) {
+    case "preview_only":
+      return "Preview only — saved launch samples do not return live settlement addresses.";
+    case "loading":
+      return "Loading x402 settlement networks…";
+    case "paused":
+      return "Settlement networks are paused until payment receipt storage is available.";
+    case "swap_without_wallet":
+      return "Connect a Solana wallet to request an account-specific swap quote.";
+    case "no_payout_config":
+      return "No settlement networks are configured on this server (set X402_PAY_TO_SOLANA to enable live x402 payouts).";
+    case "no_live_challenge":
+      return "No live x402 quote was returned. Refresh the 402 challenge to try again.";
+    case "available":
+      return null;
   }
-  if (options.paymentsPaused) {
-    return "Settlement networks are paused until payment receipt storage is available.";
+}
+
+export function x402NetworkFallbackLabel(reason: X402AvailabilityReason): string {
+  switch (reason) {
+    case "preview_only":
+      return "Preview only";
+    case "loading":
+      return "Loading…";
+    case "paused":
+      return "Paused";
+    case "swap_without_wallet":
+      return "Connect wallet";
+    case "no_payout_config":
+      return "Not configured";
+    case "no_live_challenge":
+    case "available":
+      return "Unavailable";
   }
-  if (options.swapWithoutWallet) {
-    return "Connect a Solana wallet to request an account-specific swap quote.";
+}
+
+export function x402ManualHeaderHint(reason: X402AvailabilityReason): string | null {
+  switch (reason) {
+    case "available":
+      return null;
+    case "preview_only":
+      return "Preview only: saved launch samples do not settle headers.";
+    case "loading":
+      return "Loading x402 quote…";
+    case "paused":
+      return "Settle Header is paused while payment receipt storage is unavailable.";
+    case "swap_without_wallet":
+      return "Connect a wallet to request a swap quote before settling a header.";
+    case "no_payout_config":
+      return "Settle Header stays disabled until X402_PAY_TO_SOLANA is configured on the server.";
+    case "no_live_challenge":
+      return "Settle Header needs a live HTTP 402 quote. Refresh the challenge and try again.";
   }
-  return "No settlement networks are configured on this keyless server (set X402_PAY_TO_SOLANA to enable live x402 payouts).";
 }
 
 export function cryptoPrimaryButtonLabel(options: {
@@ -413,7 +494,16 @@ export function UniversalPayModal({
   }, [open, challenge, fetchX402Challenge, setChallenge]);
 
   const paymentsPaused = challenge?.paymentAvailable === false;
-  const x402Available = !paymentsPaused && challenge?.source === "live_402" && challenge.accepts.length > 0;
+  const x402Reason = resolveX402AvailabilityReason({
+    previewOnly,
+    loadingChallenge,
+    challenge,
+    swapWithoutWallet: swap && !walletAddress,
+  });
+  const x402Available = x402Reason === "available";
+  const emptyAcceptsNote = x402EmptyAcceptsNote(x402Reason);
+  const networkFallbackLabel = x402NetworkFallbackLabel(x402Reason);
+  const manualHeaderHint = x402ManualHeaderHint(x402Reason);
   const chargeUsd = challenge?.priceUsd ?? (swap ? null : effectiveAmountUsd);
   const cryptoOffer = cryptoAsset === "SPL_ATOMIC" ? undefined : challenge?.crypto?.find(
     offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT,
@@ -808,13 +898,9 @@ export function UniversalPayModal({
                     </p>
                   ) : null}
 
-                  {challenge.accepts.length === 0 ? (
+                  {challenge.accepts.length === 0 && emptyAcceptsNote ? (
                     <p className="text-[11px] text-amber-200/90">
-                      {x402EmptyAcceptsNote({
-                        previewOnly,
-                        paymentsPaused,
-                        swapWithoutWallet: swap && !walletAddress,
-                      })}
+                      {emptyAcceptsNote}
                     </p>
                   ) : null}
                   <div className="grid grid-cols-2 gap-2">
@@ -830,8 +916,7 @@ export function UniversalPayModal({
                     >
                       <div className="font-semibold">Solana (SVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ??
-                          (previewOnly ? "Preview only" : !x402Available && !paymentsPaused && !(swap && !walletAddress) ? "Not configured" : "Unavailable")}
+                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ?? networkFallbackLabel}
                       </div>
                     </button>
                     <button
@@ -846,8 +931,7 @@ export function UniversalPayModal({
                     >
                       <div className="font-semibold">Base (EVM)</div>
                       <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ??
-                          (previewOnly ? "Preview only" : !x402Available && !paymentsPaused && !(swap && !walletAddress) ? "Not configured" : "Unavailable")}
+                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ?? networkFallbackLabel}
                       </div>
                     </button>
                   </div>
@@ -888,8 +972,7 @@ export function UniversalPayModal({
                 <Key className="h-4 w-4" aria-hidden="true" />
                 {x402PrimaryButtonLabel({
                   submitting,
-                  previewOnly,
-                  x402Available,
+                  reason: x402Reason,
                   hasSigner: Boolean(onSignX402),
                   chargeUsd,
                   networkChoice: x402NetworkChoice,
@@ -923,13 +1006,9 @@ export function UniversalPayModal({
                     Settle Header
                   </button>
                 </div>
-                {!x402Available && !paymentsPaused ? (
+                {manualHeaderHint ? (
                   <p className="text-[11px] text-zinc-400">
-                    {previewOnly
-                      ? "Preview only: saved launch samples do not settle headers."
-                      : swap && !walletAddress
-                        ? "Connect a wallet first to request a swap quote that can be settled."
-                        : "Settle Header stays disabled until X402_PAY_TO_SOLANA is configured on the server."}
+                    {manualHeaderHint}
                   </p>
                 ) : null}
               </div>

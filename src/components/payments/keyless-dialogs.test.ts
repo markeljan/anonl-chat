@@ -6,43 +6,183 @@ const {
   creditsPrimaryButtonLabel,
   creditsRemainingDisplay,
   cryptoPrimaryButtonLabel,
+  resolveX402AvailabilityReason,
   x402EmptyAcceptsNote,
+  x402ManualHeaderHint,
+  x402NetworkFallbackLabel,
   x402PrimaryButtonLabel,
 } = await import("./UniversalPayModal");
 const { referralGenerateButtonLabel } = await import("./ReferralModal");
 const { registrationWalletCopyMeta } = await import("@/components/onboarding/AgentOnboardModal");
 
-describe("UniversalPayModal keyless vs configured labels", () => {
-  test("x402 button never steers to signed header when no settlement networks are configured or in previewOnly", () => {
+const LIVE_ACCEPT = [
+  {
+    scheme: "exact",
+    network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    amount: "10000",
+    asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    payTo: "11111111111111111111111111111111",
+  },
+];
+
+describe("UniversalPayModal x402 reason state machine and labels", () => {
+  test("resolveX402AvailabilityReason classifies every state and reports no_payout_config only on a loaded live 402 with empty accepts", () => {
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: true,
+        loadingChallenge: false,
+        challenge: null,
+        swapWithoutWallet: false,
+      }),
+    ).toBe("preview_only");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: null,
+        swapWithoutWallet: true,
+      }),
+    ).toBe("swap_without_wallet");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: null,
+        swapWithoutWallet: false,
+      }),
+    ).toBe("loading");
+
+    // Re-probing while a previous empty-accepts challenge is displayed must read as loading, not unconfigured.
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: true,
+        challenge: { source: "live_402", accepts: [], paymentAvailable: true },
+        swapWithoutWallet: false,
+      }),
+    ).toBe("loading");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: { source: "live_402", accepts: [], paymentAvailable: false },
+        swapWithoutWallet: false,
+      }),
+    ).toBe("paused");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: { source: "preview_sample", accepts: [] },
+        swapWithoutWallet: false,
+      }),
+    ).toBe("no_live_challenge");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: { source: "live_402", accepts: [], paymentAvailable: true },
+        swapWithoutWallet: false,
+      }),
+    ).toBe("no_payout_config");
+
+    expect(
+      resolveX402AvailabilityReason({
+        previewOnly: false,
+        loadingChallenge: false,
+        challenge: { source: "live_402", accepts: LIVE_ACCEPT, paymentAvailable: true },
+        swapWithoutWallet: false,
+      }),
+    ).toBe("available");
+  });
+
+  test("only no_payout_config claims missing server payout config, X402_PAY_TO_SOLANA, or Not configured; none claim keyless server", () => {
+    const nonConfigReasons = [
+      "preview_only",
+      "loading",
+      "paused",
+      "swap_without_wallet",
+      "no_live_challenge",
+      "available",
+    ] as const;
+
+    for (const reason of nonConfigReasons) {
+      const surfaces = [
+        x402PrimaryButtonLabel({ submitting: false, reason, hasSigner: false, chargeUsd: 0.01, networkChoice: "svm" }),
+        x402EmptyAcceptsNote(reason) ?? "",
+        x402NetworkFallbackLabel(reason),
+        x402ManualHeaderHint(reason) ?? "",
+      ].join(" | ");
+      expect(surfaces).not.toContain("needs server payout config");
+      expect(surfaces).not.toContain("X402_PAY_TO_SOLANA");
+      expect(surfaces).not.toContain("Not configured");
+      expect(surfaces).not.toMatch(/keyless/i);
+    }
+
+    // no_payout_config gives the payout-config copy without claiming the server is "keyless".
     expect(
       x402PrimaryButtonLabel({
         submitting: false,
-        previewOnly: false,
-        x402Available: false,
+        reason: "no_payout_config",
         hasSigner: false,
         chargeUsd: 0.01,
         networkChoice: "svm",
       }),
     ).toBe("x402 settlement needs server payout config");
-
-    expect(
-      x402PrimaryButtonLabel({
-        submitting: false,
-        previewOnly: true,
-        x402Available: false,
-        hasSigner: false,
-        chargeUsd: 10,
-        networkChoice: "svm",
-      }),
-    ).toBe("Preview only — x402 settlement disabled");
+    const emptyNote = x402EmptyAcceptsNote("no_payout_config") ?? "";
+    expect(emptyNote).toContain("X402_PAY_TO_SOLANA");
+    expect(emptyNote).not.toMatch(/keyless/i);
+    expect(x402NetworkFallbackLabel("no_payout_config")).toBe("Not configured");
+    expect(x402ManualHeaderHint("no_payout_config")).toContain("X402_PAY_TO_SOLANA");
   });
 
-  test("x402 button preserves live/configured labels when settlement networks exist", () => {
+  test("each non-available reason produces distinct honest copy across all four x402 surfaces", () => {
+    expect(
+      x402PrimaryButtonLabel({ submitting: false, reason: "loading", hasSigner: false, chargeUsd: 0.01, networkChoice: "svm" }),
+    ).toBe("Loading x402 quote…");
+    expect(x402EmptyAcceptsNote("loading")).toContain("Loading");
+    expect(x402NetworkFallbackLabel("loading")).toBe("Loading…");
+    expect(x402ManualHeaderHint("loading")).toBe("Loading x402 quote…");
+
+    expect(
+      x402PrimaryButtonLabel({ submitting: false, reason: "paused", hasSigner: false, chargeUsd: 0.01, networkChoice: "svm" }),
+    ).toContain("paused");
+    expect(x402EmptyAcceptsNote("paused")).toContain("paused");
+    expect(x402NetworkFallbackLabel("paused")).toBe("Paused");
+    expect(x402ManualHeaderHint("paused")).toContain("paused");
+
+    expect(
+      x402PrimaryButtonLabel({ submitting: false, reason: "swap_without_wallet", hasSigner: false, chargeUsd: null, networkChoice: "svm" }),
+    ).toBe("Connect a wallet to request a swap quote");
+    expect(x402EmptyAcceptsNote("swap_without_wallet")).toContain("Connect a Solana wallet");
+    expect(x402NetworkFallbackLabel("swap_without_wallet")).toBe("Connect wallet");
+    expect(x402ManualHeaderHint("swap_without_wallet")).toContain("Connect a wallet");
+
+    expect(
+      x402PrimaryButtonLabel({ submitting: false, reason: "no_live_challenge", hasSigner: false, chargeUsd: 0.01, networkChoice: "svm" }),
+    ).toBe("x402 quote unavailable right now");
+    expect(x402EmptyAcceptsNote("no_live_challenge")).toContain("Refresh the 402 challenge");
+    expect(x402NetworkFallbackLabel("no_live_challenge")).toBe("Unavailable");
+    expect(x402ManualHeaderHint("no_live_challenge")).toContain("live HTTP 402 quote");
+
+    expect(
+      x402PrimaryButtonLabel({ submitting: false, reason: "preview_only", hasSigner: false, chargeUsd: 10, networkChoice: "svm" }),
+    ).toBe("Preview only — x402 settlement disabled");
+    expect(x402EmptyAcceptsNote("preview_only")).toContain("saved launch samples");
+    expect(x402NetworkFallbackLabel("preview_only")).toBe("Preview only");
+    expect(x402ManualHeaderHint("preview_only")).toContain("Preview only");
+  });
+
+  test("available reason preserves live/configured labels unchanged", () => {
     expect(
       x402PrimaryButtonLabel({
         submitting: false,
-        previewOnly: false,
-        x402Available: true,
+        reason: "available",
         hasSigner: false,
         chargeUsd: 0.01,
         networkChoice: "svm",
@@ -52,28 +192,16 @@ describe("UniversalPayModal keyless vs configured labels", () => {
     expect(
       x402PrimaryButtonLabel({
         submitting: false,
-        previewOnly: false,
-        x402Available: true,
+        reason: "available",
         hasSigner: true,
         chargeUsd: 0.01,
         networkChoice: "svm",
       }),
     ).toBe("Sign x402 (SVM) & Pay $0.0100");
-  });
 
-  test("x402 empty accepts note distinguishes keyless server config, previewOnly, paused, and swap without wallet", () => {
-    expect(
-      x402EmptyAcceptsNote({ previewOnly: false, paymentsPaused: false, swapWithoutWallet: false }),
-    ).toContain("X402_PAY_TO_SOLANA");
-    expect(
-      x402EmptyAcceptsNote({ previewOnly: true, paymentsPaused: false, swapWithoutWallet: false }),
-    ).toContain("saved launch samples");
-    expect(
-      x402EmptyAcceptsNote({ previewOnly: false, paymentsPaused: true, swapWithoutWallet: false }),
-    ).toContain("paused");
-    expect(
-      x402EmptyAcceptsNote({ previewOnly: false, paymentsPaused: false, swapWithoutWallet: true }),
-    ).toContain("Connect a Solana wallet");
+    expect(x402EmptyAcceptsNote("available")).toBeNull();
+    expect(x402NetworkFallbackLabel("available")).toBe("Unavailable");
+    expect(x402ManualHeaderHint("available")).toBeNull();
   });
 
   test("Crypto and $ANONL Credits labels explain keyless mode and keep configured/connected labels unchanged", () => {

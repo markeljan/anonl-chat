@@ -100,17 +100,19 @@ function PoolRow({
   row,
   asOf,
   saved,
+  keylessSample,
   onBuildBlink,
   onInspectToken,
 }: {
   row: PoolScanRow;
   asOf: string | null;
   saved: boolean;
+  keylessSample: boolean;
   onBuildBlink?: PoolScanCardInteractiveProps["onBuildBlink"];
   onInspectToken?: PoolScanCardInteractiveProps["onInspectToken"];
 }) {
   const checked = row.riskTag !== "unchecked";
-  const inspectNeedsLive = saved && row.tokenMint !== SAVED_DOSSIER_SAMPLE_MINT;
+  const inspectNeedsLive = keylessSample && row.tokenMint !== SAVED_DOSSIER_SAMPLE_MINT;
   // Re-check on the client: only mints the verified Blink path already supports get a button.
   const canSwap = Boolean(
     onBuildBlink && row.swapSymbol && row.tokenMint && SWAP_ASSETS[row.swapSymbol]?.mint === row.tokenMint,
@@ -219,6 +221,7 @@ function PoolRow({
 
 export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...props }: PoolScanCardInteractiveProps) {
   const saved = props.dataFreshness === "saved_sample";
+  const keylessSample = saved && props.liveLookups === "no_key";
   const freshness = saved ? "Saved sample · not live" : props.dataFreshness === "partly_saved" ? "Partly saved" : "Live";
   return (
     <CardShell
@@ -248,19 +251,19 @@ export function PoolScanCard({ onBuildBlink, onInspectToken, onOpenScoutLog, ...
       ) : (
         <ul className="flex flex-col gap-2">
           {props.rows.map((row, i) => (
-            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} saved={saved} onBuildBlink={onBuildBlink} onInspectToken={onInspectToken} />
+            <PoolRow key={`${row.poolAddress ?? row.tokenMint ?? row.pair}-${i}`} row={row} asOf={props.asOf} saved={saved} keylessSample={keylessSample} onBuildBlink={onBuildBlink} onInspectToken={onInspectToken} />
           ))}
         </ul>
       )}
       {props.note ? <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.note}</p> : null}
-      {saved && onInspectToken ? (
+      {keylessSample && onInspectToken ? (
         <p className="mt-2 text-[11px] leading-snug text-amber-200" role="note">
           Row inspection needs live CoinGecko data. Only {SAVED_DOSSIER_SAMPLE_SYMBOL} (a different token, not these rows) has a saved sample dossier.
         </p>
       ) : null}
-      {(saved && onInspectToken) || onOpenScoutLog ? (
+      {(keylessSample && onInspectToken) || onOpenScoutLog ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {saved && onInspectToken ? (
+          {keylessSample && onInspectToken ? (
             <button
               type="button"
               onClick={() => onInspectToken(SAVED_DOSSIER_SAMPLE_MINT)}
