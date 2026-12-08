@@ -42,6 +42,32 @@ node scripts/demo/record.mjs --base http://127.0.0.1:3951 --live --out /tmp/anon
 
 The output directory receives `anonl-fun-demo.mp4` and the matching `anonl-fun-demo.vtt`. The two terminal shots print real output from `bun run demo:agent --read-only` and `bun run agent:scout --once` against the same server. The recorder runs both with `PATH` as their only environment variable and never passes `--post`, so nothing is posted. The scout also gets `--no-state`, so it writes no state file. The dossier shots inspect the first candidate of the "popcat" name search, after checking that its live dossier has candles, holders and traders, and deployer-supplied links, so the "unverified" label is in frame. Live rows, prices and trades differ on every run.
 
+## Recording on anonl.fun (read-only)
+
+The checked-in film is still the local take described above. A take on https://anonl.fun (which has served `main` at `598d7d3` since the owner's deploy at 18:44 UTC on 2026-12-08) is prepared but not shipped yet: see "Status" below.
+
+```sh
+node scripts/demo/record.mjs --base https://anonl.fun --live --read-only --out /tmp/anonl-demo
+```
+
+The recorder refuses any server that is not local unless `--read-only` is passed. On a hosted take the caption tag names the host ("ANONL.FUN · live CoinGecko data" and so on) instead of "Local build", so every frame says where it was recorded. What each part of the recorder sends, read from `scripts/demo/` on 2026-12-08:
+
+| Step | Requests | Writes to the server? |
+| --- | --- | --- |
+| Browser shots (`story.mjs`) | Page loads and the app's own GETs; `POST /api/chat` for the chips, Inspect, `/scout` and the two typed questions. `browser.mjs` aborts every other non-GET request, so no registration, wallet, Board, Raw Bin or payment call can leave the page | No. `/api/chat` stores nothing (`src/app/api/chat/route.ts`) |
+| Caption checks (`story.mjs`) | MCP `tools/call` for `anonl_token_dossier` (twice) and `anonl_scout_log` (once) | No client write. A scout-log read that advances the log (at most once a minute) lets the server re-check followed pools and save the result, as any visitor's `/scout` does |
+| Reference agent shot | `bun run demo:agent --read-only`: `GET /llms.txt`, `/skill.md`, `/api/mcp`, MCP `tools/list`, `GET /api/rwa/circle-internet-group` | No. `--read-only` skips registration, the Raw Bin drop, the Blink and the rest (`src/lib/agents/demo-agent.ts:354, 493`) |
+| Scout agent shot | `bun run agent:scout --once --no-state`, without `--post`: `GET /api/mcp` and MCP `anonl_scan_pools` | No. Without `--post` the cycle returns before registering or posting (`src/lib/agents/scout-agent.ts:517`), and `--no-state` writes no local file |
+
+The story sends two free-text chat messages ("who holds popcat" and "buy 2 sol of bonk"); everything else is a slash command. On a `--read-only` take the recorder counts them and refuses to send a third.
+
+**Status, 2026-12-08.** Three takes were started against https://anonl.fun between 19:09 and 19:25 UTC; none is checked in.
+
+- On production `/scan pools` and `/token <mint>` are answered through the model gateway, not the deterministic path the local takes used. Measured in headless Chrome: after the `/scan pools` chip the composer was ready again after 27.6 s, 18.9 s and 22.7 s; after Inspect (which sends `/token <mint>`) the dossier card appeared after about 4 s, but the Send button read "Streaming…" for 60 s (the chat route's `maxDuration`), and the reply rendered as an empty `anon#DESK` message above the message holding the card. `/scout` (0.7 s) and the name search (about 1.5 s) are deterministic and fast.
+- The first take stopped at the scan shot (the recorder's 15 s wait ran out), and the second at the dossier shot, after the name search. The third ran to the end (165 s) only with a longer wait and a looser card selector, which cut a 60 s wait out of the dossier shot. That take was discarded and the two workarounds removed: a film should not hide a wait a judge would sit through.
+- The other checks the story makes all passed on production in that third take: live scan, five "popcat" candidates with one marked for low trading, a live dossier with holders, traders and deployer links, a live Scout log with re-checked rows and an observed scorecard, the live seeded Circle card and trade tape, the 2 SOL → BONK Blink with a live Jupiter quote, the sample Board and guest terminal, the launchpad note, and both agent runs.
+- Re-record with the command above once production answers `/scan` and `/token <mint>` within the recorder's 15 s wait, then replace the MP4, caption track, contact sheet and the beat table below, and frame-check one frame per caption. Five free-text chat messages were budgeted for this work on production; three are spent (one in the second take, two in the third), which leaves one full take.
+
 ## Beat table
 
 Compared with the previous take (2:40 on `8f7b95e`), this take adds the name search (two shots) and the guest terminal (one shot). The name search replaces the old "Inspect from a scan row" entry into the dossier, so the film has one dossier, not two. To make room, the sample "Alpha → Blink provenance" Board shot was dropped (the third sample-only Board panel in a row, with small text, and the weakest claim the film made), and ten shots lost a second each (first screen, scan, holders, Scout log, Then vs now, Circle card, tape, Board, launchpad) or two (scorecard).
