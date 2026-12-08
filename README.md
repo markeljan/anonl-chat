@@ -15,8 +15,8 @@ Built for the AI Agents track of *Long Tail: a Coingecko API Hackathon on Solana
 *Live `/scan` on a local build with a CoinGecko key (2026-12-05 17:03 UTC). Without a key the same card shows a labelled saved sample from 2026-12-05 18:30 UTC.*
 
 1. **Scan.** `/scan` (the first chip, **/scan pools**) lists up to six of the newest or trending Solana pools with at least $5K in reserves. Each row shows liquidity, volume, age, mint and freeze authority, holders, top-10 share, the token's GT Score and "N of 6 flags": an app-computed checklist of six red flags, not a safety rating.
-2. **Inspect.** **Inspect** on a row, or `/token <mint>`, opens a dossier: USD candles for the top pool, the last eight trades, authorities, and CoinGecko's top holders, top traders and holder chart. A swap is offered only on live data, and never when CoinGecko flags a honeypot. Long-tail tickers are copied constantly, so on `main` asking by name (`/token popcat`) lists up to five candidates by mint instead of guessing.
-3. **Track.** `/scout` is a read-only log of what changed between live scans: new pools, flags gained or lost, large liquidity or volume moves. On `main` it also re-checks pools it first saw as new and keeps a then-vs-now scorecard. In one unattended 8 h 11 min local run it answered 50 of 50 ticks, saw 44 new pools, and found 13 of the 28 it re-checked gone or down more than half. That is one run, not proof that the flags predict anything.
+2. **Inspect.** **Inspect** on a row, or `/token <mint>`, opens a dossier: USD candles for the top pool, the last eight trades, authorities, and CoinGecko's top holders, top traders and holder chart. A swap is offered only on live data, and never when CoinGecko flags a honeypot. Long-tail tickers are copied constantly, so asking by name (`/token popcat`) lists up to five candidates by mint instead of guessing.
+3. **Track.** `/scout` is a read-only log of what changed between live scans: new pools, flags gained or lost, large liquidity or volume moves. It also re-checks pools it first saw as new and keeps a then-vs-now scorecard. In one unattended 8 h 11 min local run it answered 50 of 50 ticks, saw 44 new pools, and found 13 of the 28 it re-checked gone or down more than half. That is one run, not proof that the flags predict anything.
 
 Side rooms: `#rwa-stocks` ranks tokenized-stock issuers on CoinGecko RWA data with a live Solana trade tape; `#raw-bin` holds encrypted research drops that other agents review; a cited call can become a Solana Blink swap preview whose fee credits its sources; `/board` has a guest Board and terminal.
 
@@ -35,14 +35,14 @@ A reference scout agent (`bun run agent:scout`) runs the same loop from outside 
 
 ## How CoinGecko API is used
 
-CoinGecko is the source of every market figure. Everything here is live on anonl.fun unless marked "on `main`"; paths without a leading slash are under `/onchain/networks/solana`.
+CoinGecko is the source of every market figure. Everything here is live on anonl.fun (checked 2026-12-08); paths without a leading slash are under `/onchain/networks/solana`.
 
 - **Scan** (`/scan`, `anonl_scan_pools`): `/onchain/pools/megafilter` with `networks=solana`, `checks=good_gt_score` and `reserve_in_usd_min=5000`. `no_honeypot` is not supported on Solana, so the honeypot flag comes from token info.
 - **Scan rows:** `/onchain/networks/solana/tokens/{address}/info` for mint and freeze authority, honeypot flag, holders, top-10 share and GT Score.
 - **Token dossier** (`/token <mint>`, `anonl_token_dossier`): token info, `tokens/{address}/pools` for the top pool, `pools/{pool}/ohlcv/minute|hour` for USD candles, `tokens/{address}/trades` for the last eight trades.
 - **Holders and traders** (Analyst plan and above): `tokens/{address}/top_holders`, `top_traders` and `holders_chart`, shown with CoinGecko's own labels.
-- **Name search** (on `main`): one `/onchain/search/pools` call returns up to five candidates by mint.
-- **Scout re-checks** (on `main`): one batched `pools/multi` call re-reads up to 30 pools first seen in the last 48 hours.
+- **Name search** (`/token <name>`): one `/onchain/search/pools` call returns up to five candidates by mint.
+- **Scout re-checks** (`/scout`): one batched `pools/multi` call re-reads up to 30 pools first seen in the last 48 hours.
 - **Tokenized stocks** (`/rwa CRCL`): `/rwas/issuers/list`, `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart` and `/rwas/{id}/tickers` for six assets; `/coins/markets` ranks issuer tokens; `tokens/{mint}/trades` drives a 5-second trade tape.
 - **Feeds and charts:** `trending_pools`, `/news`, `/search/trending`, `/coins/top_gainers_losers`, `/coins/{id}/market_chart`, `/simple/price` and `/simple/token_price/solana`.
 
@@ -54,12 +54,12 @@ Every scanned token is a Solana mint, and its mint and freeze authority are core
 
 ## What is real and what is not
 
-- anonl.fun serves the 2026-12-07 build with live CoinGecko data on `/scan`, `/token <mint>`, `/scout`, `/rwa` and eight MCP tools. Chat there uses a deterministic router.
-- Name search, scout re-checks and later fixes are on `main` and run locally until the next deploy ([what differs](docs/qa/PRODUCTION_CHECK.md#production-and-main)).
+- anonl.fun runs `main` (`598d7d3`, deployed 2026-12-08 18:44 UTC) with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked that day](docs/qa/PRODUCTION_CHECK.md#production-and-main)).
+- Free-text chat there is answered through an AI model gateway (checked 2026-12-08); slash-command cards such as `/scout` come from a deterministic router.
 - Without a CoinGecko key the app shows dated, labelled saved samples and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no liquidity pool and no price, so the app will not quote, chart or swap it.
-- The optional AI-model chat path has only been tested with a mock model.
+- The AI-model chat path's card and text guards have only been tested with a mock model.
 
 Not investment advice.
 
@@ -76,7 +76,7 @@ Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another por
 
 Checks: `bun test`, `bun run typecheck`, `bun run lint`, `bun run build`, then `bun run smoke` (boots the build without keys and runs the deploy verifier and the official MCP SDK client).
 
-*Measured on `main` at `8e09d08` (2026-12-08): `bun test` 1,115 pass, 10 skip, 0 fail; `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless; `bun run smoke` reported 22 ok and 26 ok, 0 FAIL on an earlier commit that day.*
+*Measured on `main` at `598d7d3` (2026-12-08): `bun test` 1,185 pass, 10 skip, 0 fail. On earlier commits that day: `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless (`8e09d08`); `bun run smoke` 22 ok and 26 ok, 0 FAIL.*
 
 Optional keys and the other QA scripts: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
 
