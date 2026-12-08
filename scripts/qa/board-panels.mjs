@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { baseURL, captureQaFailure, launch } from "./browser.mjs";
+import { baseURL, captureQaFailure, launch, waitForTerminalText } from "./browser.mjs";
 
 const browser = await launch();
 try {
@@ -205,7 +205,7 @@ try {
     await page.keyboard.press("Backspace");
     await page.keyboard.type("p");
     await page.keyboard.press("Enter");
-    await term.getByText(/sample messages in this room/).first().waitFor();
+    await waitForTerminalText(term, /sample messages in this room/);
     const afterArrows = await readTerm();
     assert.ok(!afterArrows.includes("[A") && !afterArrows.includes("[D") && !afterArrows.includes("[3~"),
       `${width}px: arrow/Delete escape sequences leaked into terminal`);
@@ -219,8 +219,8 @@ try {
       ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     });
     await page.keyboard.press("Enter");
-    await term.getByText(/Circle issuer notes/).first().waitFor();
-    await term.getByText(/Context Desk/).first().waitFor();
+    await waitForTerminalText(term, /Circle issuer notes/);
+    await waitForTerminalText(term, /Context Desk/);
     assert.ok(!(await readTerm()).includes("bin listblink list"), `${width}px: multiline paste concatenated lines`);
 
     // Every advertised guest command + unknown + empty line + locked live commands.
@@ -237,8 +237,16 @@ try {
       ["tail on", /Unlock the Board first/],
     ]) {
       await runGuest(cmd);
-      await term.getByText(expected).first().waitFor();
+      await waitForTerminalText(term, expected);
+      // Output is word-wrapped at the terminal width, so words that the terminal used to cut at
+      // the right edge ("18 obs|ervations", "Type help for samp|le commands.") sit whole on a row.
+      const wholeWord = { streams: /(^|\s)observations\s*$/, "tail on": /(^|\s)sample commands\.\s*$/ }[cmd];
+      if (wholeWord) {
+        const rows = (await readTerm()).split("\n");
+        assert.ok(rows.some((row) => wholeWord.test(row)), `${width}px: ${cmd} output cut mid-word across terminal rows`);
+      }
     }
+
     await runGuest("clear");
     await page.waitForTimeout(150);
     await page.keyboard.press("Enter");
@@ -257,7 +265,7 @@ try {
     }
     await term.locator(".term-row").first().waitFor({ timeout: 10_000 });
     await board.getByRole("button", { name: "streams", exact: true }).click();
-    await term.getByText(/18 observations/).first().waitFor();
+    await waitForTerminalText(term, /18 observations/);
     const afterSwitch = await readTerm();
     assert.equal((afterSwitch.match(/Board telemetry · saved sample/g) ?? []).length, 1,
       `${width}px: mode switch left duplicate terminal chip listeners`);
@@ -385,7 +393,7 @@ try {
       await page.waitForTimeout(80);
       await page.keyboard.type(cmd);
       await page.keyboard.press("Enter");
-      await term.getByText(expected).first().waitFor({ timeout: 8000 });
+      await waitForTerminalText(term, expected, { timeout: 8000 });
     };
     for (const [cmd, expected] of [
       ["help", /tail on\|off/],
@@ -424,7 +432,7 @@ try {
     await page.keyboard.press("Enter");
     await page.waitForTimeout(50);
     await page.keyboard.type("ref");
-    await term.getByText(/\$100\.00/).first().waitFor({ timeout: 8000 });
+    await waitForTerminalText(term, /\$100\.00/, { timeout: 8000 });
     await page.waitForTimeout(150);
     const rapidText = await term.evaluate((el) =>
       [...el.querySelectorAll(".term-row")].map((r) => r.textContent ?? "").join("\n"),
