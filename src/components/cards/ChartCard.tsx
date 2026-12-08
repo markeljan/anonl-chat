@@ -5,10 +5,11 @@ import React, { useId, useMemo, useState } from "react";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChartCardProps } from "@/contracts/cards";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
-import { isSampleChart } from "@/lib/ai/sample-labels";
+import { chartFreshness } from "@/lib/ai/sample-labels";
 import {
   CardShell,
   CoinGeckoAttributionFooter,
+  FreshnessBadge,
   formatSignedPct,
   formatUsd,
   truncateMiddle,
@@ -33,7 +34,9 @@ export function ChartCard({
   const [loadingTf, setLoadingTf] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [timeframeError, setTimeframeError] = useState<string | null>(null);
-  const sampleSeries = isSampleChart(chartState);
+  // From the server's attribution marker; a timeframe switch replaces it with /api/chart's own.
+  const freshness = chartFreshness(chartState);
+  const sampleSeries = freshness === "saved_sample";
 
   const points = useMemo(() => {
     if (chartState.points.length >= 2) return chartState.points;
@@ -132,7 +135,8 @@ export function ChartCard({
           : `CoinGecko ID: ${chartState.coinId}`
       }
       rightSlot={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {freshness ? <FreshnessBadge freshness={freshness} testId="chart-freshness" /> : null}
           <span className="font-mono text-base font-bold tabular-nums text-white">
             {formatUsd(activePoint ? activePoint.price : chartState.currentPriceUsd)}
           </span>

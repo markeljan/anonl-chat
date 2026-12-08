@@ -50,3 +50,14 @@ export const CHART_LIVE_ATTRIBUTION = "Data by CoinGecko API";
 export function isSampleChart(props: { attribution?: string }): boolean {
   return (props.attribution ?? "").toLowerCase().startsWith("saved sample");
 }
+
+/**
+ * Chart freshness from the server's own attribution marker (`fetchChartCardProps`): the live
+ * CoinGecko series carries CHART_LIVE_ATTRIBUTION and the recorded series CHART_SAMPLE_ATTRIBUTION.
+ * Anything else was not built by that function, so the card states no freshness rather than guess.
+ */
+export type ChartFreshness = "live" | "saved_sample";
+export function chartFreshness(props: { attribution?: string }): ChartFreshness | null {
+  if (isSampleChart(props)) return "saved_sample";
+  return props.attribution === CHART_LIVE_ATTRIBUTION ? "live" : null;
+}
