@@ -1,6 +1,6 @@
 # Long-tail agent: scanner, scout and token dossier
 
-Moved from the README. Everything here runs on `main` and, since the owner's deploy on 2026-12-07, on anonl.fun, except the scout tick: production has no `CRON_SECRET`, so its scout log advances only when read ([production check](qa/PRODUCTION_CHECK.md)).
+Moved from the README. Everything here runs on `main` and, since the owner's deploy at 21:21 UTC on 2026-12-07 (build `8f7b95e`), on anonl.fun, except read-through scout re-checks and the optional scout tick: production predates read-through re-checks and has no `CRON_SECRET`, so its scout log advances only when read and its followed pools are not re-checked yet ([production check](qa/PRODUCTION_CHECK.md)).
 
 ## Long-tail pool scanner (`/scan`)
 

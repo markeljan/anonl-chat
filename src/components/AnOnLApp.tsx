@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Chat, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { Send, Sparkles, X } from "lucide-react";
@@ -20,7 +21,7 @@ import { SEED_SWAP_AMOUNT, SEED_SWAP_CARD_ID, seedSampleEstimate } from "@/lib/a
 import { CHAT_OPEN_ANCHOR_ATTR, DualModeShell, type QuickPrompt, type RosterParticipant } from "@/components/shell";
 import { PrivySolanaProvider, useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { WalletControlBar } from "@/components/wallet/WalletControlBar";
-import { ConfidentialVaultDrawer, type VaultSelection } from "@/components/wallet/ConfidentialVaultDrawer";
+import type { VaultSelection } from "@/components/wallet/ConfidentialVaultDrawer";
 import {
   CardRenderer,
   MessagePartRenderer,
@@ -39,11 +40,16 @@ import { figuresFreshness, savedSamplesTag, seededCardLabel, type SeededCardFres
 import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
-import { LaunchpadDrawer, type UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
-import { AgentOnboardModal } from "@/components/onboarding/AgentOnboardModal";
+import type { UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
 import { onAgentOnboardingRequest } from "@/components/onboarding/agent-session";
-import { ReferralModal } from "@/components/payments/ReferralModal";
-import { UniversalPayModal } from "@/components/payments/UniversalPayModal";
+
+// Closed dialogs and drawers are not part of the first paint: their code loads right after hydration
+// instead of in the initial bundle. Each renders nothing while closed, so the screen is unchanged.
+const UniversalPayModal = dynamic(() => import("@/components/payments/UniversalPayModal").then((m) => m.UniversalPayModal), { ssr: false });
+const AgentOnboardModal = dynamic(() => import("@/components/onboarding/AgentOnboardModal").then((m) => m.AgentOnboardModal), { ssr: false });
+const ReferralModal = dynamic(() => import("@/components/payments/ReferralModal").then((m) => m.ReferralModal), { ssr: false });
+const LaunchpadDrawer = dynamic(() => import("@/components/launchpad/LaunchpadDrawer").then((m) => m.LaunchpadDrawer), { ssr: false });
+const ConfidentialVaultDrawer = dynamic(() => import("@/components/wallet/ConfidentialVaultDrawer").then((m) => m.ConfidentialVaultDrawer), { ssr: false });
 
 export const CHAT_QUICK_PROMPTS: QuickPrompt[] = [
   { label: "/scan pools", prompt: "/scan new solana pools" },

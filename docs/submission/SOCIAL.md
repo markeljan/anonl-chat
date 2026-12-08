@@ -2,13 +2,13 @@
 
 These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` with the public video link. Nothing here has been posted.
 
-**Deployed 2026-12-07.** The drafts describe `main` at `8f7b95e` (recounted on `markeljan/cold-read-3`), and since the owner's deploy that day anonl.fun serves the app code of that commit. The [production check](../qa/PRODUCTION_CHECK.md) of 2026-12-07 confirmed `/scan`, the token dossier with holders and traders, the scout log, eight MCP tools, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split on anonl.fun, so those lines lost their **[after deploy]** marker. None remained unverified. Production's scout log is not advanced by a tick (no `CRON_SECRET`), so do not say the production scout runs on a schedule.
+**Deployed 2026-12-07.** Since the owner's deploy at 21:21 UTC that day, anonl.fun serves the app code of `8f7b95e`; test counts below are recounted on `main` at `c1d7e9e` (2026-12-08 01:16 UTC). The [production check](../qa/PRODUCTION_CHECK.md) of 2026-12-07 confirmed `/scan`, the token dossier with holders and traders, the scout log, eight MCP tools, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split on anonl.fun, so those lines lost their **[after deploy]** marker. None remained unverified. Production's scout log has no cron tick (no `CRON_SECRET`) and serves the `8f7b95e` build that predates read-through re-checks (on `main`, reads that advance the log also re-check followed pools and the cron is optional), so do not say the production scout runs on a schedule.
 
 **Numbers used, and where they come from**
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Eight MCP tools on `main`: `src/lib/agents/mcp.ts`.
-- 823 passing tests: `bun test` on this branch (832 run across 93 files: 823 pass, 9 skip, 0 fail; `main` at `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
+- 852 passing tests: `bun test` on `main` at `c1d7e9e` on 2026-12-08 01:16 UTC (862 run across 95 files: 852 pass, 10 skip, 0 fail; production's deployed build `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#token-dossier).
 - Film length 2:40: [DEMO_VIDEO.md](DEMO_VIDEO.md).
@@ -68,7 +68,7 @@ A cited call becomes a Solana Blink preview whose 2% fee split credits the peopl
 **6/** (230 characters)
 
 ```
-On main: ten command chips, six rooms, 832 tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 862 tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:40): <DEMO_LINK>
