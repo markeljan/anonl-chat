@@ -5,6 +5,7 @@ import { Activity, Radio, WifiOff } from "lucide-react";
 import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
+import { applyStreamTick } from "./stream-health";
 import type { BoardStreamEvent, DataSourceHealth } from "@/contracts";
 
 const STATUS_STYLE: Record<DataSourceHealth["status"], string> = {
@@ -20,6 +21,14 @@ const CONNECTION_STYLE: Record<StreamConnection, string> = {
   reconnecting: "text-amber-300",
   connecting: "text-zinc-400",
   disconnected: "text-rose-300",
+};
+
+/** The header badge describes the SSE connection, not the data: it never reads "live". */
+const CONNECTION_LABEL: Record<StreamConnection, string> = {
+  live: "connected",
+  reconnecting: "reconnecting",
+  connecting: "connecting",
+  disconnected: "disconnected",
 };
 
 export default function DataStreamsPanel({ preview = false }: { preview?: boolean }) {
@@ -42,25 +51,10 @@ export default function DataStreamsPanel({ preview = false }: { preview?: boolea
     es.addEventListener("board", (e) => {
       try {
         const evt: BoardStreamEvent = JSON.parse((e as MessageEvent).data);
-        const sourceId = evt.payload?.sourceId as string | undefined;
-        if (evt.kind === "stream_tick" && sourceId) {
+        if (evt.kind === "stream_tick") {
           hadLive = true;
           setConnection("live");
-          setStreams((prev) =>
-            prev.map((s) =>
-              s.id === sourceId
-                ? {
-                    ...s,
-                    ticksPerMin:
-                      typeof evt.payload?.ticksPerMin === "number"
-                        ? evt.payload.ticksPerMin
-                        : s.ticksPerMin + 1,
-                    lastEventAt: evt.timestamp,
-                    status: "live",
-                  }
-                : s,
-            ),
-          );
+          setStreams((prev) => applyStreamTick(prev, evt));
         }
       } catch {
         // ignore malformed event
@@ -88,7 +82,7 @@ export default function DataStreamsPanel({ preview = false }: { preview?: boolea
           className={`flex items-center gap-1 text-xs ${CONNECTION_STYLE[connection]}`}
         >
           {connection === "live" ? <Radio className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-          {connection}
+          {CONNECTION_LABEL[connection]}
         </span>}
       </header>
       <ul className="space-y-1.5 text-xs">

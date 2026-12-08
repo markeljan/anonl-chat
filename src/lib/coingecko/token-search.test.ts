@@ -252,12 +252,12 @@ describe("searchSolanaTokens", () => {
   it("a 429 answers unavailable without upstream text and opens the shared breaker", async () => {
     const { client } = fakeClient({ status: { error_message: "CG-secret-body" } }, 429);
     const result = await searchSolanaTokens("popcat", { client });
-    expect(result).toEqual({ kind: "unavailable", query: "popcat", rateLimited: true });
+    expect(result).toEqual({ kind: "unavailable", query: "popcat", rateLimited: true, cause: "upstream" });
     expect(isDossierBreakerOpen()).toBe(true);
   });
 
   it("keyless: nothing is searched", async () => {
-    expect(await searchSolanaTokens("popcat", { client: null })).toEqual({ kind: "unavailable", query: "popcat", rateLimited: false });
+    expect(await searchSolanaTokens("popcat", { client: null })).toEqual({ kind: "unavailable", query: "popcat", rateLimited: false, cause: "no_key" });
     await expect(searchSolanaTokens("$", { client: null })).rejects.toBeInstanceOf(InvalidTokenSearchQueryError);
   });
 
@@ -514,5 +514,142 @@ describe("MCP anonl_token_dossier with query", () => {
     expect(tool.outputSchema.properties.reason.enum).toEqual(["not_found", "busy", "live_unavailable", "choose_mint", "no_match"]);
     expect(tool.outputSchema.required).toEqual(["found", "attribution"]);
     expect(tool.description).toContain("the mint is the identity");
+  });
+});
+
+describe("token search: upstream failure on a keyed server has its own wording", () => {
+  const KEYLESS = "no live CoinGecko data on this server";
+
+  it("a 5xx or network error is an upstream failure, not the keyless case", async () => {
+    const { client } = fakeClient({ error: "CG-secret-body" }, 503);
+    expect(await searchSolanaTokens("popcat", { client })).toEqual({ kind: "unavailable", query: "popcat", rateLimited: false, cause: "upstream" });
+    // The cached failure answers the same way, still without calling upstream.
+    expect(await searchSolanaTokens("popcat", { client: fakeClient(FIXTURE.response).client })).toEqual({ kind: "unavailable", query: "popcat", rateLimited: false, cause: "upstream" });
+    const netClient = getCoinGeckoClient({ apiKey: "test-key", fetchImpl: async () => { throw new TypeError("fetch failed"); } })!.withOptions({ maxRetries: 0 });
+    expect(await searchSolanaTokens("moodeng", { client: netClient })).toMatchObject({ kind: "unavailable", cause: "upstream" });
+  });
+
+  it("lookup: an upstream failure says CoinGecko did not answer and to retry; keyless wording is unchanged", async () => {
+    const { client } = fakeClient({}, 500);
+    const failed = await lookupTokenSearchForAnswer("popcat", { client });
+    if (failed.found || failed.reason !== "live_unavailable") throw new Error("expected live_unavailable");
+    expect(failed.upstreamFailed).toBe(true);
+    expect(failed.message).toContain('CoinGecko did not answer the search for "popcat"');
+    expect(failed.message).toContain("Try again");
+    expect(failed.message).not.toContain(KEYLESS);
+    expect(failed.message).not.toContain("nothing was searched");
+    expect(failed.message).not.toContain("CG-secret-body");
+
+    const keyless = await lookupTokenSearchForAnswer("popcat", { client: null });
+    if (keyless.found || keyless.reason !== "live_unavailable") throw new Error("expected live_unavailable");
+    expect(keyless.upstreamFailed).toBe(false);
+    expect(keyless.message).toContain(KEYLESS);
+  });
+
+  it("lookup: an open 429 breaker says rate limit reached", async () => {
+    await searchSolanaTokens("popcat", { client: fakeClient({}, 429).client });
+    const lookup = await lookupTokenSearchForAnswer("bonk", { client: fakeClient(FIXTURE.response).client });
+    if (lookup.found || lookup.reason !== "live_unavailable") throw new Error("expected live_unavailable");
+    expect(lookup.message).toContain("rate limit reached");
+    expect(lookup.message).not.toContain(KEYLESS);
+  });
+
+  it("chat and MCP on a keyed server use the upstream wording", async () => {
+    await searchSolanaTokens("popcat", { client: fakeClient({}, 502).client });
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const reply = await generateDeterministicFallback({ promptText: "look up $popcat" });
+      expect(reply.cards).toEqual([]);
+      expect(reply.summaryText).toContain("CoinGecko did not answer the search");
+      expect(reply.summaryText).not.toContain(KEYLESS);
+      expect(validateAnonlSpec(reply.spec).valid).toBe(true);
+      expect(JSON.stringify(reply.spec)).not.toContain("live CoinGecko data is unavailable");
+
+      const res = await handleMcpRequest({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "anonl_token_dossier", arguments: { query: "popcat" } } });
+      const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+      expect(data.reason).toBe("live_unavailable");
+      expect(String(data.message)).toContain("CoinGecko did not answer the search");
+      expect(String(data.message)).not.toContain(KEYLESS);
+      expect(data.attribution).toEqual({ label: "Data by CoinGecko API", url: "https://www.coingecko.com" });
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
+  });
+});
+
+describe("token search: thin-volume rule ($100K or more stated liquidity, under 0.01% of it traded in 24h)", () => {
+  const listedTok = (t: [string, string, string], id: string) => ({ ...token(t), attributes: { ...token(t).attributes, coingecko_coin_id: id } });
+  const real: [string, string, string] = ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "Bonk", "Bonk"];
+  const thin: [string, string, string] = ["ThinBonkaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "Bonk", "Bonk"];
+  const small: [string, string, string] = ["SmaLLBonkaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "BONK", "Bonk small"];
+
+  it("a second Bonk stating $1.73M liquidity with about $1 of 24h volume is marked and listed last (seen live)", () => {
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "1730000", "1.02"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", real, SOL, "187968", "50000"),
+          // Under $100K stated: the thin-volume rule never applies, however little traded.
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", small, SOL, "99999", "0"),
+        ],
+        included: [listedTok(real, "bonk"), listedTok(thin, "bonk-copy"), token(small), token(SOL)],
+      },
+      "bonk",
+    );
+    expect(res.candidates.map((c) => [c.mint, c.liquidityUnbacked])).toEqual([
+      [real[0], false],
+      [small[0], false],
+      [thin[0], true],
+    ]);
+  });
+
+  it("boundary: exactly 0.01% traded is not marked; a deeper thin pool does not count when a traded pool exists", () => {
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", real, SOL, "100000", "10"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "5000000", "400"),
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "200000", "30000"),
+        ],
+        included: [token(real), token(thin), token(SOL)],
+      },
+      "bonk",
+    );
+    const byMint = Object.fromEntries(res.candidates.map((c) => [c.mint, c]));
+    expect(byMint[real[0]].liquidityUnbacked).toBe(false);
+    // $5M with $400 traded (0.008%) is not counted: the $200K pool with real trading is its deepest counted pool.
+    expect(byMint[thin[0]].liquidityUnbacked).toBe(false);
+    expect(byMint[thin[0]].liquidityUsd).toBe(200000);
+    expect(byMint[thin[0]].poolsInResults).toBe(2);
+  });
+
+  it("the stated ranking rule names the thin-volume rule, and the card explains the mark with the app-computed note", () => {
+    for (const phrase of ["$100K or more liquidity", "under 0.01% of it in 24h", "never counts"]) {
+      expect(TOKEN_SEARCH_RANKING_RULE).toContain(phrase);
+    }
+    const res = parseTokenSearchResponse(
+      { data: [pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "1730000", "1")], included: [token(thin), token(SOL)] },
+      "bonk",
+    );
+    const props = TokenSearchCardPropsSchema.parse({
+      title: "Token search · bonk",
+      network: "solana",
+      query: "bonk",
+      dataFreshness: "live",
+      asOf: "2026-12-08T00:00:00Z",
+      candidates: res.candidates,
+      totalCandidates: 1,
+      identityNote: "x",
+      rankingRule: TOKEN_SEARCH_RANKING_RULE,
+      untrustedText: { fields: [], note: "x" },
+      note: "x",
+      attribution: "Data by CoinGecko API",
+      computedDisclaimer: "App-computed — not a CoinGecko field.",
+    });
+    const html = renderToStaticMarkup(createElement(TokenSearchCard, props));
+    expect(html).toContain("States $100K or more liquidity but traded under 0.01% of it in 24h.*");
+    expect(html).not.toContain("States over $10M liquidity");
+    expect(html).toContain("App-computed — not a CoinGecko field.");
+    expect(html).toContain("Data by CoinGecko API");
   });
 });
