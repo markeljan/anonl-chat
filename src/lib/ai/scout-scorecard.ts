@@ -237,7 +237,7 @@ export function buildScoutScorecard(
     headline: headline(byFlags, rechecked.length),
     note:
       `Pools the scout logged as new and is still following (first seen within 48 hours, at most 30), grouped by what it saw at first sight. ` +
-      `Then = first sight; now = the last re-check. Medians leave out pools CoinGecko no longer returned (counted as liquidity gone). ` +
+      `Then = first sight; now = the last re-check. liquidityGone = not returned by CoinGecko or reserves under $1,000; lostMoreThanHalf = liquidity down >50% (not price); medians leave out pools not returned. ` +
       `${SMALL_SAMPLE_NOTE} Measured changes only, not a judgement of any pool. Not investment advice.`,
   };
 }
