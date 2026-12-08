@@ -689,6 +689,7 @@ export function detectChatIntent(
       kind = "chart";
     } else if (
       !adviceSeeking &&
+      !isUnsupportedActionRequest(text) &&
       (parseAmountQuoteRequest(text) !== null ||
         /\b(sw(?:ap|pa)|sawp|convert|exchange|buy|sell)\b/i.test(lower) ||
         (/\btrade\b/i.test(lower) &&
@@ -726,9 +727,10 @@ export function detectChatIntent(
     ) {
       kind = "alpha";
     } else if (
-      unknownChartSymbol(text) !== null ||
-      (/\b(ch(?:ar|ra)t|pr(?:ic|ci)e|precio|prix|sparkline|graph|trend|market cap|trading at)\b/i.test(lower) &&
-        namesKnownSymbol(text))
+      !isUnsupportedActionRequest(text) &&
+      (unknownChartSymbol(text) !== null ||
+        (/\b(ch(?:ar|ra)t|pr(?:ic|ci)e|precio|prix|sparkline|graph|trend|market cap|trading at)\b/i.test(lower) &&
+          namesKnownSymbol(text)))
     ) {
       kind = "chart";
     } else if (isPoolScanRequest(lower) || isFreeTextPoolScanRequest(lower)) {
