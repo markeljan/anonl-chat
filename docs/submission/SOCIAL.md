@@ -12,7 +12,7 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of 25becab>`, 2026-12-08 ("Audit summary: 77 ok, 0 FAIL"). Field trial 2: [AGENT_FIELD_TRIAL_2.md](../AGENT_FIELD_TRIAL_2.md).
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs (not production): `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
-- Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#token-dossier).
+- Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#3-inspect-a-token).
 - Film length 2:45: [DEMO_VIDEO.md](DEMO_VIDEO.md).
 
 ## Posting guardrails
