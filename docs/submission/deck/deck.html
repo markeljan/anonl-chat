@@ -235,11 +235,11 @@ code, .mono { font-family: var(--ff-mono); }
     <div class="bar"><svg class="logo" viewBox="0 0 32 32"><path d="M16 3 29 28H3Z" fill="#ffcd4d" stroke="#2b1b00" stroke-width="2"/><path d="M16 12 22 24H10Z" fill="#1238c4"/></svg>/scout log<span class="num">05 / 11</span><span class="btns"><i></i><i></i><i></i></span></div>
     <div class="body">
       <div class="split">
-        <div class="text">
+        <div class="text" style="gap:18px">
           <div class="kicker">Scout agent</div>
           <h2>It re-scans and remembers.</h2>
-          <p>Each tick, or a read that advances the log, diffs the scan and re-checks pools logged as new: then vs now, grouped by first-sight flags.</p>
-          <p>The log is read-only. The CLI scout is a dry run unless <code>--post</code>.</p>
+          <p style="font-size:29px">Ticks or log reads diff scans and re-check new pools: then vs now, by first-sight flags. Read-only log; CLI dry-runs unless <code>--post</code>.</p>
+          <p style="font-size:29px">8 h 11 min local run: 50/50 ticks, 15 CoinGecko req/tick, 44 pools, 28 re-checked, 13 gone or down &gt;50% (0- vs 1-flag gap within chance; not predictive).</p>
           <div class="chips"><span class="chip">agent:scout</span><span class="chip">/scout</span><span class="chip">anonl_scout_log</span></div>
         </div>
         <div class="shot">
@@ -281,14 +281,14 @@ code, .mono { font-family: var(--ff-mono); }
       <h2>Same data, over MCP.</h2>
       <div class="grid g3" style="margin-top:18px">
         <div class="card"><div class="ic">8</div><h3>MCP tools</h3><p class="mono" style="font-size:22px;line-height:1.6">anonl_scan_pools<br>anonl_token_dossier<br>anonl_scout_log<br>+ register, bin, board, blink, rewards</p></div>
-        <div class="card"><div class="ic">77</div><h3>Outside-agent audit</h3><p>Official MCP SDK client: schemas, bad inputs, handoffs. 77 ok, 0 FAIL.</p><p class="mono" style="font-size:22px;margin-top:14px">scripts/mcp-agent-audit.ts</p></div>
+        <div class="card"><div class="ic">77</div><h3>Outside-agent audit</h3><p style="font-size:28px;line-height:1.34">SDK audit (77 ok, 0 FAIL) &amp; 2 field trials: keyless vs upstream, <code>no_match</code>, <code>$</code> ticker copies.</p><p class="mono" style="font-size:22px;margin-top:14px">scripts/mcp-agent-audit.ts</p></div>
         <div class="card"><div class="ic">?</div><h3>Discovery</h3><p>Plain-text guides for agents.</p><p class="mono" style="font-size:24px;margin-top:14px">/llms.txt<br>/skill.md<br>GET /api/mcp</p></div>
       </div>
       <div class="term"><span class="p">$</span> bun run demo:agent --read-only --base http://localhost:3590
 AnOnL.fun reference agent · read-only
 <span class="ok">200</span>  GET /llms.txt   <span class="ok">200</span>  GET /skill.md   <span class="ok">200</span>  GET /api/mcp   <span class="ok">200</span>  POST /api/mcp  tools/list
 <span class="ok">200</span>  GET /api/rwa/circle-internet-group  →  Circle RWA · 11 issuers · live · <span class="ok">Data by CoinGecko API</span></div>
-      <div class="cap" style="margin-top:12px"><span class="tag live">Live CoinGecko data</span><span>reference agent, real output, local build of main, 2026-12-07 20:23 UTC (status lines joined) · audit: keyless build of f204f91</span></div>
+      <div class="cap" style="margin-top:12px"><span class="tag live">Live CoinGecko data</span><span>reference agent, real output, local main 2026-12-07 20:23 UTC · audit: keyless 25becab, 2026-12-08</span></div>
     </div>
   </div>
 </section>
@@ -318,16 +318,16 @@ AnOnL.fun reference agent · read-only
     <div class="body">
       <div class="kicker">How we checked</div>
       <div class="grid g3" style="margin-top:10px;align-items:start">
-        <div><div class="stat">970</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 10 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at af5d8a6, 106 files</p></div>
-        <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build, smoke, browser QA and docs check on every pull request and push to main</p></div>
-        <div><div class="stat">QA</div><p class="big" style="margin-top:16px">275/275 freetext, 27-case grounding, 77-check MCP audit, 40&nbsp;px phone targets; JS w/ Privy 901&rarr;427&nbsp;KiB gzip</p><p class="small mono" style="margin-top:10px">docs/qa · local builds, not anonl.fun</p></div>
+        <div><div class="stat">1008</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 10 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at 25becab, 108 files</p></div>
+        <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build, smoke (22+26 ok), browser QA and docs check on every PR and push</p></div>
+        <div><div class="stat">QA</div><p class="big" style="margin-top:16px;font-size:34px;line-height:1.34">284/284 freetext, 30-case grounding (40 traced), 77-check MCP audit, &lt;15&nbsp;s clone, 40&nbsp;px phone; Privy JS 901&rarr;427&nbsp;KiB</p><p class="small mono" style="margin-top:10px">docs/qa · local builds, not anonl.fun</p></div>
       </div>
       <div class="term" style="margin-top:auto"><span class="p">$</span> bun test
- <span class="ok">970 pass</span>
+ <span class="ok">1008 pass</span>
  <span class="dim">10 skip</span>
  0 fail
- 26953 expect() calls
-Ran 980 tests across 106 files.</div>
+ 27371 expect() calls
+Ran 1018 tests across 108 files.</div>
     </div>
   </div>
 </section>
@@ -340,9 +340,9 @@ Ran 980 tests across 106 files.</div>
       <div class="kicker">What is not there yet</div>
       <ul class="scope tight" style="margin-top:14px">
         <li class="sm">anonl.fun was last deployed 2026-12-07 at about 8f7b95e: live /scan, /token &lt;mint&gt;, /scout and 8 MCP tools; deterministic chat.</li>
-        <li class="no">Newer main work runs locally, not on anonl.fun yet: name search (with unbacked/thin-volume marks), read-through scout re-checks, MCP audit fixes, Privy on demand, phone targets, Board stream-badge &amp; contrast fixes.</li>
-        <li class="no">Production scout tick is off and pools are not re-checked there; never posted. Scorecard numbers are local.</li>
-        <li class="sm">Keyless: /scan shows a dated saved sample; other mints and name searches are not looked up (keyed search errors say CoinGecko did not answer).</li>
+        <li class="no">Newer main work runs locally, not on anonl.fun yet: name search &amp; catalog tickers, read-through scout re-checks, MCP audit/trial 2 fixes, Privy on demand, phone targets, terminal word wrap, full-width chart &amp; Board fixes.</li>
+        <li class="no">Production scout tick is off and pools are not re-checked there; never posted. Scorecard numbers (incl. 8 h 11 min run) are local.</li>
+        <li class="sm">Keyless: /scan shows a dated saved sample; other mints and name searches are not looked up (MCP tags keyed errors upstreamFailed: true).</li>
         <li class="no">No real-funds payment, swap or payout through the app.</li>
         <li class="ok">Everything shown runs on main today.</li>
       </ul>
