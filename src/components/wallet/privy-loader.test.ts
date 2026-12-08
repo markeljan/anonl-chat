@@ -135,4 +135,41 @@ describe("queued-click state machine", () => {
   test("a late loaded event after a failure does not resurrect the load", () => {
     expect(run([{ type: "click" }, { type: "load-failed" }, { type: "loaded" }]).load).toBe("failed");
   });
+
+  test("a restore whose Privy never reports ready times out to a normal, clickable connect button", () => {
+    const stuck = run([{ type: "restore" }, { type: "loaded" }]);
+    expect(isRestoring(stuck)).toBe(true);
+    const timedOut = run([{ type: "restore-timeout" }], stuck);
+    expect(timedOut).toEqual({ load: "loaded", ready: false, queued: false, failed: false, returning: false });
+    expect(isRestoring(timedOut)).toBe(false);
+    // The button is enabled again: a click queues, and still gives up after its own time limit.
+    const clicked = run([{ type: "click" }], timedOut);
+    expect(clicked.queued).toBe(true);
+    expect(run([{ type: "timeout" }], clicked)).toEqual({ load: "loaded", ready: false, queued: false, failed: true, returning: false });
+    // If Privy does become ready later, the queued click opens login once.
+    expect(queuedAction(run([{ type: "ready" }], clicked), false)).toBe("login");
+  });
+
+  test("a restore stuck on a chunk that never arrives also times out", () => {
+    const timedOut = run([{ type: "restore" }, { type: "restore-timeout" }]);
+    expect(timedOut).toEqual({ load: "loading", ready: false, queued: false, failed: false, returning: false });
+    expect(isRestoring(timedOut)).toBe(false);
+  });
+
+  test("a restore timeout after ready, or without a restore, changes nothing", () => {
+    const restored = run([{ type: "restore" }, { type: "loaded" }, { type: "ready" }]);
+    expect(run([{ type: "restore-timeout" }], restored)).toBe(restored);
+    const plain = run([{ type: "click" }]);
+    expect(run([{ type: "restore-timeout" }], plain)).toBe(plain);
+  });
+
+  test("after a Privy render error a second click reloads once and queues one login", () => {
+    const tripped = run([{ type: "click" }, { type: "loaded" }, { type: "load-failed" }]);
+    expect(tripped).toEqual({ load: "failed", ready: false, queued: false, failed: true, returning: false });
+    let state = run([{ type: "click" }, { type: "click" }], tripped);
+    expect(state).toEqual({ load: "loading", ready: false, queued: true, failed: false, returning: false });
+    state = run([{ type: "loaded" }, { type: "ready" }], state);
+    expect(queuedAction(state, false)).toBe("login");
+    expect(queuedAction(run([{ type: "dispatched" }], state), false)).toBeNull();
+  });
 });

@@ -188,7 +188,7 @@ const TOOLS: ToolSpec[] = [
         privyBinding: { type: "string", enum: ["external_solana", "privy_placeholder"], description: "Wallet binding mode." },
         creditTier: { type: "string", description: "Initial $ANONL credit tier ('starter')." },
         dailyCreditUsd: { type: "number", description: "UTC-daily sponsored x402 credit allowance in USD." },
-        storageBackend: { type: "string", enum: ["postgres", "memory"], description: "Persistence backend for this registration." },
+        storageBackend: { type: "string", enum: ["neon_postgres", "memory"], description: "Persistence backend for this registration: neon_postgres when DATABASE_URL is set, otherwise memory." },
         onboardingPrompt: { type: "string", description: "Framework-specific onboarding prompt packet." },
       },
       required: [
@@ -720,7 +720,7 @@ const TOOLS: ToolSpec[] = [
         found: { type: "boolean", description: "true when requestedHandle matched a registered agent; false when omitted or not registered." },
         requestedHandle: { type: ["string", "null"], description: "The handle queried, or null when omitted." },
         agent: { type: ["object", "null"], description: "Public roster entry for the handle (omits wallet and session key), or null." },
-        storageBackend: { type: "string", enum: ["postgres", "memory"], description: "Backend that served the handle lookup (present when handle was provided)." },
+        storageBackend: { type: "string", enum: ["neon_postgres", "memory"], description: "Backend that served the handle lookup: neon_postgres or memory (present when handle was provided)." },
         creditTier: { type: "string", description: "Active credit tier for the agent, or default 'starter'." },
         dailyCreditUsd: { type: "number", description: "Tier's UTC-daily sponsored x402 credit allowance in USD (not live remaining balance after spend)." },
         dailyCreditReset: { type: "string", description: "Reset cadence and timezone for daily credits." },

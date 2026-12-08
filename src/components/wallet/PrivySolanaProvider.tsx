@@ -6,7 +6,7 @@ import {
 } from "react";
 import type { AnonlCreditTier } from "@/contracts/rooms";
 import {
-  QUEUED_CLICK_TIMEOUT_MS, clickAction, connectReducer, detectPrivySession, initialConnectState, isRestoring, queuedAction,
+  QUEUED_CLICK_TIMEOUT_MS, RESTORE_TIMEOUT_MS, clickAction, connectReducer, detectPrivySession, initialConnectState, isRestoring, queuedAction,
 } from "./privy-loader";
 
 export interface AnonWallet {
@@ -101,6 +101,14 @@ function OnDemandPrivy({ appId, children }: { appId: string; children: ReactNode
     return () => clearTimeout(timer);
   }, [state.queued, state.ready]);
 
+  // A detected session whose Privy never becomes ready must not leave the button disabled forever.
+  const restoring = isRestoring(state);
+  useEffect(() => {
+    if (!restoring) return;
+    const timer = setTimeout(() => dispatch({ type: "restore-timeout" }), RESTORE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [restoring]);
+
   const preload = useCallback(() => dispatch({ type: "preload" }), []);
   const onBridgeError = useCallback(() => { setBridgeValue(null); dispatch({ type: "load-failed" }); }, []);
   const stateRef = useRef(state);
@@ -115,11 +123,11 @@ function OnDemandPrivy({ appId, children }: { appId: string; children: ReactNode
     ...(bridgeValue ?? fallback),
     available: true,
     connecting: state.queued,
-    restoring: isRestoring(state),
+    restoring,
     connectFailed: state.failed,
     connect,
     preload,
-  }), [bridgeValue, state, connect, preload]);
+  }), [bridgeValue, state, restoring, connect, preload]);
 
   return (
     <WalletContext.Provider value={value}>
