@@ -11,6 +11,9 @@ import {
   truncateMiddle,
 } from "./CardChrome";
 
+/** What the launch card's CoinGecko credit covers: only the saved quote price under the curve math. */
+export const TOKEN_LAUNCH_CREDIT_SCOPE = "Saved 2026-12-05 quote price";
+
 export interface TokenLaunchCardInteractiveProps extends TokenLaunchCardProps {
   onBuyLaunch?: (launch: TokenLaunchCardProps, amount: number) => Promise<unknown> | void;
 }
@@ -155,7 +158,9 @@ export function TokenLaunchCard({
         </p>
       ) : null}
 
-      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
+      {/* The curve figure is the app's bonding-curve math (src/lib/launchpad/bonding-curve.ts) over a
+          fixed quote price saved from CoinGecko on 2026-12-05: credit that input, say it is saved. */}
+      <CoinGeckoAttributionFooter scope={TOKEN_LAUNCH_CREDIT_SCOPE} disclaimer="App-computed — not a CoinGecko field." />
     </CardShell>
   );
 }

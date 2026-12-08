@@ -31,6 +31,7 @@ import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
 import { groundTokenSearchSpec } from "@/lib/ai/ground-token-search-spec";
+import { groundToolCardSpec } from "@/lib/ai/ground-tool-card-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -439,9 +440,12 @@ export function MessagePartRenderer({
     () => {
       if (!spec) return spec;
       const messageParts = parts as UIMessage["parts"];
-      return groundTokenSearchSpec(
-        groundScoutLogSpec(
-          groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+      return groundToolCardSpec(
+        groundTokenSearchSpec(
+          groundScoutLogSpec(
+            groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+            messageParts,
+          ),
           messageParts,
         ),
         messageParts,

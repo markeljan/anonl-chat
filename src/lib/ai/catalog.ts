@@ -122,7 +122,7 @@ export const anonlCatalog = defineCatalog(schema, {
       props: GEN_UI_CARD_SCHEMAS.ChartCard,
       slots: [],
       description:
-        "Interactive SVG price chart with timeframe tabs (24h/7d/30d/90d), USD price/delta, and CoinGecko attribution.",
+        "Interactive SVG price chart with timeframe tabs (24h/7d/30d/90d), USD price/delta, and CoinGecko attribution. Rendered only from getChartData's output for the same coin: copy its props unchanged. A chart you write yourself is replaced by an unavailable stub.",
       example: {
         title: "Solana (SOL)",
         symbol: "SOL",
@@ -136,7 +136,8 @@ export const anonlCatalog = defineCatalog(schema, {
           { ts: 1733097600000, price: 52.54 },
           { ts: 1733184000000, price: 55.6 },
         ],
-        attribution: "Data by CoinGecko API",
+        // Not CHART_LIVE_ATTRIBUTION: a model that copies this example gets no LIVE badge.
+        attribution: "Example shape only, not data: copy every prop from getChartData",
       },
     },
     BlinkSwapCard: {
