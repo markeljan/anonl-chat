@@ -84,6 +84,7 @@ export type ConnectEvent =
   | { type: "load-failed" }
   | { type: "ready" }
   | { type: "timeout" }
+  | { type: "restore-timeout" }
   | { type: "dispatched" };
 
 export const initialConnectState: ConnectState = { load: "idle", ready: false, queued: false, failed: false, returning: false };
@@ -110,6 +111,10 @@ export function connectReducer(state: ConnectState, event: ConnectEvent): Connec
       return state.load === "loaded" ? { ...state, ready: true } : state;
     case "timeout":
       return state.queued && !state.ready ? { ...state, queued: false, failed: true } : state;
+    case "restore-timeout":
+      // Privy never reported ready (unreachable, blocked): stop showing "Reconnecting" and let the
+      // button be a normal connect button again. A later `ready` still restores the session.
+      return state.returning && !state.ready ? { ...state, returning: false } : state;
     case "dispatched":
       return { ...state, queued: false, failed: false };
   }
@@ -133,6 +138,9 @@ export function queuedAction(state: ConnectState, connected: boolean): "login" |
   if (!state.queued || !state.ready) return null;
   return connected ? "drop" : "login";
 }
+
+/** How long "Reconnecting wallet…" may show for a detected earlier session before the button re-enables. */
+export const RESTORE_TIMEOUT_MS = 20_000;
 
 /** How long a queued click waits for Privy to report `ready` before the button gives up. */
 export const QUEUED_CLICK_TIMEOUT_MS = 20_000;
