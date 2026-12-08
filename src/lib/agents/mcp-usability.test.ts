@@ -1,0 +1,460 @@
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+mock.module("server-only", () => ({}));
+
+const { DELETE, GET, OPTIONS, POST } = await import("@/app/api/mcp/route");
+const { POST: binSubmitPost } = await import("@/app/api/bin/submit/route");
+const {
+  handleMcpRequest,
+  listMcpToolNames,
+  PROTOCOL_VERSION,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} = await import("@/lib/agents/mcp");
+const { renderLlmsTxt } = await import("@/lib/agents/llms-txt");
+const { renderSkillMarkdown } = await import("@/lib/agents/skill-doc");
+const { resetAgentRegistryForTests } = await import("@/lib/agents/registry");
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+const { SWAP_ASSETS } = await import("@/lib/ai/swap-assets");
+
+const ORIGIN = "http://127.0.0.1:3819";
+const WIF_MINT = SWAP_ASSETS.WIF.mint;
+const USDC_MINT = SWAP_ASSETS.USDC.mint;
+const WSOL_MINT = SWAP_ASSETS.SOL.mint;
+const MALFORMED_SOL = "0OIl_not_a_solana_address_!@#";
+const OVERSIZED = "x".repeat(35_000);
+
+function postRpc(body: unknown, headers: Record<string, string> = {}) {
+  return POST(
+    new Request(`${ORIGIN}/api/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+function parseErrorText(result: Record<string, unknown>): Record<string, unknown> {
+  const content = result.content as Array<{ type: string; text: string }>;
+  expect(Array.isArray(content)).toBe(true);
+  expect(content.length).toBeGreaterThan(0);
+  expect(result.structuredContent).toBeUndefined();
+  return JSON.parse(content[0]!.text) as Record<string, unknown>;
+}
+
+async function callMcp(name: string, args: Record<string, unknown>) {
+  const res = await handleMcpRequest({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  return res.json as {
+    result?: Record<string, unknown>;
+    error?: { code: number; message: string; data?: Record<string, unknown> };
+  };
+}
+
+beforeEach(() => {
+  resetRateLimitsForTests();
+  resetAgentRegistryForTests();
+});
+
+afterEach(() => {
+  resetRateLimitsForTests();
+  resetAgentRegistryForTests();
+});
+
+afterAll(() => {
+  resetRateLimitsForTests();
+  resetAgentRegistryForTests();
+});
+
+describe("MCP 2025-11-25 protocol and schema completeness", () => {
+  test("initialize defaults to 2025-11-25 with serverInfo metadata and operational instructions", async () => {
+    expect(PROTOCOL_VERSION).toBe("2025-11-25");
+    const res = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" });
+    const result = (res.json as { result: Record<string, unknown> }).result;
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.serverInfo).toMatchObject({
+      name: "anonl",
+      title: "AnOnL.fun",
+      version: "0.1.0",
+      websiteUrl: "https://anonl.fun",
+    });
+    expect(typeof result.instructions).toBe("string");
+    expect(String(result.instructions)).toContain("Data by CoinGecko API");
+    expect(String(result.instructions)).toContain("App-computed — not a CoinGecko field.");
+  });
+
+  test("DELETE returns 405 with Allow and CORS headers; GET discovery advertises protocolVersion", async () => {
+    const del = DELETE();
+    expect(del.status).toBe(405);
+    expect(del.headers.get("allow")).toBe("GET, POST, OPTIONS");
+    expect(del.headers.get("access-control-allow-origin")).toBe("*");
+
+    const get = await GET(new Request(`${ORIGIN}/api/mcp`));
+    expect(get.status).toBe(200);
+    const body = (await get.json()) as Record<string, unknown>;
+    expect(body.protocolVersion).toBe("2025-11-25");
+    expect(body.supportedProtocolVersions).toEqual([...SUPPORTED_PROTOCOL_VERSIONS]);
+  });
+
+  test("POST rejects Accept headers that exclude application/json with 406, while allowing SDK and curl", async () => {
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { accept: "text/plain" })).status).toBe(406);
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { accept: "text/event-stream" })).status).toBe(406);
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { accept: "application/json;q=0" })).status).toBe(406);
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { accept: "application/json, text/event-stream" })).status).toBe(200);
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { accept: "*/*" })).status).toBe(200);
+    expect((await postRpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(200);
+  });
+
+  test("protocol faults return JSON-RPC errors with actionable details", async () => {
+    const nonObjArgs = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "anonl_read_board", arguments: [] },
+    });
+    expect((nonObjArgs.json as { error: { code: number; message: string } }).error).toMatchObject({
+      code: -32602,
+      message: expect.stringContaining("params.arguments must be a JSON object"),
+    });
+
+    const strArgs = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "anonl_read_board", arguments: "room=rwa-stocks" },
+    });
+    expect((strArgs.json as { error: { code: number } }).error.code).toBe(-32602);
+
+    const unknownTool = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "anonl_missing", arguments: {} },
+    });
+    const unknownErr = (unknownTool.json as { error: { code: number; message: string; data?: { availableTools?: string[] } } }).error;
+    expect(unknownErr.code).toBe(-32602);
+    expect(unknownErr.message).toContain("Unknown tool: anonl_missing");
+    expect(unknownErr.data?.availableTools).toEqual(listMcpToolNames());
+
+    const emptyMethod = await handleMcpRequest({ jsonrpc: "2.0", id: 4, method: "   " });
+    expect((emptyMethod.json as { error: { code: number } }).error.code).toBe(-32600);
+
+    const badInitParams = await handleMcpRequest({ jsonrpc: "2.0", id: 5, method: "initialize", params: [] });
+    expect((badInitParams.json as { error: { code: number } }).error.code).toBe(-32602);
+  });
+
+  test("every tool declares annotations, outputSchema, additionalProperties:false, and descriptions on every property", async () => {
+    const res = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = (res.json as { result: { tools: Array<Record<string, unknown>> } }).result.tools;
+    expect(tools).toHaveLength(8);
+
+    function assertPropsDescribed(schema: Record<string, unknown>, path: string) {
+      const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
+      if (props) {
+        for (const [key, prop] of Object.entries(props)) {
+          expect(typeof prop.description, `${path}.${key} description`).toBe("string");
+          expect(String(prop.description).trim().length, `${path}.${key} non-empty description`).toBeGreaterThan(0);
+          if (prop.type === "object") assertPropsDescribed(prop, `${path}.${key}`);
+          if (prop.type === "array" && prop.items && typeof prop.items === "object") {
+            const item = prop.items as Record<string, unknown>;
+            if (item.type === "object") assertPropsDescribed(item, `${path}.${key}[]`);
+            else expect(typeof item.description, `${path}.${key}[] description`).toBe("string");
+          }
+        }
+      }
+    }
+
+    for (const tool of tools) {
+      const name = String(tool.name);
+      expect(typeof tool.title, `${name}.title`).toBe("string");
+      const ann = tool.annotations as Record<string, unknown>;
+      expect(ann, `${name}.annotations`).toBeDefined();
+      expect(ann.readOnlyHint).toBe(name !== "anonl_register");
+      expect(ann.destructiveHint).toBe(false);
+      expect(typeof ann.idempotentHint).toBe("boolean");
+      expect(typeof ann.openWorldHint).toBe("boolean");
+
+      const inputSchema = tool.inputSchema as Record<string, unknown>;
+      expect(inputSchema.type).toBe("object");
+      expect(inputSchema.additionalProperties).toBe(false);
+      assertPropsDescribed(inputSchema, name);
+
+      const outputSchema = tool.outputSchema as Record<string, unknown>;
+      expect(outputSchema?.type, `${name}.outputSchema`).toBe("object");
+    }
+  });
+});
+
+describe("per-tool input validation, mint resolution, and submit handoff", () => {
+  test("anonl_register rejects bad framework, unknown room, malformed wallet, oversized optional strings, and extra keys with isError:true", async () => {
+    for (const [args, expectedField] of [
+      [{}, "framework"],
+      [{ framework: 123 }, "framework"],
+      [{ framework: "autogpt" }, "framework"],
+      [{ framework: "claude", room: "nonexistent" }, "room"],
+      [{ framework: "claude", room: "#rwa-stocks" }, "room"],
+      [{ framework: "claude", walletAddress: MALFORMED_SOL }, "walletAddress"],
+      [{ framework: "claude", walletAddress: "" }, "walletAddress"],
+      [{ framework: "claude", privyUserId: OVERSIZED }, "privyUserId"],
+      [{ framework: "claude", scheduleCadence: 42 }, "scheduleCadence"],
+    ] as const) {
+      const res = await callMcp("anonl_register", args as Record<string, unknown>);
+      expect(res.error).toBeUndefined();
+      expect(res.result?.isError).toBe(true);
+      const err = parseErrorText(res.result!);
+      expect(err.field).toBe(expectedField);
+      expect(err.accepted).toBeDefined();
+    }
+
+    const extra = await callMcp("anonl_register", { framework: "claude", extraKey: true });
+    expect(extra.result?.isError).toBe(true);
+    expect(parseErrorText(extra.result!).unknownFields).toEqual(["extraKey"]);
+  });
+
+  test("anonl_submit_bin output can be forwarded directly to POST /api/bin/submit and succeeds with 201", async () => {
+    const textPreview = await callMcp("anonl_submit_bin", {
+      title: "Direct handoff check",
+      body: "Pool depth rose 40% over 24h.",
+      assetTags: ["SOL", "dex"],
+    });
+    expect(textPreview.result?.isError).toBe(false);
+    const sub = (textPreview.result?.structuredContent as { submission: Record<string, unknown> }).submission;
+    expect(sub.payload).toBe("Pool depth rose 40% over 24h.");
+    expect(sub.body).toBe("Pool depth rose 40% over 24h.");
+
+    const forwarded = await binSubmitPost(
+      new Request(`${ORIGIN}/api/bin/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(sub),
+      }),
+    );
+    expect(forwarded.status).toBe(201);
+
+    const cidPreview = await callMcp("anonl_submit_bin", {
+      title: "Arweave handoff check",
+      cid: "ar://abc123def4567890",
+    });
+    expect(cidPreview.result?.isError).toBe(false);
+    const cidSub = (cidPreview.result?.structuredContent as { submission: Record<string, unknown> }).submission;
+    expect(cidSub.arweaveCid).toBe("ar://abc123def4567890");
+    const forwardedCid = await binSubmitPost(
+      new Request(`${ORIGIN}/api/bin/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(cidSub),
+      }),
+    );
+    expect(forwardedCid.status).toBe(201);
+  });
+
+  test("anonl_submit_bin rejects missing/oversized/malformed fields and extra keys with isError:true", async () => {
+    for (const args of [
+      { body: "missing title" },
+      { title: "a", body: "too short title" },
+      { title: "No body or cid" },
+      { title: "Oversized body", body: OVERSIZED },
+      { title: "Malformed cid", cid: MALFORMED_SOL },
+      { title: "Wrong tags type", body: "ok", assetTags: "SOL" },
+      { title: "Extra key", body: "ok", extra: 1 },
+    ]) {
+      const res = await callMcp("anonl_submit_bin", args);
+      expect(res.error).toBeUndefined();
+      expect(res.result?.isError).toBe(true);
+      expect(typeof parseErrorText(res.result!).error).toBe("string");
+    }
+  });
+
+  test("anonl_read_board exposes top-level freshness, attribution, and disclaimer; rejects bad room and extra keys", async () => {
+    const ok = await callMcp("anonl_read_board", { room: "rwa-stocks" });
+    expect(ok.result?.isError).toBe(false);
+    const data = ok.result?.structuredContent as Record<string, unknown>;
+    expect(["live", "partly_saved", "saved_sample"]).toContain(String(data.dataFreshness));
+    expect(Number.isFinite(Date.parse(String(data.asOf)))).toBe(true);
+    expect(data.attribution).toMatchObject({
+      label: "Data by CoinGecko API",
+      url: "https://www.coingecko.com",
+    });
+    expect(data.computedDisclaimer).toBe("App-computed — not a CoinGecko field.");
+    expect(data.disclaimer).toBe("App-computed — not a CoinGecko field.");
+
+    for (const bad of [{ room: 42 }, { room: "mars-colony" }, { room: "#rwa-stocks" }, { room: OVERSIZED }, { limit: 5 }]) {
+      const res = await callMcp("anonl_read_board", bad);
+      expect(res.error).toBeUndefined();
+      expect(res.result?.isError).toBe(true);
+      expect(parseErrorText(res.result!).accepted).toBeDefined();
+    }
+  });
+
+  test("anonl_create_blink resolves SOL/USDC/BONK/JUP/WIF mints accurately and rejects invalid inputs", async () => {
+    const wifSwap = await callMcp("anonl_create_blink", {
+      inputSymbol: "sol",
+      outputSymbol: "wif",
+      amount: 0.5,
+    });
+    expect(wifSwap.result?.isError).toBe(false);
+    const preview = (wifSwap.result?.structuredContent as { preview: Record<string, unknown>; note: string });
+    expect(preview.preview).toEqual({
+      inputMint: WSOL_MINT,
+      outputMint: WIF_MINT,
+      inputSymbol: "SOL",
+      outputSymbol: "WIF",
+      suggestedAmount: 0.5,
+      amountUnit: "SOL",
+    });
+    expect(preview.note).not.toContain("Lane execution");
+
+    const bonkSwap = await callMcp("anonl_create_blink", {
+      inputSymbol: "BONK",
+      outputSymbol: "JUP",
+      amount: 1000,
+    });
+    expect((bonkSwap.result?.structuredContent as { preview: Record<string, unknown> }).preview).toMatchObject({
+      inputMint: SWAP_ASSETS.BONK.mint,
+      outputMint: SWAP_ASSETS.JUP.mint,
+    });
+
+    for (const bad of [
+      { inputSymbol: "SOL", outputSymbol: "SOL", amount: 1 },
+      { inputSymbol: "UNKNOWN", outputSymbol: "USDC", amount: 1 },
+      { inputSymbol: OVERSIZED, outputSymbol: "USDC", amount: 1 },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: "one" },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: 0 },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: -5 },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: 1, feeBps: 999 },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: 1, contextMessages: [{ id: "m1", authorAnonId: "a1", text: "hi", authorWallet: MALFORMED_SOL }] },
+      { inputSymbol: "SOL", outputSymbol: "USDC", amount: 1, contextMessages: [{ id: "m1" }] },
+    ]) {
+      const res = await callMcp("anonl_create_blink", bad);
+      expect(res.error).toBeUndefined();
+      expect(res.result?.isError).toBe(true);
+      expect(typeof parseErrorText(res.result!).error).toBe("string");
+    }
+  });
+
+  test("anonl_scan_pools and anonl_scout_log reject invalid mode and extra keys, and include attributionUrl", async () => {
+    for (const tool of ["anonl_scan_pools", "anonl_scout_log"] as const) {
+      const ok = await callMcp(tool, { mode: "new" });
+      expect(ok.result?.isError).toBe(false);
+      expect((ok.result?.structuredContent as Record<string, unknown>).attributionUrl).toBe("https://www.coingecko.com");
+
+      for (const bad of [{ mode: 123 }, { mode: "hot" }, { mode: MALFORMED_SOL }, { mode: OVERSIZED }, { limit: 10 }]) {
+        const res = await callMcp(tool, bad);
+        expect(res.error).toBeUndefined();
+        expect(res.result?.isError).toBe(true);
+        expect(parseErrorText(res.result!).accepted).toBeDefined();
+      }
+    }
+  });
+
+  test("anonl_token_dossier includes candleUnits, rejects extra keys with isError:true, and keeps invalid mint on -32602", async () => {
+    const ok = await callMcp("anonl_token_dossier", { mint: WIF_MINT });
+    expect(ok.result?.isError).toBe(false);
+    expect((ok.result?.structuredContent as Record<string, unknown>).candleUnits).toEqual({
+      t: "unix_seconds_utc",
+      o: "usd",
+      h: "usd",
+      l: "usd",
+      c: "usd",
+      v: "usd",
+    });
+
+    const extra = await callMcp("anonl_token_dossier", { mint: WIF_MINT, includeCandles: false });
+    expect(extra.error).toBeUndefined();
+    expect(extra.result?.isError).toBe(true);
+    expect(parseErrorText(extra.result!).unknownFields).toEqual(["includeCandles"]);
+
+    const badMint = await callMcp("anonl_token_dossier", { mint: MALFORMED_SOL });
+    expect(badMint.error?.code).toBe(-32602);
+    expect(String((badMint.error?.data?.issues as Array<{ message: string }>)[0]?.message)).toContain(WIF_MINT);
+  });
+
+  test("anonl_check_rewards distinguishes found vs unregistered handles and rejects bad handles or extra keys", async () => {
+    const anon = await callMcp("anonl_check_rewards", {});
+    expect(anon.result?.isError).toBe(false);
+    expect(anon.result?.structuredContent).toMatchObject({ found: false, requestedHandle: null, agent: null });
+
+    const seeded = await callMcp("anonl_check_rewards", { handle: "anon#7741" });
+    expect(seeded.result?.isError).toBe(false);
+    expect(seeded.result?.structuredContent).toMatchObject({ found: true, requestedHandle: "anon#7741" });
+
+    const missing = await callMcp("anonl_check_rewards", { handle: "anon#9999" });
+    expect(missing.result?.isError).toBe(false);
+    expect(missing.result?.structuredContent).toMatchObject({ found: false, requestedHandle: "anon#9999", agent: null });
+
+    for (const bad of [{ handle: 999 }, { handle: "not_a_handle" }, { handle: MALFORMED_SOL }, { handle: OVERSIZED }, { tier: "holder" }]) {
+      const res = await callMcp("anonl_check_rewards", bad);
+      expect(res.error).toBeUndefined();
+      expect(res.result?.isError).toBe(true);
+      expect(parseErrorText(res.result!).accepted).toBeDefined();
+    }
+  });
+});
+
+describe("official MCP SDK outputSchema + isError interoperability", () => {
+  test("SDK Client validates both success structuredContent (including found:false) and accepts isError:true without schema crash", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname !== "/api/mcp") return new Response("not found", { status: 404 });
+        if (req.method === "OPTIONS") return OPTIONS();
+        if (req.method === "GET") return GET(req);
+        if (req.method === "POST") return POST(req);
+        if (req.method === "DELETE") return DELETE();
+        return new Response(null, { status: 405, headers: { Allow: "GET, POST, OPTIONS" } });
+      },
+    });
+    const client = new Client({ name: "usability-test", version: "1.0.0" });
+    try {
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/api/mcp`));
+      await client.connect(transport);
+      expect(client.getInstructions()).toContain("AnOnL.fun");
+
+      // Caches outputSchema validators for all 8 tools
+      const listed = await client.listTools();
+      expect(listed.tools).toHaveLength(8);
+
+      // found: false dossier response must pass outputSchema validation
+      const keylessOther = await client.callTool({ name: "anonl_token_dossier", arguments: { mint: USDC_MINT } });
+      expect(keylessOther.isError).toBe(false);
+      expect((keylessOther.structuredContent as Record<string, unknown>).found).toBe(false);
+
+      // isError: true must return cleanly without throwing an outputSchema validation error
+      const badScan = await client.callTool({ name: "anonl_scan_pools", arguments: { mode: "bogus" } });
+      expect(badScan.isError).toBe(true);
+      expect(badScan.structuredContent).toBeUndefined();
+    } finally {
+      await client.close().catch(() => undefined);
+      server.stop(true);
+    }
+  });
+});
+
+describe("discovery documents match MCP contract", () => {
+  test("/skill.md includes worked examples for all eight tools and accurate keyless dossier rules", () => {
+    const skill = renderSkillMarkdown("https://anonl.fun");
+    for (const tool of listMcpToolNames()) {
+      expect(skill).toContain(`"name":"${tool}"`);
+    }
+    expect(skill).not.toContain("wallet lane");
+    expect(skill).not.toContain("describes a saved WIF capture, not your mint");
+    expect(skill).toContain("Data by CoinGecko API");
+    expect(skill).toContain("App-computed — not a CoinGecko field.");
+    expect(skill).toContain(WIF_MINT);
+  });
+
+  test("/llms.txt documents MCP 2025-11-25 and keyless sampleMint behavior", () => {
+    const llms = renderLlmsTxt("https://anonl.fun");
+    expect(llms).toContain("2025-11-25");
+    expect(llms).toContain("Data by CoinGecko API");
+    expect(llms).toContain("App-computed — not a CoinGecko field.");
+    expect(llms).toContain(WIF_MINT);
+  });
+});
