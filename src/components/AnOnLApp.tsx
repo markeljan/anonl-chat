@@ -30,6 +30,7 @@ import {
 } from "@/components/cards";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import { QUOTE_ASSET_CONFIGS, type LaunchQuoteAsset } from "@/lib/launchpad/bonding-curve";
+import { buildLaunchBuyPayIntent } from "@/lib/launchpad/buy-preview";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { specFromCard } from "@/lib/ai/catalog";
 import { SAMPLE_RWA_CARDS } from "@/lib/ai/rwa-card";
@@ -420,11 +421,14 @@ function AnOnLAppInner({
         });
       },
       onBuyLaunch: (launch, amount) => {
+        // `amount` is in the launch's quote asset, not dollars: price it from the saved quote price
+        // or open nothing (the card disables its button when there is no price).
+        const intent = buildLaunchBuyPayIntent({ symbol: launch.symbol, quoteAsset: launch.quoteAsset, amountUi: amount });
+        if (!intent) return;
         openUniversalPay({
-          title: `Buy ${launch.symbol} Launch (${launch.quoteAsset} pair)`,
+          ...intent,
           purpose: "token_launch",
           previewOnly: true,
-          amountUsd: Math.max(1, amount || 10),
           requestPayload: { amount: String(amount) },
           inputMint: QUOTE_ASSET_CONFIGS[launch.quoteAsset as LaunchQuoteAsset]?.mint,
           symbol: launch.symbol,
