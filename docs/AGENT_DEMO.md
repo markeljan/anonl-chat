@@ -48,7 +48,7 @@ Or a project `.mcp.json` / Cursor `mcpServers` block:
 }
 ```
 
-Replace the origin if you used another `PORT`. `bun run smoke` boots a keyless production server and runs the official SDK client against it (initialize, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` for every tool, with saved-sample checks for the three long-tail tools). For the outside-agent usability audit across all eight tools and MCP `2025-11-25` checks, see [MCP agent audit](qa/MCP_AGENT_AUDIT.md).
+Replace the origin if you used another `PORT`. `bun run smoke` boots a keyless production server and runs the official SDK client against it (initialize, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` for every tool, with saved-sample checks for the three long-tail tools). For the outside-agent usability audit across all eight tools and MCP `2025-11-25` checks, see [MCP agent audit](qa/MCP_AGENT_AUDIT.md). For an end-to-end five-job outside-agent run against live and keyless local builds (including where the agent stumbled and what was fixed), see the [outside-agent field trial](AGENT_FIELD_TRIAL.md).
 
 ## Full workflow
 
