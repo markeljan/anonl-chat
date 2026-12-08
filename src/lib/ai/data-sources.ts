@@ -19,7 +19,8 @@ import { resolveSwapLeg } from "./rwa-swap-mint";
 import { SAMPLE_BIN_CARD } from "@/lib/bin/sample-card";
 import { listRawBinDurable } from "@/lib/bin/store";
 import { publicView } from "@/lib/bin/vault";
-import { loadUnifiedAlphaFeed } from "@/lib/alpha/news-feed";
+import { attachSourceUrl } from "@/lib/alpha/coin-names";
+import { loadUnifiedAlphaFeed, savedUnifiedAlphaFeed } from "@/lib/alpha/news-feed";
 import { getRwaAnalyticsDetail } from "@/lib/coingecko/rwa";
 import { listLaunches } from "@/lib/launchpad/store";
 import { readConfidentialBalance } from "@/lib/solana/confidential-transfer";
@@ -27,7 +28,7 @@ import { isAddress } from "@solana/kit";
 import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 import { markBlinkOutput } from "./blink-quote";
 import { coveredTimeframe, recordedWindow, sampleChartSeries } from "./sample-chart";
-import { cgFetchJson, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
+import { cgFetchJson } from "@/lib/coingecko/client";
 import { blinkStore } from "@/lib/solana/blinks";
 import { getJupiterV1Quotes } from "@/lib/solana/jupiter";
 import {
@@ -159,37 +160,6 @@ function getAppBaseUrl(origin?: string): string {
     "http://localhost:3000"
   ).replace(/\/$/, "");
 }
-
-async function fetchJsonWithTimeout<T>(
-  url: string,
-  init?: RequestInit,
-  timeoutMs = 4500,
-): Promise<T | null> {
-  try {
-    const res = await fetch(url, {
-      redirect: "error",
-      ...init,
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchCoinGeckoPro<T>(path: string): Promise<T | null> {
-  const apiKey = process.env.COINGECKO_API_KEY?.trim();
-  if (!apiKey) return null;
-  return fetchJsonWithTimeout<T>(`${resolveCoinGeckoProBaseUrl()}${path}`, {
-    headers: {
-      accept: "application/json",
-      "x-cg-pro-api-key": apiKey,
-    },
-  });
-}
-
 
 export async function fetchChartCardProps(params: {
   coinId: string;
@@ -627,82 +597,130 @@ export async function fetchAlphaNewsProps(params: {
   return (await fetchAlphaNews(params)).props;
 }
 
-/** The alpha card plus the freshness of the feed it came from, so desk prose can name samples. */
+const ALPHA_STOP_WORDS = new Set([
+  "alpha", "news", "tweet", "tweets", "headline", "headlines", "article", "articles",
+  "latest", "recent", "current", "board", "feed", "pulse", "sentiment", "conviction",
+  "narrative", "trending", "gainer", "gainers", "whats", "what", "show", "give", "get",
+  "tell", "me", "the", "on", "of", "in", "for", "about", "and", "or", "with", "right", "now", "is", "are",
+]);
+
+const ALPHA_TERM_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  crcl: ["circle-internet-group", "circle"],
+  circle: ["circle-internet-group"],
+  sol: ["solana"],
+  btc: ["bitcoin"],
+  eth: ["ethereum"],
+  jup: ["jupiter-exchange-solana"],
+  wif: ["dogwifcoin"],
+  nvda: ["nvidia"],
+  tsla: ["tesla"],
+  trump: ["official-trump"],
+};
+
+function extractAlphaQueryTerms(topic?: string, explicitSymbol?: string): string[] {
+  const raw = topic?.trim() ?? "";
+  const tokens = raw
+    ? raw
+        .replace(/^\s*\/[a-z0-9_-]+\s*/i, "")
+        .split(/[\s,!?().:;'"[\]{}]+/)
+        .map((t) => t.replace(/^\$/, "").toLowerCase().trim())
+        .filter((t) => t.length >= 2 && !ALPHA_STOP_WORDS.has(t))
+    : explicitSymbol?.trim()
+      ? [explicitSymbol.trim().replace(/^\$/, "").toLowerCase()]
+      : [];
+  const expanded = new Set<string>();
+  for (const token of tokens) {
+    expanded.add(token);
+    for (const alias of ALPHA_TERM_ALIASES[token] ?? []) expanded.add(alias);
+  }
+  return [...expanded];
+}
+
+function alphaAuthorLabel(item: { id: string; source: string }): string {
+  if (item.source === "coingecko_news") return "CoinGecko News";
+  if (item.id.startsWith("cg-gainer:")) return "CoinGecko Top Gainers";
+  if (item.source === "coingecko_trending") return "CoinGecko Trending";
+  if (item.source === "x_alpha") return "AnOnL Alpha Desk";
+  if (item.source === "fomo") return "x4o2 FOMO Pulse";
+  if (item.source === "pump") return "x4o2 Pump Pulse";
+  return "x4o2 StonkFun Pulse";
+}
+
+function defaultAlphaHandle(source: string): string {
+  if (source === "coingecko_news") return "CoinGecko News";
+  if (source === "coingecko_trending") return "CoinGecko";
+  if (source === "x_alpha") return "anon#3133";
+  return source;
+}
+
+/** The alpha card plus the freshness of the item shown, so desk prose and card stay truthful. */
 export async function fetchAlphaNews(params: {
   topic?: string;
   symbol?: string;
   origin?: string;
 }): Promise<{ props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness }> {
-  const symbol = (params.symbol || "CRCL").toUpperCase();
-  const coinMatch = SAMPLE_SPOT_PRICES[symbol.toLowerCase()]
-    ? symbol.toLowerCase()
-    : symbol === "CRCL"
-      ? "circle-internet-group"
-      : symbol === "NVDA"
-        ? "nvidia"
-        : "solana";
+  const feed = await loadUnifiedAlphaFeed().catch(() => savedUnifiedAlphaFeed());
+  const items = feed.items.length > 0 ? feed.items : savedUnifiedAlphaFeed().items;
 
-  if (params.origin) {
-    try {
-      const internal = await loadUnifiedAlphaFeed();
-      const top = internal.items[0];
-      if (top) {
-        const dataFreshness: AlphaNewsFreshness =
-          internal.dataFreshness === "live" || internal.dataFreshness === "partly_saved" ? internal.dataFreshness : "saved_sample";
-        return { dataFreshness, props: {
-          itemId: top.id,
-          authorLabel: "AnOnL Alpha Wire",
-          handle: top.handle || "@anonl_alpha",
-          headline: top.title,
-          body: top.summary,
-          relatedCoinIds: top.relatedCoinIds ?? [coinMatch],
-          solanaMint: top.solanaMint,
-          symbol: top.symbol || symbol,
-          priceDeltaSincePostPct: top.priceDeltaSincePostPct ?? 4.2,
-          convictionScore: top.convictionScore ?? 82,
-          publishedAt: top.publishedAt,
-          disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
-        } };
-      }
-    } catch {
-      // Fall through to CoinGecko trending / saved fallback below.
+  const topic = (params.topic ?? "").trim();
+  const wantsNews =
+    /^\s*\/news\b/i.test(topic) ||
+    (/\b(news|headlines?|articles?)\b/i.test(topic) &&
+      !/\b(alpha|sentiment|conviction|trending|gainers?|board)\b/i.test(topic));
+  const terms = extractAlphaQueryTerms(topic, params.symbol);
+
+  const isLive = (item: (typeof items)[number]) => !item.id.startsWith("sample:");
+  const pickFrom = (pool: typeof items) => {
+    if (pool.length === 0) return undefined;
+    if (terms.length > 0) {
+      const matched = pool.find((item) => {
+        const sym = item.symbol?.toLowerCase();
+        const title = item.title.toLowerCase();
+        return (
+          (sym && terms.includes(sym)) ||
+          item.relatedCoinIds.some((id) => terms.includes(id.toLowerCase())) ||
+          terms.some((term) => title.includes(term))
+        );
+      });
+      if (matched) return matched;
     }
-  }
+    return pool[0];
+  };
 
-  const trending = await fetchCoinGeckoPro<{
-    coins?: Array<{
-      item?: {
-        id?: string;
-        symbol?: string;
-        name?: string;
-        data?: { price_change_percentage_24h?: { usd?: number } };
-      };
-    }>;
-  }>("/search/trending");
+  const liveNews = items.filter((item) => isLive(item) && item.source === "coingecko_news");
+  const savedNews = items.filter((item) => !isLive(item) && item.source === "coingecko_news");
+  const liveMarket = items.filter((item) => isLive(item) && item.source === "coingecko_trending");
+  const savedMarket = items.filter((item) => !isLive(item) && item.source === "coingecko_trending");
+  const liveDigest = items.filter((item) => isLive(item) && item.source === "x_alpha");
 
-  const topCoin = trending?.coins?.[0]?.item;
-  const delta = topCoin?.data?.price_change_percentage_24h?.usd ?? 4.65;
-  const activeSymbol = (topCoin?.symbol || symbol).toUpperCase();
+  const chosen = wantsNews
+    ? pickFrom(liveNews) ?? pickFrom(savedNews) ?? pickFrom(items)
+    : pickFrom(liveMarket) ??
+      pickFrom(liveNews) ??
+      pickFrom(liveDigest) ??
+      pickFrom(savedMarket) ??
+      pickFrom(items);
 
-  return { dataFreshness: topCoin ? "live" : "saved_sample", props: {
-    itemId: `alpha-${activeSymbol.toLowerCase()}-${Date.now().toString(36).slice(-4)}`,
-    authorLabel: topCoin ? "CoinGecko Trending Pulse" : "Solana RWA Alpha Desk",
-    handle: topCoin ? "@coingecko_pulse" : "@solanarwa_desk",
-    headline: topCoin
-      ? `${topCoin.name} (${activeSymbol}) leads Solana + cross-chain discovery velocity`
-      : `Circle ${symbol} & Solana liquidity rotation accelerating ahead of NY open`,
-    body: params.topic
-      ? `Signal desk flagged "${params.topic.slice(0, 120)}" with correlated orderflow across Jupiter v2 pools and RWA mints.`
-      : "Autonomous desks flagged sustained spot accumulation, rising DEX depth, and low-slippage Jupiter routing across Solana pools.",
-    relatedCoinIds: topCoin?.id ? [topCoin.id, "solana"] : ["circle-internet-group", "solana"],
-    solanaMint:
-      SWAP_ASSETS[activeSymbol]?.mint,
-    symbol: activeSymbol,
-    priceDeltaSincePostPct: Number(delta.toFixed(2)),
-    convictionScore: 84,
-    publishedAt: new Date().toISOString(),
-    disclaimer: "Sentiment/conviction scores are app-computed, not CoinGecko fields.",
-  } };
+  const top = chosen ?? savedUnifiedAlphaFeed().items[0];
+  const isSample = top.id.startsWith("sample:");
+
+  return {
+    dataFreshness: isSample ? "saved_sample" : "live",
+    props: {
+      itemId: top.id,
+      authorLabel: alphaAuthorLabel(top),
+      handle: top.handle || defaultAlphaHandle(top.source),
+      headline: top.title,
+      body: attachSourceUrl(top.summary, isSample ? undefined : top.url),
+      relatedCoinIds: top.relatedCoinIds,
+      solanaMint: top.solanaMint,
+      symbol: top.symbol,
+      priceDeltaSincePostPct: top.priceDeltaSincePostPct ?? null,
+      convictionScore: top.convictionScore,
+      publishedAt: top.publishedAt,
+      disclaimer: "App-computed — not a CoinGecko field.",
+    },
+  };
 }
 
 export async function fetchConfidentialVaultProps(params: {

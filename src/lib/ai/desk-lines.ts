@@ -5,7 +5,8 @@ import type { AlphaNewsFreshness } from "./data-sources";
 // Deterministic desk prose. Sample or illustrative data is named as such in the first sentence.
 
 export function alphaDeskLine(props: NewsTweetCardProps, dataFreshness: AlphaNewsFreshness): string {
-  const core = `alpha signal from ${props.handle} (${props.symbol ?? "SOL"}): ${props.headline}. Click "Cite as Alpha & Build Blink" to route trade fees back to this source.`;
+  const symbolPart = props.symbol ? ` (${props.symbol})` : "";
+  const core = `alpha signal from ${props.handle}${symbolPart}: ${props.headline}. Click "Cite as Alpha & Build Blink" to route trade fees back to this source.`;
   if (dataFreshness === "live") return `Surfaced the latest ${core}`;
   if (dataFreshness === "partly_saved") return `Partly saved sample data, not fully live. Surfaced an ${core}`;
   return `Saved sample, not live data. Surfaced an ${core}`;
