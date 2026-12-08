@@ -17,6 +17,7 @@ import {
   isChartAndSwapAsk,
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
+  marketCardSummary,
   sanitizeChatReferralCode,
   sanitizeChatWallet,
 } from "@/lib/ai/agent";
@@ -43,7 +44,23 @@ import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { logInternalError } from "@/lib/http/safe-error";
-import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { clientAddress, hitRateLimit, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import {
+  MAX_CHAT_MESSAGES,
+  MAX_CHAT_TEXT_CHARS,
+  MESSAGE_TOO_LONG_ERROR,
+  modelHistory,
+  TOO_MANY_MESSAGES_ERROR,
+} from "@/lib/ai/chat-limits";
+import {
+  cardsAgree,
+  gatewayReplyCards,
+  gatewayReplyProse,
+  isFillerOnlyProse,
+  withAppendedText,
+  withServerText,
+} from "@/lib/ai/gateway-reply-text";
+import { withAdviceDisclaimerText } from "@/lib/ai/free-text-rules";
 import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
 /** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
@@ -64,18 +81,28 @@ export type AnOnLUIMessage = UIMessage<
     "card-evidence": CardEvidence;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
+    "server-text": true;
   }
 >;
 
-const messageSchema = z.object({
-  id: z.string().optional(),
-  role: z.enum(["user", "assistant", "system"]),
-  parts: z.array(z.looseObject({ type: z.string() })).optional(),
-  content: z.string().optional(),
-});
+const messageSchema = z
+  .object({
+    id: z.string().optional(),
+    role: z.enum(["user", "assistant", "system"]),
+    parts: z.array(z.looseObject({ type: z.string() })).optional(),
+    content: z.string().optional(),
+  })
+  .superRefine((message, ctx) => {
+    // The visitor's own text is bounded; an assistant turn echoed back is cut instead (see below).
+    if (message.role === "assistant") return;
+    const tooLong =
+      (message.content?.length ?? 0) > MAX_CHAT_TEXT_CHARS ||
+      message.parts?.some((part) => part.type === "text" && typeof part.text === "string" && part.text.length > MAX_CHAT_TEXT_CHARS);
+    if (tooLong) ctx.addIssue({ code: "custom", message: MESSAGE_TOO_LONG_ERROR });
+  });
 
 const chatRequestSchema = z.object({
-  messages: z.array(messageSchema).min(1),
+  messages: z.array(messageSchema).min(1).max(MAX_CHAT_MESSAGES, TOO_MANY_MESSAGES_ERROR),
   room: z.string().optional(),
   activeWallet: z.string().optional(),
   referralCode: z.string().optional(),
@@ -106,11 +133,15 @@ function normalizeIncomingMessages(
     .map((msg, idx) => {
       const hasValidParts = Array.isArray(msg.parts) && msg.parts.length > 0;
       const parts = hasValidParts
-        ? (msg.parts as AnOnLUIMessage["parts"])
+        ? (msg.parts!.map((part) =>
+            part.type === "text" && typeof part.text === "string" && part.text.length > MAX_CHAT_TEXT_CHARS
+              ? { ...part, text: part.text.slice(0, MAX_CHAT_TEXT_CHARS) }
+              : part,
+          ) as AnOnLUIMessage["parts"])
         : ([
             {
               type: "text" as const,
-              text: typeof msg.content === "string" ? msg.content : "",
+              text: typeof msg.content === "string" ? msg.content.slice(0, MAX_CHAT_TEXT_CHARS) : "",
             },
           ] satisfies AnOnLUIMessage["parts"]);
 
@@ -417,7 +448,12 @@ export async function POST(request: Request) {
   const limited = rateLimited(request, RATE_LIMITS.chat);
   if (limited) return limited;
   const parsed = chatRequestSchema.safeParse(await readJsonBody(request, MAX_CHAT_BODY_BYTES));
-  if (!parsed.success) return Response.json({ error: "Expected a chat message list" }, { status: 400 });
+  if (!parsed.success) {
+    const capError = parsed.error.issues.find(
+      (issue) => issue.message === TOO_MANY_MESSAGES_ERROR || issue.message === MESSAGE_TOO_LONG_ERROR,
+    )?.message;
+    return Response.json({ error: capError ?? "Expected a chat message list" }, { status: 400 });
+  }
   const body = parsed.data;
   const uiMessages = normalizeIncomingMessages(body.messages);
   const promptText = extractLatestUserText(uiMessages);
@@ -429,12 +465,12 @@ export async function POST(request: Request) {
   // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
   const callerKey = clientAddress(request);
 
-  const runFallback = async (writer: {
-    write: (chunk: AnOnLChunk) => void;
-  }) => {
-    // Nothing is written before the load settles, so a failure still yields one complete reply
-    // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
-    const fallback = await generateDeterministicFallback({
+  // One deterministic load per request: the card a gateway reply borrows and the words written
+  // for it come from the same data. A failed load is forgotten, so the next caller tries again.
+  let fallbackLoad: ReturnType<typeof generateDeterministicFallback> | undefined;
+  const loadFallback = () => {
+    if (fallbackLoad) return fallbackLoad;
+    const load = generateDeterministicFallback({
       promptText,
       room: body.room,
       activeWallet,
@@ -442,7 +478,23 @@ export async function POST(request: Request) {
       citedMessages: body.citedMessages,
       origin,
       callerKey,
-    }).catch((error: unknown) => {
+    });
+    fallbackLoad = load;
+    load.catch(() => {
+      if (fallbackLoad === load) fallbackLoad = undefined;
+    });
+    return load;
+  };
+
+  const withAdviceLine = (text: string, hasCards: boolean) =>
+    intent.adviceSeeking ? withAdviceDisclaimerText(text, hasCards) : text;
+
+  const runFallback = async (writer: {
+    write: (chunk: AnOnLChunk) => void;
+  }) => {
+    // Nothing is written before the load settles, so a failure still yields one complete reply
+    // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
+    const fallback = await loadFallback().catch((error: unknown) => {
       logInternalError("chat.fallback", error);
       return { summaryText: FALLBACK_FAILED_REPLY, spec: { root: "", elements: {} }, cards: [] };
     });
@@ -480,7 +532,11 @@ export async function POST(request: Request) {
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         isSlashCommand(intent) ||
-        !hasGatewayCredentials(request.headers)
+        !hasGatewayCredentials(request.headers) ||
+        // The model path has its own tighter per-client limit. Over it the visitor is still
+        // answered, on the deterministic path, and no model budget is spent. Counted last, so only
+        // turns that would have reached the model use it up.
+        hitRateLimit(RATE_LIMITS.chatGateway, callerKey) !== undefined
       ) {
         await runFallback(writer);
         return;
@@ -502,7 +558,8 @@ export async function POST(request: Request) {
           stopAfterToolCard: isMarketIntent(intent.kind) && !isChartAndSwapAsk(intent, promptText),
         });
 
-        const modelMessages = await convertToModelMessages(uiMessages, {
+        // Older turns stay on the page: the model reads the newest few only.
+        const modelMessages = await convertToModelMessages(modelHistory(uiMessages), {
           tools: agent.tools,
           ignoreIncompleteToolCalls: true,
         });
@@ -519,18 +576,7 @@ export async function POST(request: Request) {
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
           signal: abort.signal,
           requireCard: isMarketIntent(intent.kind),
-          loadFallbackCards: async () => {
-            const fallback = await generateDeterministicFallback({
-              promptText,
-              room: body.room,
-              activeWallet,
-              referralCode,
-              citedMessages: body.citedMessages,
-              origin,
-              callerKey,
-            });
-            return fallbackCardChunks(fallback);
-          },
+          loadFallbackCards: async () => fallbackCardChunks(await loadFallback()),
           evidence:
             intent.kind === "scan"
               ? {
@@ -573,12 +619,50 @@ export async function POST(request: Request) {
       // The server's own parts go after the model's `start`, never before it: `start` carries the
       // message id, and a part written earlier makes the page keep a second, empty assistant message.
       const startIndex = reply.findIndex((chunk) => chunk.type === "start");
-      if (startIndex === -1) writer.write({ type: "start" });
-      for (const chunk of reply.slice(0, startIndex + 1)) writer.write(chunk);
-      writer.write({ type: "data-chat-source", data: "gateway" });
-      // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
-      if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
-      for (const chunk of reply.slice(startIndex + 1)) writer.write(chunk);
+      let out: AnOnLChunk[] = [
+        ...(startIndex === -1 ? [{ type: "start" } as AnOnLChunk] : reply.slice(0, startIndex + 1)),
+        { type: "data-chat-source", data: "gateway" },
+        // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
+        ...(intent.kind === "token" && intent.tokenMint
+          ? [{ type: "data-token-dossier-mint", data: intent.tokenMint } as AnOnLChunk]
+          : []),
+        ...reply.slice(startIndex + 1),
+      ];
+
+      // A free-text question always gets words. The guard drops model prose for a market request,
+      // the page hides it beside an unasked market card, and what is left of it elsewhere can be
+      // nothing but "[figure removed]". Then the server's own deterministic text is sent instead.
+      const prose = gatewayReplyProse(out);
+      if (prose.hidden || isFillerOnlyProse(prose.text)) {
+        // What the page will render, after the same grounding: a stubbed card is not described.
+        const shown = await gatewayReplyCards(out).catch(() => []);
+        const fallback = await loadFallback().catch(() => null);
+        let serverText: string | null = null;
+        if (fallback && cardsAgree(fallback.cards, shown)) {
+          // Same cards as the deterministic answer: its summary (advice line included) fits as written.
+          serverText = fallback.summaryText;
+        } else if (shown.length > 0) {
+          // The model chose another card: describe that card from its own props, or not at all.
+          const lines = shown.map(marketCardSummary);
+          if (lines.every((line): line is string => Boolean(line))) {
+            serverText = withAdviceLine([...new Set(lines)].join(" "), true);
+          }
+        }
+        if (!serverText?.trim()) {
+          // No server text fits what the reply shows (for example a card the page stubs for lack
+          // of server data): the whole deterministic answer instead, text and cards together.
+          await runFallback(writer);
+          return;
+        }
+        out = withServerText(out, serverText);
+      } else {
+        // Same rule as the deterministic path (generateDeterministicFallback): an advice ask always
+        // carries the "not investment advice" line, whatever the model wrote.
+        const hasCards = out.some((chunk) => chunk.type === SPEC_DATA_PART_TYPE || chunk.type === "tool-output-available");
+        const withLine = withAdviceLine(prose.text, hasCards);
+        if (withLine !== prose.text) out = withAppendedText(out, withLine.slice(prose.text.length).trim());
+      }
+      for (const chunk of out) writer.write(chunk);
     },
     onError: () => "AnOnL chat stream encountered an error.",
   });

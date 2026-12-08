@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isStepCount, readUIMessageStream, ToolLoopAgent, type UIMessage, type UIMessageChunk } from "ai";
 import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
 import { buildSpecFromParts, type DataPart } from "@json-render/react";
-import type { Spec } from "@json-render/core";
+import { SPEC_DATA_PART_TYPE, type Spec } from "@json-render/core";
 
 mock.module("server-only", () => ({}));
 
@@ -171,6 +171,42 @@ function expectNoChartClaims(html: string, inventedPrices: string[]) {
   expect(html).toContain("Chart unavailable");
 }
 
+/**
+ * A gateway message holding only what the model wrote: one card spec, plus any server evidence
+ * parts given. The route no longer sends such a reply to the page when the card would be a stub
+ * with no words beside it (it answers deterministically instead), so the page's own grounding is
+ * proven on the message directly.
+ */
+function modelWrittenMessage(type: string, props: unknown, evidence: UIMessage["parts"] = []): UIMessage {
+  return {
+    id: "model-written",
+    role: "assistant",
+    parts: [
+      { type: "data-chat-source", data: "gateway" },
+      ...evidence,
+      { type: SPEC_DATA_PART_TYPE, data: { type: "flat", spec: { root: "card-1", elements: { "card-1": { type, props, children: [] } } } } },
+    ] as UIMessage["parts"],
+  };
+}
+const rawText = (message: UIMessage) => message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+const serverEvidence = (message: UIMessage) => message.parts.filter((p) => p.type === "data-card-evidence");
+
+/**
+ * A model-written chart with no server data for its coin is not what the visitor gets: the route
+ * replaces the reply with the server's deterministic answer, words and its own chart together.
+ */
+function expectServerAnswerInstead(message: UIMessage, inventedPrices: string[]) {
+  expect(modelCalls).toBeGreaterThan(0);
+  expect(source(message)).toBe("deterministic");
+  expect(rawText(message).trim().length).toBeGreaterThan(0);
+  const html = render(message);
+  for (const price of inventedPrices) expect(html).not.toContain(price);
+  expect(html).not.toContain("Chart unavailable");
+  expect(freshnessBadge(html)).toBe("Live");
+  expect(html).toContain("$142.75");
+  expect(html).toContain(COINGECKO_LINK);
+}
+
 /** The ChartCard example the catalog carried before this change (PR #124): live marker, made-up points. */
 const PRE_CHANGE_CATALOG_EXAMPLE = {
   title: "Solana (SOL)",
@@ -196,20 +232,21 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
     // The example itself is not the live marker any more…
     expect(example.attribution).not.toBe(CHART_LIVE_ATTRIBUTION);
     steps = [textStep(specText("ChartCard", example))];
-    const message = await chat(SOL_CHART_FREE_TEXT);
-    expect(source(message)).toBe("gateway");
     // …and grounding, not the wording, is what removes it.
-    expectNoChartClaims(render(message), ["$55.60", "8.42"]);
+    expectNoChartClaims(render(modelWrittenMessage("ChartCard", example)), ["$55.60", "8.42"]);
     expect(upstreamCalls).toBe(0);
+    // Through the route the visitor gets the server's chart and words, from one CoinGecko load.
+    expectServerAnswerInstead(await chat(SOL_CHART_FREE_TEXT), ["$55.60", "8.42"]);
+    expect(upstreamCalls).toBe(1);
   });
 
   test("the pre-change catalog example (live attribution, invented points), verbatim, renders as a stub", async () => {
     expect(PRE_CHANGE_CATALOG_EXAMPLE.attribution).toBe(CHART_LIVE_ATTRIBUTION);
     steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
-    const message = await chat(SOL_CHART_FREE_TEXT);
-    expect(source(message)).toBe("gateway");
-    expectNoChartClaims(render(message), ["$55.60", "8.42"]);
+    expectNoChartClaims(render(modelWrittenMessage("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE)), ["$55.60", "8.42"]);
     expect(upstreamCalls).toBe(0);
+    expectServerAnswerInstead(await chat(SOL_CHART_FREE_TEXT), ["$55.60", "8.42"]);
+    expect(upstreamCalls).toBe(1);
   });
 
   test("a chart with invented points and the live attribution, no tool call, renders as a stub", async () => {
@@ -220,9 +257,8 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
       attribution: CHART_LIVE_ATTRIBUTION,
     };
     steps = [textStep(specText("ChartCard", invented))];
-    const message = await chat("show me the BONK chart");
-    expect(source(message)).toBe("gateway");
-    expectNoChartClaims(render(message), ["$1,234.56", "1234.56", "77.7"]);
+    expectNoChartClaims(render(modelWrittenMessage("ChartCard", invented)), ["$1,234.56", "1234.56", "77.7"]);
+    expectServerAnswerInstead(await chat("show me the BONK chart"), ["$1,234.56", "1234.56", "77.7"]);
   });
 
   test("a chart for another coin's mint, beside a real SOL tool call, renders as a stub", async () => {
@@ -235,18 +271,21 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
     };
     steps = [chartToolStep("SOL"), textStep(specText("ChartCard", otherCoin))];
     const message = await chat(SOL_CHART_FREE_TEXT);
-    expect(source(message)).toBe("gateway");
-    // The tool did run (live SOL data is in the message), but it is not evidence for BONK.
-    expect(message.parts.some((p) => p.type === "tool-getChartData")).toBe(true);
-    expectNoChartClaims(render(message), ["$0.0421", "0.0421", "12.5"]);
+    // The tool did run, and the model wrote its BONK card after it.
+    expect(modelCalls).toBe(2);
+    expectServerAnswerInstead(message, ["$0.0421", "0.0421", "12.5"]);
+    // Live SOL data from the server is in the message, but it is not evidence for BONK.
+    const solEvidence = serverEvidence(message);
+    expect(solEvidence).toHaveLength(1);
+    expectNoChartClaims(render(modelWrittenMessage("ChartCard", otherCoin, solEvidence)), ["$0.0421", "0.0421", "12.5"]);
   });
 
   test("SOL's coin id under another coin's mint renders as a stub, not as SOL's chart", async () => {
-    steps = [chartToolStep("SOL"), textStep(specText("ChartCard", {
-      ...PRE_CHANGE_CATALOG_EXAMPLE,
-      solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
-    }))];
-    expectNoChartClaims(render(await chat(SOL_CHART_FREE_TEXT)), ["$55.60"]);
+    const wrongMint = { ...PRE_CHANGE_CATALOG_EXAMPLE, solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" };
+    steps = [chartToolStep("SOL"), textStep(specText("ChartCard", wrongMint))];
+    const message = await chat(SOL_CHART_FREE_TEXT);
+    expectServerAnswerInstead(message, ["$55.60"]);
+    expectNoChartClaims(render(modelWrittenMessage("ChartCard", wrongMint, serverEvidence(message))), ["$55.60"]);
   });
 
   test("tampered figures on a real SOL tool call are replaced by the tool's own props", async () => {
