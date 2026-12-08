@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { baseURL, captureQaFailure, launch } from "./browser.mjs";
 
 // First screen: the chat opens on the top of the last seeded card (not its tail), the scout strip
-// stays above the composer, and once the visitor sends something the feed is at the bottom again.
+// stays above the composer, and once the visitor sends something the feed follows the new turn:
+// at the bottom when it fits, on its top when the reply is taller than the feed.
 // FIRST_SCREEN_SHOTS=<dir> also writes <FIRST_SCREEN_LABEL or "after">-<width>x<height>.png.
 // #whale-tape at 390x844: the room card sits under pulse lines that grow after first paint, where
 // Chromium's native scroll anchoring used to unpin the first screen (it landed on the card's tail).
@@ -84,7 +85,16 @@ try {
     if (shots) await page.screenshot({ path: join(shots, `${label}-${where}-sent.png`) });
     if (assertAnchor) {
       assert.equal(after.anchorTop, null, `${where}: the open anchor is gone once the visitor sent something`);
-      assert.ok(after.bottomGap < 8, `${where}: after sending, the feed is at the bottom (gap ${Math.round(after.bottomGap)}px)`);
+      // The feed follows the new turn (the visitor's message and its reply): at the bottom when the
+      // turn fits, and on the top of the turn when it is taller than the feed (scripts/qa/reply-anchor.mjs).
+      const turn = await page.evaluate(() => {
+        const viewport = document.querySelector('[role="region"][aria-label="Chat messages"]');
+        const messages = viewport.querySelectorAll("article:not(article article)");
+        const top = messages[messages.length - 2].getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+        return { top, fits: viewport.scrollHeight - (top + viewport.scrollTop) + 8 <= viewport.clientHeight };
+      });
+      if (turn.fits) assert.ok(after.bottomGap < 8, `${where}: after sending, the feed is at the bottom (gap ${Math.round(after.bottomGap)}px)`);
+      else assert.ok(Math.abs(turn.top - 8) < 2, `${where}: after sending, a reply taller than the feed opens on the top of the new turn (turn top ${Math.round(turn.top)}px, bottom gap ${Math.round(after.bottomGap)}px)`);
     }
     console.log(`${assertAnchor ? "PASS" : "measured"} first screen ${where}: card top ${Math.round(first.anchorTop ?? -1)} in ${Math.round(first.viewportTop)}-${Math.round(first.viewportBottom)}, bottom gap after send ${Math.round(after.bottomGap)}px`);
     await ctx.close();
