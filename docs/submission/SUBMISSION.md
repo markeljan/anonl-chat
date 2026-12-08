@@ -21,7 +21,7 @@ The [listing API](https://superteam.fun/api/listings/details/long-tail-ai-agents
 | **Tweet Link** (`tweet`) | URL `<Input>` | Optional | `500` chars (`maxLength: 500` in `0oxm6hfniru0u.js`) | `twitter.com` or `x.com` status URL (`tweetLinkRegex` in `3vtsnunvy78j5.js`); X URL requires verifying X account ownership |
 | **1. Public GitHub repository** (`eligibilityAnswers.0`) | URL `<Input>` (`type: "link"`) | Required | Not found (no `maxLength` on `<Input>` in `0oxm6hfniru0u.js`, no Zod `.max()`, server limit not public) | Any valid URL (`URL_REGEX`) |
 | **2. Demo video, up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link** (`eligibilityAnswers.1`) | URL `<Input>` (`type: "link"`) | Required | Not found (no `maxLength` on `<Input>` in `0oxm6hfniru0u.js`, no Zod `.max()`, server limit not public) | Any valid URL (`URL_REGEX`); HUMAN-owned public URL required before submit |
-| **3–7. Listing text questions** (`eligibilityAnswers.2..6`) | Tiptap `RichEditor` (`type: "text"`) | 3–6 required, 7 optional | Not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` extension, Zod `z.string()` has no `.max()`, server limit not public) | Required fields 3–6 must be non-empty after `.trim()`; field 6 (team X handles) is HUMAN-owned |
+| **3–7. Listing text questions** (`eligibilityAnswers.2..6`) | Tiptap `RichEditor` (`type: "text"`) | 3–6 required, 7 optional | Not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` extension, Zod `z.string()` has no `.max()`, server limit not public) | Required fields 3–6 must be non-empty after `.trim()`; field 6 (team X handles) is filled (@markeljan) |
 | **Anything Else?** (`otherInfo`) | Tiptap `RichEditor` | Optional | Not found (`RichEditor` in `3vtsnunvy78j5.js`, Zod `z.string().optional()`, server limit not public) | Optional judge notes |
 | **Track-scope confirmation** (`#terms`) | Checkbox (`type === "hackathon"`, create mode) | Required | n/a | Must be checked to enable Submit (`0oxm6hfniru0u.js`) |
 
@@ -156,9 +156,11 @@ What has run: no payment, swap, payout, shielded transfer or memo anchor with re
 
 ## 6. Team members' X handles *(text, required)*
 
-*Current length: HUMAN (required before submit). Form limit: not found (listing API & `3vtsnunvy78j5.js` — Tiptap `RichEditor` with no `CharacterCount` and Zod `z.string()` with no `.max()`; server-side limit not public).*
+*Current length: 10 chars. Form limit: not found (listing API & `3vtsnunvy78j5.js` — Tiptap `RichEditor` with no `CharacterCount` and Zod `z.string()` with no `.max()`; server-side limit not public).*
 
-**HUMAN (required before submit).** Paste the confirmed handles of the submitting team members.
+```
+@markeljan
+```
 
 ## 7. Any feedback on building with Coingecko API? *(text, optional)*
 

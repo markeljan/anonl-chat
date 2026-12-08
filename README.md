@@ -86,3 +86,5 @@ Optional keys and the other QA scripts: [Running locally](docs/RUN_LOCALLY.md) �
 - [Long-tail agent](docs/LONG_TAIL.md): scanner, dossier, name search and scout, with every CoinGecko call, cache and limit.
 - [CoinGecko API](docs/COINGECKO.md) · [Solana](docs/SOLANA.md) · [Agents and storage](docs/AGENTS_AND_STORAGE.md) · [Scout guide](docs/AGENT_SCOUT.md)
 - [Screenshots](docs/SCREENSHOTS.md) · [QA report](docs/qa/QA_REPORT.md) · [Production check](docs/qa/PRODUCTION_CHECK.md)
+
+License: [MIT](LICENSE).
