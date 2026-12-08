@@ -46,7 +46,7 @@ The output directory receives `anonl-fun-demo.mp4` and the matching `anonl-fun-d
 
 Compared with the previous take (2:40 on `8f7b95e`), this take adds the name search (two shots) and the guest terminal (one shot). The name search replaces the old "Inspect from a scan row" entry into the dossier, so the film has one dossier, not two. To make room, the sample "Alpha → Blink provenance" Board shot was dropped (the third sample-only Board panel in a row, with small text, and the weakest claim the film made), and ten shots lost a second each (first screen, scan, holders, Scout log, Then vs now, Circle card, tape, Board, launchpad) or two (scorecard).
 
-Times match the caption track. "Live" marks shots whose card or output says the data is live; everything else is a labelled sample, a fixed example or static UI. The take ran 07:38:37–07:41:54 UTC; the wall-clock column is approximate to the minute, and the data timestamps in frame are given where the card shows one.
+Times match the caption track. "Live" marks shots whose card or output says the data is live; everything else is a labelled sample, a fixed example or static UI. The take ran 07:38:37–07:41:54 UTC; the wall-clock column is approximate to the minute, and the data timestamps in frame are given where the card shows one. The 2:45 film predates the terminal word wrap added in #122, so its guest terminal frames (2:10–2:18) show lines cut mid-word that the app on `main` no longer cuts.
 
 | Time | Data | UTC (take) | What the recording shows | Caption |
 | --- | --- | --- | --- | --- |
