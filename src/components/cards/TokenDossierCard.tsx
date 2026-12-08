@@ -25,7 +25,9 @@ import {
   TRADERS_NOT_COVERED_TEXT,
   type TokenDossierCardProps,
 } from "@/lib/ai/token-dossier-card";
+import { isAnonlSwapWithoutLiquidity } from "@/lib/solana/anonl-token";
 import { CardShell, CoinGeckoAttributionFooter, CopyPillButton, formatSignedPct, formatUsd, truncateMiddle } from "./CardChrome";
+import { DossierQuotePreview } from "./DossierQuotePreview";
 import { formatPoolAge, formatScanUsd } from "./PoolScanCard";
 
 export interface TokenDossierCardInteractiveProps extends TokenDossierCardProps {
@@ -365,6 +367,8 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
   const canSwap = Boolean(
     onBuildBlink && live && props.swapSymbol && SWAP_ASSETS[props.swapSymbol]?.mint === props.mint && !props.flags.includes(HONEYPOT_FLAG),
   );
+  const canPreview = live && !props.swapSymbol && !Object.values(SWAP_ASSETS).some((asset) => asset.mint === props.mint)
+    && !isAnonlSwapWithoutLiquidity({ outputMint: props.mint, outputSymbol: props.symbol });
   const links = socialLinks(props.socials);
   // Holders and traders list their own gaps inside their section.
   const coreMissing = props.missing.filter((m) => m !== "holders" && m !== "top_traders" && m !== "holders_chart");
@@ -543,6 +547,8 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
           Build {props.swapSymbol} swap Blink
         </button>
       ) : null}
+
+      {canPreview ? <DossierQuotePreview key={props.mint} mint={props.mint} symbol={props.symbol} /> : null}
 
       <p className="mt-2.5 text-[11px] leading-snug text-slate-400">{props.note}</p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
