@@ -1381,7 +1381,8 @@ describe("MCP tool", () => {
       found: false,
       reason: "live_unavailable",
       requestedMint: TOKEN,
-      message: "Live CoinGecko data is unavailable, so this mint was not looked up",
+      message:
+        'Live CoinGecko data is unavailable, so this mint was not looked up. To see the saved WIF capture instead, call again with mint set to sampleMint (EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm); it comes back labelled dataFreshness "saved_sample" (not live, and not data for this mint).',
       sampleMint: SWAP_ASSETS.WIF.mint,
       attribution: { label: "Data by CoinGecko API", url: "https://www.coingecko.com" },
     });
@@ -1416,5 +1417,102 @@ describe("MCP tool", () => {
     expect(response.status).toBe(429);
     expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
     resetRateLimitsForTests();
+  });
+});
+
+describe("token GT Score", () => {
+  const withGt = (gt: unknown) => ({ data: { ...INFO.data, attributes: { ...INFO.data.attributes, gt_score: gt } } });
+  const paths = (calls: URL[]) => calls.map((u) => u.pathname).sort();
+
+  it("returns the token info gt_score with the scan rows' statuses, from the calls already made", async () => {
+    const plain = mockedClient();
+    await loadFound(TOKEN, { client: plain.client, now: () => NOW });
+    getCoinGeckoCache().invalidate();
+    getTokenDossierCache().invalidate();
+    resetTokenDossierGuardsForTests();
+    const scored = mockedClient({ info: withGt(84.00000000000001) });
+    const result = await loadFound(TOKEN, { client: scored.client, now: () => NOW });
+    // No extra CoinGecko call: the same endpoints, the same number of times.
+    expect(paths(scored.calls)).toEqual(paths(plain.calls));
+    expect(scored.calls.filter((u) => u.pathname.endsWith("/info"))).toHaveLength(1);
+    expect(result.gtScore).toBe(84.00000000000001);
+    const props = buildTokenDossierCardProps(result);
+    expect(props.gtScore).toBe(84.00000000000001);
+    expect(props.gtScoreStatus).toBe("meets_floor");
+    expect(props.gtScoreNote).toBeNull();
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, props));
+    expect(html).toContain("GT Score (CoinGecko)");
+    expect(html).toContain("84.0");
+  });
+
+  it("below the good_gt_score floor: below_floor with a note that claims no pool listing", async () => {
+    const { client } = mockedClient({ info: withGt(58.24) });
+    const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+    expect(props.gtScore).toBe(58.24);
+    expect(props.gtScoreStatus).toBe("below_floor");
+    expect(props.gtScoreNote).toBe(
+      "GT Score 58.2 is below 75, the floor CoinGecko's checks=good_gt_score pool filter asks for (anonl_scan_pools reports the same score against it).",
+    );
+    const html = renderToStaticMarkup(createElement(TokenDossierCard, props));
+    expect(html).toContain("58.2 &lt; 75");
+    expect(html).toContain(props.gtScoreNote!.replace("'", "&#x27;"));
+  });
+
+  it("token info without a usable gt_score is missing; a failed token info call is info_unavailable", async () => {
+    for (const gt of [undefined, null, "84", 140, Number.NaN]) {
+      getCoinGeckoCache().invalidate();
+      getTokenDossierCache().invalidate();
+      const { client } = mockedClient(gt === undefined ? {} : { info: withGt(gt) });
+      const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+      expect(props.gtScore).toBeNull();
+      expect(props.gtScoreStatus).toBe("missing");
+      expect(props.gtScoreNote).toBe("CoinGecko token info returned no GT Score for this token.");
+      expect(renderToStaticMarkup(createElement(TokenDossierCard, props))).toContain("Not returned");
+    }
+    getCoinGeckoCache().invalidate();
+    getTokenDossierCache().invalidate();
+    const { client } = mockedClient({ fail: { info: 500 } });
+    const props = buildTokenDossierCardProps(await loadFound(TOKEN, { client, now: () => NOW }));
+    expect(props.riskTag).toBe("unchecked");
+    expect(props.gtScore).toBeNull();
+    expect(props.gtScoreStatus).toBe("info_unavailable");
+    expect(props.gtScoreNote).toBe("Token info unavailable: the CoinGecko token info call failed, so this token's own GT Score is unknown.");
+    expect(renderToStaticMarkup(createElement(TokenDossierCard, props))).toContain("Info unavailable");
+  });
+
+  it("the saved sample has no gtScore field: not_recorded, no note", async () => {
+    const props = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
+    expect(props.dataFreshness).toBe("saved_sample");
+    expect("gtScore" in props).toBe(false);
+    expect(props.gtScoreStatus).toBe("not_recorded");
+    expect(props.gtScoreNote).toBeNull();
+    expect(renderToStaticMarkup(createElement(TokenDossierCard, props))).toContain("Not in sample");
+    const res = await handleMcpRequest({
+      jsonrpc: "2.0", id: 31, method: "tools/call",
+      params: { name: "anonl_token_dossier", arguments: { mint: SWAP_ASSETS.WIF.mint } },
+    });
+    const data = (res.json as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+    expect("gtScore" in data).toBe(false);
+    expect(data.gtScoreStatus).toBe("not_recorded");
+    expect(data.gtScoreNote).toBeNull();
+  });
+
+  it("props saved before the GT Score fields existed still parse and render", async () => {
+    const props = await fetchTokenDossierProps(SWAP_ASSETS.WIF.mint);
+    const older = Object.fromEntries(Object.entries(props).filter(([k]) => k !== "gtScoreStatus" && k !== "gtScoreNote")) as typeof props;
+    expect(TokenDossierCardPropsSchema.parse(older)).toEqual(older);
+    expect(renderToStaticMarkup(createElement(TokenDossierCard, older))).toContain("Not in sample");
+  });
+
+  it("the MCP outputSchema and description carry gtScore, and no longer send callers to the scan for it", async () => {
+    const res = await handleMcpRequest({ jsonrpc: "2.0", id: 32, method: "tools/list" });
+    const tool = (res.json as { result: { tools: Array<{ name: string; description: string; outputSchema: { properties: Record<string, unknown> } }> } }).result.tools.find(
+      (t) => t.name === "anonl_token_dossier",
+    )!;
+    expect(tool.outputSchema.properties.gtScore).toMatchObject({ type: ["number", "null"] });
+    expect(tool.outputSchema.properties.gtScoreStatus).toEqual({ type: "string", enum: ["meets_floor", "below_floor", "missing", "info_unavailable", "not_recorded"] });
+    expect(tool.outputSchema.properties.gtScoreNote).toEqual({ type: ["string", "null"] });
+    expect(tool.description).toContain("the token's own gtScore from CoinGecko token info");
+    expect(tool.description).not.toContain("gtScore is returned by anonl_scan_pools, not this tool");
   });
 });

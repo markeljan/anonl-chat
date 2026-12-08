@@ -136,6 +136,24 @@ export function formatGtScore(score: number | null | undefined): string {
   return typeof score === "number" && Number.isFinite(score) ? score.toFixed(1) : "n/a";
 }
 
+/**
+ * Note for a token dossier's own GT Score, with the same statuses as gtScoreRowNote. A dossier is
+ * looked up by mint, not listed by the good_gt_score pool filter, so it says nothing about a listing.
+ * null when the score meets the floor or was not recorded (the saved sample).
+ */
+export function gtScoreDossierNote(row: GtScoreRow): string | null {
+  switch (gtScoreStatus(row)) {
+    case "below_floor":
+      return `GT Score ${formatGtScore(row.gtScore)} is below ${GOOD_GT_SCORE_FLOOR}, the floor CoinGecko's checks=good_gt_score pool filter asks for (anonl_scan_pools reports the same score against it).`;
+    case "missing":
+      return "CoinGecko token info returned no GT Score for this token.";
+    case "info_unavailable":
+      return "Token info unavailable: the CoinGecko token info call failed, so this token's own GT Score is unknown.";
+    default:
+      return null;
+  }
+}
+
 /** Row note when the listing is not backed by the row's own score; null when it is (or not recorded). */
 export function gtScoreRowNote(row: GtScoreRow): string | null {
   switch (gtScoreStatus(row)) {

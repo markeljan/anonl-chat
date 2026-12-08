@@ -94,6 +94,11 @@ export interface SolanaTokenDossier {
   isHoneypot: boolean;
   top10HoldersPct: number | null;
   holdersCount: number | null;
+  /**
+   * Token Info `gt_score` (0-100) from the token info call the dossier already makes; null when
+   * token info had none or failed. Absent for the saved sample (not recorded in that capture).
+   */
+  gtScore?: number | null;
   socials: DossierSocials;
   riskTag: PoolRiskTag;
   flags: string[];
@@ -777,6 +782,7 @@ export async function loadSolanaTokenDossier(
     isHoneypot: facts.isHoneypot,
     top10HoldersPct: facts.top10HoldersPct,
     holdersCount: facts.holdersCount,
+    gtScore: facts.gtScore,
     socials: info ? extractSocials(info) : emptySocials(),
     riskTag,
     flags,

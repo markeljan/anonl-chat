@@ -204,6 +204,20 @@ async function main() {
     await expectToolError("anonl_create_blink", "bad: malformed context wallet", { contextMessages: [{ id: "m1", authorAnonId: "a1", text: "x", authorWallet: BAD_SOL }] });
     await expectToolError("anonl_create_blink", "bad: oversized symbol", { inputSymbol: HUGE, outputSymbol: "USDC", amount: 1 });
     await expectToolError("anonl_create_blink", "bad: unknown extra feeBps", { inputSymbol: "SOL", outputSymbol: "USDC", amount: 1, feeBps: 999 });
+    await check("anonl_read_board -> anonl_create_blink with whole pulse[] entries", async () => {
+      const board = rec(await client.callTool({ name: "anonl_read_board", arguments: {} }));
+      const pulse = (rec(board.structuredContent).pulse ?? []) as unknown[];
+      const whole = pulse.slice(0, 2).map((m) => Object.fromEntries(Object.entries(rec(m)).filter(([k]) => k !== "citedMessageIds")));
+      if (whole.length < 2) throw new Error("expected two pulse entries");
+      const result = rec(await client.callTool({ name: "anonl_create_blink", arguments: { contextMessages: whole } }));
+      if (result.isError) throw new Error("whole pulse entries were rejected");
+      const sources = (rec(result.structuredContent).contextSources ?? []) as unknown[];
+      if (sources.length !== 2) throw new Error(`expected 2 contextSources, got ${sources.length}`);
+      return "2 pulse entries forwarded as-is, 2 contextSources";
+    });
+    await expectToolError("anonl_create_blink", "bad: unknown field beside pulse fields", {
+      contextMessages: [{ id: "m1", authorAnonId: "a1", text: "x", room: "rwa-stocks", timestamp: "2026-12-08T00:00:00Z", foo: 1 }],
+    });
 
     // 5. anonl_scan_pools & 6. anonl_scout_log
     for (const tool of ["anonl_scan_pools", "anonl_scout_log"] as const) {
@@ -224,6 +238,12 @@ async function main() {
     });
     await expectOk("anonl_token_dossier", "keyless non-sample mint (USDC)", { mint: USDC_MINT }, (d) => {
       if (d.found !== false || d.reason !== "live_unavailable") throw new Error("expected live_unavailable");
+      if (!String(d.message).includes("sampleMint")) throw new Error("message does not mention sampleMint");
+    });
+    await expectOk("anonl_token_dossier", "gtScoreStatus on the WIF sample", { mint: WIF_MINT }, (d) => {
+      if (d.dataFreshness === "saved_sample" ? d.gtScoreStatus !== "not_recorded" : typeof d.gtScoreStatus !== "string") {
+        throw new Error(`unexpected gtScoreStatus ${String(d.gtScoreStatus)}`);
+      }
     });
     await expectRpcError("anonl_token_dossier", "bad: missing mint (pinned -32602)", {}, -32602);
     await expectRpcError("anonl_token_dossier", "bad: wrong type mint", { mint: 42 }, -32602);

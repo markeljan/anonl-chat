@@ -9,7 +9,7 @@ import {
   type SolanaTokenDossier,
   type SolanaTokenDossierOptions,
 } from "@/lib/coingecko/token-dossier";
-import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
+import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag, gtScoreDossierNote, gtScoreStatus } from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
 import {
   DOSSIER_UNTRUSTED_TEXT,
@@ -90,6 +90,10 @@ export function buildTokenDossierCardProps(result: SolanaTokenDossier): TokenDos
     freezeAuthority: result.freezeAuthority,
     top10HoldersPct: result.top10HoldersPct,
     holdersCount: result.holdersCount,
+    // The token's own GT Score from the token info call already made; absent for the saved sample.
+    ...(result.gtScore !== undefined ? { gtScore: result.gtScore } : {}),
+    gtScoreStatus: gtScoreStatus({ gtScore: result.gtScore, riskTag: result.riskTag }),
+    gtScoreNote: gtScoreDossierNote({ gtScore: result.gtScore, riskTag: result.riskTag }),
     socials: result.socials,
     riskTag: result.riskTag,
     flags: result.flags,
@@ -128,6 +132,11 @@ export async function fetchTokenDossier(mint: string, opts: SolanaTokenDossierOp
 
 export const DOSSIER_NOT_LOOKED_UP = "Live CoinGecko data is unavailable, so this mint was not looked up";
 
+/** live_unavailable message: what happened, then how to see the labelled saved capture instead. */
+export function dossierNotLookedUpMessage(sampleMint: string, sampleSymbol: string): string {
+  return `${DOSSIER_NOT_LOOKED_UP}. To see the saved ${sampleSymbol} capture instead, call again with mint set to sampleMint (${sampleMint}); it comes back labelled dataFreshness "saved_sample" (not live, and not data for this mint).`;
+}
+
 /**
  * The dossier an answer may show for `mint`. Without live data the lookup falls back to the saved
  * WIF sample; for any other mint that sample is not an answer (its figures describe another token),
@@ -140,7 +149,7 @@ export async function lookupTokenDossierForAnswer(mint: string, opts: SolanaToke
     found: false,
     reason: "live_unavailable",
     requestedMint: lookup.props.requestedMint,
-    message: DOSSIER_NOT_LOOKED_UP,
+    message: dossierNotLookedUpMessage(lookup.props.mint, lookup.props.symbol),
     sampleMint: lookup.props.mint,
     attribution: COINGECKO_ATTRIBUTION.sourceLabel,
   };
