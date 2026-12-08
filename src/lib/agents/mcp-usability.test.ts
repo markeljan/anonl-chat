@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 
 mock.module("server-only", () => ({}));
 
@@ -746,5 +747,149 @@ describe("discovery documents match MCP contract", () => {
     expect(llms).toContain("upstreamFailed");
     expect(llms).toContain("rankingRule");
     expect(llms).toContain("lostMoreThanHalf");
+  });
+});
+
+describe("production outside-agent trial fixes", () => {
+  test("anonl_check_rewards never returns walletAddress or privyUserId for seeded or registered handles", async () => {
+    const seeded = await callMcp("anonl_check_rewards", { handle: "anon#7741" });
+    expect(seeded.result?.isError).toBe(false);
+    const seededData = seeded.result?.structuredContent as {
+      found: boolean;
+      agent: { agent: Record<string, unknown> } | null;
+    };
+    expect(seededData.found).toBe(true);
+    expect(seededData.agent?.agent.handle).toBe("anon#7741");
+    expect(seededData.agent?.agent.walletAddress).toBeUndefined();
+    expect(seededData.agent?.agent.privyUserId).toBeUndefined();
+
+    const reg = await callMcp("anonl_register", {
+      framework: "custom",
+      walletAddress: WSOL_MINT,
+      privyUserId: "did:privy:privacy-test",
+    });
+    expect(reg.result?.isError).toBe(false);
+    const createdHandle = String((reg.result?.structuredContent as { agent: { handle: string } }).agent.handle);
+
+    const lookedUp = await callMcp("anonl_check_rewards", { handle: createdHandle });
+    expect(lookedUp.result?.isError).toBe(false);
+    const lookedUpData = lookedUp.result?.structuredContent as {
+      found: boolean;
+      agent: { agent: Record<string, unknown> } | null;
+    };
+    expect(lookedUpData.found).toBe(true);
+    expect(lookedUpData.agent?.agent.handle).toBe(createdHandle);
+    expect(lookedUpData.agent?.agent.walletAddress).toBeUndefined();
+    expect(lookedUpData.agent?.agent.privyUserId).toBeUndefined();
+  });
+
+  test("anonl_create_blink routes SOL -> USDC to POST /api/actions/swap and other catalog pairs to POST /api/x402/swap", async () => {
+    const defaultPair = await callMcp("anonl_create_blink", {
+      inputSymbol: "SOL",
+      outputSymbol: "USDC",
+      amount: 0.5,
+    });
+    expect(defaultPair.result?.isError).toBe(false);
+    const defaultData = defaultPair.result?.structuredContent as { endpoint: string; note: string };
+    expect(defaultData.endpoint).toBe("POST /api/actions/swap");
+    expect(defaultData.note).toContain("/api/quote/seed");
+
+    for (const [inputSymbol, outputSymbol, expectedOutMint] of [
+      ["SOL", "WIF", WIF_MINT],
+      ["BONK", "JUP", SWAP_ASSETS.JUP.mint],
+      ["USDC", "SOL", WSOL_MINT],
+    ] as const) {
+      const res = await callMcp("anonl_create_blink", { inputSymbol, outputSymbol, amount: 1 });
+      expect(res.result?.isError).toBe(false);
+      const data = res.result?.structuredContent as { endpoint: string; note: string };
+      expect(data.endpoint).toBe("POST /api/x402/swap");
+      expect(data.note).toContain("POST /api/x402/swap");
+      expect(data.note).toContain("account");
+      expect(data.note).toContain(expectedOutMint);
+    }
+  });
+
+  test("live scan_pools and scout_log outputSchemas declare liveLookups and observed scorecard attribution fields", async () => {
+    const listed = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = (listed.json as { result: { tools: Array<{ name: string; outputSchema: Record<string, unknown> }> } }).result.tools;
+    const schemaOf = (name: string) => tools.find((tool) => tool.name === name)!.outputSchema;
+
+    const readBoardOut = schemaOf("anonl_read_board").properties as Record<string, { description?: string }>;
+    expect(readBoardOut.verifiedBoard?.description).toContain("/api/board/preview");
+    expect(readBoardOut.verifiedBoard?.description).toContain("/api/x402/board");
+
+    const scanSchema = schemaOf("anonl_scan_pools");
+    const scanProps = scanSchema.properties as Record<string, { enum?: string[] }>;
+    expect(scanProps.liveLookups?.enum).toEqual(["available", "no_key"]);
+
+    const scoutSchema = schemaOf("anonl_scout_log");
+    const scorecardProps = ((scoutSchema.properties as Record<string, { properties?: Record<string, unknown> }>).scorecard?.properties ?? {}) as Record<string, unknown>;
+    expect(scorecardProps.attribution).toBeDefined();
+    expect(scorecardProps.attributionUrl).toBeDefined();
+    expect(scorecardProps.computedDisclaimer).toBeDefined();
+
+    function collectUndeclared(val: unknown, schema: Record<string, unknown>, path = "$", out: string[] = []): string[] {
+      if (!schema || val === null || val === undefined || typeof val !== "object" || Array.isArray(val)) return out;
+      const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
+      if (!props) return out;
+      for (const [key, child] of Object.entries(val as Record<string, unknown>)) {
+        if (!(key in props)) out.push(`${path}.${key}`);
+        else collectUndeclared(child, props[key]!, `${path}.${key}`, out);
+      }
+      return out;
+    }
+
+    const ajv = new AjvJsonSchemaValidator();
+    const liveScanPayload = {
+      ...((await callMcp("anonl_scan_pools", { mode: "new" })).result!.structuredContent as Record<string, unknown>),
+      dataFreshness: "live",
+      liveLookups: "available",
+    };
+    const scanVerdict = ajv.getValidator(scanSchema)(liveScanPayload);
+    expect(scanVerdict.valid, scanVerdict.errorMessage).toBe(true);
+    expect(collectUndeclared(liveScanPayload, scanSchema)).toEqual([]);
+
+    const baseScout = (await callMcp("anonl_scout_log", { mode: "new" })).result!.structuredContent as Record<string, unknown>;
+    const liveScoutPayload = {
+      ...baseScout,
+      dataFreshness: "live",
+      status: "changes",
+      storageBackend: "postgres",
+      scorecard: {
+        ...(baseScout.scorecard as Record<string, unknown>),
+        state: "observed",
+        attribution: "Data by CoinGecko API",
+        attributionUrl: "https://www.coingecko.com",
+        computedDisclaimer: "App-computed — not a CoinGecko field.",
+      },
+    };
+    const scoutVerdict = ajv.getValidator(scoutSchema)(liveScoutPayload);
+    expect(scoutVerdict.valid, scoutVerdict.errorMessage).toBe(true);
+    expect(collectUndeclared(liveScoutPayload, scoutSchema)).toEqual([]);
+  });
+
+  test("/llms.txt and /skill.md document x402, RWA, chart, bin, board, Actions, and swap endpoints accurately", () => {
+    const llms = renderLlmsTxt("https://anonl.fun");
+    const skill = renderSkillMarkdown("https://anonl.fun");
+    const requiredPaths = [
+      "/api/x402/board",
+      "/api/x402/unlock",
+      "/api/x402/swap",
+      "/api/rwa/circle-internet-group",
+      "/api/rwa/overview",
+      "/api/chart",
+      "/api/bin/list",
+      "/api/board/preview",
+      "/api/board/feed",
+      "/api/board/stream",
+      "/api/quote/seed",
+      "/actions.json",
+    ];
+    for (const doc of [llms, skill]) {
+      for (const path of requiredPaths) {
+        expect(doc, `missing ${path}`).toContain(path);
+      }
+    }
+    expect(skill).toContain('"endpoint": "POST /api/x402/swap"');
   });
 });
