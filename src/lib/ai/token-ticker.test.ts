@@ -4,7 +4,7 @@ import { detectChatIntent, slashTokenCatalogPick } from "./intent";
 
 mock.module("server-only", () => ({}));
 
-const { generateDeterministicFallback, catalogTickerNote, noDossierAssetReply } = await import("./agent");
+const { generateDeterministicFallback, catalogTickerNote, noDossierAssetReply, TEXT_ONLY_SPEC } = await import("./agent");
 const { resetTokenDossierGuardsForTests } = await import("@/lib/coingecko/token-dossier");
 const { getTokenDossierCache } = await import("@/lib/coingecko/cache");
 
@@ -129,15 +129,48 @@ describe("/token <catalog ticker>: the catalog's pinned mint", () => {
     expect(reply.summaryText.startsWith(catalogTickerNote("JUP", JUP))).toBe(true);
   });
 
-  it.each(["/token sol", "/token SOL", "/token USDC", "/token usdt"])("%s: a text answer with why and what to send, no card, no CoinGecko call", async (prompt) => {
-    process.env.COINGECKO_API_KEY = "test-key";
+  it.each([
+    ["keyed", "/token sol"],
+    ["keyed", "/token SOL"],
+    ["keyed", "/token USDC"],
+    ["keyed", "/token usdt"],
+    ["keyless", "/token sol"],
+    ["keyless", "/token SOL"],
+    ["keyless", "/token USDC"],
+    ["keyless", "/token usdt"],
+  ])("%s %s: text-only answer with no dossier-unavailable stub and no CoinGecko call", async (mode, prompt) => {
+    if (mode === "keyed") process.env.COINGECKO_API_KEY = "test-key";
+    else keyless();
     const urls = recordFetches();
     const reply = await generateDeterministicFallback({ promptText: prompt });
     expect(reply.cards).toEqual([]);
+    expect(reply.spec).toEqual(TEXT_ONLY_SPEC);
+    expect(reply.spec.root).toBe("");
+    expect(Object.keys(reply.spec.elements)).toEqual([]);
+    expect(JSON.stringify(reply.spec)).not.toContain("card-token-dossier-unavailable");
+    expect(JSON.stringify(reply.spec)).not.toContain("Token dossier unavailable");
     expect(reply.summaryText).toContain("so there is no token dossier for it");
     expect(reply.summaryText).toContain("/token moodeng");
     expect(reply.summaryText).not.toContain(OLD_HINT);
     expect(urls).toEqual([]);
+  });
+
+  it("mistyped mint, unknown name and keyless non-sample mint still keep their unavailable stub", async () => {
+    keyless();
+    const badMint = await generateDeterministicFallback({ promptText: "/token 123" });
+    expect(badMint.cards).toEqual([]);
+    expect(badMint.spec.root).toBe("card-token-dossier-unavailable");
+    expect(JSON.stringify(badMint.spec)).toContain("No valid Solana mint address");
+
+    const unknownName = await generateDeterministicFallback({ promptText: "/token moodeng" });
+    expect(unknownName.cards).toEqual([]);
+    expect(unknownName.spec.root).toBe("card-token-dossier-unavailable");
+    expect(JSON.stringify(unknownName.spec)).toContain("Not searched: live CoinGecko data is unavailable");
+
+    const notLookedUp = await generateDeterministicFallback({ promptText: `/token ${BONK}` });
+    expect(notLookedUp.cards).toEqual([]);
+    expect(notLookedUp.spec.root).toBe("card-token-dossier-unavailable");
+    expect(JSON.stringify(notLookedUp.spec)).toContain("Not looked up: live CoinGecko data is unavailable");
   });
 
   it("the no-dossier replies name SOL's chart only for SOL", () => {

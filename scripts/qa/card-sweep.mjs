@@ -25,6 +25,137 @@ const composer = page.getByRole("textbox", { name: /slash command/ });
 const sendButton = page.getByRole("button", { name: "Send", exact: true });
 const results = [];
 
+/**
+ * Capture a card cleanly even when it is taller than the chat scroll viewport.
+ * Playwright's `locator.screenshot()` uses the element's unclipped bounding box, which composites
+ * the fixed toolbar, composer and footer over the lower part of tall cards. When the card overflows
+ * the chat feed viewport, scroll the feed slice-by-slice inside its inner clip box and stitch the
+ * slices into one full-height PNG without altering layout or the JSON DOM checks.
+ */
+async function captureCard(card, file) {
+  const measure = async () =>
+    card.evaluate((el) => {
+      const feedEl = el.closest('[role="region"][aria-label="Chat messages"]');
+      const rect = el.getBoundingClientRect();
+      if (!feedEl) {
+        return {
+          inFeed: false,
+          fits: true,
+          left: Math.floor(rect.left),
+          width: Math.ceil(rect.width),
+          top: rect.top,
+          bottom: rect.bottom,
+          height: Math.ceil(rect.height),
+          clipTop: 0,
+          clipBottom: window.innerHeight,
+          clipLeft: 0,
+          clipRight: window.innerWidth,
+          feedTop: 0,
+          scrollTop: 0,
+          maxScrollTop: 0,
+          cardTopInFeed: 0,
+        };
+      }
+      const fRect = feedEl.getBoundingClientRect();
+      const cs = getComputedStyle(feedEl);
+      const clipTop = Math.max(0, Math.ceil(fRect.top + parseFloat(cs.borderTopWidth)));
+      const clipBottom = Math.min(window.innerHeight, Math.floor(fRect.bottom - parseFloat(cs.borderBottomWidth)));
+      const clipLeft = Math.max(0, Math.ceil(fRect.left + parseFloat(cs.borderLeftWidth)));
+      const clipRight = Math.min(window.innerWidth, Math.floor(fRect.right - parseFloat(cs.borderRightWidth)));
+      const left = Math.max(clipLeft, Math.floor(rect.left));
+      const right = Math.min(clipRight, Math.ceil(rect.right));
+      const height = Math.ceil(rect.height);
+      const fits = rect.top >= clipTop - 1 && rect.bottom <= clipBottom + 1;
+      return {
+        inFeed: true,
+        fits,
+        left,
+        width: Math.max(1, right - left),
+        top: rect.top,
+        bottom: rect.bottom,
+        height,
+        clipTop,
+        clipBottom,
+        clipLeft,
+        clipRight,
+        feedTop: fRect.top,
+        scrollTop: feedEl.scrollTop,
+        maxScrollTop: Math.max(0, feedEl.scrollHeight - feedEl.clientHeight),
+        cardTopInFeed: rect.top - fRect.top + feedEl.scrollTop,
+      };
+    });
+
+  const initial = await measure();
+  if (!initial.inFeed || initial.fits) {
+    await card.screenshot({ path: file, animations: "disabled" });
+    return;
+  }
+
+  const totalHeight = initial.height;
+  const clipWidth = initial.width;
+  const slices = [];
+  let captured = 0;
+
+  for (let step = 0; step < 30 && captured < totalHeight; step++) {
+    const targetScrollTop = Math.max(
+      0,
+      Math.min(
+        initial.maxScrollTop,
+        Math.round(initial.cardTopInFeed + initial.feedTop - initial.clipTop + captured),
+      ),
+    );
+    await feed.evaluate((el, top) => {
+      el.scrollTop = top;
+    }, targetScrollTop);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const m = await measure();
+    const cardTopPx = Math.round(m.top);
+    const y0 = Math.max(m.clipTop, cardTopPx + captured);
+    const y1 = Math.min(m.clipBottom, cardTopPx + totalHeight);
+    const sliceH = y1 - y0;
+    if (sliceH <= 0) break;
+
+    const png = await page.screenshot({
+      clip: { x: m.left, y: y0, width: clipWidth, height: sliceH },
+      animations: "disabled",
+    });
+    slices.push({ base64: png.toString("base64"), height: sliceH });
+    captured += sliceH;
+  }
+
+  if (slices.length === 0) {
+    await card.screenshot({ path: file, animations: "disabled" });
+    return;
+  }
+  if (slices.length === 1) {
+    await writeFile(file, Buffer.from(slices[0].base64, "base64"));
+    return;
+  }
+
+  const stitchedBase64 = await page.evaluate(
+    async ({ parts, width, height }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      let y = 0;
+      for (const part of parts) {
+        const bin = atob(part.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        ctx.drawImage(bmp, 0, y);
+        bmp.close();
+        y += part.height;
+      }
+      return canvas.toDataURL("image/png").split(",")[1];
+    },
+    { parts: slices, width: clipWidth, height: captured },
+  );
+  await writeFile(file, Buffer.from(stitchedBase64, "base64"));
+}
+
 async function inspectCard(name, card) {
   await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
   await page.waitForTimeout(400);
@@ -56,7 +187,7 @@ async function inspectCard(name, card) {
     };
   });
   const file = join(out, `${label}-${name}.png`);
-  await card.screenshot({ path: file, animations: "disabled" });
+  await captureCard(card, file);
   results.push({ card: name, ...info, file });
   console.log(label, name, JSON.stringify({ f: info.freshness.slice(0, 4), cg: info.credits.length, ac: info.appComputed, clip: info.clipped }));
 }

@@ -402,10 +402,10 @@ async function resolveDeterministicFallback(
         };
       }
       if (!intent.tokenMint && intent.tokenCatalogTicker) {
-        // SOL, USDC, USDT: no dossier and no CoinGecko call; say why and what to send instead.
+        // SOL, USDC, USDT: no dossier and no CoinGecko call; text answer alone with no stub card.
         return {
           summaryText: noDossierAssetReply(intent.tokenCatalogTicker),
-          spec: tokenDossierUnavailableSpec(),
+          spec: TEXT_ONLY_SPEC,
           cards: [],
         };
       }
