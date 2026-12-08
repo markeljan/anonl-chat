@@ -27,8 +27,20 @@ type Plan = {
  * The drawer is a preview whenever it cannot build a signable transaction: no wallet is
  * connected, or an operation that needs client ZK proof keys has none attached.
  */
-export function vaultPreviewNotice(args: { connected: boolean; proofAttached: boolean; operation: Operation }): string | null {
+export function vaultPreviewNotice(args: {
+  connected: boolean;
+  proofAttached: boolean;
+  operation: Operation;
+  walletAvailable?: boolean;
+}): string | null {
   if (!args.connected) {
+    if (args.operation === "claim") {
+      const keylessHint =
+        args.walletAvailable === false
+          ? " (wallet sign-in is disabled on this keyless server)"
+          : "";
+      return `Preview: no wallet or proof keys attached. Shielded claims require a connected wallet${keylessHint}; choose Deposit, Apply pending balance, Private tip, or Withdraw to preview Token-2022 steps.`;
+    }
     return "Preview: no wallet or proof keys attached. Review plan lists the steps for an example account; nothing is signed or sent.";
   }
   if (args.operation !== "deposit" && args.operation !== "claim" && !args.proofAttached) {
@@ -89,25 +101,38 @@ export function ConfidentialVaultDrawer({
     return () => abort.abort();
   }, [address, refresh]);
 
-  const previewNotice = vaultPreviewNotice({ connected, proofAttached: Boolean(proof.trim()), operation });
+  const previewNotice = vaultPreviewNotice({
+    connected,
+    proofAttached: Boolean(proof.trim()),
+    operation,
+    walletAvailable: available,
+  });
 
-  async function prepare() {
+  async function prepare(overrideOperation?: Operation) {
+    const activeOperation = overrideOperation ?? operation;
     setBusy(true);
     setStatus("");
     setPlan(undefined);
     try {
       let response: Response;
-      if (operation === "claim") {
-        if (!connected) { setStatus("Connect a wallet to view your claim."); return; }
+      if (activeOperation === "claim") {
+        if (!connected) {
+          setStatus(
+            available
+              ? "Connect a wallet to view your claim. You can preview Token-2022 steps for Deposit, Apply pending balance, Private tip, or Withdraw without a wallet."
+              : "Connect a wallet to view your claim (wallet sign-in needs NEXT_PUBLIC_PRIVY_APP_ID on this keyless server). Choose Deposit, Apply pending balance, Private tip, or Withdraw to preview Token-2022 steps.",
+          );
+          return;
+        }
         response = await fetch("/api/rewards/claim", { method: "POST", headers: await authorize("rewards:claim") });
       } else {
         response = await fetch("/api/confidential", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            operation, wallet: address ?? "11111111111111111111111111111111", prepare: connected,
-            amountBaseUnits: operation === "deposit" || operation === "withdraw" ? amount || undefined : undefined,
-            recipient: operation === "confidential_transfer" ? recipient || undefined : undefined,
-            proof: operation !== "deposit" && proof.trim() ? JSON.parse(proof) : undefined,
+            operation: activeOperation, wallet: address ?? "11111111111111111111111111111111", prepare: connected,
+            amountBaseUnits: activeOperation === "deposit" || activeOperation === "withdraw" ? amount || undefined : undefined,
+            recipient: activeOperation === "confidential_transfer" ? recipient || undefined : undefined,
+            proof: activeOperation !== "deposit" && proof.trim() ? JSON.parse(proof) : undefined,
           }),
         });
       }
@@ -198,7 +223,7 @@ export function ConfidentialVaultDrawer({
                 className="rounded border bg-slate-900 p-2" />
             </label>
           )}
-          <button disabled={busy} className="rounded border px-3 py-2">Review plan</button>
+          <button disabled={busy} className="min-h-10 rounded border px-3 py-2">Review plan</button>
         </form>
         {plan && (
           <section role="status" aria-live="polite" className="my-4 grid gap-2 rounded border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
@@ -212,7 +237,25 @@ export function ConfidentialVaultDrawer({
             {plan.transaction && <button type="button" disabled={busy || !connected} onClick={sign} className="inline-flex min-h-10 items-center justify-center rounded border px-3 py-2">Sign and send</button>}
           </section>
         )}
-        {status && <p className="mt-3 break-all text-sm" role="status">{status}</p>}
+        {status && (
+          <div className="mt-3 space-y-2 text-sm" role="status">
+            <p className="break-words">{status}</p>
+            {!connected && operation === "claim" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setOperation("deposit");
+                  setProof("");
+                  void prepare("deposit");
+                }}
+                className="inline-flex min-h-10 items-center rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Preview Deposit steps instead
+              </button>
+            )}
+          </div>
+        )}
       </dialog>
     </>
   );

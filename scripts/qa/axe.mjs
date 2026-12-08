@@ -68,19 +68,28 @@ try {
     await clickChip(page, "/scan pools");
     reports.push({ label: `scan ${viewport.width}`, violations: await runAxe(page) });
 
-    const inspect = page.getByRole("button", { name: /Inspect .+ token dossier/ }).first();
+    const inspect = page.getByRole("button", { name: /^Inspect · needs live CoinGecko data/ }).first();
     await inspect.scrollIntoViewIfNeeded();
+    if (!(await inspect.isDisabled())) {
+      throw new Error(`Expected keyless saved-sample /scan row Inspect to be disabled at ${viewport.width}px`);
+    }
     const feed = page.getByRole("region", { name: "Chat messages" });
+    // One tap from the saved-sample /scan card opens the labelled saved WIF sample (a different token).
+    const beforeCardSample = await feed.locator("article").count();
+    await page.getByRole("button", { name: "Open saved WIF dossier sample (different token)", exact: true }).first().click();
+    await feed.locator("article").nth(beforeCardSample + 1).getByText("Token dossier · saved sample (WIF)").first().waitFor();
+    reports.push({ label: `token-dossier ${viewport.width}`, violations: await runAxe(page) });
+
+    // Sending a non-WIF mint directly keyless still reports "was not looked up" with a one-tap saved WIF fallback.
     const before = await feed.locator("article").count();
-    await inspect.click();
-    // Keyless, a scanned mint is not looked up (no card); the saved sample's own mint shows the dossier card.
+    const composer = page.getByRole("textbox", { name: /slash command/ });
+    await composer.fill("/token 381E7MMqoA7CTjMty79hceWsZJ8W9oLL93krkd5fpump");
+    await composer.press("Enter");
     await feed.locator("article").nth(before + 1).getByText(/was not looked up/).first().waitFor();
     reports.push({ label: `token-dossier-not-looked-up ${viewport.width}`, violations: await runAxe(page) });
-    // One click from that reply opens the labelled saved sample (a different token).
     const beforeSample = await feed.locator("article").count();
     await feed.locator("article").nth(before + 1).getByRole("button", { name: "Open the saved WIF sample instead" }).click();
     await feed.locator("article").nth(beforeSample + 1).getByText("Token dossier · saved sample (WIF)").first().waitFor();
-    reports.push({ label: `token-dossier ${viewport.width}`, violations: await runAxe(page) });
 
     await clickChip(page, "/scout log");
     reports.push({ label: `scout ${viewport.width}`, violations: await runAxe(page) });

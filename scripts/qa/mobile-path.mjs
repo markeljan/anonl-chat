@@ -341,8 +341,20 @@ try {
   await scrollFeedTo(scan);
   await step("scan-pools");
 
-  // 3. Inspect on the first row → token dossier.
-  const dossier = await reply(() => scan.getByRole("button", { name: /^Inspect .* token dossier$/ }).first().click());
+  // 3. Inspect on a live row → token dossier; on a keyless saved-sample scan verify row Inspect is disabled
+  //    and open the labelled saved WIF dossier sample in one tap.
+  const liveInspect = scan.getByRole("button", { name: /^Inspect [^·].* token dossier$/ }).first();
+  let dossier;
+  if ((await liveInspect.count()) > 0) {
+    dossier = await reply(() => liveInspect.click());
+  } else {
+    const disabledInspect = scan.getByRole("button", { name: /^Inspect · needs live CoinGecko data/ }).first();
+    await disabledInspect.waitFor();
+    assert.equal(await disabledInspect.isDisabled(), true, "Keyless saved-sample /scan row Inspect must be disabled");
+    dossier = await reply(() =>
+      scan.getByRole("button", { name: "Open saved WIF dossier sample (different token)", exact: true }).click(),
+    );
+  }
   await settle();
   await scrollFeedTo(dossier);
   await step("token-dossier");

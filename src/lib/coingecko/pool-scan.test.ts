@@ -428,8 +428,27 @@ describe("gateway grounding", () => {
 
   it("accepts the server's data-pool-scan part (deterministic path)", async () => {
     const props = await fetchPoolScanProps({ client: null });
-    const grounded = groundPoolScanSpec(forged() as never, [{ type: "data-pool-scan", data: props }] as never);
+    expect(props.liveLookups).toBe("no_key");
+    const grounded = groundPoolScanSpec(forged({ liveLookups: "available" }) as never, [{ type: "data-pool-scan", data: props }] as never);
     expect(grounded.elements["card-poolscancard"].props).toEqual(props);
+  });
+
+  it("carries liveLookups=available from server when a keyed megafilter fails, overriding model-written liveLookups", async () => {
+    const client = {
+      onchain: {
+        pools: { megafilter: { get: async () => { throw new Error("429 Too Many Requests"); } } },
+        networks: { tokens: { info: { get: async () => ({}) } } },
+      },
+    } as unknown as Coingecko;
+    const props = await fetchPoolScanProps({ client, limit: 2, bypassCache: true });
+    expect(props.dataFreshness).toBe("saved_sample");
+    expect(props.liveLookups).toBe("available");
+    const parts = [{
+      type: "tool-scanSolanaPools", toolCallId: "t-429", state: "output-available",
+      input: { mode: "new" }, output: { cardType: "PoolScanCard", props },
+    }] as never;
+    const grounded = groundPoolScanSpec(forged({ liveLookups: "no_key" }) as never, parts);
+    expect((grounded.elements["card-poolscancard"].props as { liveLookups?: string }).liveLookups).toBe("available");
   });
 
   it("drops rows, tags and freshness that no tool produced", () => {
@@ -455,6 +474,7 @@ describe("gateway grounding", () => {
       }));
       const body = await res.text();
       expect(body).toContain('"type":"data-pool-scan"');
+      expect(body).toContain('"liveLookups":"no_key"');
       expect(body).toContain("PoolScanCard");
     } finally {
       if (prev !== undefined) process.env.COINGECKO_API_KEY = prev;
