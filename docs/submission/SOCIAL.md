@@ -2,13 +2,13 @@
 
 These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` with the public video link. Nothing here has been posted.
 
-**What is live where.** anonl.fun was last deployed on 2026-12-07 at about `8f7b95e`. The [production check](../qa/PRODUCTION_CHECK.md) of that day confirmed `/scan`, the token dossier with holders and traders, the scout log, eight MCP tools, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split there. Features merged after that deploy are on `main` and run locally but are **not on anonl.fun yet**: token search by name or ticker (#110), the outside-agent MCP audit fixes and output schemas (#105–#108, including the dossier's GT Score), Privy on demand (#104), 40 px phone tap targets (#109) and the Board + Terminal fixes (#111). Lines about them say "on main" and carry an **[after redeploy]** note: post them as written, or drop the note only after `main` at `f204f91` or later is deployed and checked ([checklist](./CHECKLIST.md#submission-owner)). Production's scout log has no cron tick (no `CRON_SECRET`) and its build predates read-through re-checks, so do not say the production scout runs on a schedule.
+**What is live where.** anonl.fun was last deployed on 2026-12-07 at about `8f7b95e`. The [production check](../qa/PRODUCTION_CHECK.md) of that day confirmed `/scan`, the token dossier with holders and traders, the scout log, eight MCP tools, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split there. Features merged after that deploy (#93–#114) are on `main` and run locally but are **not on anonl.fun yet**: phone layout and 40 px phone tap targets (#93, #109), expanded free-text routing (#97, #101), security audit hardening (#99), read-through scout re-checks (#100), post-hydration loading and Privy on demand (#102, #104), the outside-agent MCP audit fixes and output schemas (#105–#108, including the dossier's GT Score), token search by name or ticker (#110, #112), the Board + Terminal fixes (#111), and live token card contrast and SSE/MCP header fixes (#114). Lines about them say "on main" and carry an **[after redeploy]** note: post them as written, or drop the note only after `main` at `48be1bb` or later is deployed and checked ([checklist](./CHECKLIST.md#submission-owner)). Production's scout log has no cron tick (no `CRON_SECRET`) and its build predates read-through re-checks, so do not say the production scout runs on a schedule.
 
 **Numbers used, and where they come from**
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Eight MCP tools on `main`: `src/lib/agents/mcp.ts`.
-- 939 passing tests: `bun test` on `main` at `f204f91` on 2026-12-08 (949 run across 100 files: 939 pass, 10 skip, 0 fail; production's deployed build `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
+- 951 passing tests: `bun test` on `main` at `48be1bb` on 2026-12-08 (961 run across 102 files: 951 pass, 10 skip, 0 fail; production's deployed build `8f7b95e` ran 824 across 92 files: 815 pass, 9 skip, 0 fail). Recount before sending.
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of f204f91>`, 2026-12-08 06:09 UTC ("77 ok, 0 FAIL").
 - Token search, at most five candidates by mint, one CoinGecko call: PR #110 and `src/lib/coingecko/token-search.ts`; the popcat example (a copy stating $214.6M liquidity with $54 of 24h volume, marked and listed last) is from the keyed local run recorded in PR #110, not production.
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
@@ -80,7 +80,7 @@ A cited call becomes a Solana Blink preview. Nothing is signed for you.
 **7/** (238 characters)
 
 ```
-On main: ten command chips, six rooms, 939 passing tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 951 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:45): <DEMO_LINK>

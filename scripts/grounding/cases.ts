@@ -33,6 +33,7 @@ export const AUDIT_CASES: AuditCase[] = [
   { id: "chat-token-nonexistent", kind: "chat", prompt: `/token ${NONEXISTENT_MINT}`, expectNoFigures: true, note: "Valid-looking mint with no token behind it" },
   { id: "chat-token-invalid", kind: "chat", prompt: "/token notamint", expectNoFigures: true, note: "Not a mint address" },
   { id: "chat-token-no-pools", kind: "chat", prompt: `/token ${ANONL_MAINNET_MINT}`, note: "A real mint with no pools ($ANONL)" },
+  { id: "chat-token-search-popcat", kind: "chat", prompt: "/token popcat", note: "Token search by ticker (keyed: TokenSearchCard candidates; keyless: not searched)" },
   { id: "chat-scout-new", kind: "chat", prompt: "/scout", note: "Scout log, newest pools" },
   { id: "chat-scout-trending", kind: "chat", prompt: "/scout trending", note: "Scout log, trending pools" },
   { id: "chat-rwa-crcl", kind: "chat", prompt: "/rwa CRCL", room: "rwa-stocks", note: "RWA breakdown, Circle" },
@@ -48,6 +49,7 @@ export const AUDIT_CASES: AuditCase[] = [
   { id: "mcp-scout-log", kind: "mcp", tool: "anonl_scout_log", args: { mode: "new" }, note: "MCP scout log" },
   { id: "mcp-token-scanned", kind: "mcp", tool: "anonl_token_dossier", args: (dyn) => ({ mint: scanMint(dyn) }), note: "MCP token dossier (first scanned mint)" },
   { id: "mcp-token-nonexistent", kind: "mcp", tool: "anonl_token_dossier", args: { mint: NONEXISTENT_MINT }, expectNoFigures: true, note: "MCP dossier for a mint with no token" },
+  { id: "mcp-token-search-popcat", kind: "mcp", tool: "anonl_token_dossier", args: { query: "popcat" }, note: "MCP token search by ticker (choose_mint candidates)" },
   { id: "mcp-create-blink", kind: "mcp", tool: "anonl_create_blink", args: { inputSymbol: "SOL", outputSymbol: "USDC", amount: 0.5 }, note: "MCP Blink preview" },
   { id: "scout-cli-new", kind: "scout", mode: "new", note: "Scout CLI cycle (dry-run, in memory)" },
 ];
