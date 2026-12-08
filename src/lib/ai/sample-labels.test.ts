@@ -103,6 +103,32 @@ describe("/recap illustrative sample", () => {
     expect(html).not.toContain("illustrative-sample-badge");
   });
 
+  test("the illustrative recap carries no CoinGecko credit (none of its figures is CoinGecko data); a real one keeps it", async () => {
+    const sample = renderToStaticMarkup(createElement(TradeRecapCard, await fetchTradeRecapProps({})));
+    expect(sample).not.toContain('href="https://www.coingecko.com"');
+    expect(sample).toContain("No CoinGecko data on this card");
+    expect(sample).toContain("App-computed — not a CoinGecko field.");
+    const real = renderToStaticMarkup(
+      createElement(
+        TradeRecapCard,
+        TradeRecapCardPropsSchema.parse({
+          txSignature: REAL_SIGNATURE,
+          traderHandle: "anon#4C19",
+          pair: "SOL/USDC",
+          inAmountUi: "1 SOL",
+          outAmountUi: "150 USDC",
+          feePaidUsd: 3,
+          protocolEarnedUsd: 1.5,
+          creatorEarnedUsd: 0.75,
+          alphaContributorsEarnedUsd: 0.75,
+          explorerUrl: `https://solscan.io/tx/${REAL_SIGNATURE}`,
+        }),
+      ),
+    );
+    expect(real).toContain('href="https://www.coingecko.com"');
+    expect(real).not.toContain("No CoinGecko data on this card");
+  });
+
   test("deterministic /recap reply says it is an illustrative sample", async () => {
     const result = await generateDeterministicFallback({ promptText: "/recap" });
     expect(result.summaryText).toContain("Illustrative sample, not an executed trade");
