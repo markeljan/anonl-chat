@@ -17,11 +17,21 @@ let completeWith: Chunk[] | null = null;
 let streamCancelled = false;
 let abortSignal: AbortSignal | undefined;
 let agentContext: { stopAfterToolCard?: boolean } | undefined;
+/** When set, the deterministic data load throws (as an unexpected upstream failure would). */
+let fallbackThrows = false;
 
-const realAgent = await import("@/lib/ai/agent");
+// A copy taken before mocking: Bun patches the imported namespace in place, so reading
+// `agentModule.x` later (or restoring with the namespace itself) would reach this file's mock.
+const agentModule = await import("@/lib/ai/agent");
+const realAgent = { ...agentModule };
 mock.module("@/lib/ai/agent", () => ({
   ...realAgent,
   hasGatewayCredentials: () => true,
+  // Only this file's own agent mock is used: no other module is mocked, so nothing leaks to other files.
+  generateDeterministicFallback: async (...args: Parameters<typeof realAgent.generateDeterministicFallback>) => {
+    if (fallbackThrows) throw new Error("upstream exploded");
+    return realAgent.generateDeterministicFallback(...args);
+  },
   createAnOnLAgent: (context: { stopAfterToolCard?: boolean }) => {
     agentContext = context;
     return {
@@ -61,6 +71,7 @@ beforeEach(() => {
   streamCancelled = false;
   abortSignal = undefined;
   agentContext = undefined;
+  fallbackThrows = false;
 });
 afterEach(() => {
   restore("COINGECKO_API_KEY", saved.a);
@@ -337,16 +348,8 @@ test("every reply starts with `start` and ends with finish-step then finish, onc
 });
 
 test("a deterministic data load that throws still ends the reply with text, finish-step and finish", async () => {
-  const dataSources = await import("@/lib/ai/pool-scan-props");
-  mock.module("@/lib/ai/pool-scan-props", () => ({
-    ...dataSources,
-    fetchPoolScanProps: async () => { throw new Error("upstream exploded"); },
-  }));
-  try {
-    const session = await replyInChat("/scan new solana pools");
-    expectOneFinishedReply(session, "deterministic");
-    expect(JSON.stringify(session.messages[1].parts)).not.toContain("upstream exploded");
-  } finally {
-    mock.module("@/lib/ai/pool-scan-props", () => dataSources);
-  }
+  fallbackThrows = true;
+  const session = await replyInChat("/scan new solana pools");
+  expectOneFinishedReply(session, "deterministic");
+  expect(JSON.stringify(session.messages[1].parts)).not.toContain("upstream exploded");
 });
