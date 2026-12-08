@@ -259,3 +259,56 @@ describe("durable agent store (mocked Neon client)", () => {
     expect(db.calls).toEqual([]);
   });
 });
+
+describe("MCP outputSchema with the Postgres-backed agent store", () => {
+  beforeEach(() => {
+    resetAgentRegistryForTests();
+    process.env.DATABASE_URL = FAKE_URL;
+  });
+
+  afterEach(() => {
+    setAgentSqlClientFactoryForTests(null);
+    if (ORIGINAL_DATABASE_URL === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = ORIGINAL_DATABASE_URL;
+  });
+
+  // Production sets DATABASE_URL, so register / check_rewards report neon_postgres. The official SDK
+  // client validates structuredContent against outputSchema with Ajv and throws on a mismatch.
+  test("anonl_register and anonl_check_rewards payloads match their outputSchema (SDK Ajv validator)", async () => {
+    const { handleMcpRequest } = await import("./mcp");
+    const { AjvJsonSchemaValidator } = await import("@modelcontextprotocol/sdk/validation/ajv");
+    const db = createFakeNeon();
+    setAgentSqlClientFactoryForTests(db.factory);
+    const ajv = new AjvJsonSchemaValidator();
+
+    const listed = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = (listed.json as { result: { tools: { name: string; outputSchema: Record<string, unknown> }[] } }).result.tools;
+    const schemaOf = (name: string) => tools.find((tool) => tool.name === name)!.outputSchema;
+
+    async function call(name: string, args: Record<string, unknown>) {
+      const response = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+      const result = (response.json as { result: { isError?: boolean; structuredContent: Record<string, unknown> } }).result;
+      expect(result.isError ?? false).toBe(false);
+      const verdict = ajv.getValidator(schemaOf(name))(result.structuredContent);
+      expect(verdict.errorMessage, `${name} outputSchema`).toBeUndefined();
+      expect(verdict.valid).toBe(true);
+      return result.structuredContent;
+    }
+
+    const registered = await call("anonl_register", { framework: "custom" });
+    expect(registered.storageBackend).toBe("neon_postgres");
+    const handle = (registered.agent as { handle: string }).handle;
+    const rewards = await call("anonl_check_rewards", { handle });
+    expect(rewards.found).toBe(true);
+    // A handle this instance just registered is served from its memory cache.
+    expect(rewards.storageBackend).toBe("memory");
+    // A handle this instance has not seen is looked up in Postgres (the common case in production).
+    resetAgentRegistryForTests();
+    const fromDb = await call("anonl_check_rewards", { handle });
+    expect(fromDb.found).toBe(true);
+    expect(fromDb.storageBackend).toBe("neon_postgres");
+    const missing = await call("anonl_check_rewards", { handle: "anon#zzzz9999" });
+    expect(missing.found).toBe(false);
+    expect(missing.storageBackend).toBe("neon_postgres");
+  });
+});
