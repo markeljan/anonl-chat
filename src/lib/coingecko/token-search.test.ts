@@ -227,7 +227,14 @@ describe("searchSolanaTokens", () => {
     expect(props.identityNote).toContain("The mint address is the token's identity");
     expect(props.computedDisclaimer).toBe("App-computed — not a CoinGecko field.");
     expect(props.note).toContain("3 different tokens in these search results use the same ticker");
+    expect(tokenSearchSummary(props)).toContain('5 Solana tokens match "popcat"');
     expect(tokenSearchSummary(props)).toContain("Pick one and press Inspect");
+    const singleProps = TokenSearchCardPropsSchema.parse({
+      ...props,
+      candidates: [props.candidates[0]],
+      totalCandidates: 1,
+    });
+    expect(tokenSearchSummary(singleProps)).toStartWith('1 Solana token matches "popcat".');
     expect(validateAnonlSpec(specFromCard("TokenSearchCard", props)).valid).toBe(true);
     const html = renderToStaticMarkup(createElement(TokenSearchCard, { ...props, onInspectToken: () => {} }));
     expect(html).toContain("Data by CoinGecko API");

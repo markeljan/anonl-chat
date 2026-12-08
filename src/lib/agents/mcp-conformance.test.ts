@@ -48,6 +48,24 @@ describe("MCP Streamable HTTP conformance", () => {
     expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
   });
 
+  test("POST /api/mcp responses (including anonl_register session keys) carry Cache-Control: private, no-store", async () => {
+    const ping = await POST(rpc({ jsonrpc: "2.0", id: 11, method: "ping" }));
+    expect(ping.headers.get("cache-control")).toBe("private, no-store");
+
+    const note = await POST(rpc({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    expect(note.status).toBe(202);
+    expect(note.headers.get("cache-control")).toBe("private, no-store");
+
+    const reg = await POST(rpc({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: { name: "anonl_register", arguments: { framework: "custom" } },
+    }));
+    expect(reg.status).toBe(200);
+    expect(reg.headers.get("cache-control")).toBe("private, no-store");
+  });
+
   test("unknown methods stay -32601 so curl error envelopes still work", async () => {
     const response = await POST(rpc({ jsonrpc: "2.0", id: 2, method: "no/such" }));
     expect(response.status).toBe(200);

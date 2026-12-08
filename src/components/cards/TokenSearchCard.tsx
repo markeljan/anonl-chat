@@ -36,7 +36,7 @@ function CandidateRow({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-white">
-            <span className="mr-1.5 text-xs font-normal text-slate-500">{index + 1}.</span>
+            <span className="mr-1.5 text-xs font-normal text-slate-400">{index + 1}.</span>
             {candidate.symbol}
             {candidate.name && candidate.name !== candidate.symbol ? (
               <span className="ml-1.5 text-xs font-normal text-slate-300">{candidate.name}</span>
@@ -79,7 +79,7 @@ function CandidateRow({
         <Fact label="Pool age" value={candidate.poolCreatedAt ? formatPoolAge(candidate.poolCreatedAt, asOf) : "n/a"} />
         <Fact label="Pools found" value={String(candidate.poolsInResults)} />
       </dl>
-      <p className="mt-1 truncate text-[11px] text-slate-500" title={candidate.poolAddress}>
+      <p className="mt-1 truncate text-[11px] text-slate-400" title={candidate.poolAddress}>
         Deepest pool: {candidate.poolName || "—"} · {candidate.dexId}
       </p>
       {candidate.liquidityUnbacked ? (
@@ -139,7 +139,7 @@ export function TokenSearchCard({ onInspectToken, ...props }: TokenSearchCardInt
       <p className="mt-1 text-[11px] leading-snug text-slate-300">
         * Order, shared-ticker counts and the low-trading mark: {props.computedDisclaimer} {props.rankingRule}
       </p>
-      <p className="mt-1 text-[11px] leading-snug text-slate-500">
+      <p className="mt-1 text-[11px] leading-snug text-slate-400">
         Names, tickers and pool names are {props.untrustedText.note.charAt(0).toLowerCase() + props.untrustedText.note.slice(1)}
       </p>
       <CoinGeckoAttributionFooter attribution={props.attribution} disclaimer={props.computedDisclaimer} />
