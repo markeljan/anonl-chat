@@ -38,7 +38,7 @@ bun run agent:scout -- --base http://localhost:3100 --once
 Keyless, the scout prints "nothing to post" (sample data). Set `COINGECKO_API_KEY` on the server for live data.
 
 **Limits**
-- Since 2026-12-07 (21:21 UTC) anonl.fun serves the app code of `main` at `8f7b95e`, with `/scan`, the dossier and the scout log on live CoinGecko data. It does not have the phone layout fixes from #93, PR #97/#101 router additions, PR #99 security hardening, read-through scout re-checks (#100), PR #102 post-hydration loading of Privy and closed dialogs, the optional scout tick (no `CRON_SECRET`), or model-backed chat (deterministic router). [Production check](../qa/PRODUCTION_CHECK.md)
+- anonl.fun was last deployed on 2026-12-07 (21:21 UTC) at about `main`'s `8f7b95e`, with `/scan`, the dossier and the scout log on live CoinGecko data. It does not have the phone layout fixes from #93, PR #97/#101 router additions, PR #99 security hardening, read-through scout re-checks (#100), PR #102 post-hydration loading of Privy and closed dialogs, anything merged since (#104 Privy on demand, #105–#108 MCP audit fixes and the dossier's GT Score, #109 phone tap targets, #110 token search by name or ticker, #111 Board + Terminal fixes), the optional scout tick (no `CRON_SECRET`), or model-backed chat (deterministic router). [Production check](../qa/PRODUCTION_CHECK.md)
 - The scout has never posted to production. The tick's Postgres storage is tested against a throwaway local PostgreSQL ([evidence](SCOUT_EVIDENCE.md)); the tick itself has not run against the hosted database, though the production scout log reports `storageBackend: "postgres"`.
 - No payment, swap or payout has run with real funds through the app.
 - Not investment advice.

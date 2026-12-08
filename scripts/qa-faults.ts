@@ -101,7 +101,7 @@ function looksSample(text: string, freshness: string): boolean {
   return SAMPLE_NEEDLES.some((needle) => text.includes(needle));
 }
 
-function liveFiguresIn(payload: unknown, text: string, freshness: string, fault: string, surface: string): boolean {
+export function liveFiguresIn(payload: unknown, text: string, freshness: string, fault: string, surface: string): boolean {
   if (fault === "ok") return false;
   if (freshness === "saved_sample" || freshness === "partly_saved" || freshness === "not_live") return false;
   if (looksSample(text, freshness)) return false;
@@ -109,8 +109,14 @@ function liveFiguresIn(payload: unknown, text: string, freshness: string, fault:
   if (record(payload) && payload.live === true && surface.includes("quote")) return true;
   if (record(payload) && payload.found === false) return false;
   if (freshness === "live") {
-    // Honest empty live (0 rows, no dollar figures) is allowed; invented live numbers are not.
-    if (fault === "empty" && !/\$\d/.test(text)) return false;
+    // Honest empty live (0 rows, no dollar figures outside static rule copy) is allowed; invented live numbers are not.
+    if (fault === "empty") {
+      if (record(payload) && Array.isArray(payload.rows) && payload.rows.length > 0) return true;
+      const checked = record(payload) && typeof payload.flagRules === "string"
+        ? asText({ ...payload, flagRules: undefined })
+        : text;
+      if (!/\$\d/.test(checked)) return false;
+    }
     return true;
   }
   if (/\bLive\b/.test(text) && /\$\d/.test(text)) return true;
@@ -609,65 +615,71 @@ ${notes.map((n) => `- ${n}`).join("\n")}
 `;
 }
 
-const cells: Cell[] = [];
-const notes: string[] = [];
-let stopApp: (() => Promise<void>) | undefined;
-let stopFault: (() => Promise<void>) | undefined;
+async function main(): Promise<void> {
+  const cells: Cell[] = [];
+  const notes: string[] = [];
+  let stopApp: (() => Promise<void>) | undefined;
+  let stopFault: (() => Promise<void>) | undefined;
 
-try {
-  const faultPort = await allocateLoopbackPort();
-  const upstream = createFaultUpstream();
-  const { origin: faultOrigin } = await upstream.listen(faultPort);
-  stopFault = () => upstream.close();
-  notes.push(`Fault stand-in ${faultOrigin} (dummy key, no .env).`);
-  notes.push("COINGECKO_PRO_BASE_URL, JUPITER_V2_URL, JUPITER_V1_ONLY, and SOLANA_RPC_ONLY are honored only for loopback HTTP URLs parsed with new URL (http://127.0.0.1, http://localhost, http://[::1], optional port). Look-alikes such as http://127.0.0.1.evil.com and http://localhost@evil.com are ignored. JUPITER_V1_URL without _ONLY is unchanged. These names are not in .env.example.");
-  notes.push("Healthy keyed tick: 14 CoinGecko requests in 0.96 s. The 15 s tick budget is far from normal operation. A budget timeout reports the real coingeckoCalls so far, budgetExceeded: true, and omits storageBackend.");
-  console.log(`fault-upstream ${faultOrigin}`);
+  try {
+    const faultPort = await allocateLoopbackPort();
+    const upstream = createFaultUpstream();
+    const { origin: faultOrigin } = await upstream.listen(faultPort);
+    stopFault = () => upstream.close();
+    notes.push(`Fault stand-in ${faultOrigin} (dummy key, no .env).`);
+    notes.push("COINGECKO_PRO_BASE_URL, JUPITER_V2_URL, JUPITER_V1_ONLY, and SOLANA_RPC_ONLY are honored only for loopback HTTP URLs parsed with new URL (http://127.0.0.1, http://localhost, http://[::1], optional port). Look-alikes such as http://127.0.0.1.evil.com and http://localhost@evil.com are ignored. JUPITER_V1_URL without _ONLY is unchanged. These names are not in .env.example.");
+    notes.push("Healthy keyed tick: 14 CoinGecko requests in 0.96 s. The 15 s tick budget is far from normal operation. A budget timeout reports the real coingeckoCalls so far, budgetExceeded: true, and omits storageBackend.");
+    console.log(`fault-upstream ${faultOrigin}`);
 
-  const appPort = await allocateLoopbackPort();
-  if (appPort === 3000) throw new Error("refusing port 3000");
-  const env = overlayEnv(appPort, faultOrigin);
-  notes.push(`Production next start 127.0.0.1:${appPort}.`);
+    const appPort = await allocateLoopbackPort();
+    if (appPort === 3000) throw new Error("refusing port 3000");
+    const env = overlayEnv(appPort, faultOrigin);
+    notes.push(`Production next start 127.0.0.1:${appPort}.`);
 
-  const shotDir = process.env.FAULT_SCREENSHOT_DIR;
-  let failed = false;
+    const shotDir = process.env.FAULT_SCREENSHOT_DIR;
+    let failed = false;
 
-  const selected = (process.env.FAULT_ONLY ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => FAULT_MODES.includes(item));
-  const modes = selected.length > 0 ? selected : FAULT_MODES;
-  for (const fault of modes) {
-    console.log(`\n== fault ${fault} ==`);
-    await setMode(faultOrigin, fault);
-    await resetStats(faultOrigin);
-    if (stopApp) await stopApp();
-    const app = await startApp(appPort, env);
-    stopApp = app.stop;
-    const batch = await driveHttp(app.base, faultOrigin, fault);
-    const browser = await driveBrowser(app.base, fault, shotDir);
-    for (const cell of [...batch, ...browser]) {
-      cells.push(cell);
-      const flag = cell.violations.length ? "FAIL" : "ok";
-      console.log(`  ${flag} ${cell.surface} ${cell.status} ${cell.ms}ms ${cell.freshness} ${cell.violations.join(",")}`);
-      if (cell.violations.length) failed = true;
+    const selected = (process.env.FAULT_ONLY ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => FAULT_MODES.includes(item));
+    const modes = selected.length > 0 ? selected : FAULT_MODES;
+    for (const fault of modes) {
+      console.log(`\n== fault ${fault} ==`);
+      await setMode(faultOrigin, fault);
+      await resetStats(faultOrigin);
+      if (stopApp) await stopApp();
+      const app = await startApp(appPort, env);
+      stopApp = app.stop;
+      const batch = await driveHttp(app.base, faultOrigin, fault);
+      const browser = await driveBrowser(app.base, fault, shotDir);
+      for (const cell of [...batch, ...browser]) {
+        cells.push(cell);
+        const flag = cell.violations.length ? "FAIL" : "ok";
+        console.log(`  ${flag} ${cell.surface} ${cell.status} ${cell.ms}ms ${cell.freshness} ${cell.violations.join(",")}`);
+        if (cell.violations.length) failed = true;
+      }
+      notes.push(`${fault}: cells=${batch.length + browser.length}`);
     }
-    notes.push(`${fault}: cells=${batch.length + browser.length}`);
-  }
 
-  const doc = markdown(cells, notes);
-  await mkdir("docs/qa", { recursive: true });
-  await writeFile("docs/qa/FAULT_DRILL.md", doc);
-  await writeFile("docs/qa/fault-drill-last-run.json", JSON.stringify({ cells, notes }, null, 2));
-  console.log("\nwrote docs/qa/FAULT_DRILL.md");
-  if (failed) {
-    console.error("fault drill failed");
+    const doc = markdown(cells, notes);
+    await mkdir("docs/qa", { recursive: true });
+    await writeFile("docs/qa/FAULT_DRILL.md", doc);
+    await writeFile("docs/qa/fault-drill-last-run.json", JSON.stringify({ cells, notes }, null, 2));
+    console.log("\nwrote docs/qa/FAULT_DRILL.md");
+    if (failed) {
+      console.error("fault drill failed");
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "qa:faults failed");
     process.exitCode = 1;
+  } finally {
+    await stopApp?.();
+    await stopFault?.();
   }
-} catch (error) {
-  console.error(error instanceof Error ? error.message : "qa:faults failed");
-  process.exitCode = 1;
-} finally {
-  await stopApp?.();
-  await stopFault?.();
+}
+
+if (import.meta.main) {
+  await main();
 }

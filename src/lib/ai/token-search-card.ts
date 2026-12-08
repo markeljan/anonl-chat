@@ -16,7 +16,11 @@ export const TOKEN_SEARCH_IDENTITY_NOTE =
   "Names and tickers are not unique: anyone can launch a token with the same name or ticker. The mint address is the token's identity, so pick by mint, not by name.";
 
 export const TOKEN_SEARCH_RANKING_RULE =
-  "Order: tokens CoinGecko links to a coin page (coingeckoCoinId set) first, then the rest; within each, by the liquidity of the token's deepest pool in CoinGecko's search results, largest first. A pool that states over $10M liquidity but traded under 1% of it in 24h does not count, and a token whose only pools look like that is listed last and marked. Order is not a recommendation and does not prove a token is the original.";
+  "Order: a token whose only pools state over $10M liquidity but traded under 1% of it in 24h is listed last and marked; such a pool never counts. Before those: tokens CoinGecko links to a coin page (coingeckoCoinId set) first, and among them one whose ticker or name equals the search (letters and digits only, any case) before partial matches; then the rest. Within each group, by the liquidity of the token's deepest counted pool in CoinGecko's search results, largest first. Order is not a recommendation and does not prove a token is the original.";
+
+/** Added to a candidates reply for a fact ask ("is moodeng safe", "popcat holders"): what Inspect shows, no verdict. */
+export const TOKEN_SEARCH_INSPECT_NOTE =
+  "Inspect shows that mint's top holders, top traders and onchain flags (mint and freeze authority, holder concentration); it gives no verdict.";
 
 export const TOKEN_SEARCH_UNTRUSTED_TEXT = {
   fields: ["candidates[].symbol", "candidates[].name", "candidates[].poolName"],
@@ -109,5 +113,5 @@ export function tokenSearchSummary(props: TokenSearchCardProps): string {
   const more = props.totalCandidates > n ? ` (top ${n} of ${props.totalCandidates})` : "";
   const shared = Math.max(...props.candidates.map((c) => c.sameTickerCount));
   const sharedNote = shared > 1 ? ` ${shared} different tokens in these search results use the same ticker.` : "";
-  return `${n === 1 ? "1 Solana token" : `${n} Solana tokens`} match "${props.query}"${more}.${sharedNote} Names and tickers are not unique; the mint is the identity. Pick one and press Inspect to open its dossier.`;
+  return `${n === 1 ? "1 Solana token matches" : `${n} Solana tokens match`} "${props.query}"${more}.${sharedNote} Names and tickers are not unique; the mint is the identity. Pick one and press Inspect to open its dossier.`;
 }
