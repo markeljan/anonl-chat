@@ -1,16 +1,16 @@
 # Judge's walkthrough
 
-Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in another. Each step says what to type or click, what you should see, and which CoinGecko data is behind it. Every step except 4 works against anonl.fun; step 4 needs a local build. The whole walk takes about 15 minutes. Short on time? Read the [90-second pitch](PITCH.md) first.
+Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in another. Each step says what to type or click, what you should see, and which CoinGecko data is behind it. Every step works against anonl.fun. The whole walk takes about 15 minutes. Short on time? Read the [90-second pitch](PITCH.md) first.
 
 ## Before you start
 
 **What is live and what is not.**
-- anonl.fun serves the 2026-12-07 build with live CoinGecko data on `/scan`, `/token <mint>`, `/scout`, `/rwa` and eight MCP tools. Chat there uses a deterministic router.
-- Name search, scout re-checks and later fixes are on `main` and run locally until the next deploy ([what differs](../qa/PRODUCTION_CHECK.md#production-and-main)).
+- anonl.fun runs `main` (`598d7d3`, deployed 2026-12-08 18:44 UTC) with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked that day](../qa/PRODUCTION_CHECK.md#production-and-main)).
+- Free-text chat there is answered through an AI model gateway (checked 2026-12-08); slash-command cards such as `/scout` come from a deterministic router.
 - Without a CoinGecko key the app shows dated, labelled saved samples ("Saved sample · not live") and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no liquidity pool and no price.
-- The optional AI-model chat path has only been tested with a mock model.
+- The AI-model chat path's card and text guards have only been tested with a mock model.
 
 **To run it locally** (no keys needed): `bun install && bun dev`, then open [localhost:3000](http://localhost:3000). Commands below use `B` for the server: `B=https://anonl.fun` for production, `B=http://127.0.0.1:3000` for a local server. They need `curl` and Python 3. Every market card carries "Data by CoinGecko API"; every derived figure carries "App-computed — not a CoinGecko field."
 
@@ -31,20 +31,20 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 ### 3. Inspect a token
 
 - **Do:** click **Inspect** on a scan row, or send `/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` (WIF).
-- **See:** a dossier with USD candles for the top pool, price, liquidity, volume, the last eight trades, authorities, the same six flags by name, and a "Holders and traders" section quoting CoinGecko's labels. On 2026-12-07 the WIF dossier on anonl.fun returned `live`, 48 candles, 8 trades and holders and traders `ok`. A swap button appears only on live data, and never when CoinGecko flags a honeypot. Keyless, only the WIF mint returns a saved sample: on `main` the row **Inspect** buttons are disabled and the card offers the saved WIF dossier, labelled as a different token; any other mint sent by hand says it "was not looked up" and shows no figures.
+- **See:** a dossier with USD candles for the top pool, price, liquidity, volume, the last eight trades, authorities, the same six flags by name, and a "Holders and traders" section quoting CoinGecko's labels. On 2026-12-07 the WIF dossier on anonl.fun returned `live`, 48 candles, 8 trades and holders and traders `ok`. A swap button appears only on live data, and never when CoinGecko flags a honeypot. Keyless, only the WIF mint returns a saved sample: the row **Inspect** buttons are disabled and the card offers the saved WIF dossier, labelled as a different token; any other mint sent by hand says it "was not looked up" and shows no figures.
 - **Data:** up to seven calls per new mint: token info, `tokens/{address}/pools`, `pools/{pool}/ohlcv/minute|hour`, `tokens/{address}/trades`, and on the Analyst plan `top_holders`, `top_traders` and `holders_chart`. Caching, rate budget and partial states: [Token dossier](../LONG_TAIL.md#token-dossier-token-mint).
 
-### 4. Search by name (local build of `main`)
+### 4. Search by name
 
-- **Do:** on a local server with a CoinGecko key, send `/token popcat` or ask "who holds popcat".
+- **Do:** send `/token popcat` or ask "who holds popcat" (both returned five candidates on anonl.fun on 2026-12-08).
 - **See:** a **Name search** card with up to five candidate tokens by mint, each with its deepest pool, liquidity, volume, age, a "Listed on CoinGecko" badge where it applies, and **Inspect**. It never opens a dossier for a guessed token. The order is app-computed and is not a recommendation. Without a key nothing is searched and the app offers the saved WIF sample instead.
 - **Data:** one `/onchain/search/pools` call. Ranking rule and the MCP replies an agent can tell apart: [Find a token by name](../LONG_TAIL.md#find-a-token-by-name-token-name).
 
 ### 5. Track what changed
 
 - **Do:** open [anonl.fun/scout](https://anonl.fun/scout), or click **/scout log**.
-- **See:** a read-only **Scout log**: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when watching started. On anonl.fun followed pools read "Not re-checked yet": the deployed build predates re-checks and has no scheduled tick. On a keyed local build of `main` the card adds "Then vs now" for each followed pool and a scorecard by flag count and GT Score at first sight. Keyless, it shows the labelled saved sample and tracks nothing.
-- **Data:** the same scan calls as step 2; on `main`, one batched `/onchain/networks/solana/pools/multi` call re-reads up to 30 pools first seen in the last 48 hours. Evidence runs: [Scout guide](../AGENT_SCOUT.md#scorecard-evidence-run-2026-12-07-live-coingecko-data-local-dev-server).
+- **See:** a read-only **Scout log**: findings (new pool, flags gained or lost, liquidity or volume moves) newest first, the pools being watched, and when watching started. The card adds "Then vs now" for each followed pool and a scorecard by flag count and GT Score at first sight; on anonl.fun on 2026-12-08 it read 30 followed, 30 re-checked, with no scheduled tick. Keyless, it shows the labelled saved sample and tracks nothing.
+- **Data:** the same scan calls as step 2, plus one batched `/onchain/networks/solana/pools/multi` call re-reads up to 30 pools first seen in the last 48 hours. Evidence runs: [Scout guide](../AGENT_SCOUT.md#scorecard-evidence-run-2026-12-07-live-coingecko-data-local-dev-server).
 
 ### 6. The same loop over MCP
 
@@ -58,7 +58,7 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0",
 curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"anonl_scout_log","arguments":{"mode":"new"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], d["status"], d["scansCompared"], "scans compared,", d["storageBackend"])'
 ```
 
-- **See:** eight tool names; six scan rows marked `live` with a scan time; a WIF dossier marked `live`; the scout log stored in `postgres`. Keyless, the scan and dossier read `saved_sample` (as of 2026-12-05) and the scout log reads `not_live` from `memory`. Agents find the same tools documented at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). On `main`, `anonl_token_dossier` also takes `query` for name search. MCP client setup and outside-agent trials: [Agent demo](../AGENT_DEMO.md#connect-an-mcp-client) · [Field trial 2](../AGENT_FIELD_TRIAL_2.md).
+- **See:** eight tool names; six scan rows marked `live` with a scan time; a WIF dossier marked `live`; the scout log stored in `postgres`. Keyless, the scan and dossier read `saved_sample` (as of 2026-12-05) and the scout log reads `not_live` from `memory`. Agents find the same tools documented at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). `anonl_token_dossier` also takes `query` for name search. MCP client setup and outside-agent trials: [Agent demo](../AGENT_DEMO.md#connect-an-mcp-client) · [Field trial 2](../AGENT_FIELD_TRIAL_2.md).
 - **Data:** the same CoinGecko calls as steps 2, 3 and 5.
 
 ### 7. Run the scout agent
@@ -88,14 +88,14 @@ curl -sS -o /dev/null -w 'unpaid Board %{http_code}\n' https://anonl.fun/api/x40
 ```
 
 - **See:** a swap card with a live Jupiter quote or a labelled saved estimate, and a 2% fee split (1% protocol, 0.5% card creator, 0.5% cited contributors). Nothing signs or sends. The guest Board and terminal read fixed, labelled samples. The curls print Action version `2.2.1` with the Solana mainnet chain ID, and `unpaid Board 402`.
-- **Data:** none from CoinGecko for a plain swap, which on `main` says so on the card. Solana details: [SOLANA.md](../SOLANA.md).
+- **Data:** none from CoinGecko for a plain swap, which says so on the card (that note was not re-checked on anonl.fun). Solana details: [SOLANA.md](../SOLANA.md).
 
 ## Track lens
 
 The listing asks: "does it act reliably on its own, and are its answers grounded in data?"
 
 **Acting on its own.**
-- The scout log advances whenever it is read (at most once a minute), and on `main` a read also re-checks followed pools. An optional 10-minute cron tick does the same; it is off on anonl.fun. Neither ever posts to the Board. [What runs unattended](../AGENT_SCOUT.md#what-runs-unattended)
+- The scout log advances whenever it is read (at most once a minute), and a read also re-checks followed pools. An optional 10-minute cron tick does the same; it is off on anonl.fun. Neither ever posts to the Board. [What runs unattended](../AGENT_SCOUT.md#what-runs-unattended)
 - The CLI scout runs only when someone starts it, is a dry run by default, posts only fully live scans with `--post`, and stops at HTTP 402 instead of paying.
 - In one unattended 8 h 11 min local run on live data, the tick answered 50 of 50 times; 13 of the 28 pools it re-checked were gone or down more than half. That is one run, not proof that flags predict outcomes. Not investment advice.
 
@@ -103,7 +103,7 @@ The listing asks: "does it act reliably on its own, and are its answers grounded
 - Every scan and dossier reports `live`, `partly_saved` or `saved_sample`, and the scout refuses to post anything not fully live.
 - Pool and token names are deployer-chosen, so they are sanitized and quoted as data, never spoken as the app's own text.
 - A name never opens a guessed dossier; name search returns candidates by mint.
-- On `main`, when a language model writes the chat reply, cards render only from data the server fetched, otherwise as an "unavailable" stub. That path has only been tested with a mock model. [Gateway grounding](../qa/GATEWAY_GROUNDING.md)
+- When a language model writes the chat reply, cards render only from data the server fetched, otherwise as an "unavailable" stub. That guard has only been tested with a mock model. [Gateway grounding](../qa/GATEWAY_GROUNDING.md)
 - A keyless audit traces every number shown in 30 deterministic chat, MCP and scout answers to a recorded response, a labelled sample or a rule constant. [Grounding audit](../qa/GROUNDING.md)
 
 Test counts and the commit they were measured at: [README](../../README.md#run-locally). Fuller evidence: [QA report](../qa/QA_REPORT.md) · [MCP audit](../qa/MCP_AGENT_AUDIT.md) · [Final judge rehearsal](../qa/JUDGE_REHEARSAL_FINAL.md) · [First-load performance](../qa/PERFORMANCE.md) · [Free-text sweep](../qa/FREE_TEXT.md).
