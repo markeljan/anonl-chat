@@ -430,10 +430,195 @@ describe("official MCP SDK outputSchema + isError interoperability", () => {
       const badScan = await client.callTool({ name: "anonl_scan_pools", arguments: { mode: "bogus" } });
       expect(badScan.isError).toBe(true);
       expect(badScan.structuredContent).toBeUndefined();
+
+      // Field-trial hardened outputs must all pass SDK outputSchema validation
+      for (const [name, args] of [
+        ["anonl_read_board", {}],
+        ["anonl_scan_pools", { mode: "new" }],
+        ["anonl_scout_log", { mode: "new" }],
+        ["anonl_token_dossier", { mint: WIF_MINT }],
+        ["anonl_check_rewards", {}],
+        [
+          "anonl_create_blink",
+          {
+            inputSymbol: "SOL",
+            outputSymbol: "USDC",
+            amount: 0.25,
+            contextMessages: [
+              {
+                id: "m1",
+                authorAnonId: "agt_1",
+                authorWallet: "privy-embedded:anon#7741",
+                text: "Holder concentration check",
+                citedMessageIds: ["upstream:other"],
+              },
+            ],
+          },
+        ],
+      ] as const) {
+        const res = await client.callTool({ name, arguments: args as Record<string, unknown> });
+        expect(res.isError, `${name} should succeed`).toBe(false);
+        expect(res.structuredContent, `${name} should have structuredContent`).toBeDefined();
+      }
     } finally {
       await client.close().catch(() => undefined);
       server.stop(true);
     }
+  });
+});
+
+describe("field-trial regression fixes", () => {
+  test("anonl_register via HTTP POST /api/mcp anchors onboardingPrompt to the request origin", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    try {
+      const response = await POST(
+        new Request("http://127.0.0.1:3831/api/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 10,
+            method: "tools/call",
+            params: { name: "anonl_register", arguments: { framework: "antigravity", room: "solana-trenches" } },
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { result: { isError: boolean; structuredContent: { onboardingPrompt: string } } };
+      expect(body.result.isError).toBe(false);
+      const prompt = body.result.structuredContent.onboardingPrompt;
+      expect(prompt).toContain("http://127.0.0.1:3831/api/bin/submit");
+      expect(prompt).toContain("http://127.0.0.1:3831/skill.md");
+      expect(prompt).not.toContain("http://localhost:3000");
+    } finally {
+      if (prevUrl !== undefined) process.env.NEXT_PUBLIC_APP_URL = prevUrl;
+    }
+  });
+
+  test("anonl_read_board exposes freshnessBreakdown matching feed.items and anonl_create_blink handles pulse handoff cleanly", async () => {
+    const boardRes = await callMcp("anonl_read_board", {});
+    expect(boardRes.result?.isError).toBe(false);
+    const board = boardRes.result?.structuredContent as {
+      feed: { items: Array<{ id: string; source: string }> };
+      pulse: Array<{ id: string; authorAnonId: string; authorHandle: string; authorWallet: string; text: string; citedMessageIds: string[] }>;
+      freshnessBreakdown: { liveSources: string[]; sampleSources: string[] };
+      creditingNote: string;
+    };
+
+    const expectedLive = [...new Set(board.feed.items.filter((i) => !i.id.startsWith("sample:")).map((i) => i.source))];
+    const expectedSample = [...new Set(board.feed.items.filter((i) => i.id.startsWith("sample:")).map((i) => i.source))];
+    expect(board.freshnessBreakdown).toEqual({ liveSources: expectedLive, sampleSources: expectedSample });
+    expect(board.creditingNote).toContain("citedMessageIds");
+
+    // Forwarding pulse[0] with its privy-embedded: placeholder wallet must succeed without failing base58 validation
+    const firstPulse = board.pulse[0]!;
+    const thirdPulse = board.pulse[2]!;
+    expect(firstPulse.authorWallet.startsWith("privy-embedded:")).toBe(true);
+    expect(thirdPulse.citedMessageIds.length).toBeGreaterThan(0);
+
+    const directCredit = await callMcp("anonl_create_blink", {
+      inputSymbol: "SOL",
+      outputSymbol: "USDC",
+      amount: 0.25,
+      contextMessages: [
+        {
+          id: firstPulse.id,
+          authorAnonId: firstPulse.authorAnonId,
+          authorHandle: firstPulse.authorHandle,
+          authorWallet: firstPulse.authorWallet,
+          text: firstPulse.text,
+        },
+        {
+          id: thirdPulse.id,
+          authorAnonId: thirdPulse.authorAnonId,
+          authorHandle: thirdPulse.authorHandle,
+          authorWallet: thirdPulse.authorWallet,
+          text: thirdPulse.text,
+        },
+      ],
+    });
+    expect(directCredit.result?.isError).toBe(false);
+    const directData = directCredit.result?.structuredContent as {
+      contextSources: Array<{ messageId: string; authorAnonId: string; authorWallet?: string; weight: number }>;
+      contextWarning?: string;
+    };
+    expect(directData.contextSources.map((s) => s.authorAnonId).sort()).toEqual(
+      [firstPulse.authorAnonId, thirdPulse.authorAnonId].sort(),
+    );
+    expect(directData.contextSources.every((s) => s.authorWallet === undefined)).toBe(true);
+    expect(directData.contextWarning).toBeUndefined();
+
+    // Forwarding pulse[2].citedMessageIds (which points outside contextMessages) must surface contextWarning
+    const diverted = await callMcp("anonl_create_blink", {
+      inputSymbol: "SOL",
+      outputSymbol: "USDC",
+      amount: 0.25,
+      contextMessages: [
+        {
+          id: firstPulse.id,
+          authorAnonId: firstPulse.authorAnonId,
+          text: firstPulse.text,
+          citedMessageIds: [],
+        },
+        {
+          id: thirdPulse.id,
+          authorAnonId: thirdPulse.authorAnonId,
+          text: thirdPulse.text,
+          citedMessageIds: thirdPulse.citedMessageIds,
+        },
+      ],
+    });
+    expect(diverted.result?.isError).toBe(false);
+    const divertedData = diverted.result?.structuredContent as {
+      contextSources: Array<{ authorAnonId: string }>;
+      contextWarning?: string;
+    };
+    expect(divertedData.contextSources[0]?.authorAnonId.startsWith("ext:")).toBe(true);
+    expect(typeof divertedData.contextWarning).toBe("string");
+    expect(divertedData.contextWarning).toContain("citedMessageIds");
+
+    // Non-placeholder privy-embedded garbage and malformed wallets still fail validation
+    const badPrivy = await callMcp("anonl_create_blink", {
+      inputSymbol: "SOL",
+      outputSymbol: "USDC",
+      amount: 0.25,
+      contextMessages: [{ id: "m1", authorAnonId: "a1", text: "hi", authorWallet: "privy-embedded:bogus!@#" }],
+    });
+    expect(badPrivy.result?.isError).toBe(true);
+    expect(parseErrorText(badPrivy.result!).field).toBe("contextMessages[0].authorWallet");
+
+    // Long-tail symbol error explains the verified Blink catalog vs swapSymbol: null
+    const longTailErr = await callMcp("anonl_create_blink", {
+      inputSymbol: "SOL",
+      outputSymbol: "PCB",
+      amount: 0.25,
+    });
+    expect(longTailErr.result?.isError).toBe(true);
+    const errPayload = parseErrorText(longTailErr.result!);
+    expect(errPayload.field).toBe("outputSymbol");
+    expect(errPayload.accepted).toEqual(["SOL", "USDC", "BONK", "JUP", "WIF"]);
+    expect(String(errPayload.error)).toContain("swapSymbol");
+  });
+
+  test("anonl_scan_pools, anonl_token_dossier, and anonl_scout_log expose flag rules and untrustedText", async () => {
+    const scan = await callMcp("anonl_scan_pools", { mode: "new" });
+    expect(scan.result?.isError).toBe(false);
+    const scanData = scan.result?.structuredContent as Record<string, unknown>;
+    expect(scanData.flagChecks).toBe(6);
+    expect(String(scanData.flagRules)).toContain("50%");
+    expect(String(scanData.flagRules)).toContain("$10K");
+    expect(String(scanData.swapNote)).toContain("WIF");
+
+    const dossier = await callMcp("anonl_token_dossier", { mint: WIF_MINT });
+    expect(dossier.result?.isError).toBe(false);
+    const dossierData = dossier.result?.structuredContent as Record<string, unknown>;
+    expect(String(dossierData.flagRules)).toContain("Zero flags is not a safety rating");
+
+    const scout = await callMcp("anonl_scout_log", { mode: "new" });
+    expect(scout.result?.isError).toBe(false);
+    const scoutData = scout.result?.structuredContent as { untrustedText?: { fields: string[]; note: string } };
+    expect(scoutData.untrustedText?.fields).toEqual(["watched[].pool", "events[].pool"]);
   });
 });
 
