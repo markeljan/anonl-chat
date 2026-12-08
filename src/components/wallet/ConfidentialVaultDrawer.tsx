@@ -57,7 +57,7 @@ export function ConfidentialVaultDrawer({
   hideTrigger = false,
   initialSelection,
 }: ConfidentialVaultDrawerProps = {}) {
-  const { address, connected, connect, available, authorize, signAndSendBase64Tx } = useAnonWallet();
+  const { address, connected, connect, preload, connecting, available, authorize, signAndSendBase64Tx } = useAnonWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const [balance, setBalance] = useState<(ConfidentialBalanceState & { decimals?: number })>();
   const [operation, setOperation] = useState<Operation>(initialSelection?.operation ?? "deposit");
@@ -161,7 +161,12 @@ export function ConfidentialVaultDrawer({
             {previewNotice}
           </p>
         )}
-        {!connected && available && <button type="button" onClick={connect}>Connect wallet</button>}
+        {!connected && available && (
+          <button type="button" disabled={connecting} aria-busy={connecting || undefined} onClick={connect}
+            onPointerEnter={preload} onFocus={preload} onTouchStart={preload}>
+            {connecting ? "Opening wallet…" : "Connect wallet"}
+          </button>
+        )}
         <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void prepare(); }}
           onChange={() => { setPlan(undefined); setStatus(""); }}>
           <label className="grid gap-1">

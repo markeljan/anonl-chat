@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import {
+  acceptsMcpJson,
   handleMcpRequest,
   isSupportedProtocolVersion,
   listMcpToolNames,
   MCP_JSONRPC_METHODS,
+  PROTOCOL_VERSION,
   rpcRateLimited,
+  SUPPORTED_PROTOCOL_VERSIONS,
   wantsMcpSse,
 } from "@/lib/agents/mcp";
 import { AGENT_CORS_HEADERS } from "@/lib/agents/origin";
@@ -37,6 +40,13 @@ export function OPTIONS(): NextResponse {
   return new NextResponse(null, { status: 204, headers: AGENT_CORS_HEADERS });
 }
 
+export function DELETE(): NextResponse {
+  return new NextResponse(null, {
+    status: 405,
+    headers: { ...AGENT_CORS_HEADERS, Allow: "GET, POST, OPTIONS" },
+  });
+}
+
 export function GET(request?: Request): NextResponse {
   if (wantsMcpSse(request?.headers.get("accept"))) {
     return new NextResponse(null, {
@@ -48,6 +58,8 @@ export function GET(request?: Request): NextResponse {
     {
       name: "anonl",
       protocol: "json-rpc-2.0",
+      protocolVersion: PROTOCOL_VERSION,
+      supportedProtocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
       methods: [...MCP_JSONRPC_METHODS],
       tools: listMcpToolNames(),
     },
@@ -71,6 +83,19 @@ function unsupportedProtocolVersion(request: Request): NextResponse | undefined 
 export async function POST(request: Request): Promise<NextResponse> {
   const rejected = unsupportedProtocolVersion(request);
   if (rejected) return rejected;
+  if (!acceptsMcpJson(request.headers.get("accept"))) {
+    return NextResponse.json(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32000,
+          message: "Not Acceptable: this MCP endpoint responds with application/json; include application/json in Accept or omit Accept.",
+        },
+      },
+      { status: 406, headers: AGENT_CORS_HEADERS },
+    );
+  }
   const body = await readJsonBody(request);
   const client = clientAddress(request);
   for (const rule of rulesFor(body)) {
