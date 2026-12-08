@@ -57,7 +57,7 @@ The raw per-card JSON from the sweep is not committed. Rerun it with `node scrip
 
 ### Left alone
 
-- **Launch card.** It shows a USD "Curve example" figure. Launchpad curve pricing uses paired markets whose attribution names CoinGecko (`/api/launchpad` `attribution.sourceLabel`). I did not trace the stored launch's market cap to its source, so I kept the credit rather than remove it on a guess. *(Updated later by #126: changed to `"Saved 2026-12-05 quote price: Data by CoinGecko API"` — see [GATEWAY_GROUNDING.md](GATEWAY_GROUNDING.md#tokenlaunchcard-usd-figure).)*
+- **Launch card.** It shows a USD "Curve example" figure. Launchpad curve pricing uses paired markets whose attribution names CoinGecko (`/api/launchpad` `attribution.sourceLabel`). I did not trace the stored launch's market cap to its source, so I kept the credit rather than remove it on a guess. *(Updated later by #126 and #127: launch card, `/api/launchpad` and the launchpad drawer now read `"Saved 2026-12-05 quote price: Data by CoinGecko API"` — see [GATEWAY_GROUNDING.md](GATEWAY_GROUNDING.md#tokenlaunchcard-usd-figure) and [GATEWAY_LEFTOVERS.md](GATEWAY_LEFTOVERS.md#3-apilaunchpad-credit).)*
 - **Vault.** It shows sample $ANONL balances and ciphertext only: no CoinGecko figure and no derived figure. It has no credit and no disclaimer, which is correct.
 
 ## Tests
@@ -95,6 +95,6 @@ All PNG, under 400 KB, card only.
 
 ## Not verified
 
-- **Gateway (LLM) mode.** I swept the deterministic path only: there are no gateway credentials here. A model-written ChartCard spec that copied the catalog example's attribution verbatim would show "Live". That is the same trust the card already gave that string for its CoinGecko credit. Chart specs have no server-attested data part like the scan and dossier cards do.
+- **Gateway (LLM) mode.** I swept the deterministic path only: there are no gateway credentials here. A model-written ChartCard spec that copied the catalog example's attribution verbatim would show "Live". That is the same trust the card already gave that string for its CoinGecko credit. Chart specs have no server-attested data part like the scan and dossier cards do. *(Closed later on `main` by #126 and #127 using a mock model — no real gateway model called; see [GATEWAY_GROUNDING.md](GATEWAY_GROUNDING.md) and [GATEWAY_LEFTOVERS.md](GATEWAY_LEFTOVERS.md).)*
 - **RWA swap with a live Solana issuer mint.** `/swap SOL to CRCL` keyed would show "RWA token mint: Data by CoinGecko API". This is covered by a unit test of the scope function, not a browser capture.
 - **WebKit.** Not run. The sweep used Chrome only.
