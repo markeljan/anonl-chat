@@ -49,10 +49,10 @@ https://github.com/markeljan/anonl-chat
 
 ### Anything Else? *(text, optional)*
 
-*Current length: 1,249 chars. Form limit: not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` or client `maxLength`; Zod `z.string().optional()` has no `.max()`; server-side limit not public).*
+*Current length: 1,274 chars. Form limit: not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` or client `maxLength`; Zod `z.string().optional()` has no `.max()`; server-side limit not public).*
 
 ```
-Notes for judges: https://anonl.fun was last deployed on 2026-12-07 at about main's 8f7b95e, with live CoinGecko data: /scan, /token <mint>, /scout and eight MCP tools. Its scout tick is off (no cron secret), followed pools are not re-checked yet, and chat uses the deterministic router. Features merged since then (#93-#114: token search by name or ticker, read-through scout re-checks, outside-agent MCP audit fixes and output schemas, dossier GT Score, post-hydration loading and Privy on demand, phone tap targets, Board + Terminal fixes, live token card contrast and SSE/MCP headers) are on main and run locally, not on anonl.fun until the next deploy. The 2:40 walkthrough was recorded on a local build of main with live CoinGecko data (Board, terminal and Raw Bin panels and the first screen's sample swap card use labelled samples). A keyless checkout runs with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price. Pitch deck (11 slides, PDF): https://github.com/markeljan/anonl-chat/blob/main/docs/submission/media/anonl-fun-deck.pdf
+Notes for judges: https://anonl.fun was last deployed on 2026-12-07 at about main's 8f7b95e, with live CoinGecko data: /scan, /token <mint>, /scout and eight MCP tools. Its scout tick is off (no cron secret), followed pools are not re-checked yet, and chat uses the deterministic router. Features merged since then (#93-#114: token search by name or ticker, read-through scout re-checks, outside-agent MCP audit fixes and output schemas, dossier GT Score, post-hydration loading and Privy on demand, phone tap targets, Board + Terminal fixes, live token card contrast and SSE/MCP headers) are on main and run locally, not on anonl.fun until the next deploy. The 2:45 walkthrough was recorded on a local build of main (48be1bb, not anonl.fun) with live CoinGecko data (Board, terminal and Raw Bin panels and the first screen's sample swap card use labelled samples). A keyless checkout runs with bun install && bun dev and returns labelled saved samples. No payment, swap, payout or shielded transfer has been exercised or signed with real funds through the app, and no Raw Bin drop has been anchored on mainnet. $ANONL has no liquidity pool and no price. Pitch deck (11 slides, PDF): https://github.com/markeljan/anonl-chat/blob/main/docs/submission/media/anonl-fun-deck.pdf
 ```
 
 ## 1. Public GitHub repository *(link, required)*
@@ -67,7 +67,7 @@ https://github.com/markeljan/anonl-chat
 
 *Current length: HUMAN (required before submit). Form limit: not found (listing API & `0oxm6hfniru0u.js` — `<Input>` has no `maxLength` and Zod has no `.max()`; server-side limit not public). Client validation: `URL_REGEX` (`3vtsnunvy78j5.js`).*
 
-**HUMAN (required before submit).** Paste the public YouTube, Loom or X URL here after checking it in a logged-out browser. The recorded MP4 runs 2:40 and includes captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
+**HUMAN (required before submit).** Paste the public YouTube, Loom or X URL here after checking it in a logged-out browser. The recorded MP4 runs 2:45 and includes captions. [Download the MP4](media/anonl-fun-demo.mp4?raw=1) · [Recording guide](./DEMO_VIDEO.md)
 
 ## 3. Project name and one-line pitch *(text, required)*
 
