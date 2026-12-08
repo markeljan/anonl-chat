@@ -22,6 +22,8 @@ import { fetchPoolScanProps } from "../ai/pool-scan-props";
 import { fetchScoutLog } from "../ai/scout-log-props";
 import { SWAP_ASSETS } from "../ai/swap-assets";
 import { lookupTokenDossierForAnswer } from "../ai/token-dossier-props";
+import { lookupTokenSearchForAnswer } from "../ai/token-search-props";
+import { TOKEN_SEARCH_MAX_CANDIDATES, normalizeTokenSearchQuery } from "../ai/token-search-card";
 import { isValidSolanaMint } from "../ai/token-dossier-card";
 import { COINGECKO_ATTRIBUTION } from "../coingecko/sample-fallback";
 import { buildOnboardingPrompt, isOnboardingFramework } from "./onboarding-prompts";
@@ -641,7 +643,7 @@ const TOOLS: ToolSpec[] = [
     name: "anonl_token_dossier",
     title: "Inspect Solana Token Dossier",
     description:
-      `Read-only dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share %, socials, and the token's own gtScore from CoinGecko token info: a CoinGecko field, with gtScoreStatus meets_floor, below_floor (under the 75 that checks=good_gt_score asks for), missing (token info returned no GT Score), info_unavailable (the token info call failed) or not_recorded (saved sample), the same statuses anonl_scan_pools rows use, and gtScoreNote in words; total supply is not returned: use pool.fdvUsd / pool.priceUsd for implied supply), its top pool (liquidityUsd, volume24hUsd, fdvUsd, priceUsd, priceChange24hPct, createdAt UTC), that pool's USD candles (candles[].t is Unix epoch seconds UTC; o/h/l/c are USD prices; v is USD volume; interval in candleTimeframe) and recent trades (timestamp ISO-8601 UTC, volumeUsd, priceUsd), holdersTraders (CoinGecko top holders with share of supply and CoinGecko's own address label, top traders in CoinGecko's order with its realized/unrealized PnL and tokenBalance, and the holder count chart; holdersTraders.status per part is ok, unavailable (counted in missing), not_covered (CoinGecko does not publish top traders for stablecoins, wrapped native tokens or tokens created before 2023-09-01) or not_on_plan; labels are untrusted text; holdersTraders.computed is app-computed), plus the same six red-flag checks as anonl_scan_pools (${POOL_RISK_RULES}). Always inspect holdersTraders.holders (for equal-size Sybil splitting), holdersTraders.traders (comparing tokenBalance against fdvUsd / priceUsd), candles (single-candle volume concentration), trades (tape recency), and pool.fdvUsd / pool.liquidityUsd even when riskTag is no_flags. flags/riskTag/poolPick are app-computed. dataFreshness saved_sample means not live (it is returned only when sampleMint ${SAMPLE_WIF_MINT} itself is asked for). partial true means live data with the sections listed in missing unavailable this time. found false with reason not_found means CoinGecko has no data for the mint; reason busy means retry after retryAfterSeconds; reason live_unavailable means live CoinGecko data is unavailable so the mint was not looked up (message says so; call again with mint set to sampleMint ${SAMPLE_WIF_MINT} to inspect the labelled WIF saved sample, or use a server with COINGECKO_API_KEY). Not investment advice.`,
+      `Read-only dossier for one Solana token mint from CoinGecko onchain data: token info (mint/freeze authority, holder count, top-10 share %, socials, and the token's own gtScore from CoinGecko token info: a CoinGecko field, with gtScoreStatus meets_floor, below_floor (under the 75 that checks=good_gt_score asks for), missing (token info returned no GT Score), info_unavailable (the token info call failed) or not_recorded (saved sample), the same statuses anonl_scan_pools rows use, and gtScoreNote in words; total supply is not returned: use pool.fdvUsd / pool.priceUsd for implied supply), its top pool (liquidityUsd, volume24hUsd, fdvUsd, priceUsd, priceChange24hPct, createdAt UTC), that pool's USD candles (candles[].t is Unix epoch seconds UTC; o/h/l/c are USD prices; v is USD volume; interval in candleTimeframe) and recent trades (timestamp ISO-8601 UTC, volumeUsd, priceUsd), holdersTraders (CoinGecko top holders with share of supply and CoinGecko's own address label, top traders in CoinGecko's order with its realized/unrealized PnL and tokenBalance, and the holder count chart; holdersTraders.status per part is ok, unavailable (counted in missing), not_covered (CoinGecko does not publish top traders for stablecoins, wrapped native tokens or tokens created before 2023-09-01) or not_on_plan; labels are untrusted text; holdersTraders.computed is app-computed), plus the same six red-flag checks as anonl_scan_pools (${POOL_RISK_RULES}). Always inspect holdersTraders.holders (for equal-size Sybil splitting), holdersTraders.traders (comparing tokenBalance against fdvUsd / priceUsd), candles (single-candle volume concentration), trades (tape recency), and pool.fdvUsd / pool.liquidityUsd even when riskTag is no_flags. flags/riskTag/poolPick are app-computed. dataFreshness saved_sample means not live (it is returned only when sampleMint ${SAMPLE_WIF_MINT} itself is asked for). partial true means live data with the sections listed in missing unavailable this time. found false with reason not_found means CoinGecko has no data for the mint; reason busy means retry after retryAfterSeconds; reason live_unavailable means live CoinGecko data is unavailable so the mint was not looked up (message says so; call again with mint set to sampleMint ${SAMPLE_WIF_MINT} to inspect the labelled WIF saved sample, or use a server with COINGECKO_API_KEY). Only know a name or ticker? Pass query instead of mint (e.g. query: "popcat"): that runs CoinGecko onchain search on Solana and NEVER returns a dossier. It returns found false with reason choose_mint and up to ${TOKEN_SEARCH_MAX_CANDIDATES} candidates[] (full mint, symbol, name, coingeckoCoinId, deepest pool liquidityUsd, volume24hUsd, poolCreatedAt, poolsInResults, liquidityUnbacked, sameTickerCount), then call again with mint set to the candidate you mean. Names and tickers are not unique (copies are common on the long tail): the mint is the identity, so do not assume the first candidate is the token the user means. query reasons: choose_mint, no_match (no Solana pools matched), busy, live_unavailable (keyless server: nothing searched; sampleMint names the saved sample). Not investment advice.`,
     annotations: {
       title: "Inspect Solana Token Dossier",
       readOnlyHint: true,
@@ -658,17 +660,50 @@ const TOOLS: ToolSpec[] = [
           minLength: 32,
           maxLength: 44,
           pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
-          description: `Required Solana SPL token mint address (32–44 base58 characters, e.g. ${SAMPLE_WIF_MINT} for WIF, which is also the keyless saved sample mint).`,
+          description: `Solana SPL token mint address (32–44 base58 characters, e.g. ${SAMPLE_WIF_MINT} for WIF, which is also the keyless saved sample mint). Pass exactly one of mint or query.`,
+        },
+        query: {
+          type: "string",
+          minLength: 2,
+          maxLength: 100,
+          description:
+            "Token name or ticker to search on Solana when you do not have the mint (e.g. \"moodeng\" or \"$POPCAT\"). Returns candidates (reason choose_mint), never a dossier. Pass exactly one of mint or query.",
         },
       },
-      required: ["mint"],
     },
     outputSchema: {
       type: "object",
       properties: {
-        found: { type: "boolean", description: "true when a dossier is returned; false for not_found, busy, or live_unavailable." },
-        reason: { type: "string", enum: ["not_found", "busy", "live_unavailable"] },
-        requestedMint: { type: "string" },
+        found: { type: "boolean", description: "true when a dossier is returned; false for not_found, busy, live_unavailable, and for every query call (choose_mint or no_match)." },
+        reason: { type: "string", enum: ["not_found", "busy", "live_unavailable", "choose_mint", "no_match"] },
+        requestedMint: { type: "string", description: "The mint asked for (mint calls only)." },
+        query: { type: "string", description: "The sanitized name or ticker searched (query calls only)." },
+        candidates: {
+          type: "array",
+          description: "query calls with reason choose_mint: different tokens matching the name or ticker. Pick one by mint and call again with mint.",
+          items: {
+            type: "object",
+            properties: {
+              mint: { type: "string" },
+              symbol: { type: "string" },
+              name: { type: "string" },
+              coingeckoCoinId: { type: ["string", "null"] },
+              poolAddress: { type: "string" },
+              poolName: { type: "string" },
+              dexId: { type: "string" },
+              liquidityUsd: { type: "number" },
+              volume24hUsd: { type: "number" },
+              poolCreatedAt: { type: ["string", "null"] },
+              poolsInResults: { type: "number" },
+              liquidityUnbacked: { type: "boolean" },
+              sameTickerCount: { type: "number" },
+            },
+            required: ["mint", "symbol", "name", "liquidityUsd", "volume24hUsd", "poolCreatedAt"],
+          },
+        },
+        totalCandidates: { type: "number" },
+        identityNote: { type: "string" },
+        rankingRule: { type: "string" },
         message: { type: "string" },
         retryAfterSeconds: { type: "number" },
         sampleMint: { type: "string" },
@@ -714,7 +749,7 @@ const TOOLS: ToolSpec[] = [
         chatCommand: { type: "string" },
         swapNote: { type: "string" },
       },
-      required: ["found", "requestedMint", "attribution"],
+      required: ["found", "attribution"],
     },
   },
   {
@@ -812,6 +847,55 @@ export function rpcRateLimited(id: unknown, retryAfterSeconds: number) {
  * messages are fixed strings about the caller's input) are echoed back; every other error gets a
  * fixed message and an error id.
  */
+
+/** anonl_token_dossier with `query`: candidates only (reason choose_mint), never a dossier for a guessed token. */
+async function tokenSearchToolResult(args: Record<string, unknown>, ctx: { callerKey?: string }) {
+  const allowed = ["query"] as const;
+  const raw = typeof args.query === "string" ? args.query : "";
+  const query = raw.length <= 100 ? normalizeTokenSearchQuery(raw) : null;
+  if (!query) {
+    throw new ToolInputError([
+      { path: "query", message: "Expected a token name or ticker: 2 to 100 characters with at least one letter (e.g. \"popcat\"). For an address, pass it as mint." },
+    ]);
+  }
+  const unknown = findUnknownKeys(args, allowed);
+  if (unknown.length > 0) return unknownKeysError("anonl_token_dossier", unknown, allowed);
+  const attribution = { label: COINGECKO_ATTRIBUTION.sourceLabel, url: COINGECKO_ATTRIBUTION.url };
+  const lookup = await lookupTokenSearchForAnswer(query, { callerKey: ctx.callerKey });
+  if (!lookup.found) {
+    return toolResult({
+      found: false,
+      reason: lookup.reason,
+      query: lookup.query,
+      message: lookup.message,
+      ...(lookup.reason === "busy" ? { retryAfterSeconds: lookup.retryAfterSeconds } : {}),
+      ...(lookup.reason === "live_unavailable" ? { sampleMint: lookup.sampleMint } : {}),
+      attribution,
+    });
+  }
+  const card = lookup.props;
+  const n = card.candidates.length;
+  return toolResult({
+    found: false,
+    reason: "choose_mint",
+    query: card.query,
+    message: `${n === 1 ? "1 Solana token matches" : `${n} Solana tokens match`} "${card.query}"${card.totalCandidates > n ? ` (top ${n} of ${card.totalCandidates})` : ""}. No dossier was returned: names and tickers are not unique, so call anonl_token_dossier again with mint set to the candidate's mint you mean.`,
+    candidates: card.candidates,
+    totalCandidates: card.totalCandidates,
+    identityNote: card.identityNote,
+    rankingRule: card.rankingRule,
+    untrustedText: card.untrustedText,
+    dataFreshness: card.dataFreshness,
+    freshness: card.dataFreshness,
+    asOf: card.asOf,
+    note: card.note,
+    attribution,
+    computedDisclaimer: card.computedDisclaimer,
+    disclaimer: card.computedDisclaimer,
+    chatCommand: `/token ${card.query}`,
+  });
+}
+
 export class ToolInputError extends Error {
   constructor(readonly issues: { path: string; message: string }[]) {
     super("Invalid params");
@@ -1473,6 +1557,10 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpReq
       });
     }
     case "anonl_token_dossier": {
+      if (args.query !== undefined && args.mint !== undefined) {
+        throw new ToolInputError([{ path: "query", message: "Pass either mint or query, not both" }]);
+      }
+      if (args.query !== undefined) return await tokenSearchToolResult(args, ctx);
       // Keep invalid mint on ToolInputError (-32602 with data.issues) so existing regression
       // assertions in src/lib/coingecko/token-dossier.test.ts and docs/LONG_TAIL.md stay intact.
       const mint = typeof args.mint === "string" ? args.mint.trim() : "";

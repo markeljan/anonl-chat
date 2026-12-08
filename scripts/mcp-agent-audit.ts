@@ -250,6 +250,23 @@ async function main() {
     await expectRpcError("anonl_token_dossier", "bad: malformed Solana mint", { mint: BAD_SOL }, -32602);
     await expectRpcError("anonl_token_dossier", "bad: oversized mint", { mint: HUGE }, -32602);
     await expectToolError("anonl_token_dossier", "bad: unknown extra field", { mint: WIF_MINT, includeCandles: false });
+    await expectOk("anonl_token_dossier", "name/ticker query: candidates or live_unavailable, never a dossier", { query: "popcat" }, (d) => {
+      if (d.found !== false) throw new Error("a query must never return a dossier");
+      if (d.reason === "choose_mint") {
+        const candidates = Array.isArray(d.candidates) ? d.candidates.map(rec) : [];
+        if (candidates.length === 0 || candidates.some((c) => typeof c.mint !== "string" || String(c.mint).length < 32)) {
+          throw new Error("choose_mint without full candidate mints");
+        }
+        if ("pool" in d || "riskTag" in d) throw new Error("query answer carries dossier fields");
+      } else if (d.reason === "live_unavailable") {
+        if (typeof d.sampleMint !== "string") throw new Error("live_unavailable without sampleMint");
+      } else {
+        throw new Error(`unexpected reason ${String(d.reason)}`);
+      }
+    });
+    await expectRpcError("anonl_token_dossier", "bad: query with no letters", { query: "123" }, -32602);
+    await expectRpcError("anonl_token_dossier", "bad: mint and query together", { mint: WIF_MINT, query: "wif" }, -32602);
+    await expectToolError("anonl_token_dossier", "bad: query with unknown extra field", { query: "popcat", network: "solana" });
 
     // 8. anonl_check_rewards
     await expectOk("anonl_check_rewards", "happy default", {}, (d) => {

@@ -30,6 +30,7 @@ import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
 import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
+import { groundTokenSearchSpec } from "@/lib/ai/ground-token-search-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -47,6 +48,8 @@ import { TokenDossierCard } from "./TokenDossierCard";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { ScoutLogCard } from "./ScoutLogCard";
 import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
+import { TokenSearchCard } from "./TokenSearchCard";
+import type { TokenSearchCardProps } from "@/lib/ai/token-search-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -145,6 +148,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
         <TokenDossierCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
       ScoutLogCard: ({ props }) => <ScoutLogCard {...props} onInspectToken={callbacks.onInspectToken} />,
+      TokenSearchCard: ({ props }) => <TokenSearchCard {...props} onInspectToken={callbacks.onInspectToken} />,
     },
     actions: {
       executeBlinkSwap: async (params) => {
@@ -365,6 +369,14 @@ function DirectSpecFallbackRenderer({
                 onInspectToken={callbacks?.onInspectToken}
               />
             );
+          case "TokenSearchCard":
+            return (
+              <TokenSearchCard
+                key={key}
+                {...(props as unknown as TokenSearchCardProps)}
+                onInspectToken={callbacks?.onInspectToken}
+              />
+            );
         }
       })}
     </div>
@@ -427,8 +439,11 @@ export function MessagePartRenderer({
     () => {
       if (!spec) return spec;
       const messageParts = parts as UIMessage["parts"];
-      return groundScoutLogSpec(
-        groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+      return groundTokenSearchSpec(
+        groundScoutLogSpec(
+          groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+          messageParts,
+        ),
         messageParts,
       );
     },

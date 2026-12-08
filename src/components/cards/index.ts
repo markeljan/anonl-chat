@@ -26,6 +26,7 @@ export {
 } from "./TokenLaunchCard";
 export { PoolScanCard, type PoolScanCardInteractiveProps } from "./PoolScanCard";
 export { TokenDossierCard, type TokenDossierCardInteractiveProps } from "./TokenDossierCard";
+export { TokenSearchCard, type TokenSearchCardInteractiveProps } from "./TokenSearchCard";
 export { ScoutLogCard, type ScoutLogCardInteractiveProps } from "./ScoutLogCard";
 export { CardStack } from "./CardStack";
 export {
