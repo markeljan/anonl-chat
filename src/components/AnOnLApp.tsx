@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import dynamic from "next/dynamic";
 import { Chat, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { MAX_CHAT_TEXT_CHARS, trimChatHistory } from "@/lib/ai/chat-limits";
 import { Send, Sparkles, X } from "lucide-react";
 import {
   ROOM_DEFINITIONS,
@@ -303,6 +304,10 @@ function AnOnLAppInner({
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
+        // The route rejects more than MAX_CHAT_MESSAGES: a long session sends its newest turns only.
+        prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
+          body: { ...body, id, messages: trimChatHistory(messages), trigger, messageId },
+        }),
       }),
     [],
   );
@@ -577,6 +582,7 @@ function AnOnLAppInner({
           aria-label="Send message or slash command to AnOnL room"
           className="ui-input min-w-0 flex-1"
           placeholder="Type /scan, /token, /rwa, /swap…"
+          maxLength={MAX_CHAT_TEXT_CHARS}
           value={composerInput}
           onChange={(e) => setComposerInput(e.target.value)}
         />
