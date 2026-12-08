@@ -114,6 +114,10 @@ try {
         await dialog.getByRole("note").filter({hasText:"$ANONL has no liquidity pool yet"}).waitFor();
         assert.equal(await dialog.getByRole("button", {name: /Buy \$ANONL via/}).count(), 0);
         assert.match(await dialog.innerText(), /CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i/);
+        // The launchpad credit is scoped to the saved quote price, like the launch card.
+        assert.equal(await dialog.getByTestId("coingecko-credit-scope").innerText().then(t => t.replace(/\s+/g, " ").trim()), "Saved 2026-12-05 quote price: Data by CoinGecko API");
+        assert.equal(await dialog.getByTestId("coingecko-credit-scope").getByRole("link", { name: "Data by CoinGecko API" }).getAttribute("href"), "https://www.coingecko.com");
+        await dialog.getByText("App-computed — not a CoinGecko field.", {exact:true}).waitFor();
         await dialog.getByRole("tab", { name: /Launch from Alpha/ }).click();
         await dialog.locator("#launch-symbol").waitFor();
         await dialog.getByRole("tab", { name: /Launch Feed/ }).click();

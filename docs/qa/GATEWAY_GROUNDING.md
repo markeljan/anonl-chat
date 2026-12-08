@@ -91,6 +91,8 @@ The one `bun run qa` change: `scripts/qa/chat.mjs` asserted the launch card's pl
 
 ## Left, with a recommendation
 
+> All four items below are closed in [GATEWAY_LEFTOVERS.md](GATEWAY_LEFTOVERS.md).
+
 - **CardStack title/subtitle on the gateway path.** A model can put a number in a stack heading. The text has no badge and no credit, but it is still unsourced. Recommendation: when `data-chat-source` is `gateway`, render model-written CardStack headings only from a fixed set, or drop them. This is the client's call, and it is not one line, so it is left for PR #1's owner.
 - **Model skipped the tool on a `/chart` turn.** The chart becomes a stub; the server does not fetch a chart to replace it. Doing that would be a new CoinGecko call on the gateway path, which this task rules out. If wanted, mirror the scan and dossier `evidence.load` in `route.ts`.
 - **`/api/launchpad`'s `attribution.sourceLabel`** is still a plain "Data by CoinGecko API" over the same saved reference prices. That route is in the launchpad lane (`src/app/api/launchpad/**`), outside this task's files. Recommendation: the same scope wording as the card.

@@ -341,6 +341,18 @@ async function prepareVerifiedGatewayStream(
   return { ok: true, stream };
 }
 
+/** Intents whose slash-command card is one of the seven server-grounded tool cards. */
+const GROUNDED_CARD_SLASH_KINDS = new Set(["chart", "recap", "alpha", "rwa", "vault", "bin", "launch"]);
+
+/**
+ * A slash command for a grounded tool card always takes the deterministic path, even with model
+ * credentials: a model that skipped the tool would leave only an "unavailable" stub, and the
+ * deterministic card costs the same one data load the tool would. Free text still reaches the model.
+ */
+function isGroundedCardSlashCommand(intent: ReturnType<typeof detectChatIntent>): boolean {
+  return Boolean(intent.slashCommand) && GROUNDED_CARD_SLASH_KINDS.has(intent.kind);
+}
+
 export function OPTIONS() {
   // Earlier deployments register a Blink even for unavailable pairs.
   return new Response(null, { status: 204, headers: {
@@ -421,10 +433,13 @@ export async function POST(request: Request) {
       // `/token` without a valid mint (a name search or the fixed hint): no model can pick a mint.
       // `/token <catalog ticker>` (WIF, SOL): the server says which catalog mint it used, so no model narrates it.
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
+      // `/chart`, `/recap`, `/alpha`, `/rwa`, `/vault`, `/bin`, `/launch`: the server builds the card
+      // with the same single data load the model's tool would make, so it never becomes a stub.
       if (
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
+        isGroundedCardSlashCommand(intent) ||
         !hasGatewayCredentials()
       ) {
         await runFallback(writer);

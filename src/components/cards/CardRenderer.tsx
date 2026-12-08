@@ -32,6 +32,12 @@ import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
 import { groundTokenSearchSpec } from "@/lib/ai/ground-token-search-spec";
 import { groundToolCardSpec } from "@/lib/ai/ground-tool-card-spec";
+import {
+  GATEWAY_PROSE_NOTE,
+  groundGatewayLayoutSpec,
+  isGatewayMessage,
+  neutraliseGatewayText,
+} from "@/lib/ai/ground-gateway-text";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -434,16 +440,22 @@ export function MessagePartRenderer({
   callbacks,
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
-  const { spec, text, hasSpec } = useJsonRenderMessage(normalizedParts);
+  const { spec, text: rawText, hasSpec } = useJsonRenderMessage(normalizedParts);
   const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
+  // AI-written prose carries no server evidence: its figures and "live" claims are removed.
+  const gateway = isGatewayMessage(parts as UIMessage["parts"]);
+  const text = gateway && rawText ? neutraliseGatewayText(rawText) : rawText;
+  const proseNeutralised = text !== rawText;
   const grounded = useMemo(
     () => {
       if (!spec) return spec;
       const messageParts = parts as UIMessage["parts"];
+      // Model-written headings first, so the server stubs added below are kept as written.
+      const layout = groundGatewayLayoutSpec(spec, messageParts);
       return groundToolCardSpec(
         groundTokenSearchSpec(
           groundScoutLogSpec(
-            groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+            groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(layout, messageParts), messageParts), messageParts),
             messageParts,
           ),
           messageParts,
@@ -466,6 +478,9 @@ export function MessagePartRenderer({
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-100">
           {text}
         </p>
+      ) : null}
+      {text && showProse && proseNeutralised ? (
+        <p className="text-[11px] text-slate-400" data-testid="gateway-prose-note">{GATEWAY_PROSE_NOTE}</p>
       ) : null}
       {!hasSpec && toolParts.length > 0 && isStreaming ? (
         <div className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-200">
