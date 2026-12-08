@@ -103,4 +103,28 @@ describe("secret hygiene (AGENTS.md §4)", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  const ADDITIONAL_SERVER_SECRETS = [
+    ...SERVER_ONLY_ENV_NAMES,
+    "COINGECKO_PRO_API_KEY",
+    "AI_GATEWAY_API_KEY",
+    "VERCEL_OIDC_TOKEN",
+    "JUPITER_API_KEY",
+    "X402_API_KEY",
+  ] as const;
+
+  test("every file reading process.env of any server secret starts with import \"server-only\"", async () => {
+    const violations: string[] = [];
+    for (const file of await listedSourceFiles()) {
+      if (isTestFile(file)) continue;
+      const source = await readFile(file, "utf8");
+      for (const envName of ADDITIONAL_SERVER_SECRETS) {
+        if (!source.includes(`process.env.${envName}`)) continue;
+        if (!startsWithServerOnlyImport(source)) {
+          violations.push(`${file} reads ${envName} without import "server-only"`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });

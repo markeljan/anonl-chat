@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { readJsonObject } from "@/lib/http/read-json-object";
 import { logInternalError } from "@/lib/http/safe-error";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
@@ -104,10 +106,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
+  const limited = rateLimited(request, RATE_LIMITS.launchpadCreate);
+  if (limited) return limited;
+
+  const rawBody = await readJsonObject(request);
+  if (!rawBody) {
     return NextResponse.json(
       { ok: false, error: "Invalid JSON request body" },
       { status: 400 },
