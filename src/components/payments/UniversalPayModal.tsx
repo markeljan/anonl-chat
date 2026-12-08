@@ -334,6 +334,41 @@ export function x402ManualHeaderHint(reason: X402AvailabilityReason): string | n
   }
 }
 
+/**
+ * Formats a server crypto offer (`amount` in base units) for display, so the Crypto tab shows the
+ * amount the HTTP 402 body quoted instead of an estimate from the app's fixed reference price.
+ */
+export function cryptoOfferDisplayAmount(offer: { amount: string; decimals: number }, symbol: string): string {
+  if (!/^\d+$/.test(offer.amount) || !Number.isInteger(offer.decimals) || offer.decimals < 0) return `${offer.amount} base units`;
+  const digits = offer.amount.padStart(offer.decimals + 1, "0");
+  const whole = digits.slice(0, digits.length - offer.decimals).replace(/^0+(?=\d)/, "");
+  const fraction = digits.slice(digits.length - offer.decimals).replace(/0+$/, "");
+  return `${fraction ? `${whole}.${fraction}` : whole} ${symbol}`;
+}
+
+/** Only a header the server actually sent may be labelled HTTP 402 / PAYMENT-REQUIRED or copied. */
+export function x402ChallengeStatusLabel(challenge: Pick<X402ChallengePreview, "source" | "status" | "x402Version">): string {
+  return challenge.source === "live_402"
+    ? `HTTP ${challenge.status} • x402 v${challenge.x402Version}`
+    : `No 402 header received • x402 v${challenge.x402Version}`;
+}
+
+export function x402AcceptsCaption(source: X402ChallengePreview["source"]): string {
+  return source === "live_402" ? "PAYMENT-REQUIRED (decoded accepts)" : "Preview accepts (not sent by the server)";
+}
+
+export function canCopyX402Header(source: X402ChallengePreview["source"]): boolean {
+  return source === "live_402";
+}
+
+/**
+ * The network tiles only choose which network an in-browser signer signs for. Without a signer
+ * (no `onSignX402`), they are read-only labels of the networks the server offered.
+ */
+export function x402NetworkTilesSelectable(hasSigner: boolean): boolean {
+  return hasSigner;
+}
+
 export function cryptoPrimaryButtonLabel(options: {
   submitting: boolean;
   previewOnly: boolean;
@@ -581,9 +616,18 @@ export function UniversalPayModal({
     const solPrice = QUOTE_ASSET_CONFIGS.SOL.referencePriceUsd;
     const feeUsd = Number(((effectiveAmountUsd * cryptoFeeBps) / 10_000).toFixed(4));
     const totalUsd = effectiveAmountUsd;
+    if (cryptoOffer) {
+      return {
+        label: "Server quote",
+        displayAmount: cryptoOfferDisplayAmount(cryptoOffer, cryptoAsset),
+        routeLabel: cryptoAsset === "SOL" ? "Direct SOL transfer" : "Direct SPL USDC settlement",
+        feeUsd,
+      };
+    }
     if (cryptoAsset === "SOL") {
       const amountSol = Number((totalUsd / solPrice).toFixed(5));
       return {
+        label: "Reference estimate",
         displayAmount: `${amountSol} SOL`,
         routeLabel: "Direct SOL transfer / Jupiter v2",
         feeUsd,
@@ -591,6 +635,7 @@ export function UniversalPayModal({
     }
     if (cryptoAsset === "USDC") {
       return {
+        label: "Reference estimate",
         displayAmount: `${totalUsd.toFixed(2)} USDC`,
         routeLabel: "Direct SPL USDC settlement",
         feeUsd,
@@ -605,11 +650,12 @@ export function UniversalPayModal({
         ? Math.round(tokenAmount).toLocaleString("en-US")
         : tokenAmount.toFixed(4);
     return {
+      label: "Reference estimate",
       displayAmount: `${formatted} ${atomicToken.symbol} → USDC`,
       routeLabel: `Jupiter v2 Atomic Swap (${atomicToken.symbol} -> USDC)`,
       feeUsd,
     };
-  }, [atomicSourceSymbol, cryptoAsset, cryptoFeeBps, effectiveAmountUsd]);
+  }, [atomicSourceSymbol, cryptoAsset, cryptoFeeBps, cryptoOffer, effectiveAmountUsd]);
 
   async function submitPayment(rail: PaymentRail, useManualHeader = false) {
     setSubmitting(true);
@@ -887,7 +933,7 @@ export function UniversalPayModal({
 
               {purpose !== "swap_ticket" && <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs space-y-1.5">
                 <div className="flex flex-wrap justify-between gap-x-2 text-zinc-400">
-                  <span>Reference estimate</span>
+                  <span>{cryptoQuote.label}</span>
                   <span className="font-mono font-semibold text-zinc-100">
                     {cryptoQuote.displayAmount}
                   </span>
@@ -981,7 +1027,7 @@ export function UniversalPayModal({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-amber-300">
                       <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                      HTTP {challenge.status} • x402 v{challenge.x402Version}
+                      {x402ChallengeStatusLabel(challenge)}
                     </span>
                     <span
                       className={`rounded px-2 py-0.5 font-mono text-[10px] ${
@@ -1008,42 +1054,52 @@ export function UniversalPayModal({
                     </p>
                   ) : null}
                   <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={!challenge.accepts.some((offer) => offer.network.startsWith("solana:"))}
-                      onClick={() => setX402NetworkChoice("svm")}
-                      className={`min-h-10 rounded border px-2.5 py-2 text-left font-mono text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
-                        x402NetworkChoice === "svm" && challenge.accepts.some((offer) => offer.network.startsWith("solana:"))
-                          ? "border-emerald-500 bg-emerald-500/10 text-emerald-200"
-                          : "border-zinc-800 bg-zinc-950 text-zinc-400"
-                      }`}
-                    >
-                      <div className="font-semibold">Solana (SVM)</div>
-                      <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("solana:"))?.network ?? networkFallbackLabel}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!challenge.accepts.some((offer) => offer.network.startsWith("eip155:"))}
-                      onClick={() => setX402NetworkChoice("base")}
-                      className={`min-h-10 rounded border px-2.5 py-2 text-left font-mono text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
-                        x402NetworkChoice === "base" && challenge.accepts.some((offer) => offer.network.startsWith("eip155:"))
-                          ? "border-cyan-500 bg-cyan-500/10 text-cyan-200"
-                          : "border-zinc-800 bg-zinc-950 text-zinc-400"
-                      }`}
-                    >
-                      <div className="font-semibold">Base (EVM)</div>
-                      <div className="truncate text-[10px] text-zinc-400">
-                        {challenge.accepts.find((offer) => offer.network.startsWith("eip155:"))?.network ?? networkFallbackLabel}
-                      </div>
-                    </button>
+                    {([
+                      { id: "svm", title: "Solana (SVM)", prefix: "solana:", active: "border-emerald-500 bg-emerald-500/10 text-emerald-200" },
+                      { id: "base", title: "Base (EVM)", prefix: "eip155:", active: "border-cyan-500 bg-cyan-500/10 text-cyan-200" },
+                    ] as const).map((tile) => {
+                      const network = challenge.accepts.find((offer) => offer.network.startsWith(tile.prefix))?.network;
+                      const body = (
+                        <>
+                          <div className="font-semibold">{tile.title}</div>
+                          <div className="truncate text-[10px] text-zinc-400" title={network}>
+                            {network ?? networkFallbackLabel}
+                          </div>
+                        </>
+                      );
+                      if (!x402NetworkTilesSelectable(Boolean(onSignX402))) {
+                        return (
+                          <div
+                            key={tile.id}
+                            className={`min-h-10 min-w-0 rounded border px-2.5 py-2 text-left font-mono text-[11px] ${
+                              network ? "border-zinc-700 bg-zinc-900 text-zinc-200" : "border-zinc-800 bg-zinc-950 text-zinc-400 opacity-50"
+                            }`}
+                          >
+                            {body}
+                          </div>
+                        );
+                      }
+                      return (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          disabled={!network}
+                          aria-pressed={x402NetworkChoice === tile.id && Boolean(network)}
+                          onClick={() => setX402NetworkChoice(tile.id)}
+                          className={`min-h-10 min-w-0 rounded border px-2.5 py-2 text-left font-mono text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
+                            x402NetworkChoice === tile.id && network ? tile.active : "border-zinc-800 bg-zinc-950 text-zinc-400"
+                          }`}
+                        >
+                          {body}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="rounded bg-zinc-950 p-2 font-mono text-[11px] text-zinc-300 overflow-x-auto">
                     <div className="flex items-center justify-between text-zinc-500 mb-1">
-                      <span>PAYMENT-REQUIRED (decoded accepts)</span>
-                      <button
+                      <span>{x402AcceptsCaption(challenge.source)}</span>
+                      {canCopyX402Header(challenge.source) && <button
                         type="button"
                         onClick={() =>
                           copyText(challenge.rawHeader, "x402-header")
@@ -1058,7 +1114,7 @@ export function UniversalPayModal({
                         {copiedKey === "x402-header"
                           ? "Copied b64"
                           : "Copy raw"}
-                      </button>
+                      </button>}
                     </div>
                     <pre className="whitespace-pre-wrap break-all text-[10px] leading-relaxed text-emerald-300/90">
                       {JSON.stringify(challenge.accepts, null, 2)}
