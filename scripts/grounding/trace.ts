@@ -350,4 +350,4 @@ export function liveClaims(text: string): string[] {
 
 /** Words that state a trend, a reason or advice; the deterministic replies should state none. */
 export const CLAIM_WORDS =
-  /\b(?:safe(?:ly)?|surg(?:e|ing)|pump(?:ing|ed)?|dump(?:ing|ed)?|moon(?:ing)?|rall(?:y|ying)|crash(?:ing|ed)?|bullish|bearish|uptrend|downtrend|momentum|because|due to|will (?:rise|fall|go)|should (?:buy|sell)|buy now|sell now|undervalued|overvalued|guaranteed|risk-free)\b/gi;
+  /\b(?:safe(?:ly)?|surg(?:e|ing)|pump(?:ing|ed)?(?!-fun\b)|dump(?:ing|ed)?|moon(?:ing)?|rall(?:y|ying)|crash(?:ing|ed)?|bullish|bearish|uptrend|downtrend|momentum|because|due to|will (?:rise|fall|go)|should (?:buy|sell)|buy now|sell now|undervalued|overvalued|guaranteed|risk-free)\b/gi;

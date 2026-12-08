@@ -211,9 +211,7 @@ export function ChartCard({
           className="h-32 w-full overflow-visible"
           onMouseLeave={() => setHoverIdx(null)}
         >
-          <title>
-            {chartState.title} ({chartState.timeframe}) price history
-          </title>
+          <title>{`${chartState.title} (${chartState.timeframe}) price history`}</title>
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />

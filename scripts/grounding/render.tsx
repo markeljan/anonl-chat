@@ -15,6 +15,7 @@ import { RwaBreakdownCard } from "@/components/cards/RwaBreakdownCard";
 import { ScoutLogCard } from "@/components/cards/ScoutLogCard";
 import { TokenDossierCard } from "@/components/cards/TokenDossierCard";
 import { TokenLaunchCard } from "@/components/cards/TokenLaunchCard";
+import { TokenSearchCard } from "@/components/cards/TokenSearchCard";
 import { TradeRecapCard } from "@/components/cards/TradeRecapCard";
 
 const CARDS: Record<string, ComponentType<never>> = {
@@ -28,6 +29,7 @@ const CARDS: Record<string, ComponentType<never>> = {
   ScoutLogCard: ScoutLogCard as ComponentType<never>,
   TokenDossierCard: TokenDossierCard as ComponentType<never>,
   TokenLaunchCard: TokenLaunchCard as ComponentType<never>,
+  TokenSearchCard: TokenSearchCard as ComponentType<never>,
   TradeRecapCard: TradeRecapCard as ComponentType<never>,
 };
 
