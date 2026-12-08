@@ -149,6 +149,91 @@ describe("terminal commands", () => {
     const { lines } = await executeTerminalCommand("help");
     expect(lines[0]).toContain(ANSI.bold);
   });
+
+  it("streams reads live health from /api/board/health when available and carries the app-computed disclaimer", async () => {
+    const { lines } = await executeTerminalCommand("streams", {
+      api: async (path, init) => {
+        expect(path).toBe("/api/board/health");
+        expect(init?.credentials).toBe("same-origin");
+        return Response.json({
+          streams: [
+            {
+              id: "coingecko_pro",
+              label: "CoinGecko Pro",
+              status: "live",
+              ticksPerMin: 18,
+              lastEventAt: "2026-12-08T00:00:00Z",
+              endpoint: "/api/coingecko/solana/trending",
+            },
+          ],
+        });
+      },
+    });
+    const text = strip(lines);
+    expect(text).toContain("coingecko_pro");
+    expect(text).toContain("live");
+    expect(text).toContain("total 18 ticks/min");
+    expect(text).toContain("App-computed — not a CoinGecko field.");
+  });
+
+  it("rwa distinguishes an unknown asset (404) from an upstream outage (500) and formats large mcap cleanly", async () => {
+    const notFound = await executeTerminalCommand("rwa bogus-asset", {
+      api: async () => Response.json({ ok: false, error: "Unknown tracked RWA asset" }, { status: 404 }),
+    });
+    const notFoundText = strip(notFound.lines);
+    expect(notFoundText).toContain('unknown tracked RWA asset "bogus-asset"');
+    expect(notFoundText).not.toContain("upstream unavailable");
+    expect(notFoundText).toContain("circle-internet-group");
+    expect(notFoundText).toContain("Data by CoinGecko API");
+    expect(notFoundText).toContain("App-computed — not a CoinGecko field.");
+
+    const ok = await executeTerminalCommand("rwa circle-internet-group", {
+      api: async () => Response.json({
+        totalMarketCapUsd: 288409909.081462,
+        priceUsd: 45.766307,
+        issuerCount: 11,
+        dataFreshness: "live",
+      }),
+    });
+    const okText = strip(ok.lines);
+    expect(okText).toContain("mcap $288,409,909");
+    expect(okText).not.toContain("288,409,909.081462");
+    expect(okText).toContain("price $45.77");
+  });
+
+  it("fomo/pump/stonk surface data freshness and app-computed disclaimer", async () => {
+    const { lines } = await executeTerminalCommand("fomo", {
+      api: async () => Response.json({
+        items: [{ symbol: "CRCLX", title: "Sample FOMO entry" }],
+        dataFreshness: "saved_sample",
+      }),
+    });
+    const text = strip(lines);
+    expect(text).toContain("[saved_sample]");
+    expect(text).toContain("CRCLX Sample FOMO entry");
+    expect(text).toContain("Data by CoinGecko API");
+    expect(text).toContain("App-computed — not a CoinGecko field.");
+  });
+
+  it("bin list and blink list report unavailability on API error and blink list is case-insensitive", async () => {
+    const binErr = await executeTerminalCommand("bin list", { api: fakeApi({ error: "down" }, false) });
+    expect(strip(binErr.lines)).toContain("unavailable");
+    expect(strip(binErr.lines)).not.toContain("(empty)");
+
+    const blinkErr = await executeTerminalCommand("BLINK LIST", { api: fakeApi({ error: "down" }, false) });
+    expect(strip(blinkErr.lines)).toContain("unavailable");
+
+    const blinkOk = await executeTerminalCommand("BLINK LIST", {
+      api: async (path, init) => {
+        expect(path).toBe("/api/board/feed?verifiedOnly=true&limit=8");
+        expect(init?.credentials).toBe("same-origin");
+        return Response.json({ messages: [{ id: "post_1", text: "Verified alpha source" }] });
+      },
+    });
+    const blinkText = strip(blinkOk.lines);
+    expect(blinkText).toContain("blinks (verified sources)");
+    expect(blinkText).toContain("post_1 Verified alpha source");
+  });
 });
 
 describe("read-only guest terminal", () => {

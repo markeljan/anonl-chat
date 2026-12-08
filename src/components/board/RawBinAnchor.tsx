@@ -159,6 +159,9 @@ export default function RawBinAnchor({ id, known }: { id: string; known?: Anchor
       ) : (
         <>
           {stored && <span className="text-zinc-400">Not anchored</span>}
+          {stored && stored.eligible && !wallet.connected && !pending && (
+            <span className="ml-2 text-zinc-400">Connect a Solana wallet to anchor on-chain.</span>
+          )}
           {reviewPlan && (
             <div className="space-y-1 rounded border border-zinc-700 p-2 text-zinc-300">
               <p>Public Solana mainnet memo</p>

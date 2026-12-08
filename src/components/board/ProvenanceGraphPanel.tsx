@@ -29,27 +29,43 @@ const KIND_COLOR: Record<string, string> = {
 
 export default function ProvenanceGraphPanel({ preview = false }: { preview?: boolean }) {
   const [nodes, setNodes] = useState<FlowNode[]>([]);
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "reconnecting" | "disconnected">("connecting");
 
   useEffect(() => {
     if (preview) return;
+    let hadLive = false;
     const es = new EventSource("/api/board/stream?replay=40");
+    es.onopen = () => {
+      hadLive = true;
+      setStreamStatus("live");
+    };
     es.addEventListener("board", (e) => {
       try {
         const evt: BoardStreamEvent = JSON.parse((e as MessageEvent).data);
-        setNodes((prev) =>
-          [
+        hadLive = true;
+        setStreamStatus("live");
+        setNodes((prev) => {
+          if (prev.some((existing) => existing.id === evt.id)) return prev;
+          return [
             {
               id: evt.id,
               label: evt.summary,
               kind: evt.kind,
             },
             ...prev,
-          ].slice(0, 24),
-        );
+          ].slice(0, 24);
+        });
       } catch {
         // ignore malformed event
       }
     });
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        setStreamStatus("disconnected");
+      } else {
+        setStreamStatus(hadLive ? "reconnecting" : "connecting");
+      }
+    };
     return () => es.close();
   }, [preview]);
 
@@ -58,9 +74,16 @@ export default function ProvenanceGraphPanel({ preview = false }: { preview?: bo
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-        <GitBranch className="h-4 w-4 text-emerald-400" /> Alpha → Blink Provenance
-      </h2>
+      <header className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <GitBranch className="h-4 w-4 text-emerald-400" /> Alpha → Blink Provenance
+        </h2>
+        {!preview && streamStatus !== "live" && (
+          <span className={`text-[11px] ${streamStatus === "disconnected" ? "text-rose-300" : streamStatus === "reconnecting" ? "text-amber-300" : "text-zinc-400"}`}>
+            {streamStatus}
+          </span>
+        )}
+      </header>
 
       <div className="mb-3 grid grid-cols-3 gap-1 text-center text-[10px]">
         {[
@@ -91,16 +114,20 @@ export default function ProvenanceGraphPanel({ preview = false }: { preview?: bo
               <span className="shrink-0 font-mono text-[9px] uppercase opacity-70">
                 {n.kind.replace(/_/g, " ")}
               </span>
-              <span className="min-w-0 flex-1 text-zinc-300">{n.label}</span>
+              <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-zinc-300">{n.label}</span>
               {preview && <SampleLabel />}
             </div>
             {i < visible.length - 1 && (
-              <ArrowRight className="mx-auto my-0.5 h-3 w-3 rotate-90 text-zinc-700" />
+              <ArrowRight className="mx-auto my-0.5 h-3 w-3 rotate-90 text-zinc-600" />
             )}
           </li>
         ))}
         {!visible.length && (
-          <li className="text-zinc-500">Waiting for provenance events…</li>
+          <li className="text-zinc-400">
+            {streamStatus === "disconnected"
+              ? "Stream disconnected — Board access may have expired."
+              : "Waiting for provenance events…"}
+          </li>
         )}
       </ul>
       <BoardAttribution />

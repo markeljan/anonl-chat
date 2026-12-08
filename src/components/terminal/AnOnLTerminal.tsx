@@ -43,7 +43,7 @@ function TerminalSession({ previewRoom }: { previewRoom?: RoomSlug }) {
           ))}
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col justify-center py-3">
+      <div className="flex min-h-0 flex-1 flex-col justify-center py-1.5">
         <WtermClientWrapper previewRoom={previewRoom} onReady={() => setReady(true)} />
       </div>
       <footer className="flex items-center justify-between gap-x-2 px-2 text-[11px] text-zinc-400">
