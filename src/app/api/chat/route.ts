@@ -414,10 +414,11 @@ export async function POST(request: Request) {
     execute: async ({ writer }) => {
       // The unavailable mint has no route to discover or Blink to register.
       // `/token` without a valid mint (a name search or the fixed hint): no model can pick a mint.
+      // `/token <catalog ticker>` (WIF, SOL): the server says which catalog mint it used, so no model narrates it.
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
       if (
         isAnonlNoLiquidityIntent(intent) ||
-        (intent.kind === "token" && !intent.tokenMint) ||
+        (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         !hasGatewayCredentials(request.headers)
       ) {
