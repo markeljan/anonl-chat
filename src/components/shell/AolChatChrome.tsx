@@ -8,6 +8,11 @@ import { cx } from "@/design/cx";
 
 import { handleTablistKeyDown } from "../payments/ModalDialogShell";
 import { BrandMark } from "./BrandMark";
+import {
+  CHAT_OPEN_ANCHOR_ATTR,
+  createChatScrollController,
+  type ChatScrollController,
+} from "./chat-scroll";
 import { WINDOW_TITLE, YOUVE_GOT_ALPHA } from "./copy";
 import { useTabPanelProps } from "./useTabPanelProps";
 
@@ -65,89 +70,50 @@ export interface AolChatChromeProps {
   savedSamplesOnly?: boolean;
   /** Text of that tag: "Saved CoinGecko data" while the seeded card holds a live Jupiter quote. */
   savedSamplesTag?: string;
+  /** Increment whenever a new prompt is sent so the feed re-pins to the bottom even if scrolled up. */
+  scrollToBottomKey?: string | number;
   className?: string;
 }
 
-/** Distance from the bottom, in px, within which the feed keeps following new messages. */
-const STICK_THRESHOLD_PX = 56;
-
-/** Gap kept above an anchored message so its top edge is clearly inside the viewport. */
-const ANCHOR_GAP_PX = 8;
-
-/**
- * Feed elements marked with this attribute are where the feed opens: while one is present and the
- * reader has not scrolled, the viewport aligns the top of the last marked element with its own top
- * instead of the bottom (so a tall seeded card opens on its title, not its tail). Remove the mark
- * once the reader sends something; the feed then sticks to the bottom as usual.
- */
-export const CHAT_OPEN_ANCHOR_ATTR = "data-chat-open-anchor";
+export { CHAT_OPEN_ANCHOR_ATTR };
 
 /**
  * Keeps a scroll viewport pinned to the bottom while the reader is already there, except on the
  * first screen, where it opens on the top of the marked anchor element (see CHAT_OPEN_ANCHOR_ATTR).
+ * Re-pins to the bottom whenever `scrollToBottomKey` changes after mount.
  */
-function useStickToBottom() {
+function useStickToBottom(scrollToBottomKey?: string | number) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<ChatScrollController | null>(null);
+  const lastScrollKeyRef = useRef(scrollToBottomKey);
 
   useEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (!viewport || !content) return;
 
-    let pinned = true;
-    /** The anchor the viewport is aligned to, and whether the reader has scrolled away from it. */
-    let anchored: Element | null = null;
-    let readerMoved = false;
-    /**
-     * Where this hook last put the viewport. Its own scroll events arrive a frame later, possibly
-     * after more content landed (a whole reply at once); judging "pinned" from them would unpin the
-     * feed mid-reply. Only scrolls that end somewhere else are the reader's.
-     */
-    let ownTop: number | null = null;
-    const scrollTo = (top: number) => {
-      viewport.scrollTop = top;
-      ownTop = viewport.scrollTop;
-    };
+    const controller = createChatScrollController(viewport, content);
+    controllerRef.current = controller;
 
-    const onScroll = () => {
-      if (ownTop !== null && Math.abs(viewport.scrollTop - ownTop) <= 2) return;
-      ownTop = null;
-      if (anchored) readerMoved = true;
-      pinned = viewport.scrollTop + viewport.clientHeight > viewport.scrollHeight - STICK_THRESHOLD_PX;
-    };
-    const follow = () => {
-      const anchors = content.querySelectorAll(`[${CHAT_OPEN_ANCHOR_ATTR}]`);
-      const anchor = anchors.length > 0 ? anchors[anchors.length - 1]! : null;
-      if (anchor) {
-        if (anchor !== anchored) {
-          anchored = anchor;
-          readerMoved = false;
-        }
-        if (!readerMoved) {
-          const top = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop - ANCHOR_GAP_PX;
-          scrollTo(Math.max(0, top));
-          return;
-        }
-      } else if (anchored) {
-        // The first screen is over (the reader sent something): follow the newest message again.
-        anchored = null;
-        pinned = true;
-      }
-      if (pinned) scrollTo(viewport.scrollHeight);
-    };
-
-    viewport.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new ResizeObserver(follow);
+    viewport.addEventListener("scroll", controller.onScroll, { passive: true });
+    const observer = new ResizeObserver(controller.follow);
     observer.observe(content);
     observer.observe(viewport);
-    follow();
+    controller.follow();
 
     return () => {
-      viewport.removeEventListener("scroll", onScroll);
+      viewport.removeEventListener("scroll", controller.onScroll);
       observer.disconnect();
+      controllerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (scrollToBottomKey === undefined || scrollToBottomKey === lastScrollKeyRef.current) return;
+    lastScrollKeyRef.current = scrollToBottomKey;
+    controllerRef.current?.pinToBottom();
+  }, [scrollToBottomKey]);
 
   return { viewportRef, contentRef };
 }
@@ -175,12 +141,13 @@ export function AolChatChrome({
   onMobilePaneChange,
   savedSamplesOnly = false,
   savedSamplesTag = "Saved samples",
+  scrollToBottomKey,
   className,
 }: AolChatChromeProps) {
   const baseId = useId();
   const [internalPane, setInternalPane] = useState<AolMobilePane>("chat");
   const [mountPingKey] = useState(alphaPingKey);
-  const { viewportRef, contentRef } = useStickToBottom();
+  const { viewportRef, contentRef } = useStickToBottom(scrollToBottomKey);
   const tabPanelProps = useTabPanelProps();
 
   const pane = mobilePane ?? internalPane;

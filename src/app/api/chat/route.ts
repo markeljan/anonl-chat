@@ -14,6 +14,7 @@ import {
 import {
   createAnOnLAgent,
   generateDeterministicFallback,
+  isChartAndSwapAsk,
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
   sanitizeChatReferralCode,
@@ -31,6 +32,7 @@ import {
 import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
+import { gatewayReplyDeadlineMs } from "@/lib/ai/gateway-deadline";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
@@ -40,6 +42,7 @@ import type { TokenSearchCardProps } from "@/lib/ai/token-search-card";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
+import { logInternalError } from "@/lib/http/safe-error";
 import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
@@ -210,9 +213,13 @@ async function prepareVerifiedGatewayStream(
       /** Tool output of `cardType` counts as evidence only if this accepts its props (e.g. same mint). */
       matches?: (props: unknown) => boolean;
     };
+    /** Aborted at the reply deadline: cancels the model stream wherever it is being read. */
+    signal?: AbortSignal;
   },
 ): Promise<{ ok: true; stream: ReadableStream<AnOnLChunk> } | { ok: false }> {
   const reader = gatewayStream.getReader();
+  // A pending read then resolves as done; after releaseLock the cancel rejects and is ignored.
+  options.signal?.addEventListener("abort", () => void reader.cancel("Gateway reply deadline").catch(() => {}), { once: true });
   const bufferedPrefix: AnOnLChunk[] = [];
   let firstContentChunk: AnOnLChunk | null = null;
   let sawSpecChunk = false;
@@ -341,17 +348,42 @@ async function prepareVerifiedGatewayStream(
   return { ok: true, stream };
 }
 
-/** Intents whose slash-command card is one of the seven server-grounded tool cards. */
-const GROUNDED_CARD_SLASH_KINDS = new Set(["chart", "recap", "alpha", "rwa", "vault", "bin", "launch"]);
+/**
+ * Every slash command takes the deterministic path, even with model credentials: the server builds
+ * the card from the same one data load the model's tool would make, in a fraction of the time and
+ * at no model cost (on anonl.fun on 2026-12-08 `/scan` took 29.6 s and `/token <mint>` ran into the
+ * 60 s limit through the model). An unknown command gets the command list. Only free text reaches
+ * the model.
+ */
+function isSlashCommand(intent: ReturnType<typeof detectChatIntent>): boolean {
+  return Boolean(intent.slashCommand);
+}
 
 /**
- * A slash command for a grounded tool card always takes the deterministic path, even with model
- * credentials: a model that skipped the tool would leave only an "unavailable" stub, and the
- * deterministic card costs the same one data load the tool would. Free text still reaches the model.
+ * The model's whole reply, or null when it has to be replaced by the deterministic answer: the
+ * stream reported an error, was cancelled at the deadline, or closed without a `finish` chunk.
  */
-function isGroundedCardSlashCommand(intent: ReturnType<typeof detectChatIntent>): boolean {
-  return Boolean(intent.slashCommand) && GROUNDED_CARD_SLASH_KINDS.has(intent.kind);
+async function collectGatewayReply(stream: ReadableStream<AnOnLChunk>, signal: AbortSignal): Promise<AnOnLChunk[] | null> {
+  const chunks: AnOnLChunk[] = [];
+  const reader = stream.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.type === "error") {
+        await reader.cancel("Gateway stream error").catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return !signal.aborted && chunks.some((chunk) => chunk.type === "finish") ? chunks : null;
 }
+
+/** Sent when the deterministic data load itself threw: the reply still ends with `finish`. */
+const FALLBACK_FAILED_REPLY = "That request could not be completed just now. Please send it again.";
 
 export function OPTIONS() {
   // Earlier deployments register a Blink even for unavailable pairs.
@@ -400,6 +432,8 @@ export async function POST(request: Request) {
   const runFallback = async (writer: {
     write: (chunk: AnOnLChunk) => void;
   }) => {
+    // Nothing is written before the load settles, so a failure still yields one complete reply
+    // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
     const fallback = await generateDeterministicFallback({
       promptText,
       room: body.room,
@@ -408,18 +442,24 @@ export async function POST(request: Request) {
       citedMessages: body.citedMessages,
       origin,
       callerKey,
+    }).catch((error: unknown) => {
+      logInternalError("chat.fallback", error);
+      return { summaryText: FALLBACK_FAILED_REPLY, spec: { root: "", elements: {} }, cards: [] };
     });
 
     writer.write({ type: "start" });
     writer.write({ type: "data-chat-source", data: "deterministic" });
     writer.write({ type: "start-step" });
 
-    const textId = `anonl-txt-${Date.now().toString(36)}`;
-    writer.write({ type: "text-start", id: textId });
-    for (const delta of splitTextForStreaming(fallback.summaryText)) {
-      writer.write({ type: "text-delta", id: textId, delta });
+    // No empty text part: a reply without words carries its card alone.
+    if (fallback.summaryText.trim()) {
+      const textId = `anonl-txt-${Date.now().toString(36)}`;
+      writer.write({ type: "text-start", id: textId });
+      for (const delta of splitTextForStreaming(fallback.summaryText)) {
+        writer.write({ type: "text-delta", id: textId, delta });
+      }
+      writer.write({ type: "text-end", id: textId });
     }
-    writer.write({ type: "text-end", id: textId });
 
     for (const part of fallbackCardChunks(fallback)) writer.write(part);
 
@@ -433,20 +473,23 @@ export async function POST(request: Request) {
       // `/token` without a valid mint (a name search or the fixed hint): no model can pick a mint.
       // `/token <catalog ticker>` (WIF, SOL): the server says which catalog mint it used, so no model narrates it.
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
-      // `/chart`, `/recap`, `/alpha`, `/rwa`, `/vault`, `/bin`, `/launch`: the server builds the card
-      // with the same single data load the model's tool would make, so it never becomes a stub.
+      // Any slash command (`/scan`, `/token <mint>`, `/swap`, `/chart`, `/rwa`, …): the server builds
+      // the card with the same single data load the model's tool would make (see isSlashCommand).
       if (
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
-        isGroundedCardSlashCommand(intent) ||
+        isSlashCommand(intent) ||
         !hasGatewayCredentials(request.headers)
       ) {
         await runFallback(writer);
         return;
       }
 
-      try {
+      // Free text only from here. The model's reply is held until it is complete, under a deadline:
+      // a hung or slow model is aborted and the visitor gets the deterministic answer instead.
+      const abort = new AbortController();
+      const gatewayReply = (async (): Promise<AnOnLChunk[] | null> => {
         const agent = createAnOnLAgent({
           room: body.room,
           origin,
@@ -454,6 +497,9 @@ export async function POST(request: Request) {
           referralCode,
           citedMessages: body.citedMessages,
           callerKey,
+          // The guard below drops the model's prose for a market intent, so once a tool has
+          // returned the card a further step could only re-type that card (measured: +20 s to +56 s).
+          stopAfterToolCard: isMarketIntent(intent.kind) && !isChartAndSwapAsk(intent, promptText),
         });
 
         const modelMessages = await convertToModelMessages(uiMessages, {
@@ -463,6 +509,7 @@ export async function POST(request: Request) {
 
         const result = await agent.stream({
           prompt: modelMessages,
+          abortSignal: abort.signal,
         });
 
         const gatewayStream = pipeJsonRender(
@@ -470,7 +517,8 @@ export async function POST(request: Request) {
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          requireCard: (Boolean(intent.slashCommand) && intent.kind !== "unknown") || isMarketIntent(intent.kind),
+          signal: abort.signal,
+          requireCard: isMarketIntent(intent.kind),
           loadFallbackCards: async () => {
             const fallback = await generateDeterministicFallback({
               promptText,
@@ -504,19 +552,33 @@ export async function POST(request: Request) {
                   }
                 : undefined,
         });
+        if (!verified.ok) return null;
+        return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
+      })().catch(() => null);
 
-        if (!verified.ok) {
-          await runFallback(writer);
-          return;
-        }
+      let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<null>((resolve) => {
+        deadlineTimer = setTimeout(() => resolve(null), gatewayReplyDeadlineMs());
+      });
+      const reply = await Promise.race([gatewayReply, deadline]);
+      clearTimeout(deadlineTimer);
 
-        writer.write({ type: "data-chat-source", data: "gateway" });
-        // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
-        if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
-        writer.merge(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)));
-      } catch {
+      if (!reply) {
+        // Stops the model call and cancels its stream; a reply that already failed is unaffected.
+        abort.abort();
         await runFallback(writer);
+        return;
       }
+
+      // The server's own parts go after the model's `start`, never before it: `start` carries the
+      // message id, and a part written earlier makes the page keep a second, empty assistant message.
+      const startIndex = reply.findIndex((chunk) => chunk.type === "start");
+      if (startIndex === -1) writer.write({ type: "start" });
+      for (const chunk of reply.slice(0, startIndex + 1)) writer.write(chunk);
+      writer.write({ type: "data-chat-source", data: "gateway" });
+      // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
+      if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
+      for (const chunk of reply.slice(startIndex + 1)) writer.write(chunk);
     },
     onError: () => "AnOnL chat stream encountered an error.",
   });

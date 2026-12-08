@@ -23,7 +23,7 @@ let gatewayOn = true;
 let modelCalls = 0;
 /**
  * `/chart SOL` stays on the deterministic path even with model credentials (see
- * `isGroundedCardSlashCommand` in route.ts), so the gateway tests below ask in free text.
+ * `isSlashCommand` in route.ts), so the gateway tests below ask in free text.
  */
 const SOL_CHART_FREE_TEXT = "show me the SOL chart";
 
@@ -402,9 +402,48 @@ describe("gateway credentials on: slash commands for grounded cards never reach 
     expect(source(message)).toBe("gateway");
   });
 
-  test.each(["/swap 0.5 SOL to USDC", "/scan"])("%s is not one of these commands and still reaches the model", async (prompt) => {
+  // Until 2026-12-08 `/swap` and `/scan` reached the model; now every slash command is deterministic
+  // and the model is reached by the same asks in free text.
+  test.each(["swap 0.5 SOL to USDC", "scan new solana pools"])("free text %s still reaches the model", async (prompt) => {
     steps = [textStep("ok")];
     await chat(prompt);
     expect(modelCalls).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ["/swap 0.5 SOL to USDC", "BlinkSwapCard"],
+    ["/blink 1 SOL to USDC", "BlinkSwapCard"],
+    ["/trade 1 SOL to USDC", "BlinkSwapCard"],
+    ["/scan", "PoolScanCard"],
+    ["/scan new solana pools", "PoolScanCard"],
+    ["/pools", "PoolScanCard"],
+    ["/trenches", "PoolScanCard"],
+    ["/scout", "ScoutLogCard"],
+    ["/scout trending", "ScoutLogCard"],
+  ])("%s answers with the server's %s and no model call", async (prompt, cardType) => {
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat(prompt);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
+    const spec = buildSpecFromParts(message.parts as DataPart[]) as Spec;
+    expect(Object.values(spec.elements).some((el) => el.type === cardType)).toBe(true);
+    expect(render(message)).not.toContain("$55.60");
+  });
+
+  // Keyless: a mint is not looked up, a name is not searched; either way the server answers.
+  test.each([
+    "/token EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "/inspect EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "/dossier EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "/token moodeng",
+    "/token",
+    "/help",
+    "/notacommand",
+  ])("%s is answered by the server with no model call", async (prompt) => {
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat(prompt);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
+    expect(render(message)).not.toContain("$55.60");
   });
 });
