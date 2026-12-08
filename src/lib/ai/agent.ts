@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isStepCount, ToolLoopAgent } from "ai";
+import { isStepCount, ToolLoopAgent, type StopCondition } from "ai";
 import type { Spec } from "@json-render/core";
 import { logInternalError } from "@/lib/http/safe-error";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
@@ -108,8 +108,22 @@ export function buildAnOnLInstructions(params: {
   });
 }
 
+/**
+ * True once the latest step's tool returned a card. The chat route renders that card from the tool
+ * output itself, so a further model step would only re-type the same props as a spec.
+ */
+export const toolReturnedCard: StopCondition<ReturnType<typeof createAnOnLTools>> = ({ steps }) =>
+  steps.at(-1)?.toolResults.some((result) => {
+    const output = result.output as { cardType?: unknown } | null | undefined;
+    return typeof output?.cardType === "string";
+  }) ?? false;
+
 export function createAnOnLAgent(
-  context: AnOnLToolContext & { room?: string } = {},
+  context: AnOnLToolContext & {
+    room?: string;
+    /** End the tool loop as soon as a tool has returned a card (see `toolReturnedCard`). */
+    stopAfterToolCard?: boolean;
+  } = {},
 ) {
   const tools = createAnOnLTools(context);
   return new ToolLoopAgent({
@@ -117,7 +131,7 @@ export function createAnOnLAgent(
     model: ANONL_GATEWAY_MODEL,
     instructions: buildAnOnLInstructions(context),
     tools,
-    stopWhen: isStepCount(5),
+    stopWhen: context.stopAfterToolCard ? [isStepCount(5), toolReturnedCard] : isStepCount(5),
     onError: ({ error }) => {
       // Never log raw error.message: upstream/gateway errors can contain URLs, tokens, or keys.
       logInternalError("ai.gateway", error);
@@ -221,6 +235,20 @@ export async function generateDeterministicFallback(params: {
   return summaryText === result.summaryText ? result : { ...result, summaryText };
 }
 
+/** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
+export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
+  const lower = promptText.toLowerCase();
+  return (
+    intent.kind !== "unknown" &&
+    intent.kind !== "meta" &&
+    intent.kind !== "followup" &&
+    !intent.unknownSymbol &&
+    !intent.adviceSeeking &&
+    /\bchart\b/.test(lower) &&
+    /\b(swap|blink)\b/.test(lower)
+  );
+}
+
 async function resolveDeterministicFallback(
   params: {
     promptText: string;
@@ -238,7 +266,6 @@ async function resolveDeterministicFallback(
   cards: AnyCardPayload[];
 }> {
   const room = normalizeRoomSlug(params.room);
-  const lower = params.promptText.toLowerCase();
 
   // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
   if (isAnonlNoLiquidityIntent(intent)) {
@@ -256,17 +283,7 @@ async function resolveDeterministicFallback(
     };
   }
 
-  // Support explicit multi-card prompts (e.g., "chart and swap SOL", "rwa and blink crcl")
-  const wantsMultiChartAndSwap =
-    intent.kind !== "unknown" &&
-    intent.kind !== "meta" &&
-    intent.kind !== "followup" &&
-    !intent.unknownSymbol &&
-    !intent.adviceSeeking &&
-    /\bchart\b/.test(lower) &&
-    /\b(swap|blink)\b/.test(lower);
-
-  if (wantsMultiChartAndSwap) {
+  if (isChartAndSwapAsk(intent, params.promptText)) {
     const [chartProps, swapProps] = await Promise.all([
       chartOrNull({
         coinId: intent.coinId,
