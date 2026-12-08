@@ -85,7 +85,9 @@ function CandidateRow({
       {candidate.liquidityUnbacked ? (
         <p className="mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-amber-200" role="note">
           <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-          States over $10M liquidity but traded under 1% of it in 24h.*
+          {candidate.liquidityUsd > 10_000_000 && candidate.volume24hUsd < candidate.liquidityUsd * 0.01
+            ? "States over $10M liquidity but traded under 1% of it in 24h.*"
+            : "States $100K or more liquidity but traded under 0.01% of it in 24h.*"}
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap gap-2">

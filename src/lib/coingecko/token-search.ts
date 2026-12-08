@@ -5,6 +5,7 @@ import type { Coingecko } from "@coingecko/coingecko-typescript";
 import { isValidSolanaMint } from "@/lib/ai/token-dossier-card";
 import {
   TOKEN_SEARCH_MAX_CANDIDATES,
+  isThinVolumePool,
   normalizeTokenSearchQuery,
   type TokenSearchCandidate,
 } from "@/lib/ai/token-search-card";
@@ -109,9 +110,15 @@ function sideToken(rel: unknown, included: Map<string, Obj>): SideToken | null {
   };
 }
 
-/** Same rule as the dossier's TOP_POOL_RULE: large stated liquidity with almost no trading behind it. */
+/**
+ * Stated liquidity with almost no trading behind it: the dossier's TOP_POOL_RULE (over $10M, under
+ * 1% traded in 24h) or the thin-volume rule ($100K or more, under 0.01% traded in 24h).
+ */
 function isUnbacked(liquidityUsd: number, volume24hUsd: number): boolean {
-  return liquidityUsd > TOP_POOL_RESERVE_CHECK_USD && volume24hUsd < liquidityUsd * TOP_POOL_MIN_VOLUME_TO_RESERVE;
+  return (
+    (liquidityUsd > TOP_POOL_RESERVE_CHECK_USD && volume24hUsd < liquidityUsd * TOP_POOL_MIN_VOLUME_TO_RESERVE) ||
+    isThinVolumePool(liquidityUsd, volume24hUsd)
+  );
 }
 
 /**

@@ -576,3 +576,80 @@ describe("token search: upstream failure on a keyed server has its own wording",
     }
   });
 });
+
+describe("token search: thin-volume rule ($100K or more stated liquidity, under 0.01% of it traded in 24h)", () => {
+  const listedTok = (t: [string, string, string], id: string) => ({ ...token(t), attributes: { ...token(t).attributes, coingecko_coin_id: id } });
+  const real: [string, string, string] = ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "Bonk", "Bonk"];
+  const thin: [string, string, string] = ["ThinBonkaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "Bonk", "Bonk"];
+  const small: [string, string, string] = ["SmaLLBonkaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "BONK", "Bonk small"];
+
+  it("a second Bonk stating $1.73M liquidity with about $1 of 24h volume is marked and listed last (seen live)", () => {
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "1730000", "1.02"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", real, SOL, "187968", "50000"),
+          // Under $100K stated: the thin-volume rule never applies, however little traded.
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", small, SOL, "99999", "0"),
+        ],
+        included: [listedTok(real, "bonk"), listedTok(thin, "bonk-copy"), token(small), token(SOL)],
+      },
+      "bonk",
+    );
+    expect(res.candidates.map((c) => [c.mint, c.liquidityUnbacked])).toEqual([
+      [real[0], false],
+      [small[0], false],
+      [thin[0], true],
+    ]);
+  });
+
+  it("boundary: exactly 0.01% traded is not marked; a deeper thin pool does not count when a traded pool exists", () => {
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", real, SOL, "100000", "10"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "5000000", "400"),
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "200000", "30000"),
+        ],
+        included: [token(real), token(thin), token(SOL)],
+      },
+      "bonk",
+    );
+    const byMint = Object.fromEntries(res.candidates.map((c) => [c.mint, c]));
+    expect(byMint[real[0]].liquidityUnbacked).toBe(false);
+    // $5M with $400 traded (0.008%) is not counted: the $200K pool with real trading is its deepest counted pool.
+    expect(byMint[thin[0]].liquidityUnbacked).toBe(false);
+    expect(byMint[thin[0]].liquidityUsd).toBe(200000);
+    expect(byMint[thin[0]].poolsInResults).toBe(2);
+  });
+
+  it("the stated ranking rule names the thin-volume rule, and the card explains the mark with the app-computed note", () => {
+    for (const phrase of ["$100K or more liquidity", "under 0.01% of it in 24h", "never counts"]) {
+      expect(TOKEN_SEARCH_RANKING_RULE).toContain(phrase);
+    }
+    const res = parseTokenSearchResponse(
+      { data: [pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", thin, SOL, "1730000", "1")], included: [token(thin), token(SOL)] },
+      "bonk",
+    );
+    const props = TokenSearchCardPropsSchema.parse({
+      title: "Token search · bonk",
+      network: "solana",
+      query: "bonk",
+      dataFreshness: "live",
+      asOf: "2026-12-08T00:00:00Z",
+      candidates: res.candidates,
+      totalCandidates: 1,
+      identityNote: "x",
+      rankingRule: TOKEN_SEARCH_RANKING_RULE,
+      untrustedText: { fields: [], note: "x" },
+      note: "x",
+      attribution: "Data by CoinGecko API",
+      computedDisclaimer: "App-computed — not a CoinGecko field.",
+    });
+    const html = renderToStaticMarkup(createElement(TokenSearchCard, props));
+    expect(html).toContain("States $100K or more liquidity but traded under 0.01% of it in 24h.*");
+    expect(html).not.toContain("States over $10M liquidity");
+    expect(html).toContain("App-computed — not a CoinGecko field.");
+    expect(html).toContain("Data by CoinGecko API");
+  });
+});
