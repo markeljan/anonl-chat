@@ -39,6 +39,7 @@ import {
   type VerifiedAlphaOption,
 } from "@/lib/launchpad/bonding-curve";
 import { ANONL_NO_LIQUIDITY_MESSAGE } from "@/lib/solana/anonl-token";
+import { LAUNCH_CREDIT_LABEL, LAUNCH_CREDIT_SCOPE } from "@/lib/launchpad/attribution";
 import {
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
@@ -1075,15 +1076,19 @@ export function LaunchpadDrawer({
 
           {/* Required CoinGecko Attribution & App-Computed Disclaimer */}
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
-            <a
-              href="https://www.coingecko.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-zinc-400 hover:text-emerald-300"
-            >
-              Data by CoinGecko API
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </a>
+            {/* Only the saved quote price is CoinGecko data; curve figures are app-computed. */}
+            <span data-testid="coingecko-credit-scope" className="inline-flex flex-wrap items-center gap-x-1">
+              <span>{LAUNCH_CREDIT_SCOPE}:</span>
+              <a
+                href="https://www.coingecko.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-zinc-400 hover:text-emerald-300"
+              >
+                {LAUNCH_CREDIT_LABEL}
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </span>
             <span>App-computed — not a CoinGecko field.</span>
           </footer>
         </div>

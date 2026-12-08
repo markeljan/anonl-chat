@@ -19,6 +19,13 @@ type Prompt = Array<{ role: string; content: unknown }>;
 /** One entry per model step; each gets the prompt so far (with tool results). */
 let steps: Array<(prompt: Prompt) => ModelChunk[]> = [];
 let gatewayOn = true;
+/** Model streams started (one per agent step). */
+let modelCalls = 0;
+/**
+ * `/chart SOL` stays on the deterministic path even with model credentials (see
+ * `isGroundedCardSlashCommand` in route.ts), so the gateway tests below ask in free text.
+ */
+const SOL_CHART_FREE_TEXT = "show me the SOL chart";
 
 const finish = (reason: "stop" | "tool-calls"): ModelChunk => ({
   type: "finish",
@@ -70,6 +77,7 @@ mock.module("@/lib/ai/agent", () => ({
     let call = 0;
     const model = new MockLanguageModelV4({
       doStream: async (options: { prompt: Prompt }) => {
+        modelCalls++;
         const step = steps[call++] ?? textStep("");
         return { stream: simulateReadableStream({ chunks: step(options.prompt), initialDelayInMs: null, chunkDelayInMs: null }) };
       },
@@ -102,6 +110,7 @@ afterEach(() => {
   else process.env.COINGECKO_PRO_API_KEY = saved.proKey;
   steps = [];
   gatewayOn = true;
+  modelCalls = 0;
 });
 
 /** Live SOL prices from a stubbed CoinGecko: no network, no real key. Last price $142.75. */
@@ -187,7 +196,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
     // The example itself is not the live marker any more…
     expect(example.attribution).not.toBe(CHART_LIVE_ATTRIBUTION);
     steps = [textStep(specText("ChartCard", example))];
-    const message = await chat("/chart SOL");
+    const message = await chat(SOL_CHART_FREE_TEXT);
     expect(source(message)).toBe("gateway");
     // …and grounding, not the wording, is what removes it.
     expectNoChartClaims(render(message), ["$55.60", "8.42"]);
@@ -197,7 +206,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
   test("the pre-change catalog example (live attribution, invented points), verbatim, renders as a stub", async () => {
     expect(PRE_CHANGE_CATALOG_EXAMPLE.attribution).toBe(CHART_LIVE_ATTRIBUTION);
     steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
-    const message = await chat("/chart SOL");
+    const message = await chat(SOL_CHART_FREE_TEXT);
     expect(source(message)).toBe("gateway");
     expectNoChartClaims(render(message), ["$55.60", "8.42"]);
     expect(upstreamCalls).toBe(0);
@@ -211,7 +220,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
       attribution: CHART_LIVE_ATTRIBUTION,
     };
     steps = [textStep(specText("ChartCard", invented))];
-    const message = await chat("/chart BONK");
+    const message = await chat("show me the BONK chart");
     expect(source(message)).toBe("gateway");
     expectNoChartClaims(render(message), ["$1,234.56", "1234.56", "77.7"]);
   });
@@ -225,7 +234,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
       attribution: CHART_LIVE_ATTRIBUTION,
     };
     steps = [chartToolStep("SOL"), textStep(specText("ChartCard", otherCoin))];
-    const message = await chat("/chart SOL");
+    const message = await chat(SOL_CHART_FREE_TEXT);
     expect(source(message)).toBe("gateway");
     // The tool did run (live SOL data is in the message), but it is not evidence for BONK.
     expect(message.parts.some((p) => p.type === "tool-getChartData")).toBe(true);
@@ -237,7 +246,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
       ...PRE_CHANGE_CATALOG_EXAMPLE,
       solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     }))];
-    expectNoChartClaims(render(await chat("/chart SOL")), ["$55.60"]);
+    expectNoChartClaims(render(await chat(SOL_CHART_FREE_TEXT)), ["$55.60"]);
   });
 
   test("tampered figures on a real SOL tool call are replaced by the tool's own props", async () => {
@@ -245,7 +254,7 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
       chartToolStep("SOL"),
       (prompt) => textStep(specText("ChartCard", { ...toolOutputFromPrompt(prompt).props, currentPriceUsd: 999.99, changePct: 55.5 }))(),
     ];
-    const html = render(await chat("/chart SOL"));
+    const html = render(await chat(SOL_CHART_FREE_TEXT));
     expect(html).not.toContain("$999.99");
     expect(html).not.toContain("55.5");
     expect(html).toContain("$142.75");
@@ -268,7 +277,7 @@ describe("gateway path: an honest tool-backed chart renders as it does today", (
         return textStep(specText("ChartCard", output.props))();
       },
     ];
-    const message = await chat("/chart SOL");
+    const message = await chat(SOL_CHART_FREE_TEXT);
     expect(source(message)).toBe("gateway");
     expect(upstreamCalls).toBe(1);
     expect(toolProps).not.toBeNull();
@@ -290,7 +299,7 @@ describe("gateway path: an honest tool-backed chart renders as it does today", (
 
   test("the model calls the tool and writes no spec: the route's tool-built card renders live", async () => {
     steps = [chartToolStep("SOL"), textStep("SOL over the initial 7d view.")];
-    const html = render(await chat("/chart SOL"));
+    const html = render(await chat(SOL_CHART_FREE_TEXT));
     expect(freshnessBadge(html)).toBe("Live");
     expect(html).toContain("$142.75");
     expect(html).toContain(COINGECKO_LINK);
@@ -329,5 +338,73 @@ describe("deterministic path: the evidence part leaves every tool-backed card un
   test("the keyless /chart SOL card keeps its saved-sample badge", async () => {
     const html = render(await chat("/chart SOL"));
     expect(freshnessBadge(html)).toBe("Saved sample · not live");
+  });
+});
+
+describe("gateway credentials on: slash commands for grounded cards never reach the model", () => {
+  // Credentials on, but keyless and offline: the reply must be the deterministic card, not a stub.
+  beforeEach(() => {
+    gatewayOn = true;
+    getCoinGeckoCache().invalidate();
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+    globalThis.fetch = (async () => { throw new Error("offline test"); }) as unknown as typeof fetch;
+  });
+
+  test.each([
+    ["/chart SOL 7d", "ChartCard"],
+    ["/price SOL", "ChartCard"],
+    ["/recap", "TradeRecapCard"],
+    ["/pnl", "TradeRecapCard"],
+    ["/alpha CRCL", "NewsTweetCard"],
+    ["/news CRCL", "NewsTweetCard"],
+    ["/rwa nvidia", "RwaBreakdownCard"],
+    ["/stocks", "RwaBreakdownCard"],
+    ["/vault", "ConfidentialVaultCard"],
+    ["/ct", "ConfidentialVaultCard"],
+    ["/bin", "RawBinDropCard"],
+    ["/drop", "RawBinDropCard"],
+    ["/launch CRCLAI", "TokenLaunchCard"],
+    ["/stonkfun", "TokenLaunchCard"],
+  ])("%s answers with the server's %s and no model call", async (prompt, cardType) => {
+    // A model that writes an invented card and skips the tool: it must never be asked.
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat(prompt);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
+    const spec = buildSpecFromParts(message.parts as DataPart[]) as Spec;
+    expect(Object.values(spec.elements).some((el) => el.type === cardType)).toBe(true);
+    expect(message.parts.some((p) => p.type === "data-card-evidence")).toBe(true);
+    expect(groundToolCardSpec(spec, message.parts)).toEqual(spec);
+    const html = render(message);
+    expect(html).not.toContain("unavailable</");
+    expect(html).not.toContain("$55.60");
+  });
+
+  test("/chart SOL 7d costs one CoinGecko load, the same as the tool, and renders it live", async () => {
+    liveCoinGecko();
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat("/chart SOL 7d");
+    expect(modelCalls).toBe(0);
+    expect(upstreamCalls).toBe(1);
+    const html = render(message);
+    expect(freshnessBadge(html)).toBe("Live");
+    expect(html).toContain("$142.75");
+    expect(html).toContain(COINGECKO_LINK);
+    expect(html).not.toContain("Chart unavailable");
+  });
+
+  test("free text for a chart still reaches the model", async () => {
+    liveCoinGecko();
+    steps = [chartToolStep("SOL"), textStep("SOL over 7d.")];
+    const message = await chat(SOL_CHART_FREE_TEXT);
+    expect(modelCalls).toBeGreaterThan(0);
+    expect(source(message)).toBe("gateway");
+  });
+
+  test.each(["/swap 0.5 SOL to USDC", "/scan"])("%s is not one of these commands and still reaches the model", async (prompt) => {
+    steps = [textStep("ok")];
+    await chat(prompt);
+    expect(modelCalls).toBeGreaterThan(0);
   });
 });
