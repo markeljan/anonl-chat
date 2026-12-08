@@ -67,6 +67,11 @@ export function GET(request?: Request): NextResponse {
   );
 }
 
+const MCP_POST_HEADERS: Record<string, string> = {
+  ...AGENT_CORS_HEADERS,
+  "Cache-Control": "private, no-store",
+};
+
 function unsupportedProtocolVersion(request: Request): NextResponse | undefined {
   const version = request.headers.get("mcp-protocol-version");
   if (version === null || isSupportedProtocolVersion(version)) return undefined;
@@ -76,7 +81,7 @@ function unsupportedProtocolVersion(request: Request): NextResponse | undefined 
       id: null,
       error: { code: -32000, message: `Bad Request: Unsupported protocol version: ${version}` },
     },
-    { status: 400, headers: AGENT_CORS_HEADERS },
+    { status: 400, headers: MCP_POST_HEADERS },
   );
 }
 
@@ -93,7 +98,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           message: "Not Acceptable: this MCP endpoint responds with application/json; include application/json in Accept or omit Accept.",
         },
       },
-      { status: 406, headers: AGENT_CORS_HEADERS },
+      { status: 406, headers: MCP_POST_HEADERS },
     );
   }
   const body = await readJsonBody(request);
@@ -104,7 +109,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const { id } = rpcShape(body);
     return NextResponse.json(rpcRateLimited(id, retryAfter), {
       status: 429,
-      headers: { ...AGENT_CORS_HEADERS, "Retry-After": String(retryAfter), "Cache-Control": "private, no-store" },
+      headers: { ...MCP_POST_HEADERS, "Retry-After": String(retryAfter) },
     });
   }
   const result = await handleMcpRequest(body, {
@@ -112,7 +117,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     origin: resolveAppOrigin(request),
   });
   if (result.json === null) {
-    return new NextResponse(null, { status: result.status, headers: AGENT_CORS_HEADERS });
+    return new NextResponse(null, { status: result.status, headers: MCP_POST_HEADERS });
   }
-  return NextResponse.json(result.json, { status: result.status, headers: AGENT_CORS_HEADERS });
+  return NextResponse.json(result.json, { status: result.status, headers: MCP_POST_HEADERS });
 }
