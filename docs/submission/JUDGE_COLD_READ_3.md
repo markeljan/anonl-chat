@@ -1,5 +1,7 @@
 # Judge cold read 3 (2026-12-07)
 
+> **2026-12-07 note:** production has since been deployed and serves the app code of `main` at `8f7b95e`; the production statements below describe the earlier build. [Production check](../qa/PRODUCTION_CHECK.md)
+
 Third cold read of the AnOnL.fun judge path after PRs #90 (free-text router sweep), #91 (11-slide pitch deck) and #92 (scout scorecard run 2) landed on `main` (`8f7b95e`), paired with a mechanical documentation check (`bun run qa:docs`). Earlier passes are recorded in [JUDGE_COLD_READ.md](JUDGE_COLD_READ.md); findings already fixed there are not repeated.
 
 ## What was run

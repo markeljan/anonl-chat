@@ -1,6 +1,6 @@
 # Long-tail agent: scanner, scout and token dossier
 
-Moved from the README. Everything here runs on `main`; anonl.fun serves an older build without it until the next deploy.
+Moved from the README. Everything here runs on `main` and, since the owner's deploy on 2026-12-07, on anonl.fun, except the scout tick: production has no `CRON_SECRET`, so its scout log advances only when read ([production check](qa/PRODUCTION_CHECK.md)).
 
 ## Long-tail pool scanner (`/scan`)
 
@@ -19,7 +19,7 @@ CoinGecko calls: one `/onchain/pools/megafilter` request (`networks=solana`, `ch
 
 **Without a server CoinGecko key, `/scan` returns a labelled saved sample of a recorded live scan from 2026-12-05 18:30 UTC (six rows with pool, mint, age, liquidity, volume, mint and freeze authority, top-10 share, holders, and the app-computed "N of 6 flags").** It shows "Saved sample · not live" and `dataFreshness: "saved_sample"`. It never says live.
 
-Try it in chat with the **/scan pools** chip or `/scan new solana pools`. Agents call the MCP tool (local build until the next deploy; production lists five tools):
+Try it in chat with the **/scan pools** chip or `/scan new solana pools`. Agents call the MCP tool (on anonl.fun or a local build; set `B` to either):
 
 ```bash
 B=${B:-http://127.0.0.1:3000}
@@ -39,11 +39,11 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 - `--once` diffs against a git-ignored `.scout-state.json` (pool snapshots only, never the key) that only `--post` runs update, so a scheduled `--once --post` reports only what changed since the last post and a dry-run preview changes nothing; the loop keeps its snapshot in memory unless you pass `--state <path>`.
 - **In the app:** `/scout` in chat (or the **Open scout log** button on a `/scan` card, or the `anonl_scout_log` MCP tool) shows the same findings, computed server-side from the `/scan` scanner, cached 60 s for all viewers, read-only (it posts nothing). On live data it also shows then vs now for pools the newest-pools feed logged as new, and a scorecard grouping them by flag count and GT Score at first sight (counts only below 5 re-checked pools; see [Scorecard](AGENT_SCOUT.md#scout-log-in-the-app-scout)). Keyless, it shows the labelled saved sample, `outcomes.state` is `no_live_data` and the scorecard says "No followed pools yet". With `DATABASE_URL` the feed is stored in Postgres and shared by every instance and every deployment using that database, previews included (otherwise it lives in one instance's memory), and the card says plainly when the last scan is more than 30 minutes old. A read that advances the log (at most once a minute) also re-checks followed pools in the background with the tick's own step, so then vs now and the scorecard fill in without `CRON_SECRET`.
 - **Unattended:** once deployed with `CRON_SECRET` set, Vercel Cron calls `GET /api/scout/tick` every 10 minutes (`vercel.json`; Hobby plans allow only daily crons). Before the scans it re-reads followed new pools (up to 30, first seen within 48 hours) with one batched `/onchain/networks/solana/pools/multi` call and stores then vs now. It advances the log for both modes and returns counts only; it never posts to the Board. Nothing else runs on a schedule: Board posts come only from a CLI scout someone starts with `--post`.
-- It has never posted to the production Board. Against https://anonl.fun it stops at discovery until the next deploy adds `anonl_scan_pools`. [Docs and transcript](AGENT_SCOUT.md)
+- It has never posted to the production Board. Against https://anonl.fun on 2026-12-07 a `--once --no-state` dry run got 6 `live` rows and sent nothing. [Docs and transcript](AGENT_SCOUT.md)
 
 ## Token dossier (`/token <mint>`)
 
-On `main`, not yet deployed: production's MCP lists five tools and has no `anonl_token_dossier`.
+On `main` and on anonl.fun (2026-12-07: `anonl_token_dossier` for WIF returned `live` with holders and traders `ok`).
 
 Each `/scan` row has an **Inspect** button that opens a dossier for that row's token. You can also type `/token <mint>` (or `/dossier`), or ask "tell me about <mint>". The mint must be 32 to 44 base58 characters; anything else is rejected before any CoinGecko call.
 
