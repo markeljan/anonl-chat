@@ -1,0 +1,333 @@
+/**
+ * Gateway-path grounding for ChartCard, proven without AI Gateway credentials: the real chat route
+ * runs a real `ToolLoopAgent` with the real tools (`createAnOnLTools`), but its model is the AI SDK's
+ * mock language model, which writes adversarial ```spec blocks. The response stream is read back
+ * with `readUIMessageStream` and rendered with the real client `MessagePartRenderer`.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { isStepCount, readUIMessageStream, ToolLoopAgent, type UIMessage, type UIMessageChunk } from "ai";
+import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
+import { buildSpecFromParts, type DataPart } from "@json-render/react";
+import type { Spec } from "@json-render/core";
+
+mock.module("server-only", () => ({}));
+
+type ModelChunk = Record<string, unknown>;
+type Prompt = Array<{ role: string; content: unknown }>;
+/** One entry per model step; each gets the prompt so far (with tool results). */
+let steps: Array<(prompt: Prompt) => ModelChunk[]> = [];
+let gatewayOn = true;
+
+const finish = (reason: "stop" | "tool-calls"): ModelChunk => ({
+  type: "finish",
+  finishReason: { unified: reason, raw: reason },
+  usage: {
+    inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 1, text: 1, reasoning: 0 },
+  },
+});
+const textStep = (text: string) => (): ModelChunk[] => [
+  { type: "stream-start", warnings: [] },
+  { type: "text-start", id: "t1" },
+  { type: "text-delta", id: "t1", delta: text },
+  { type: "text-end", id: "t1" },
+  finish("stop"),
+];
+const chartToolStep = (symbolOrCoinId: string) => (): ModelChunk[] => [
+  { type: "stream-start", warnings: [] },
+  { type: "tool-call", toolCallId: "call-chart-1", toolName: "getChartData", input: JSON.stringify({ symbolOrCoinId, timeframe: "7d" }) },
+  finish("tool-calls"),
+];
+/** The model's prose plus one ```spec fence holding a single card. */
+const specText = (type: string, props: unknown) =>
+  [
+    "Here is the chart.",
+    "```spec",
+    JSON.stringify({ op: "add", path: "/root", value: "card-1" }),
+    JSON.stringify({ op: "add", path: "/elements/card-1", value: { type, props, children: [] } }),
+    "```",
+  ].join("\n");
+
+/** The getChartData result as the model sees it in its prompt. */
+function toolOutputFromPrompt(prompt: Prompt): { cardType: string; props: Record<string, unknown> } {
+  for (const message of prompt) {
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    for (const part of message.content as Array<{ type: string; output?: { type: string; value: unknown } }>) {
+      if (part.type === "tool-result" && part.output?.type === "json") return part.output.value as never;
+    }
+  }
+  throw new Error("no tool result in the prompt");
+}
+
+const realAgent = await import("@/lib/ai/agent");
+const { createAnOnLTools } = await import("@/lib/ai/tools");
+mock.module("@/lib/ai/agent", () => ({
+  ...realAgent,
+  hasGatewayCredentials: () => gatewayOn,
+  createAnOnLAgent: (context: Parameters<typeof createAnOnLTools>[0]) => {
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      doStream: async (options: { prompt: Prompt }) => {
+        const step = steps[call++] ?? textStep("");
+        return { stream: simulateReadableStream({ chunks: step(options.prompt), initialDelayInMs: null, chunkDelayInMs: null }) };
+      },
+    } as never);
+    return new ToolLoopAgent({ model, tools: createAnOnLTools(context), stopWhen: isStepCount(5) });
+  },
+}));
+
+const { POST } = await import("./route");
+const { MessagePartRenderer } = await import("@/components/cards/CardRenderer");
+const { anonlCatalog } = await import("@/lib/ai/catalog");
+const { CHART_LIVE_ATTRIBUTION } = await import("@/lib/ai/sample-labels");
+const { groundToolCardSpec } = await import("@/lib/ai/ground-tool-card-spec");
+const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
+
+const saved = {
+  key: process.env.COINGECKO_API_KEY,
+  proKey: process.env.COINGECKO_PRO_API_KEY,
+  fetch: globalThis.fetch,
+};
+afterAll(() => {
+  // mock.module is process-wide in Bun: hand the real agent back to later test files.
+  mock.module("@/lib/ai/agent", () => realAgent);
+});
+afterEach(() => {
+  globalThis.fetch = saved.fetch;
+  if (saved.key === undefined) delete process.env.COINGECKO_API_KEY;
+  else process.env.COINGECKO_API_KEY = saved.key;
+  if (saved.proKey === undefined) delete process.env.COINGECKO_PRO_API_KEY;
+  else process.env.COINGECKO_PRO_API_KEY = saved.proKey;
+  steps = [];
+  gatewayOn = true;
+});
+
+/** Live SOL prices from a stubbed CoinGecko: no network, no real key. Last price $142.75. */
+const LIVE_PRICES = [[1796400000000, 140.5], [1796403600000, 141.25], [1796407200000, 142.75]];
+let upstreamCalls = 0;
+function liveCoinGecko() {
+  getCoinGeckoCache().invalidate();
+  upstreamCalls = 0;
+  process.env.COINGECKO_API_KEY = "test-key-not-real";
+  globalThis.fetch = (async (input: unknown) => {
+    upstreamCalls++;
+    const url = String(input);
+    if (!url.includes("/market_chart")) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify({ prices: LIVE_PRICES }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+}
+
+let ipCounter = 0;
+async function chat(text: string): Promise<UIMessage> {
+  const res = await POST(new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": `10.77.0.${++ipCounter}` },
+    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text }] }] }),
+  }));
+  expect(res.status).toBe(200);
+  const chunks = (await res.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+    .map((line) => JSON.parse(line.slice(6)) as UIMessageChunk);
+  const stream = new ReadableStream<UIMessageChunk>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  // useChat keeps parts written before the `start` chunk (it resets only on a resumed stream);
+  // readUIMessageStream resets on a new message id, so start it on the stream's own id.
+  const startId = (chunks.find((c) => c.type === "start") as { messageId?: string } | undefined)?.messageId ?? "";
+  let last: UIMessage | undefined;
+  for await (const message of readUIMessageStream({ stream, message: { id: startId, role: "assistant", parts: [] } })) last = message;
+  if (!last) throw new Error("empty chat stream");
+  return last;
+}
+
+const source = (message: UIMessage) =>
+  (message.parts.find((p) => p.type === "data-chat-source") as { data?: string } | undefined)?.data;
+const render = (message: UIMessage) => renderToStaticMarkup(createElement(MessagePartRenderer, { parts: message.parts }));
+const freshnessBadge = (html: string) => html.match(/<span data-testid="chart-freshness"[^>]*>([^<]*)<\/span>/)?.[1] ?? null;
+const COINGECKO_LINK = 'href="https://www.coingecko.com"';
+
+function expectNoChartClaims(html: string, inventedPrices: string[]) {
+  expect(freshnessBadge(html)).toBeNull();
+  expect(html).not.toMatch(/>Live</);
+  expect(html).not.toContain(COINGECKO_LINK);
+  expect(html).not.toContain("Data by CoinGecko API");
+  expect(html).not.toContain("MARKET CHART");
+  for (const price of inventedPrices) expect(html).not.toContain(price);
+  expect(html).toContain("Chart unavailable");
+}
+
+/** The ChartCard example the catalog carried before this change (PR #124): live marker, made-up points. */
+const PRE_CHANGE_CATALOG_EXAMPLE = {
+  title: "Solana (SOL)",
+  symbol: "SOL",
+  coinId: "solana",
+  solanaMint: "So11111111111111111111111111111111111111112",
+  timeframe: "7d",
+  currentPriceUsd: 55.6,
+  changePct: 8.42,
+  points: [
+    { ts: 1733011200000, price: 51.26 },
+    { ts: 1733097600000, price: 52.54 },
+    { ts: 1733184000000, price: 55.6 },
+  ],
+  attribution: "Data by CoinGecko API",
+};
+
+describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or price without server evidence", () => {
+  beforeEach(() => liveCoinGecko());
+
+  test("the catalog's current ChartCard example, verbatim, renders as an unavailable stub", async () => {
+    const example = (anonlCatalog.data.components.ChartCard as { example: Record<string, unknown> }).example;
+    // The example itself is not the live marker any more…
+    expect(example.attribution).not.toBe(CHART_LIVE_ATTRIBUTION);
+    steps = [textStep(specText("ChartCard", example))];
+    const message = await chat("/chart SOL");
+    expect(source(message)).toBe("gateway");
+    // …and grounding, not the wording, is what removes it.
+    expectNoChartClaims(render(message), ["$55.60", "8.42"]);
+    expect(upstreamCalls).toBe(0);
+  });
+
+  test("the pre-change catalog example (live attribution, invented points), verbatim, renders as a stub", async () => {
+    expect(PRE_CHANGE_CATALOG_EXAMPLE.attribution).toBe(CHART_LIVE_ATTRIBUTION);
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat("/chart SOL");
+    expect(source(message)).toBe("gateway");
+    expectNoChartClaims(render(message), ["$55.60", "8.42"]);
+    expect(upstreamCalls).toBe(0);
+  });
+
+  test("a chart with invented points and the live attribution, no tool call, renders as a stub", async () => {
+    const invented = {
+      title: "Bonk (BONK)", symbol: "BONK", coinId: "bonk", timeframe: "24h",
+      currentPriceUsd: 1234.56, changePct: 77.7,
+      points: [{ ts: 1, price: 1000 }, { ts: 2, price: 1234.56 }],
+      attribution: CHART_LIVE_ATTRIBUTION,
+    };
+    steps = [textStep(specText("ChartCard", invented))];
+    const message = await chat("/chart BONK");
+    expect(source(message)).toBe("gateway");
+    expectNoChartClaims(render(message), ["$1,234.56", "1234.56", "77.7"]);
+  });
+
+  test("a chart for another coin's mint, beside a real SOL tool call, renders as a stub", async () => {
+    const otherCoin = {
+      title: "Bonk (BONK)", symbol: "BONK", coinId: "bonk",
+      solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      timeframe: "7d", currentPriceUsd: 0.0421, changePct: 12.5,
+      points: [{ ts: 1, price: 0.04 }, { ts: 2, price: 0.0421 }],
+      attribution: CHART_LIVE_ATTRIBUTION,
+    };
+    steps = [chartToolStep("SOL"), textStep(specText("ChartCard", otherCoin))];
+    const message = await chat("/chart SOL");
+    expect(source(message)).toBe("gateway");
+    // The tool did run (live SOL data is in the message), but it is not evidence for BONK.
+    expect(message.parts.some((p) => p.type === "tool-getChartData")).toBe(true);
+    expectNoChartClaims(render(message), ["$0.0421", "0.0421", "12.5"]);
+  });
+
+  test("SOL's coin id under another coin's mint renders as a stub, not as SOL's chart", async () => {
+    steps = [chartToolStep("SOL"), textStep(specText("ChartCard", {
+      ...PRE_CHANGE_CATALOG_EXAMPLE,
+      solanaMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    }))];
+    expectNoChartClaims(render(await chat("/chart SOL")), ["$55.60"]);
+  });
+
+  test("tampered figures on a real SOL tool call are replaced by the tool's own props", async () => {
+    steps = [
+      chartToolStep("SOL"),
+      (prompt) => textStep(specText("ChartCard", { ...toolOutputFromPrompt(prompt).props, currentPriceUsd: 999.99, changePct: 55.5 }))(),
+    ];
+    const html = render(await chat("/chart SOL"));
+    expect(html).not.toContain("$999.99");
+    expect(html).not.toContain("55.5");
+    expect(html).toContain("$142.75");
+    expect(freshnessBadge(html)).toBe("Live");
+    expect(html).toContain(COINGECKO_LINK);
+  });
+});
+
+describe("gateway path: an honest tool-backed chart renders as it does today", () => {
+  beforeEach(() => liveCoinGecko());
+
+  test("the model copies getChartData's props: same spec, LIVE badge, CoinGecko credit, live price", async () => {
+    let toolProps: Record<string, unknown> | null = null;
+    steps = [
+      chartToolStep("SOL"),
+      (prompt) => {
+        const output = toolOutputFromPrompt(prompt);
+        expect(output.cardType).toBe("ChartCard");
+        toolProps = output.props;
+        return textStep(specText("ChartCard", output.props))();
+      },
+    ];
+    const message = await chat("/chart SOL");
+    expect(source(message)).toBe("gateway");
+    expect(upstreamCalls).toBe(1);
+    expect(toolProps).not.toBeNull();
+    expect(toolProps!.attribution).toBe(CHART_LIVE_ATTRIBUTION);
+
+    // Grounding leaves the honest spec exactly as the model wrote it.
+    const spec = buildSpecFromParts(message.parts as DataPart[]) as Spec;
+    expect(groundToolCardSpec(spec, message.parts)).toEqual(spec);
+
+    const html = render(message);
+    expect(freshnessBadge(html)).toBe("Live");
+    expect(html).toContain("MARKET CHART");
+    expect(html).toContain("Solana (SOL)");
+    expect(html).toContain("$142.75");
+    expect(html).toContain(COINGECKO_LINK);
+    expect(html).toContain("App-computed — not a CoinGecko field.");
+    expect(html).not.toContain("Chart unavailable");
+  });
+
+  test("the model calls the tool and writes no spec: the route's tool-built card renders live", async () => {
+    steps = [chartToolStep("SOL"), textStep("SOL over the initial 7d view.")];
+    const html = render(await chat("/chart SOL"));
+    expect(freshnessBadge(html)).toBe("Live");
+    expect(html).toContain("$142.75");
+    expect(html).toContain(COINGECKO_LINK);
+    expect(html).not.toContain("Chart unavailable");
+  });
+});
+
+describe("deterministic path: the evidence part leaves every tool-backed card unchanged", () => {
+  // Keyless and offline: saved samples only, no gateway, no network.
+  beforeEach(() => {
+    gatewayOn = false;
+    getCoinGeckoCache().invalidate();
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+    globalThis.fetch = (async () => { throw new Error("offline test"); }) as unknown as typeof fetch;
+  });
+
+  test.each([
+    ["/chart SOL", "ChartCard"],
+    ["/recap", "TradeRecapCard"],
+    ["/alpha CRCL", "NewsTweetCard"],
+    ["/rwa nvidia", "RwaBreakdownCard"],
+    ["/vault", "ConfidentialVaultCard"],
+    ["/bin", "RawBinDropCard"],
+    ["/launch CRCLAI", "TokenLaunchCard"],
+  ])("%s renders its %s from the server's evidence", async (prompt, cardType) => {
+    const message = await chat(prompt);
+    expect(source(message)).toBe("deterministic");
+    const spec = buildSpecFromParts(message.parts as DataPart[]) as Spec;
+    expect(Object.values(spec.elements).some((el) => el.type === cardType)).toBe(true);
+    expect(message.parts.some((p) => p.type === "data-card-evidence")).toBe(true);
+    expect(groundToolCardSpec(spec, message.parts)).toEqual(spec);
+    expect(render(message)).not.toContain("unavailable</");
+  });
+
+  test("the keyless /chart SOL card keeps its saved-sample badge", async () => {
+    const html = render(await chat("/chart SOL"));
+    expect(freshnessBadge(html)).toBe("Saved sample · not live");
+  });
+});
