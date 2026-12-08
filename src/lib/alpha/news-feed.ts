@@ -4,8 +4,9 @@ import { UnifiedAlphaFeedItemSchema, WRAPPED_SOL_MINT, type UnifiedAlphaFeedItem
 import { getCoinGeckoCache } from "@/lib/coingecko/cache";
 import { resolveCoinGeckoApiKey, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
 import { cleanLine, sanitizeUpstreamText } from "@/lib/http/text";
+import { formatCoinIdLabel, safeHttpsSourceUrl } from "./coin-names";
 
-export const COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field";
+export const COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field.";
 
 const COINGECKO_HOME = "https://www.coingecko.com";
 const SAMPLE_STAMP = "2026-12-04T15:00:00.000Z";
@@ -32,18 +33,16 @@ const FEED_ATTRIBUTION: UnifiedAlphaFeed["attribution"] = {
   computedDisclaimer: COMPUTED_DISCLAIMER,
 };
 
-function labelFor(kind: AttributionKind): string {
+function labelFor(kind: AttributionKind, hasScore: boolean): string {
   const head =
-    kind === "coingecko"
-      ? `Powered by CoinGecko API (${COINGECKO_HOME})`
+    kind === "coingecko" || kind === "x"
+      ? `Data by CoinGecko API (${COINGECKO_HOME})`
       : kind === "fomo"
         ? "x4o2 FOMO pulse (https://fomo.x4o2.com)"
         : kind === "pump"
           ? "x4o2 Pump pulse (https://pump.x4o2.com)"
-          : kind === "stonkfun"
-            ? "x4o2 StonkFun pulse (https://stonkfun.x4o2.com)"
-            : "AnOnL news/X synthesis";
-  return `${head}. Conviction score: ${COMPUTED_DISCLAIMER}`;
+          : "x4o2 StonkFun pulse (https://stonkfun.x4o2.com)";
+  return hasScore ? `${head}. Conviction score: ${COMPUTED_DISCLAIMER}` : head;
 }
 
 function clampScore(score: number): number {
@@ -65,6 +64,10 @@ function asNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function formatSigned(value: number): string {
+  return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
 function convictionFromChange(changePct: number | null, rank: number | null): number {
   const fromChange = changePct == null ? 45 : 50 + changePct * 1.5;
   const fromRank = rank == null ? 0 : Math.max(0, 8 - Math.min(rank, 8));
@@ -84,15 +87,30 @@ function publishedFrom(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function safeHttpsUrl(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return undefined;
-    return parsed.href.length <= 300 ? parsed.href : undefined;
-  } catch {
-    return undefined;
+function collectBatchCoinNames(trendingPayload: unknown, gainersPayload: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  const coins = asRecord(trendingPayload)?.coins;
+  if (Array.isArray(coins)) {
+    for (const row of coins) {
+      const wrapper = asRecord(row);
+      const entry = asRecord(wrapper?.item) ?? wrapper;
+      const id = asString(entry?.id);
+      const name = asString(entry?.name);
+      if (id && name) names.set(id.toLowerCase(), name);
+    }
   }
+  const gainersRecord = asRecord(gainersPayload);
+  for (const key of ["top_gainers", "top_losers"] as const) {
+    const rows = gainersRecord?.[key];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      const entry = asRecord(row);
+      const id = asString(entry?.id);
+      const name = asString(entry?.name);
+      if (id && name) names.set(id.toLowerCase(), name);
+    }
+  }
+  return names;
 }
 
 function finishItem(input: {
@@ -107,13 +125,14 @@ function finishItem(input: {
   solanaMint?: string;
   symbol?: string;
   priceDeltaSincePostPct?: number | null;
-  convictionScore: number;
+  convictionScore?: number;
   url?: string;
 }): UnifiedAlphaFeedItem | null {
   const title = sanitizeUpstreamText(input.title, 180) || cleanLine(input.title, 180);
   const summary = sanitizeUpstreamText(input.summary, 400) || cleanLine(input.summary, 400);
   const handle = input.handle ? sanitizeUpstreamText(input.handle, 64) || undefined : undefined;
   const symbol = input.symbol ? sanitizeUpstreamText(input.symbol, 24) || undefined : undefined;
+  const convictionScore = input.convictionScore === undefined ? undefined : clampScore(input.convictionScore);
   const parsed = UnifiedAlphaFeedItemSchema.safeParse({
     id: cleanLine(input.id, 120),
     source: input.source,
@@ -124,10 +143,10 @@ function finishItem(input: {
     solanaMint: input.solanaMint,
     symbol,
     priceDeltaSincePostPct: input.priceDeltaSincePostPct ?? null,
-    convictionScore: clampScore(input.convictionScore),
-    url: safeHttpsUrl(input.url),
+    convictionScore,
+    url: safeHttpsSourceUrl(input.url) ?? undefined,
     publishedAt: input.publishedAt,
-    attributionLabel: labelFor(input.attributionKind),
+    attributionLabel: labelFor(input.attributionKind, convictionScore !== undefined),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -139,13 +158,11 @@ function savedItems(): UnifiedAlphaFeedItem[] {
       source: "coingecko_news",
       title: "Saved sample: Circle RWA coverage",
       summary:
-        "Saved sample while CoinGecko news is unreachable. Desk default remains circle-internet-group, with the NYSE off-hours split computed locally.",
+        "Saved sample while CoinGecko news is unreachable. Desk default remains Circle (CRCL), with the NYSE off-hours split computed locally.",
       publishedAt: SAMPLE_STAMP,
       attributionKind: "coingecko",
       relatedCoinIds: ["circle-internet-group"],
       symbol: "CRCL",
-      convictionScore: 62,
-      url: COINGECKO_HOME,
     }),
     finishItem({
       id: "sample:cg-trending:solana",
@@ -200,11 +217,11 @@ function savedItems(): UnifiedAlphaFeedItem[] {
     finishItem({
       id: "sample:x-alpha:narrative",
       source: "x_alpha",
-      title: "Saved sample: news and X narrative",
+      title: "Saved sample: CoinGecko alpha digest",
       summary:
-        "Saved sample synthesis across trenches, circle-internet-group, and the whale tape. The sentiment number is not a CoinGecko field.",
+        "Saved sample digest across Solana, Circle (CRCL), and the whale tape. The score is computed locally and is not a CoinGecko field.",
       publishedAt: SAMPLE_STAMP,
-      attributionKind: "x",
+      attributionKind: "coingecko",
       handle: "anon#3133",
       relatedCoinIds: ["solana", "circle-internet-group"],
       convictionScore: 51,
@@ -224,17 +241,12 @@ export function savedUnifiedAlphaFeed(generatedAt = SAMPLE_STAMP): UnifiedAlphaF
   };
 }
 
-function coinGeckoRequest(): { base: string; headers: Record<string, string> } {
+function coinGeckoRequest(): { base: string; headers: Record<string, string> } | null {
   const key = resolveCoinGeckoApiKey();
-  if (key && !key.toLowerCase().includes("your-coingecko")) {
-    return {
-      base: resolveCoinGeckoProBaseUrl(),
-      headers: { accept: "application/json", "x-cg-pro-api-key": key },
-    };
-  }
+  if (!key || key.toLowerCase().includes("your-coingecko")) return null;
   return {
-    base: "https://api.coingecko.com/api/v3",
-    headers: { accept: "application/json" },
+    base: resolveCoinGeckoProBaseUrl(),
+    headers: { accept: "application/json", "x-cg-pro-api-key": key },
   };
 }
 
@@ -253,7 +265,50 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
   }
 }
 
-function parseNews(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[] {
+function buildNewsSummary(input: {
+  title: string;
+  rawBody: string | null;
+  sourceName: string | null;
+  author: string | null;
+  articleType: string | null;
+  relatedCoinIds: string[];
+  url: string | null;
+  coinNames?: ReadonlyMap<string, string>;
+}): string {
+  if (input.rawBody && input.rawBody.toLowerCase() !== input.title.toLowerCase()) {
+    return input.rawBody;
+  }
+
+  let outlet: string;
+  if (input.sourceName) {
+    const typeLabel =
+      input.articleType && input.articleType.toLowerCase() !== "news"
+        ? ` (${input.articleType.replace(/_/g, " ")})`
+        : "";
+    const byline =
+      input.author && input.author.toLowerCase() !== input.sourceName.toLowerCase()
+        ? ` · by ${input.author}`
+        : "";
+    outlet = `${input.sourceName}${typeLabel}${byline}`;
+  } else if (input.author) {
+    outlet = `By ${input.author}`;
+  } else {
+    outlet = "CoinGecko news";
+  }
+
+  const relatedLabels = input.relatedCoinIds
+    .slice(0, 3)
+    .map((coinId) => formatCoinIdLabel(coinId, input.coinNames));
+  const relatedPart = relatedLabels.length > 0 ? ` · Related: ${relatedLabels.join(", ")}` : "";
+  const tail = input.url ? " · Headline and link only from CoinGecko." : " · Headline only from CoinGecko.";
+  return `${outlet}${relatedPart}${tail}`;
+}
+
+function parseNews(
+  payload: unknown,
+  nowIso: string,
+  coinNames?: ReadonlyMap<string, string>,
+): UnifiedAlphaFeedItem[] {
   const record = asRecord(payload);
   const rows = Array.isArray(payload) ? payload : record ? record.data : null;
   if (!Array.isArray(rows)) return [];
@@ -271,14 +326,27 @@ function parseNews(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[] {
           .slice(0, 8)
       : [];
     const sourceName = asString(entry.source_name);
+    const rawAuthor = asString(entry.author);
+    const effectiveAuthor =
+      rawAuthor &&
+      (!sourceName ||
+        (rawAuthor.toLowerCase() !== sourceName.toLowerCase() &&
+          rawAuthor.toLowerCase() !== "news"))
+        ? rawAuthor
+        : null;
     const articleType = asString(entry.type);
-    const handle = asString(entry.author) ?? sourceName ?? undefined;
-    const metadataSummary = sourceName
-      ? `${sourceName}${articleType ? ` (${articleType})` : ""} — ${
-          relatedCoinIds.length > 0 ? relatedCoinIds.slice(0, 3).join(", ") : title
-        }`
-      : null;
-    const summary = asString(entry.description) ?? asString(entry.content) ?? metadataSummary ?? title;
+    const url = safeHttpsSourceUrl(asString(entry.url) ?? undefined);
+    const handle = effectiveAuthor ?? sourceName ?? undefined;
+    const summary = buildNewsSummary({
+      title,
+      rawBody: asString(entry.description) ?? asString(entry.content),
+      sourceName,
+      author: effectiveAuthor,
+      articleType,
+      relatedCoinIds,
+      url,
+      coinNames,
+    });
     const built = finishItem({
       id: `cg-news:${id}`.slice(0, 120),
       source: "coingecko_news",
@@ -290,8 +358,7 @@ function parseNews(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[] {
         nowIso,
       ),
       attributionKind: "coingecko",
-      url: asString(entry.url) ?? undefined,
-      convictionScore: convictionFromChange(null, null),
+      url: url ?? undefined,
       relatedCoinIds,
     });
     if (built) items.push(built);
@@ -303,7 +370,7 @@ function parseTrending(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[]
   const coins = asRecord(payload)?.coins;
   if (!Array.isArray(coins)) return [];
   const items: UnifiedAlphaFeedItem[] = [];
-  for (const row of coins.slice(0, 5)) {
+  for (const [index, row] of coins.slice(0, 5).entries()) {
     const wrapper = asRecord(row);
     const entry = asRecord(wrapper?.item) ?? wrapper;
     if (!entry) continue;
@@ -316,23 +383,30 @@ function parseTrending(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[]
       asNumber(changeBox?.usd) ??
       asNumber(data?.price_change_percentage_24h_usd) ??
       null;
-    const rank = asNumber(entry.market_cap_rank) ?? asNumber(entry.score);
+    const roundedChange = change == null ? null : Number(change.toFixed(2));
+    const score = asNumber(entry.score);
+    const trendingPos = (score ?? index) + 1;
+    const marketCapRank = asNumber(entry.market_cap_rank);
     const symbol = asString(entry.symbol)?.toUpperCase();
+    const summaryParts = [`${name} (${symbol ?? id}) is #${trendingPos} on CoinGecko trending`];
+    if (marketCapRank != null) summaryParts.push(`market cap rank #${marketCapRank}`);
+    if (roundedChange != null) summaryParts.push(`${formatSigned(roundedChange)} (24h)`);
     const built = finishItem({
       id: `cg-trending:${id}`,
       source: "coingecko_trending",
       title: `${name} is trending`,
-      summary: `${name} (${symbol ?? id}) is on the CoinGecko trending board${
-        rank == null ? "" : ` around rank ${rank}`
-      }.`,
+      summary: `${summaryParts.join(", ")}.`,
       publishedAt: nowIso,
       attributionKind: "coingecko",
       relatedCoinIds: [id],
       symbol: symbol ?? undefined,
       solanaMint: id === "solana" ? WRAPPED_SOL_MINT : undefined,
-      priceDeltaSincePostPct: change,
-      convictionScore: convictionFromChange(change, rank),
-      url: `${COINGECKO_HOME}/en/coins/${id}`,
+      priceDeltaSincePostPct: roundedChange,
+      convictionScore:
+        change == null && score == null
+          ? undefined
+          : convictionFromChange(change, score ?? index),
+      url: `${COINGECKO_HOME}/en/coins/${encodeURIComponent(asString(entry.slug) ?? id)}`,
     });
     if (built) items.push(built);
   }
@@ -343,28 +417,31 @@ function parseGainers(payload: unknown, nowIso: string): UnifiedAlphaFeedItem[] 
   const rows = asRecord(payload)?.top_gainers;
   if (!Array.isArray(rows)) return [];
   const items: UnifiedAlphaFeedItem[] = [];
-  for (const row of rows.slice(0, 5)) {
+  for (const [index, row] of rows.slice(0, 5).entries()) {
     const entry = asRecord(row);
     if (!entry) continue;
     const id = asString(entry.id);
     const name = asString(entry.name) ?? id;
     if (!id || !name) continue;
     const change = asNumber(entry.usd_24h_change) ?? asNumber(entry.usd_1h_change);
+    const roundedChange = change == null ? null : Number(change.toFixed(2));
+    const marketCapRank = asNumber(entry.market_cap_rank);
     const symbol = asString(entry.symbol)?.toUpperCase();
+    const rank = index + 1;
+    const changePart = roundedChange == null ? "" : ` (${formatSigned(roundedChange)} in 24h)`;
+    const rankPart = marketCapRank == null ? "" : `, market cap rank #${marketCapRank}`;
     const built = finishItem({
       id: `cg-gainer:${id}`,
       source: "coingecko_trending",
-      title: `${name} is a top gainer`,
-      summary: `${name} leads the CoinGecko 24h gainer list${
-        change == null ? "" : ` with a ${change.toFixed(2)}% change`
-      }. The follow-through score below is computed in AnOnL.`,
+      title: `${name} is #${rank} among 24h top gainers`,
+      summary: `${name}${symbol ? ` (${symbol})` : ""} is #${rank} on CoinGecko 24h top gainers${changePart}${rankPart}.`,
       publishedAt: nowIso,
       attributionKind: "coingecko",
       relatedCoinIds: [id],
       symbol: symbol ?? undefined,
-      priceDeltaSincePostPct: change,
-      convictionScore: convictionFromChange(change, asNumber(entry.market_cap_rank)),
-      url: `${COINGECKO_HOME}/en/coins/${id}`,
+      priceDeltaSincePostPct: roundedChange,
+      convictionScore: change == null ? undefined : convictionFromChange(change, index),
+      url: `${COINGECKO_HOME}/en/coins/${encodeURIComponent(id)}`,
     });
     if (built) items.push(built);
   }
@@ -400,6 +477,7 @@ function parseX4o2(
     const title = name ?? (symbol ? `${symbol} on ${source}` : null);
     if (!title) continue;
     const change = asNumber(row.price_change_24h) ?? asNumber(row.change24hPct) ?? asNumber(row.change_24h);
+    const roundedChange = change == null ? null : Number(change.toFixed(2));
     const mint = asString(row.mint) ?? asString(row.solanaMint) ?? asString(row.address) ?? undefined;
     const built = finishItem({
       id: `${source}:${asString(row.id) ?? symbol ?? index}`,
@@ -411,10 +489,10 @@ function parseX4o2(
       symbol: symbol?.toUpperCase(),
       solanaMint: mint,
       relatedCoinIds: ["solana"],
-      priceDeltaSincePostPct: change,
-      convictionScore: convictionFromChange(change, index),
+      priceDeltaSincePostPct: roundedChange,
+      convictionScore: change == null ? undefined : convictionFromChange(change, index),
       url: asString(row.url) ?? site,
-      handle: source === "fomo" ? "anon#9910" : undefined,
+      handle: asString(row.handle) ?? (source === "fomo" ? "anon#9910" : undefined),
     });
     if (built) items.push(built);
   }
@@ -425,20 +503,32 @@ function synthesizeNarrative(items: UnifiedAlphaFeedItem[], nowIso: string): Uni
   const headlines = items
     .filter((item) => item.source === "coingecko_news" || item.source === "coingecko_trending")
     .slice(0, 3)
-    .map((item) => item.title);
+    .map((item) => {
+      const compact = item.title.replace(/\s+/g, " ").trim();
+      return compact.length > 68 ? `${compact.slice(0, 65).trimEnd()}…` : compact;
+    });
   if (headlines.length === 0) return null;
+  const scored = items.filter((item): item is UnifiedAlphaFeedItem & { convictionScore: number } =>
+    typeof item.convictionScore === "number",
+  );
+  const avgScore =
+    scored.length > 0
+      ? clampScore(scored.reduce((sum, item) => sum + item.convictionScore, 0) / scored.length)
+      : undefined;
+  const summary =
+    avgScore !== undefined
+      ? `anon#3133 digest of live CoinGecko items: ${headlines.join(" · ")}. Score averages AnOnL's app-computed scores across ${scored.length} market items — not headline sentiment, not a CoinGecko field.`
+      : `anon#3133 digest of live CoinGecko items: ${headlines.join(" · ")}. No market-change score available.`;
   return finishItem({
     id: `x-alpha:${nowIso}`,
     source: "x_alpha",
-    title: "News and X synthesis",
-    summary: `anon#3133 stitched ${headlines.join(" · ")}. The sentiment on this line is computed in AnOnL from those headlines.`,
+    title: "CoinGecko feed digest",
+    summary,
     publishedAt: nowIso,
-    attributionKind: "x",
+    attributionKind: "coingecko",
     handle: "anon#3133",
     relatedCoinIds: [...new Set(items.flatMap((item) => item.relatedCoinIds))].slice(0, 6),
-    convictionScore: clampScore(
-      items.reduce((sum, item) => sum + (item.convictionScore ?? 50), 0) / items.length,
-    ),
+    convictionScore: avgScore,
   });
 }
 
@@ -471,9 +561,13 @@ export async function loadUnifiedAlphaFeed(
 }
 
 async function loadUnifiedAlphaFeedUncached(now: number): Promise<UnifiedAlphaFeed> {
+  const request = coinGeckoRequest();
+  if (!request) {
+    return savedUnifiedAlphaFeed(SAMPLE_STAMP);
+  }
   const generatedAt = new Date(now).toISOString();
   try {
-    const { base, headers } = coinGeckoRequest();
+    const { base, headers } = request;
     const [news, trending, gainers, fomo, pump, stonkfun] = await Promise.all([
       getJson(`${base}/news`, headers),
       getJson(`${base}/search/trending`, headers),
@@ -483,8 +577,9 @@ async function loadUnifiedAlphaFeedUncached(now: number): Promise<UnifiedAlphaFe
       getJson("https://stonkfun.x4o2.com/api/pulse", { accept: "application/json" }),
     ]);
 
+    const coinNames = collectBatchCoinNames(trending, gainers);
     const cgItems = [
-      ...parseNews(news, generatedAt),
+      ...parseNews(news, generatedAt, coinNames),
       ...parseTrending(trending, generatedAt),
       ...parseGainers(gainers, generatedAt),
     ];
@@ -510,9 +605,9 @@ async function loadUnifiedAlphaFeedUncached(now: number): Promise<UnifiedAlphaFe
     const hits = [flags.cg, flags.fomo, flags.pump, flags.stonk].filter(Boolean).length;
     const dataFreshness = hits === 4 ? "live" : hits === 0 ? "saved_sample" : "partly_saved";
 
-    if (items.length === 0) return savedUnifiedAlphaFeed(generatedAt);
+    if (items.length === 0 || live.length === 0) return savedUnifiedAlphaFeed(SAMPLE_STAMP);
     return { items, dataFreshness, generatedAt, attribution: FEED_ATTRIBUTION };
   } catch {
-    return savedUnifiedAlphaFeed(generatedAt);
+    return savedUnifiedAlphaFeed(SAMPLE_STAMP);
   }
 }
