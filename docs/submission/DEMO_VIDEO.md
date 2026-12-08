@@ -102,7 +102,7 @@ One frame was extracted 0.4 s before the end of every caption (`ffmpeg -ss <t> -
 | --- | --- |
 | Caption true for its frame | Yes, after the 0:48 caption was replaced (see "Takes" above) |
 | API key, secret, session key or private wallet data | None. The only addresses are public mints and CoinGecko's shortened holder and trader addresses; the header reads "Connect Solana wallet" (no wallet connected) |
-| "AnOnL.chat" anywhere | No. The logo, tags and agent output read "AnOnL.fun" / "ANONL.FUN" |
+| The old ".chat" product name anywhere | No. The logo, tags and agent output read "AnOnL.fun" / "ANONL.FUN" |
 | Error toast, blank card or held spinner | None; Send reads "Send" (not "Streaming…") in every chat frame |
 | Clear that it is anonl.fun | Every caption strip is tagged "ANONL.FUN"; the two agent shots print `--base https://anonl.fun`. There is no address bar: the recorder captures the page, not the browser window |
 
