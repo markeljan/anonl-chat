@@ -52,7 +52,8 @@ async function chat(text: string, ip: string): Promise<string> {
 }
 
 test("a scan reply whose model skipped the scan tool still gets server scan evidence", async () => {
-  const body = await chat("/scan", "10.8.8.1");
+  // Free text: `/scan` itself no longer reaches the model (see the last test).
+  const body = await chat("scan new solana pools", "10.8.8.1");
   expect(body).toContain('"type":"data-chat-source","data":"gateway"');
   expect(body).toContain('"type":"data-pool-scan"');
   // Evidence arrives before the stream finishes, so the client can ground the forged card.
@@ -63,4 +64,12 @@ test("a scan reply whose model skipped the scan tool still gets server scan evid
 test("non-scan replies get no scan evidence", async () => {
   const body = await chat("/chart SOL", "10.8.8.2");
   expect(body).not.toContain('"type":"data-pool-scan"');
+});
+
+test("/scan with gateway credentials: the server answers with its own scan, never the model's card", async () => {
+  const body = await chat("/scan new solana pools", "10.8.8.3");
+  expect(body).toContain('"type":"data-chat-source","data":"deterministic"');
+  expect(body).not.toContain('"data":"gateway"');
+  expect(body).not.toContain("Forged");
+  expect(body.match(/"type":"data-pool-scan"/g)).toHaveLength(1);
 });
