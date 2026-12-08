@@ -74,6 +74,8 @@ On a keyless server this prints `Token dossier · saved sample (WIF) saved_sampl
 
 On `main` (not yet checked on anonl.fun). The scanner and the dossier surface mints that the swap path does not list: `anonl_create_blink` and `POST /api/x402/swap` accept only the verified catalog (SOL, USDC, BONK, JUP, WIF), and that gate stays. `anonl_quote_preview` answers the remaining question, "what would a trade cost", without making one possible: it asks Jupiter for a SOL -> mint quote and returns figures only.
 
+In chat, **Preview a quote** on a live, unlisted token dossier shows a Jupiter quote for 0.1, 0.5 or 1 SOL. AnOnL.fun builds no transaction and charges no fee for the preview.
+
 - **Input:** `mint` (32 to 44 base58 characters, not wrapped SOL) and optional `amountSol` (0.01 to 10, default 0.1, rounded to 0.01 SOL). A bad mint or amount returns JSON-RPC `-32602` with `error.data.issues` saying how to fix the call.
 - **Output:** `expectedOut` and `minOut` in UI units, `outAmountBaseUnits`, `outDecimals` with `decimalsSource` (the verified catalog or the mint account read over Solana RPC; when neither is available `expectedOut` is `null`, never guessed), `priceImpactPct`, `routeLabels`, `slippageBps` (100), `quotedAt`, `cached` and `source: "Jupiter"`. The quote is Jupiter's, not CoinGecko data.
 - **Not executable:** `executable` is always `false`. The tool never returns a transaction, a Blink or an Action URL, signs nothing, reads no wallet, and shows no platform fee because none applies.
