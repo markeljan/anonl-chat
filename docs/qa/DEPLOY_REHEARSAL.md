@@ -1,5 +1,7 @@
 # Deploy rehearsal: current `main` on a database the old production build wrote
 
+> **2026-12-07 note:** production has since been deployed and serves the app code of `main` at `8f7b95e`; the production statements below describe the earlier build. [Production check](PRODUCTION_CHECK.md)
+
 Production (anonl.fun) runs `3282e3f`. Its Neon database holds tables and rows that build created.
 `main` upgrades the schema at runtime (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`).
 This rehearsal runs `main` against a database that `3282e3f` actually wrote, before anyone does it in production.

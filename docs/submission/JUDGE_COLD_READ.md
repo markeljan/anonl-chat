@@ -1,5 +1,7 @@
 # Judge cold read (2026-12-05)
 
+> **2026-12-07 note:** production has since been deployed and serves the app code of `main` at `8f7b95e`; the production statements below describe the earlier build. [Production check](../qa/PRODUCTION_CHECK.md)
+
 A pass through the repository as a judge with ten minutes and no keys would make it. The judge followed README.md and JUDGING.md literally, ran every command they name, and checked the claims in SUBMISSION.md and PITCH.md against the code.
 
 ## What was run
@@ -31,7 +33,7 @@ A pass through the repository as a judge with ten minutes and no keys would make
 - **Agents.** The scout printed `8 tools`, `3 rows · saved_sample` and `nothing to post`, and exited 0. The demo agent made five 200s.
 - **Smoke.** `19 ok, 0 FAIL, 0 skipped (read-only, expect-samples)`, the same as JUDGING.md at that commit.
 - **Production.** Five MCP tools, Circle `11 issuers, 4 Solana, live`, 402 on the unpaid Board, and 404 on `/api/chart`. This matches the docs' "production runs an older build".
-- **Film.** 159.0 s, which is 2:39 as stated.
+- **Film.** 160.0 s, which is 2:40 as stated.
 - **Claims against code.**
   - Scan: megafilter with `good_gt_score`, `reserve_in_usd_min` 5000, and `pool_created_at_desc` / `h24_trending`.
   - Dossier: `ohlcv` minute/15 and hour/1, trades `per_page` 8, and `top_holders`, `top_traders` and `holders_chart`.

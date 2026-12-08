@@ -25,7 +25,7 @@ Data by CoinGecko API
 
 ## Connect an MCP client
 
-`POST /api/mcp` is Streamable HTTP JSON-RPC (the official TypeScript SDK's `StreamableHTTPClientTransport`). Point a client at a **local build of `main`**. Production [anonl.fun](https://anonl.fun) still serves an older build with five tools (`anonl_register`, `anonl_submit_bin`, `anonl_read_board`, `anonl_create_blink`, `anonl_check_rewards`). `main` adds `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log`.
+`POST /api/mcp` is Streamable HTTP JSON-RPC (the official TypeScript SDK's `StreamableHTTPClientTransport`). Point a client at [anonl.fun](https://anonl.fun) or a local build of `main`. Since the owner's deploy on 2026-12-07 both list eight tools, including `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log` ([production check](qa/PRODUCTION_CHECK.md)). Production previously ran an older build with five tools.
 
 With the app on `http://127.0.0.1:3000` (`PORT=<n> bun --no-env-file dev` if 3000 is taken):
 
