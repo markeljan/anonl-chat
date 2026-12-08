@@ -8,6 +8,7 @@ import type {
 } from "@coingecko/coingecko-typescript/resources/onchain/pools/megafilter";
 
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
+import { sanitizeUpstreamText } from "@/lib/http/text";
 import {
   POOL_SCAN_MAX_ROWS,
   computePoolRisk,
@@ -213,11 +214,14 @@ export function shapeScanRow(
   const { liquidityUsd, volume24hUsd } = amounts;
   const sidePrice = scannedSideIsQuote(pool) ? amounts.quotePriceUsd : amounts.basePriceUsd;
   const { riskTag, flags } = computePoolRisk({ ...facts, liquidityUsd, volume24hUsd });
+  const pair = sanitizeUpstreamText(pool.name || `${pool.baseSymbol} / ${pool.quoteSymbol}`, 64) || "Pool";
+  const dexName = sanitizeUpstreamText(pool.dexName, 48);
+  const tokenSymbol = sanitizeUpstreamText(token.symbol, 24) || "TOKEN";
   return {
-    pair: (pool.name || `${pool.baseSymbol} / ${pool.quoteSymbol}`).slice(0, 64),
-    dexName: pool.dexName.slice(0, 48),
+    pair,
+    dexName,
     poolAddress: pool.address && pool.address.length >= 32 ? pool.address : null,
-    tokenSymbol: (token.symbol || "TOKEN").slice(0, 24),
+    tokenSymbol,
     tokenMint: token.mint && token.mint.length >= 32 ? token.mint : null,
     poolCreatedAt: pool.poolCreatedAt || null,
     liquidityUsd,

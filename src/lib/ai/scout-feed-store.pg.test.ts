@@ -52,6 +52,19 @@ async function runWorkers<T>(count: number, env: Record<string, string>): Promis
   );
 }
 
+interface FollowUpRun {
+  followUp: string | null;
+  followUpCalls: number;
+  multiCalls: number;
+  status?: string;
+}
+
+const readAdvance = (count: number, asOf: number, pools: FakePool[], delayMs = 400) =>
+  runWorkers<FollowUpRun>(count, { WORKER_ACTION: "read-advance", WORKER_AS_OF: String(asOf), WORKER_POOLS: JSON.stringify(pools), WORKER_DELAY_MS: String(delayMs) });
+
+const tickFollowUp = (asOf: number, pools: FakePool[], delayMs = 400) =>
+  runWorkers<FollowUpRun>(1, { WORKER_ACTION: "followup", WORKER_AS_OF: String(asOf), WORKER_POOLS: JSON.stringify(pools), WORKER_DELAY_MS: String(delayMs) });
+
 const tick = (count: number, asOf: number, pools: FakePool[], delayMs = 400) =>
   runWorkers<TickResult>(count, { WORKER_ACTION: "tick", WORKER_AS_OF: String(asOf), WORKER_POOLS: JSON.stringify(pools), WORKER_DELAY_MS: String(delayMs) });
 
@@ -296,6 +309,38 @@ describe.skipIf(!ENABLED)("scout feed store on a real Postgres (pg driver)", () 
     const read = await store.readScoutFeed("new");
     expect(read.version).toBe(5);
     expect(read.feed.followed?.[0]?.status).toBe("liquidity_gone");
+  }, 60_000);
+
+  it("read-through follow-up across processes: concurrent readers, and a tick with a reader, send one pools/multi call and store one check", async () => {
+    type Followed = { poolAddress: string; status: string; lastCheckedAt: string | null; lastLiquidityUsd: number | null };
+    const feedOf = async () => (await admin!.sql`SELECT version, feed FROM anonl_scout_feed WHERE mode = ${"new"}`)[0] as { version: number; feed: { followed?: Followed[]; followCheckedAt?: string; followClaimedAt?: string } };
+    // fakePool's "TestPool…" has an "l", which is not base58: such pools are never followed.
+    const followable = (n: number): FakePool => ({ ...fakePool(n), address: fakePool(n).address.replace(/l/g, "L") });
+    const [p1, p2, p3] = [followable(1), followable(2), followable(3)];
+    await tick(1, T0, [p1], 0);
+    await tick(1, T0 + ROUND_MS, [p1, p2], 0); // p2 logged as new and followed
+    expect((await feedOf()).feed.followed?.map((p) => p.status)).toEqual(["awaiting_check"]);
+
+    // 1. Two reader processes advance the log at once, ten minutes later: one pools/multi call in total.
+    const t1 = T0 + ROUND_MS + 10 * 60_000;
+    const readers = await readAdvance(2, t1, [p1, { ...p2, reserve: "30000" }]);
+    expect(readers.reduce((n, r) => n + r.multiCalls, 0)).toBe(1);
+    expect(readers.filter((r) => r.followUp === "checked")).toHaveLength(1);
+    let stored = await feedOf();
+    expect(stored.feed.followed).toHaveLength(1);
+    expect(stored.feed.followed?.[0]).toMatchObject({ poolAddress: p2.address, status: "tracked", lastLiquidityUsd: 30_000, lastCheckedAt: new Date(t1).toISOString() });
+    expect(stored.feed.followCheckedAt).toBe(new Date(t1).toISOString());
+    expect(stored.feed.followClaimedAt).toBeUndefined();
+
+    // 2. The tick's follow-up and a reader at once, ten minutes later: again one call in total.
+    const t2 = t1 + 10 * 60_000;
+    const [tickRun, readerRun] = await Promise.all([tickFollowUp(t2, [p1, { ...p2, reserve: "20000" }, p3]), readAdvance(1, t2, [p1, { ...p2, reserve: "20000" }, p3])]);
+    const both = [...tickRun, ...readerRun];
+    expect(both.reduce((n, r) => n + r.multiCalls, 0)).toBe(1);
+    expect(both.filter((r) => r.followUp === "checked")).toHaveLength(1);
+    stored = await feedOf();
+    expect(stored.feed.followed?.find((p) => p.poolAddress === p2.address)).toMatchObject({ status: "tracked", lastLiquidityUsd: 20_000, lastCheckedAt: new Date(t2).toISOString() });
+    expect(stored.feed.followClaimedAt).toBeUndefined();
   }, 60_000);
 
   it("a restarted process reads what the old one wrote and continues the same log", async () => {

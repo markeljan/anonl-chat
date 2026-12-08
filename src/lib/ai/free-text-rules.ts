@@ -103,7 +103,11 @@ const POOL_LIST_RED_FLAG_ASK =
 const META_PAYMENTS_PATTERN = new RegExp(
   [
     String.raw`\b(?:x402|payment\s+rails?|daily\s+(?:holder\s+)?credits?|\$?anonl\s+credits?)\b`,
-    String.raw`\b(?:what\s+(?:are|is)\s+(?:the\s+)?(?:swap\s+|protocol\s+|blink\s+)?fees?(?:\s+and\s+fee\s+split)?|how\s+(?:do|does)\s+(?:the\s+)?(?:fee\s+split|swap\s+fees?|payments?|credits?)\s+work|what\s+is\s+the\s+fee\s+split)\b`,
+    String.raw`\bwhat(?:'s|’s|\s+(?:are|is))\s+(?:the\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?(?:fees?|fee\s+split|fee\s+structure|fee\s+sharing)(?:\s+and\s+fee\s+split)?\b`,
+    String.raw`\bhow\s+(?:(?:do|does)\s+)?(?:the\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?(?:fees?|fee\s+split|fee\s+sharing|payments?|credits?)\s+work\b`,
+    String.raw`\bhow\s+much\s+(?:(?:is|are)\s+(?:the\s+|your\s+|a\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?|do\s+(?:you|they)\s+charge|does\s+(?:this|it|anonl(?:\.fun)?)\s+charge)\b`,
+    String.raw`\b(?:(?:do\s+you|does\s+(?:this|it|anonl(?:\.fun)?))\s+charge\s+(?:a\s+|any\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?|(?:are\s+there\s+(?:any\s+)?|is\s+there\s+(?:a\s+|any\s+)?)(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?)\b`,
+    String.raw`^\s*(?:(?:swap|protocol|blink|platform|trading)\s+fees?|fee\s+split|fee\s+sharing|fees?)\s*\??\s*$`,
     String.raw`\b(?:can\s+i|how\s+(?:do|can)\s+i|what\s+(?:tokens?|currencies|rails?)\s+can\s+i)\s+pay(?:\s+(?:with|in|for|using))?\b`,
   ].join("|"),
   "i",
@@ -122,7 +126,11 @@ export function detectMetaTopic(text: string): MetaTopic | null {
   ) {
     return "risk_flags";
   }
-  if (META_PAYMENTS_PATTERN.test(text) && !/\b(?:recap|realized\s+pnl|tx\s+receipt)\b/i.test(text)) {
+  if (
+    META_PAYMENTS_PATTERN.test(text) &&
+    !/\b(?:recap|realized\s+pnl|tx\s+receipt)\b/i.test(text) &&
+    !isUnsupportedActionRequest(text)
+  ) {
     return "payments";
   }
   if (META_DATA_SOURCE_PATTERN.test(text)) return "data_source";
@@ -131,14 +139,22 @@ export function detectMetaTopic(text: string): MetaTopic | null {
 }
 
 /**
+ * Blockchain/network-level fee questions (gas, priority, base, network, transaction fees)
+ * that are not AnOnL.fun Blink/protocol fees and should never get either the fee-split reply
+ * or an unrelated price chart.
+ */
+const CHAIN_NETWORK_FEE_PATTERN =
+  /\b(?:gas\s+(?:fees?|prices?)|gas\s+(?:on|for)\s+(?:solana|sol|ethereum|eth|bitcoin|btc|base|arbitrum|polygon|optimism)|gwei|priority\s+fees?|compute\s+unit\s+fees?|base\s+fees?|network\s+fees?|blockchain\s+fees?|on[- ]?chain\s+fees?|(?:tx|transaction)\s+fees?|(?:ethereum|eth|bitcoin|btc)\s+fees?|fees?\s+(?:on|for)\s+(?:ethereum|eth|bitcoin|btc|arbitrum|polygon|optimism))\b/i;
+
+/**
  * Out-of-scope blockchain actions mentioning a known coin (staking, gas fees, bridging, wallet sends)
  * that should fall back honestly rather than opening an unrelated price chart.
  */
 const UNSUPPORTED_ACTION_PATTERN =
-  /\b(?:stake|unstake|staking|restake|delegate|undelegate|validator|bridge|bridging|cross[- ]chain\s+transfer|gas\s+fees?|gwei|lend|lending|borrow|borrowing|yield\s+farm(?:ing)?|airdrop\s+me|send\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|transfer\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|hardware\s+wallet|ledger\s+wallet)\b/i;
+  /\b(?:stake|unstake|staking|restake|delegate|undelegate|validator|bridge|bridging|cross[- ]chain\s+transfer|lend|lending|borrow|borrowing|yield\s+farm(?:ing)?|airdrop\s+me|send\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|transfer\s+\d+(?:\.\d+)?\s*\$?[a-z][a-z0-9]{0,15}|hardware\s+wallet|ledger\s+wallet)\b/i;
 
 export function isUnsupportedActionRequest(text: string): boolean {
-  return UNSUPPORTED_ACTION_PATTERN.test(text);
+  return UNSUPPORTED_ACTION_PATTERN.test(text) || CHAIN_NETWORK_FEE_PATTERN.test(text);
 }
 
 /** Intransitive market question using "trade" (e.g. "how does Tesla trade during NYSE off-hours?"). */

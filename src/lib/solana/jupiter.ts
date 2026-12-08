@@ -1,7 +1,7 @@
 import "server-only";
 import {
   AccountRole, address, appendTransactionMessageInstructions, assertIsTransactionWithinSizeLimit, blockhash, compileTransaction,
-  compressTransactionMessageUsingAddressLookupTables, createNoopSigner, createSolanaRpc, createTransactionMessage,
+  compressTransactionMessageUsingAddressLookupTables, createNoopSigner, createTransactionMessage,
   getBase58Decoder, getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction,
 } from "@solana/kit";
@@ -86,7 +86,12 @@ function toInstruction(ix: z.infer<typeof instructionSchema>): Instruction {
 }
 
 async function jupiterFetch(url: string, init: RequestInit = {}, timeoutMs = 5_000) {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+  const response = await fetch(url, {
+    redirect: "error",
+    ...init,
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error("Jupiter route unavailable");
   return response.json();
 }
@@ -171,7 +176,6 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
   const bps = effectiveFeeBps(input.config ?? DEFAULT_FEE_CONFIG, Boolean(input.referral));
   const apiKey = process.env.JUPITER_API_KEY;
   const treasury = feeTreasury();
-  const headers = apiKey ? { "x-api-key": apiKey } : undefined;
   const search = new URLSearchParams({
     inputMint: input.inputMint, outputMint: input.outputMint,
     amount: input.amountBaseUnits.toString(), slippageBps: "100",
@@ -194,7 +198,10 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
       const params = new URLSearchParams(search);
       params.set("taker", taker);
       if (feeAccount) params.set("feeAccount", feeAccount);
-      const result = buildSchema.parse(await jupiterFetch(jupiterV2BuildUrl(params), { headers }));
+      const buildUrl = jupiterV2BuildUrl(params);
+      // Only send JUPITER_API_KEY to the public api.jup.ag host, never to a loopback override.
+      const headers = new URL(buildUrl).origin === "https://api.jup.ag" ? { "x-api-key": apiKey } : undefined;
+      const result = buildSchema.parse(await jupiterFetch(buildUrl, { headers }));
       verifyQuote(input, result);
       // Create the treasury's fee ATA idempotently so fresh fee mints do not fail SharedAccountsRouteV2 (0x1789).
       const createFeeAtaIx = feeAccount && treasury && feeMintProgram
@@ -244,19 +251,16 @@ export async function buildJupiterSwap(input: SwapRequest): Promise<JupiterSwap>
           return [{ programAddress: budget, data }, ...route];
         };
         transaction = wire(withLimit(1_400_000));
-        const primaryRpcUrl = process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-        const simulateOn = (url: string) =>
-          createSolanaRpc(url).simulateTransaction(transaction as Parameters<ReturnType<typeof createSolanaRpc>["simulateTransaction"]>[0], {
-            encoding: "base64", replaceRecentBlockhash: true, sigVerify: false, commitment: "confirmed",
-          }).send({ abortSignal: AbortSignal.timeout(6_000) });
-        // Budget is estimated on the actual Jupiter route, including account setup.
-        let simulation;
-        try {
-          simulation = await simulateOn(primaryRpcUrl);
-        } catch (err) {
-          if (primaryRpcUrl === "https://api.mainnet-beta.solana.com") throw err;
-          simulation = await simulateOn("https://api.mainnet-beta.solana.com");
-        }
+        // Budget is estimated on the actual Jupiter route through mainnetRpc(), which honors
+        // SOLANA_RPC_ONLY=1 for loopback fault drills and fails over across configured RPCs.
+        const simulation = await mainnetRpc()
+          .simulateTransaction(
+            transaction as Parameters<ReturnType<typeof mainnetRpc>["simulateTransaction"]>[0],
+            {
+              encoding: "base64", replaceRecentBlockhash: true, sigVerify: false, commitment: "confirmed",
+            },
+          )
+          .send({ abortSignal: AbortSignal.timeout(6_000) });
         if (simulation.value.err) throw new Error("Jupiter simulation failed");
         if (simulation.value.unitsConsumed) {
           transaction = wire(withLimit(Math.min(1_400_000, Math.ceil(Number(simulation.value.unitsConsumed) * 1.2))));

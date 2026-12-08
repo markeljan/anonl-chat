@@ -2,8 +2,8 @@
  * Scout outcomes (pure, client-safe): what became of the pools the scout logged as new.
  *
  * When the scout logs a new pool it starts following it with the values it had at first sight
- * (liquidity, the scanned token's price, its flag tag). The scout tick then re-reads every followed
- * pool with ONE batched CoinGecko call (`/onchain/networks/solana/pools/multi/{addresses}`, see
+ * (liquidity, the scanned token's price, its flag tag). The scout tick, or a read that advances the
+ * log, then re-reads the followed pools with ONE batched CoinGecko call (`/onchain/networks/solana/pools/multi/{addresses}`, see
  * src/lib/ai/scout-follow-up.ts) and stores the latest values here. Only a fully successful call
  * updates anything; a failed or partial call leaves the stored values as they were.
  *
@@ -241,7 +241,7 @@ export function buildScoutOutcomes(
       summary: null,
       lastCheckedAt: followCheckedAt ?? null,
       note: live
-        ? "No followed pools yet: pools the scout logs as new are re-checked on each scout tick for 48 hours."
+        ? "No followed pools yet: pools the scout logs as new are re-checked for 48 hours, at most once a minute (on a scout tick or a log read)."
         : "No outcomes are tracked without live CoinGecko data, so none are shown.",
     };
   }
@@ -267,7 +267,7 @@ export function buildScoutOutcomes(
     })),
     summary: outcomesSummary(list),
     lastCheckedAt: followCheckedAt ?? null,
-    note: `Then = the pool's values when the scout first logged it; now = the last scout tick check. ${SCOUT_OUTCOMES_NOT_ADVICE}`,
+    note: `Then = the pool's values when the scout first logged it; now = the last re-check (scout tick or log read). ${SCOUT_OUTCOMES_NOT_ADVICE}`,
   };
 }
 

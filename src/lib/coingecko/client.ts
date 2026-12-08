@@ -77,16 +77,17 @@ function isThrownNetworkError(err: unknown): boolean {
  */
 function wrapFetchWithOneBlipRetry(fetchImpl: FetchLike): FetchLike {
   return async (input, init) => {
+    const safeInit: RequestInit = { ...init, redirect: "error" };
     const started = Date.now();
     try {
-      const res = await fetchImpl(input, init);
+      const res = await fetchImpl(input, safeInit);
       if (BLIP_RETRY_STATUSES.has(res.status) && Date.now() - started < BLIP_RETRY_MAX_MS) {
-        return await fetchImpl(input, init);
+        return await fetchImpl(input, safeInit);
       }
       return res;
     } catch (err) {
       if (!isThrownNetworkError(err) || Date.now() - started >= BLIP_RETRY_MAX_MS) throw err;
-      return await fetchImpl(input, init);
+      return await fetchImpl(input, safeInit);
     }
   };
 }
@@ -307,6 +308,7 @@ export async function cgFetchJson<T>(
             Accept: "application/json",
             "x-cg-pro-api-key": apiKey,
           },
+          redirect: "error",
           signal: AbortSignal.timeout(10_000),
         });
 

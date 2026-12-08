@@ -6,6 +6,7 @@ import {
 } from "@/contracts";
 import { publicBoardPreview } from "./public-preview";
 import { getStreamHealth } from "./event-bus";
+import { cleanLine } from "@/lib/http/text";
 
 /* ANSI helpers */
 export const ANSI = {
@@ -231,7 +232,9 @@ export async function executeTerminalCommand(
       if (Array.isArray(items)) {
         if (!items.length) lines.push(c("dim", "  no matching entries"));
         for (const item of items.slice(0, 8)) {
-          lines.push(`  ${c("cyan", String(item.symbol ?? item.handle ?? "?"))} ${String(item.title ?? item.summary ?? "").slice(0, 80)}`);
+          const label = cleanLine(item.symbol ?? item.handle ?? "?", 24) || "?";
+          const headline = cleanLine(item.title ?? item.summary ?? "", 80);
+          lines.push(`  ${c("cyan", label)} ${headline}`);
         }
       } else {
         lines.push(c("dim", `  ${feed}.x4o2 feed unavailable right now`));
@@ -252,7 +255,7 @@ export async function executeTerminalCommand(
           const scanLabel = b.commitmentScheme === "hmac-sha256-v2" ? "public metadata risk" : "risk";
           const riskColor = risk === "high" ? "red" : risk === "medium" ? "yellow" : "green";
           lines.push(
-            `  ${c("cyan", String(b.id))} ${String(b.status).padEnd(11)} ${scanLabel}:${c(riskColor as keyof typeof ANSI, risk)} ${String(b.title).slice(0, 60)}`,
+            `  ${c("cyan", cleanLine(b.id, 64))} ${cleanLine(b.status, 16).padEnd(11)} ${scanLabel}:${c(riskColor as keyof typeof ANSI, risk)} ${cleanLine(b.title, 60)}`,
           );
         }
         return { lines };
@@ -297,7 +300,7 @@ export async function executeTerminalCommand(
         lines.push(c("bold", "blinks"));
         if (!msgs.length) lines.push(c("dim", "  no verified blink sources yet"));
         for (const m of msgs) {
-          lines.push(`  ${c("magenta", m.id)} ${m.text.slice(0, 70)}`);
+          lines.push(`  ${c("magenta", cleanLine(m.id, 64))} ${cleanLine(m.text, 70)}`);
         }
         return { lines };
       }
