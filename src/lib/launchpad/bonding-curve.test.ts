@@ -296,7 +296,7 @@ describe("/api/launchpad GET & POST route handlers", () => {
       launches: unknown[];
       pairedMarkets: { quoteAsset: string }[];
       curvePreview: { quoteAsset: string; outputAmountUi: number } | null;
-      attribution: { sourceLabel: string };
+      attribution: { sourceLabel: string; url: string; computedDisclaimer: string };
     };
     expect(body.ok).toBe(true);
     expect(body.tokenomics.symbol).toBe("ANONL");
@@ -314,6 +314,11 @@ describe("/api/launchpad GET & POST route handlers", () => {
     expect(body.curvePreview?.quoteAsset).toBe("NVDA");
     expect(body.curvePreview?.outputAmountUi).toBeGreaterThan(0);
     expect(body.attribution.sourceLabel).toContain("CoinGecko");
+    // Scoped like the launch card: only the saved quote price is CoinGecko data.
+    expect(body.attribution.sourceLabel).toBe("Saved 2026-12-05 quote price: Data by CoinGecko API");
+    expect(body.attribution.sourceLabel).toContain("Data by CoinGecko API");
+    expect(body.attribution.url).toBe("https://www.coingecko.com");
+    expect(body.attribution.computedDisclaimer).toContain("app-computed — not a CoinGecko field.");
   });
 
   test("POST creates launch with Blink URL and rejects fees > 500 bps or invalid JSON", async () => {

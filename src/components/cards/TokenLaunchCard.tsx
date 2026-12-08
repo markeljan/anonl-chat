@@ -10,9 +10,10 @@ import {
   formatUsd,
   truncateMiddle,
 } from "./CardChrome";
+import { LAUNCH_CREDIT_SCOPE } from "@/lib/launchpad/attribution";
 
 /** What the launch card's CoinGecko credit covers: only the saved quote price under the curve math. */
-export const TOKEN_LAUNCH_CREDIT_SCOPE = "Saved 2026-12-05 quote price";
+export const TOKEN_LAUNCH_CREDIT_SCOPE = LAUNCH_CREDIT_SCOPE;
 
 export interface TokenLaunchCardInteractiveProps extends TokenLaunchCardProps {
   onBuyLaunch?: (launch: TokenLaunchCardProps, amount: number) => Promise<unknown> | void;

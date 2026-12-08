@@ -57,7 +57,7 @@ The raw per-card JSON from the sweep is not committed. Rerun it with `node scrip
 
 ### Left alone
 
-- **Launch card.** It shows a USD "Curve example" figure. Launchpad curve pricing uses paired markets whose attribution names CoinGecko (`/api/launchpad` `attribution.sourceLabel`). I did not trace the stored launch's market cap to its source, so I kept the credit rather than remove it on a guess.
+- **Launch card.** It shows a USD "Curve example" figure. Launchpad curve pricing uses paired markets whose attribution names CoinGecko (`/api/launchpad` `attribution.sourceLabel`). I did not trace the stored launch's market cap to its source, so I kept the credit rather than remove it on a guess. *(Updated later by #126: changed to `"Saved 2026-12-05 quote price: Data by CoinGecko API"` — see [GATEWAY_GROUNDING.md](GATEWAY_GROUNDING.md#tokenlaunchcard-usd-figure).)*
 - **Vault.** It shows sample $ANONL balances and ciphertext only: no CoinGecko figure and no derived figure. It has no credit and no disclaimer, which is correct.
 
 ## Tests

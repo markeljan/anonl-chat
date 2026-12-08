@@ -17,6 +17,7 @@ import {
   listLaunches,
   resolveAnonlMintAddress,
 } from "@/lib/launchpad/store";
+import { LAUNCH_SOURCE_LABEL } from "@/lib/launchpad/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,8 @@ const quoteQuery = z.object({
 const ATTRIBUTION = {
   provider: "CoinGecko" as const,
   url: "https://www.coingecko.com",
-  sourceLabel: "Data by CoinGecko API",
+  // Scoped like the launch card: only the saved quote price comes from CoinGecko.
+  sourceLabel: LAUNCH_SOURCE_LABEL,
   computedDisclaimer:
     "Bonding curve valuations & virtual market caps are app-computed — not a CoinGecko field.",
 };
