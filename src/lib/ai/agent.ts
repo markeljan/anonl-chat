@@ -103,6 +103,7 @@ export function buildAnOnLInstructions(params: {
       "Keep conversational prose crisp (1-3 sentences) like a sharp desk analyst, then emit one ```spec block containing RFC 6902 JSON Patch lines.",
       "Prefer a single focused card unless the user explicitly asks to compare or stack multiple cards (use CardStack as root when returning multiple cards).",
       "Copy tool output props directly into the element's props field without inventing placeholder numbers.",
+      "ChartCard, TradeRecapCard, NewsTweetCard, RwaBreakdownCard, ConfidentialVaultCard, RawBinDropCard and TokenLaunchCard render only from their tool's output in this reply for the same coin, asset or item; one written without that tool call is shown as unavailable.",
     ],
   });
 }

@@ -346,7 +346,10 @@ try {
       await page.getByRole("dialog").getByRole("heading", {name:/CRCLGAP/}).waitFor();
       await escape();
     }
+    // The curve figure is app math over a quote price saved from CoinGecko: the credit says so
+    // (docs/qa/GATEWAY_GROUNDING.md).
     await attribution(launch);
+    assert.equal(await launch.getByTestId("coingecko-credit-scope").innerText().then(t => t.replace(/\s+/g, " ").trim()), "Saved 2026-12-05 quote price: Data by CoinGecko API");
     await composer.fill("/swap 1 SOL to UNLISTED");
     const preview = await command("", () => composer.press("Enter"));
     await preview.getByRole("heading",{name:/SOL -> UNLISTED/}).waitFor();

@@ -41,6 +41,7 @@ import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
+import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
 /** Chat history is sent in full on every turn; 512 KiB is far above a real session. */
 const MAX_CHAT_BODY_BYTES = 512 * 1024;
@@ -57,6 +58,7 @@ export type AnOnLUIMessage = UIMessage<
     "token-dossier-mint": string;
     "scout-log": ScoutLogCardProps;
     "token-search": TokenSearchCardProps;
+    "card-evidence": CardEvidence;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -184,6 +186,9 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
     if (card.type === "ScoutLogCard") chunks.push({ type: "data-scout-log", data: card.props });
     // Name/ticker candidates render only from this server part (see groundTokenSearchSpec).
     if (card.type === "TokenSearchCard") chunks.push({ type: "data-token-search", data: card.props });
+    // Chart, recap, alpha, RWA, vault, Raw Bin and launch cards render only from this part or
+    // their tool output (see groundToolCardSpec): a model-written one carries no server figures.
+    if (isGroundedToolCardType(card.type)) chunks.push({ type: "data-card-evidence", data: { cardType: card.type, props: card.props } });
   }
   // A text-only reply (unrecognised request) has no card to render.
   return spec.root ? [...chunks, ...specDataPartsFromSpec(spec)] : chunks;

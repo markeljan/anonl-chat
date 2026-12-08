@@ -1,0 +1,32 @@
+[
+  {
+    "width": 1440,
+    "creditLine": "RWA token mint:Data by CoinGecko API",
+    "links": [
+      {
+        "text": "Data by CoinGecko API",
+        "href": "https://www.coingecko.com"
+      }
+    ],
+    "estimateLine": "Estimated Out (CRCLX)Jupiter price impact 0.2%0.63668987 CRCLXLive Jupiter quote at card creationLive quote from Jupiter · not CoinGecko data",
+    "creditVisible": true,
+    "file": "docs/qa/gateway-grounding/swap-sol-crcl-1440.png",
+    "viewFile": "docs/qa/gateway-grounding/swap-sol-crcl-1440-footer.png",
+    "pageErrors": []
+  },
+  {
+    "width": 390,
+    "creditLine": "RWA token mint:Data by CoinGecko API",
+    "links": [
+      {
+        "text": "Data by CoinGecko API",
+        "href": "https://www.coingecko.com"
+      }
+    ],
+    "estimateLine": "Estimated Out (CRCLX)Jupiter price impact 0.193%0.63656923 CRCLXLive Jupiter quote at card creationLive quote from Jupiter · not CoinGecko data",
+    "creditVisible": true,
+    "file": null,
+    "viewFile": "docs/qa/gateway-grounding/swap-sol-crcl-390-footer.png",
+    "pageErrors": []
+  }
+]
