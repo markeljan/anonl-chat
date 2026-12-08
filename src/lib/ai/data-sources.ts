@@ -24,6 +24,7 @@ import { getRwaAnalyticsDetail } from "@/lib/coingecko/rwa";
 import { listLaunches } from "@/lib/launchpad/store";
 import { readConfidentialBalance } from "@/lib/solana/confidential-transfer";
 import { isAddress } from "@solana/kit";
+import { isLoopbackHttpUrl } from "@/lib/http/loopback-url";
 import { markBlinkOutput } from "./blink-quote";
 import { coveredTimeframe, recordedWindow, sampleChartSeries } from "./sample-chart";
 import { cgFetchJson, resolveCoinGeckoProBaseUrl } from "@/lib/coingecko/client";
@@ -144,6 +145,12 @@ const SAMPLE_SPOT_PRICES: Record<string, { name: string; symbol: string; price?:
 const SAMPLE_RWA_DATA: Record<string, RwaBreakdownCardProps> = SAMPLE_RWA_CARDS;
 
 function getAppBaseUrl(origin?: string): string {
+  // Preserve explicit loopback origins on non-Vercel servers (local dev / CI QA) even when
+  // NEXT_PUBLIC_APP_URL points to production; otherwise prefer NEXT_PUBLIC_APP_URL so a
+  // forged non-loopback Host cannot spoof minted Blink URLs.
+  if (origin && process.env.VERCEL !== "1" && isLoopbackHttpUrl(origin)) {
+    return origin.replace(/\/$/, "");
+  }
   return (
     process.env.NEXT_PUBLIC_APP_URL?.trim() ||
     origin ||

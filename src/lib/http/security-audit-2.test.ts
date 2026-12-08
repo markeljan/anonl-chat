@@ -224,6 +224,53 @@ describe("Security Audit 2: POST /api/chat makes no Host-derived outbound HTTP s
       trap.stop(true);
     }
   });
+
+  test("POST /api/chat /swap Blink keeps loopback origin locally when NEXT_PUBLIC_APP_URL is set, while pinning non-loopback and Vercel hosts", async () => {
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+    process.env.NEXT_PUBLIC_APP_URL = "https://anonl.fun";
+    delete process.env.VERCEL;
+
+    // 1. Local/CI loopback server mints Blink URLs for its own loopback origin (never hits production).
+    const localRes = await chatPost(
+      new Request("http://127.0.0.1:43210/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "/swap Blink" }] }),
+      }),
+    );
+    expect(localRes.status).toBe(200);
+    const localBody = await localRes.text();
+    expect(localBody).toContain("http://127.0.0.1:43210/blink/");
+    expect(localBody).not.toContain("https://anonl.fun/blink/");
+
+    // 2. Non-loopback forged Host is pinned to NEXT_PUBLIC_APP_URL.
+    const forgedRes = await chatPost(
+      new Request("https://evil.example/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "/swap Blink" }] }),
+      }),
+    );
+    expect(forgedRes.status).toBe(200);
+    const forgedBody = await forgedRes.text();
+    expect(forgedBody).toContain("https://anonl.fun/blink/");
+    expect(forgedBody).not.toContain("evil.example");
+
+    // 3. On Vercel, NEXT_PUBLIC_APP_URL always wins even over a loopback-looking Host.
+    process.env.VERCEL = "1";
+    const vercelRes = await chatPost(
+      new Request("http://127.0.0.1:43210/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-vercel-forwarded-for": "198.51.100.77" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "/swap Blink" }] }),
+      }),
+    );
+    expect(vercelRes.status).toBe(200);
+    const vercelBody = await vercelRes.text();
+    expect(vercelBody).toContain("https://anonl.fun/blink/");
+    expect(vercelBody).not.toContain("127.0.0.1:43210/blink/");
+  });
 });
 
 describe("Security Audit 2: proxy quotas, page bounds, and alpha feed caching", () => {
