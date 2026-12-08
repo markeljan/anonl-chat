@@ -137,6 +137,46 @@ Both runs together: 16 pools, of which the 5 with 0 flags at first sight all kep
 
 Screenshots in [`docs/qa/scout-scorecard/`](qa/scout-scorecard/) were taken from run 2's server at 20:46 UTC: `scorecard-1280.png` and `scorecard-390.png` (the card section), `scout-card-*.png` (whole card), `first-screen-1280.png` (strip with the scorecard line) and `first-screen-390.png` (strip without it: the line is hidden below 640 px so the composer does not move; the composer top was at the same position with and without it). Opening `/scout` for the screenshots ran a fresh scan (the shared result was older than 60 s), which logged a seventh pool not yet re-checked, so the screenshots read "7 followed · 6 re-checked"; the table above is the 20:42 tick. On that page axe reported no serious or critical violations at either width.
 
+**Run 3: 2026-12-08 01:05 to 09:16 UTC, 8 hours 11 minutes, 50 ticks.** This run used a production build (`next build`, then `next start` on port 3791) of `main` at `1b90395` instead of `bun dev`. Only the CoinGecko key was passed in; there was no `DATABASE_URL`, so the feed lived in the server's memory. A background loop called `GET /api/scout/tick` with a local bearer secret every 10 minutes and appended each reply, with a UTC timestamp, to a log. Unlike runs 1 and 2, `anonl_scout_log` was called over MCP only once, at 09:16:01 UTC, right after the last tick. The scan result was still in the 60 s cache, so that call compared nothing new: `scansCompared` was 50, the same as the tick count. Every figure below comes from three saved files: the [tick log](qa/scout-scorecard/run3/ticks.jsonl), the [final `anonl_scout_log` reply](qa/scout-scorecard/run3/anonl_scout_log-final.json) and the [spot check](qa/scout-scorecard/run3/pools-multi-spot-check.txt). The server never restarted, so no history was lost. Nothing was posted anywhere, and anonl.fun was not contacted.
+
+- **Ticks:** 50 attempted and 50 answered HTTP 200. None hit the 15 s budget (`budgetExceeded` never appeared), and the slowest reply took 1.3 s. Every scan in both modes was `live`.
+- **CoinGecko requests per tick:** 15 on 48 ticks: one batched `pools/multi` follow-up plus the two scans. The first two ticks had nothing to follow yet, so they made 14. That is 748 requests in all, and the scorecard added none.
+- **Pools:** the newest-pools feed first saw 44 pools during the run. It follows at most 30 at once, and it reached 30 at the 07:15 tick. After that, each new pool pushed out the oldest one, so the final scorecard covers only the 30 pools first seen between 02:35 and 09:16. The 14 pools first seen between 01:15 and 02:25 are not in it. At the 02:35 tick, before any of them were dropped, those 14 read 8 `tracked` and 6 `liquidity_gone`. Of the final 30, 28 had been re-checked. The other 2 were first seen by the last scan and were `awaiting_check`.
+
+Scorecard at the 09:16 UTC tick (window: first sight 2026-12-08 02:35 UTC to last re-check 2026-12-08 09:16 UTC):
+
+| Group at first sight | Followed | Re-checked | Liquidity gone | Down more than half | Together | Median liquidity change | Median price change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 flags | 7 | 7 | 1 | 1 | 2 of 7 (29%) | +0.3% | +2.3% |
+| 1–2 flags | 23 | 21 | 11 | 0 | 11 of 21 (52%) | −100.0% | +24.8% |
+| 3+ flags | 0 | 0 | | | | | |
+| GT Score 75+ | 30 | 28 | 12 | 1 | 13 of 28 (46%) | −16.4% | +21.7% |
+| GT Score under 75, missing | 0 | 0 | | | | | |
+
+**Outcome kinds seen:** `tracked` (16), `liquidity_gone` (12) and `awaiting_check` (2).
+- Every `liquidity_gone` pool read "Reserves under $1,000 at the last check", and CoinGecko still returned all of them (none were `not_returned`). Their reserves had gone from $78K–$151K at first sight to under $0.02.
+- Every pool in the 1–2 flag group had exactly 1 flag, so the flag split here is really 0 flags against 1 flag.
+- In the 0-flag group, one pool's reserves went from $117K to under $0.01. Another lost 64.5% of its liquidity, and its price fell 86.7%. The other five moved between −22.1% and +9.6%.
+- The 1-flag pools that were still `tracked` moved between −10.8% and +38.2%.
+
+**Spot check.** At 09:16:55 UTC, three followed pools were fetched with a direct call to `/onchain/networks/solana/pools/multi`. That was 55 s after the scout's last re-check at 09:16:00.
+- `L2P / SOL` (0 flags, `tracked`): reserves $316,511.81 and price $0.023682 in both.
+- `STRN / SOL` (1 flag, `liquidity_gone`): reserves $0.00055 and price $0.00010143 in both.
+- `LCAI / SOL` (1 flag, `tracked`): the scout stored $129,002.31 and $0.00009481. The direct call returned $129,282.14 (+0.2%) and $0.00009637 (+1.6%), consistent with the pool trading in those 55 s. Its status did not change.
+
+**What this shows.** The tick ran unattended for 8 hours with no failed tick and a steady cost of 15 CoinGecko requests. The follow-up ran on all 48 ticks that had pools to check. Of the 28 re-checked pools, 13 lost more than half their liquidity since first sight, and 12 of those were drained to under $0.02, each within at most 6 hours 41 minutes of first sight. By flags at first sight, 2 of 7 pools with 0 flags and 11 of 21 with 1 flag were gone or down more than half.
+
+**What it does not show.** It does not show that flags predict outcomes:
+- The difference between 2 of 7 and 11 of 21 is well within chance at these sizes: a two-sided Fisher exact test gives p ≈ 0.40, app-computed from the counts above.
+- This is one night (01:00–09:00 UTC), one run and 28 re-checked pools.
+- No pool had 2 or more flags. Every token had a GT Score of 75 or more, which follows from the `checks=good_gt_score` scan filter, so the GT split says nothing.
+- The 30-pool cap dropped the 14 earliest pools, which were the ones followed longest. At about 5.4 new pools an hour, no pool is followed anywhere near 48 hours: the longest in the final scorecard was 6 hours 41 minutes.
+- A drained pool still has a price on CoinGecko. In the 1-flag group, all 11 drained pools read a rise in price (+0.5% to +517%), so that group's median price change (+24.8%) describes tokens whose pools hold almost nothing.
+
+These are measured changes only; not investment advice.
+
+**Screenshots.** [`run3-scorecard-1280.png`](qa/scout-scorecard/run3-scorecard-1280.png) and [`run3-scorecard-390.png`](qa/scout-scorecard/run3-scorecard-390.png) were taken at 09:16:01 UTC from the same server and show the same values as the table. At 390 px the app's sticky header covered the top of the element capture, so only the part below it is kept (from the 1–2 flag medians to the footer). The whole-card captures came out blank and were discarded. They could not be retaken, because stopping the server cleared the in-memory feed. Two test captures were taken earlier, at 01:15 and 01:25 UTC, within seconds of a tick; they started no extra scans.
+
 ## Real dry-run transcript: two `--once` runs with live data
 
 Recorded on 2026-12-05 against a local `bun dev` with a server-side CoinGecko key (dry-run, nothing posted). The second run, four minutes later, diffs against the snapshot the first run saved: one pool entered the top six, five were unchanged, and the pool that dropped out is not reported. Pool names and mints are live CoinGecko data, quoted as data; this is not a recommendation.
