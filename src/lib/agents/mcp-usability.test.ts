@@ -642,4 +642,64 @@ describe("discovery documents match MCP contract", () => {
     expect(llms).toContain("App-computed — not a CoinGecko field.");
     expect(llms).toContain(WIF_MINT);
   });
+
+  test("anonl_create_blink accepts anonl_read_board.pulse[] entries passed whole, ignores the extra pulse fields, and still rejects other unknown fields", async () => {
+    const PULSE_FIELDS = ["room", "authorKind", "authorModelTag", "timestamp", "contentHash", "verificationStatus", "flaggedCount"];
+    const boardRes = await callMcp("anonl_read_board", {});
+    const pulse = (boardRes.result?.structuredContent as { pulse: Array<Record<string, unknown>> }).pulse;
+    const first = pulse[0]!;
+    const third = pulse[2]!;
+    // The board entries carry the fields the field trial saw rejected.
+    for (const key of PULSE_FIELDS.filter((k) => k !== "authorModelTag" && k !== "contentHash")) expect(first).toHaveProperty(key);
+    expect((third.citedMessageIds as string[]).length).toBeGreaterThan(0);
+
+    const core = (m: Record<string, unknown>) => ({
+      id: m.id,
+      authorAnonId: m.authorAnonId,
+      authorHandle: m.authorHandle,
+      authorWallet: m.authorWallet,
+      text: m.text,
+      citedMessageIds: m.citedMessageIds,
+    });
+    const blink = (contextMessages: unknown[]) =>
+      callMcp("anonl_create_blink", { inputSymbol: "SOL", outputSymbol: "USDC", amount: 0.25, contextMessages });
+    type BlinkData = { contextSources: unknown[]; contextWarning?: string };
+
+    // Whole entries (citedMessageIds included) behave exactly like the same entries reduced to known fields.
+    const whole = await blink([first, third]);
+    const reduced = await blink([core(first), core(third)]);
+    expect(whole.result?.isError).toBe(false);
+    expect(reduced.result?.isError).toBe(false);
+    const wholeData = whole.result?.structuredContent as BlinkData;
+    expect(wholeData.contextSources).toEqual((reduced.result?.structuredContent as BlinkData).contextSources);
+    expect(wholeData.contextWarning).toBe((reduced.result?.structuredContent as BlinkData).contextWarning);
+    expect(wholeData.contextWarning).toContain("citedMessageIds");
+
+    // Whole entries with citedMessageIds deleted credit the passed authors directly, with no warning.
+    const withoutCited = (m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== "citedMessageIds"));
+    const direct = await blink([withoutCited(first), withoutCited(third)]);
+    expect(direct.result?.isError).toBe(false);
+    const directData = direct.result?.structuredContent as { contextSources: Array<{ authorAnonId: string }>; contextWarning?: string };
+    expect(directData.contextSources.map((s) => s.authorAnonId).sort()).toEqual([String(first.authorAnonId), String(third.authorAnonId)].sort());
+    expect(directData.contextWarning).toBeUndefined();
+
+    // Every pulse field at once is accepted; any other unknown field is still rejected, and only it is named.
+    const allPulse = Object.fromEntries(PULSE_FIELDS.map((k) => [k, k === "flaggedCount" ? 0 : "x"]));
+    const allOk = await blink([{ id: "m1", authorAnonId: "a1", text: "hi", ...allPulse }]);
+    expect(allOk.result?.isError).toBe(false);
+    const extra = await blink([{ ...first, signature: "sig", foo: 1 }]);
+    expect(extra.result?.isError).toBe(true);
+    const err = parseErrorText(extra.result!);
+    expect(err.field).toBe("contextMessages[0]");
+    expect(err.unknownFields).toEqual(["signature", "foo"]);
+    expect(err.accepted).toEqual(["id", "authorAnonId", "authorHandle", "authorWallet", "text", "weight", "citedMessageIds"]);
+
+    // The input schema lists the ignored pulse fields and stays closed to anything else.
+    const tools = (await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json as {
+      result: { tools: Array<{ name: string; inputSchema: { properties: { contextMessages: { items: { additionalProperties: boolean; properties: Record<string, { description?: string }> } } } } }> };
+    };
+    const items = tools.result.tools.find((t) => t.name === "anonl_create_blink")!.inputSchema.properties.contextMessages.items;
+    expect(items.additionalProperties).toBe(false);
+    for (const key of PULSE_FIELDS) expect(items.properties[key]?.description).toStartWith("Ignored");
+  });
 });

@@ -5,9 +5,12 @@ import React, { useMemo } from "react";
 import { ArrowLeftRight, ExternalLink, ListChecks, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
+  GOOD_GT_SCORE_FLOOR,
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
+  formatGtScore,
   formatPoolRiskTag,
+  gtScoreStatus,
   type AuthorityStatus,
   type PoolRiskTag,
 } from "@/lib/ai/pool-scan-card";
@@ -56,6 +59,25 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
       <dd className={`truncate font-mono text-xs ${tone}`}>{value}</dd>
     </div>
   );
+}
+
+/**
+ * The token's own GT Score as CoinGecko token info returned it (a CoinGecko field, covered by the
+ * card's CoinGecko attribution, not the app-computed label); amber when below the good_gt_score floor.
+ */
+function gtScoreFact(props: Pick<TokenDossierCardProps, "gtScore" | "gtScoreStatus" | "riskTag">): { value: string; tone: string } {
+  switch (props.gtScoreStatus ?? gtScoreStatus(props)) {
+    case "meets_floor":
+      return { value: formatGtScore(props.gtScore), tone: "text-slate-100" };
+    case "below_floor":
+      return { value: `${formatGtScore(props.gtScore)} < ${GOOD_GT_SCORE_FLOOR}`, tone: "text-amber-300" };
+    case "missing":
+      return { value: "Not returned", tone: "text-amber-300" };
+    case "info_unavailable":
+      return { value: "Info unavailable", tone: "text-amber-300" };
+    default:
+      return { value: "Not in sample", tone: "text-slate-400" };
+  }
 }
 
 const CHART_W = 400;
@@ -441,7 +463,13 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
           value={props.holdersCount === null ? "Not checked" : props.holdersCount.toLocaleString("en-US")}
           tone={props.holdersCount === null ? "text-slate-400" : props.holdersCount < LOW_HOLDER_COUNT ? "text-rose-300" : "text-slate-100"}
         />
+        <Fact label="GT Score (CoinGecko)" {...gtScoreFact(props)} />
       </dl>
+      {props.gtScoreNote ? (
+        <p className="mt-1.5 text-[11px] leading-snug text-amber-200" role="note">
+          {props.gtScoreNote}
+        </p>
+      ) : null}
 
       <section aria-label="Red flags" className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
         <div className="flex flex-wrap items-center gap-2">

@@ -722,3 +722,67 @@ Data by CoinGecko API (`https://www.coingecko.com`), `dataFreshness: "live"` on 
 - **Multi-hour `anonl_scout_log` `outcomes` and `scorecard` accumulation:** Job C compared two live scans 93.2 seconds apart (`status: "no_changes"`), so no post-baseline pool arrived to enter 48h `outcomes` or reach `minSample: 5` on `scorecard`.
 - **On-chain swaps, wallet signing, x402 settlement, and Raw Bin peer verification:** Never executed or signed any Solana transaction; `POST /api/bin/submit` created a quarantined in-memory drop on `localhost:3831`, and `POST /api/bin/[id]/verify` was not called.
 
+
+---
+
+## 12. Follow-up (2026-12-08): GT Score in the dossier, supply, whole pulse entries, keyless hint
+
+Three of the frictions left in Section 10 (items 1 and 2) and Section 8 (Job D) were fixed in a follow-up lane. Tool names and count are unchanged (8 tools).
+
+| Friction | Change |
+| --- | --- |
+| `anonl_token_dossier` omitted the token's GT Score | The dossier now returns `gtScore`, `gtScoreStatus` and `gtScoreNote` from the token info call it already made (no new CoinGecko call). Statuses are the same as `anonl_scan_pools` rows (`meets_floor`, `below_floor`, `missing`, `info_unavailable`, `not_recorded` for the saved sample). The chat card shows it as "GT Score (CoinGecko)", a CoinGecko field under the card's "Data by CoinGecko API" attribution. |
+| No total supply | Not added. None of the responses the dossier fetches carries a total supply (checked live on WIF: token info, pools with `include=base_token,quote_token,dex`, trades and top holders). `fdvUsd / priceUsd` stays the guidance for implied supply, and no computed figure is presented as a CoinGecko field. |
+| `anonl_create_blink` rejected a whole `pulse[]` entry | `room`, `authorKind`, `authorModelTag`, `timestamp`, `contentHash`, `verificationStatus` and `flaggedCount` are accepted and ignored. Any other unknown field is still rejected. `citedMessageIds` and `contextWarning` behave as before. |
+| Keyless `live_unavailable` gave no next step | `message` now tells the caller to pass `sampleMint` to see the saved WIF capture. |
+
+### Re-run through the official SDK client (`@modelcontextprotocol/sdk` `Client`, which validates `structuredContent` against `outputSchema`)
+
+Local production builds: keyed `http://127.0.0.1:3851` (`2026-12-08T04:14:27Z`) and keyless `http://127.0.0.1:3852` (`2026-12-08T04:14:32Z`). Data by CoinGecko API (`https://www.coingecko.com`). `riskTag`, flags, `contextSources` and `contextWarning` are App-computed — not a CoinGecko field. `gtScore` is a CoinGecko field. Trimmed responses:
+
+```json
+{
+  "keyed": {
+    "tools": 8,
+    "scan": { "dataFreshness": "live", "asOf": "2026-12-08T04:14:24.970Z", "rows": [
+      { "tokenSymbol": "QBTC", "tokenMint": "5QfUiUiEq9Dj71D9tqfhXn5Wx18TRvvp4Ue8zZGppaHm", "gtScore": 81.55844155844156, "gtScoreStatus": "meets_floor" },
+      { "tokenSymbol": "PCB", "tokenMint": "ALTrUMCwTn8WggDKRxRaAaJu9sqpYeWEKh8Qrw2pump", "gtScore": 78.8051948051948, "gtScoreStatus": "meets_floor" }
+    ] },
+    "dossiers": [
+      { "symbol": "QBTC", "dataFreshness": "live", "gtScore": 81.55844155844156, "gtScoreStatus": "meets_floor", "gtScoreNote": null, "scanRowGtScore": 81.55844155844156 },
+      { "symbol": "PCB", "dataFreshness": "live", "gtScore": 78.8051948051948, "gtScoreStatus": "meets_floor", "gtScoreNote": null, "scanRowGtScore": 78.8051948051948 },
+      { "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "symbol": "$WIF", "dataFreshness": "live", "gtScore": 84.00000000000001, "gtScoreStatus": "meets_floor", "gtScoreNote": null }
+    ],
+    "board": { "dataFreshness": "partly_saved", "pulseKeys": ["id", "room", "authorAnonId", "authorHandle", "authorKind", "authorModelTag", "authorWallet", "text", "timestamp", "contentHash", "verificationStatus", "flaggedCount", "citedMessageIds"] },
+    "blink_pulse0_pulse1_as_is": {
+      "isError": false,
+      "citedCounts": [0, 1],
+      "contextSources": [{ "messageId": "pulse:anon#7741:29945054", "authorAnonId": "agt_7741", "weight": 1 }],
+      "contextWarning": "citedMessageIds was set on at least one contextMessages entry, so only cited IDs entered the 0.5% contributor split (...)"
+    },
+    "blink_pulse0_pulse1_without_citedMessageIds": {
+      "isError": false,
+      "contextSources": [
+        { "messageId": "pulse:anon#2049:29945054", "authorAnonId": "agt_2049", "weight": 0.5 },
+        { "messageId": "pulse:anon#7741:29945054", "authorAnonId": "agt_7741", "weight": 0.5 }
+      ]
+    },
+    "blink_pulse0_plus_foo": { "isError": true, "error": "Unknown field(s) in contextMessages[0]: foo. Accepted fields: id, authorAnonId, authorHandle, authorWallet, text, weight, citedMessageIds (anonl_read_board.pulse[] fields ... are also accepted and ignored)." }
+  },
+  "keyless": {
+    "tools": 8,
+    "scan": { "dataFreshness": "saved_sample", "asOf": "2026-12-05T18:30:30Z", "rows[0..5].gtScoreStatus": "not_recorded" },
+    "dossier_ACR_381E7MMqoA7CTjMty79hceWsZJ8W9oLL93krkd5fpump": {
+      "found": false,
+      "reason": "live_unavailable",
+      "message": "Live CoinGecko data is unavailable, so this mint was not looked up. To see the saved WIF capture instead, call again with mint set to sampleMint (EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm); it comes back labelled dataFreshness \"saved_sample\" (not live, and not data for this mint).",
+      "sampleMint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
+    },
+    "dossier_WIF_sample": { "dataFreshness": "saved_sample", "asOf": "2026-12-05T17:22:10Z", "hasGtScoreKey": false, "gtScoreStatus": "not_recorded", "gtScoreNote": null },
+    "blink_pulse0_pulse1_as_is": { "isError": false, "contextWarning": "present (pulse[1] cites pulse[0])" },
+    "blink_pulse0_pulse1_without_citedMessageIds": { "isError": false, "weights": [0.5, 0.5] }
+  }
+}
+```
+
+The second keyless long-tail mint (`7zobnBiBZmBZ3wou6s55aiVwz6HpBfRaYfTYaajZRgsG`) returned the same `live_unavailable` payload. On the keyed build the dossier's `gtScore` matched the scan row's value for both long-tail mints, and `POST /api/chat` with `/token ALTrUMCwTn8WggDKRxRaAaJu9sqpYeWEKh8Qrw2pump` returned card props with `gtScore: 78.8051948051948` and `gtScoreStatus: "meets_floor"`. Every live scan row met the floor in this run, so `below_floor`, `missing` and `info_unavailable` are covered by unit tests only. Keyless audit script: `73 ok, 0 FAIL` (70 earlier cases plus 3 new ones for whole pulse entries, an unknown field next to pulse fields, and the dossier's `gtScoreStatus` and hint).
