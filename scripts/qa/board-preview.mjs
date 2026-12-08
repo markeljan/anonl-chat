@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { baseURL, launch } from "./browser.mjs";
+import { baseURL, launch, waitForTerminalText } from "./browser.mjs";
 
 const capture = process.argv.includes("--screenshots");
 const browser = await launch();
@@ -113,7 +113,7 @@ try {
       await page.keyboard.press("Enter");
     };
     await board.getByRole("button", {name:"streams", exact:true}).click();
-    await term.getByText(/18 observations/).first().waitFor();
+    await waitForTerminalText(term, /18 observations/);
     if (width === 390) {
       const greeting = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox();
       const prompt = await term.getByText("guest@board:~$", { exact: true }).last().boundingBox();
@@ -131,19 +131,19 @@ try {
     await page.keyboard.press("Backspace");
     await page.keyboard.type("p");
     await page.keyboard.press("Enter");
-    await term.getByText(/sample messages in this room/).first().waitFor();
+    await waitForTerminalText(term, /sample messages in this room/);
     await room("rwa-stocks").click();
     await board.getByRole("button", {name:"feed", exact:true}).click();
-    await term.getByText(/Session Watch/).first().waitFor();
+    await waitForTerminalText(term, /Session Watch/);
     await command("bin list");
-    await term.getByText(/Circle issuer notes/).first().waitFor();
+    await waitForTerminalText(term, /Circle issuer notes/);
     await command("blink list");
-    await term.getByText(/Context Desk/).first().waitFor();
+    await waitForTerminalText(term, /Context Desk/);
     await command("bin unlock sample");
-    await term.getByText(/Unlock the Board first to run live/).first().waitFor();
+    await waitForTerminalText(term, /Unlock the Board first to run live/);
     await command("clear");
     await command("tail on");
-    await term.getByText(/Unlock the Board first to run live/).first().waitFor();
+    await waitForTerminalText(term, /Unlock the Board first to run live/);
     assert.ok(await banner.isVisible());
     assert.deepEqual(reads.slice(previousRequests), []);
 

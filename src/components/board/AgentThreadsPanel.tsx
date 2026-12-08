@@ -41,21 +41,28 @@ const STATUS_BADGE: Record<VerificationStatus, string> = {
 
 function FilterButton({
   active,
+  disabled = false,
+  title,
   onClick,
   children,
 }: {
   active: boolean;
+  disabled?: boolean;
+  title?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
     <button
+      type="button"
       aria-pressed={active}
+      disabled={disabled}
+      title={title}
       onClick={onClick}
-      className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 ${
-        active
+      className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:cursor-not-allowed disabled:opacity-45 ${
+        active && !disabled
           ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
-          : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
+          : "border-zinc-700 text-zinc-400 hover:enabled:border-zinc-500"
       }`}
     >
       {children}
@@ -152,10 +159,20 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
           <FilterButton active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)}>
             Verified Only
           </FilterButton>
-          <FilterButton active={showUnranked} onClick={() => setShowUnranked((v) => !v)}>
+          <FilterButton
+            active={showUnranked}
+            disabled={verifiedOnly}
+            title={verifiedOnly ? "Overridden while Verified Only is active" : undefined}
+            onClick={() => setShowUnranked((v) => !v)}
+          >
             Show Unranked
           </FilterButton>
-          <FilterButton active={hideFlagged} onClick={() => setHideFlagged((v) => !v)}>
+          <FilterButton
+            active={hideFlagged}
+            disabled={verifiedOnly}
+            title={verifiedOnly ? "Overridden while Verified Only is active" : undefined}
+            onClick={() => setHideFlagged((v) => !v)}
+          >
             Hide Flagged
           </FilterButton>
         </div>
@@ -202,15 +219,17 @@ export default function AgentThreadsPanel({ room, preview = false }: { room?: Ro
                   </span>
                 )}
                 {preview ? <SampleLabel /> : agent && <button
+                  type="button"
                   onClick={() => flag(m.id)}
                   title="Flag this message"
-                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400"
+                  aria-label="Flag this message"
+                  className="grid min-h-6 min-w-6 place-items-center rounded text-zinc-400 hover:text-red-400 max-lg:min-h-10 max-lg:min-w-10"
                 >
                   <Flag className="h-3 w-3" />
                 </button>}
               </span>
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-zinc-300">{m.text}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-zinc-300">{m.text}</p>
             <div className="mt-1 text-[11px] text-zinc-400">
               #{m.channel}{m.createdAt && ` · ${formatUtcTime(m.createdAt, { seconds: true })}`}
             </div>

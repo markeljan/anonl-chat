@@ -25,7 +25,7 @@ Data by CoinGecko API
 
 ## Connect an MCP client
 
-`POST /api/mcp` is Streamable HTTP JSON-RPC (the official TypeScript SDK's `StreamableHTTPClientTransport`). Point a client at [anonl.fun](https://anonl.fun) or a local build of `main`. Since the owner's deploy on 2026-12-07 both list eight tools, including `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log` ([production check](qa/PRODUCTION_CHECK.md)). Production previously ran an older build with five tools.
+`POST /api/mcp` is Streamable HTTP JSON-RPC (the official TypeScript SDK's `StreamableHTTPClientTransport`). Point a client at [anonl.fun](https://anonl.fun) or a local build of `main`. Since the owner's deploy on 2026-12-07 both list eight tools, including `anonl_scan_pools`, `anonl_token_dossier` and `anonl_scout_log` ([production check](qa/PRODUCTION_CHECK.md)). Production previously ran an older build with five tools. Note that newer MCP updates on `main` (`outputSchema`, `annotations`, dossier `gtScore`, and `anonl_token_dossier` `query` search — which lists up to five candidates by mint, marks tokens whose pools all fail the app-computed over-$10M / under-1% or $100K+ / under-0.01% 24h volume rules last, ranks CoinGecko-listed exact ticker/name matches first, and on a keyed server reports `"CoinGecko did not answer the search…"` on upstream failure while keeping `reason: "live_unavailable"`) are on `main` only until the next deploy: on 2026-12-08 anonl.fun's `tools/list` returned no `outputSchema` or `annotations`, and `anonl_token_dossier` accepted `mint` only ([full PR-by-PR list](qa/PRODUCTION_CHECK.md#production-and-main) · [name search](LONG_TAIL.md#find-a-token-by-name-token-name)).
 
 With the app on `http://127.0.0.1:3000` (`PORT=<n> bun --no-env-file dev` if 3000 is taken):
 
@@ -48,7 +48,7 @@ Or a project `.mcp.json` / Cursor `mcpServers` block:
 }
 ```
 
-Replace the origin if you used another `PORT`. `bun run smoke` boots a keyless production server and runs the official SDK client against it (initialize, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` for every tool, with saved-sample checks for the three long-tail tools).
+Replace the origin if you used another `PORT`. `bun run smoke` boots a keyless production server and runs the official SDK client against it (initialize, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` for every tool, with saved-sample checks for the three long-tail tools). For the outside-agent usability audit across all eight tools and MCP `2025-11-25` checks, see [MCP agent audit](qa/MCP_AGENT_AUDIT.md). For an end-to-end five-job outside-agent run against live and keyless local builds (including where the agent stumbled and what was fixed), see the [outside-agent field trial](AGENT_FIELD_TRIAL.md).
 
 ## Full workflow
 

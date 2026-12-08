@@ -2,6 +2,7 @@ import {
   ANONL_CREDIT_SCHEDULE,
   DEFAULT_FEE_CONFIG,
   RWA_TRACKED_ASSETS,
+  type DataSourceHealth,
   type RoomSlug,
 } from "@/contracts";
 import { publicBoardPreview } from "./public-preview";
@@ -122,13 +123,13 @@ function previewCommand(command: string, room: RoomSlug): TerminalCommandResult 
   }
 }
 
-function fmtUsd(n: number | null | undefined): string {
+function fmtUsd(n: number | null | undefined, compactWhole = false): string {
   if (n == null || Number.isNaN(n)) return "n/a";
-  return `$${n.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
+  const maxFrac = compactWhole && Math.abs(n) >= 1000 ? 0 : Math.abs(n) >= 1 ? 2 : 6;
+  return `$${n.toLocaleString("en-US", { maximumFractionDigits: maxFrac })}`;
 }
 
-function streamLines(): string[] {
-  const health = getStreamHealth();
+function streamLines(health: readonly DataSourceHealth[]): string[] {
   const total = health.reduce((a, h) => a + h.ticksPerMin, 0);
   const lines = [
     c("bold", "data streams"),
@@ -140,7 +141,7 @@ function streamLines(): string[] {
       `${h.id.padEnd(16)} ${c(color, h.status.padEnd(9))} ${String(h.ticksPerMin).padEnd(9)} ${c("dim", h.endpoint)}`,
     );
   }
-  lines.push(c("gray", `total ${total} ticks/min`));
+  lines.push(c("gray", `total ${total} ticks/min · App-computed — not a CoinGecko field.`));
   return lines;
 }
 
@@ -172,8 +173,13 @@ export async function executeTerminalCommand(
         effect: { type: "tail", on },
       };
     }
-    case "streams":
-      return { lines: streamLines() };
+    case "streams": {
+      const res = await api("/api/board/health", { credentials: "same-origin" }).catch(() => null);
+      const json = res && res.ok ? await readJson(res) : null;
+      const remote = (json as { streams?: DataSourceHealth[] } | null)?.streams;
+      const health = Array.isArray(remote) && remote.length > 0 ? remote : getStreamHealth();
+      return { lines: streamLines(health) };
+    }
     case "rwa": {
       const assetId = args[0] ?? "circle-internet-group";
       const known = RWA_TRACKED_ASSETS.find((a) => a.id === assetId);
@@ -187,10 +193,13 @@ export async function executeTerminalCommand(
       const json = res && res.ok ? (await readJson(res)) as Record<string, unknown> : null;
       if (json && typeof json === "object") {
         lines.push(
-          `  mcap ${c("green", fmtUsd(json.totalMarketCapUsd as number))}  price ${fmtUsd(json.priceUsd as number | null)}  issuers ${String(json.issuerCount ?? "n/a")}  freshness ${String(json.dataFreshness ?? "n/a")}`,
+          `  mcap ${c("green", fmtUsd(json.totalMarketCapUsd as number, true))}  price ${fmtUsd(json.priceUsd as number | null)}  issuers ${String(json.issuerCount ?? "n/a")}  freshness ${String(json.dataFreshness ?? "n/a")}`,
         );
       } else {
-        lines.push(c("dim", "  upstream unavailable — showing tracked asset registry only"));
+        const reason = res?.status === 404
+          ? `  unknown tracked RWA asset "${cleanLine(assetId, 48)}" — tracked assets:`
+          : "  upstream unavailable — showing tracked asset registry only";
+        lines.push(c(res?.status === 404 ? "yellow" : "dim", reason));
         for (const a of RWA_TRACKED_ASSETS) {
           lines.push(`    ${a.id.padEnd(26)} ${a.name.padEnd(10)} ${a.ticker}`);
         }
@@ -225,10 +234,11 @@ export async function executeTerminalCommand(
     case "pump":
     case "stonk": {
       const feed = cmd.toLowerCase() === "stonk" ? "stonkfun" : cmd.toLowerCase();
-      lines.push(c("bold", `x4o2 ${feed} snapshot`));
       const res = await api(`/api/feeds/unified?source=${feed}&limit=8`).catch(() => null);
-      const json = res && res.ok ? await readJson(res) : null;
-      const items = (json as { items?: Record<string, unknown>[] } | null)?.items;
+      const json = res && res.ok ? (await readJson(res)) as { items?: Record<string, unknown>[]; dataFreshness?: string } | null : null;
+      const freshness = typeof json?.dataFreshness === "string" ? ` [${json.dataFreshness}]` : "";
+      lines.push(c("bold", `x4o2 ${feed} snapshot${freshness}`));
+      const items = json?.items;
       if (Array.isArray(items)) {
         if (!items.length) lines.push(c("dim", "  no matching entries"));
         for (const item of items.slice(0, 8)) {
@@ -239,6 +249,7 @@ export async function executeTerminalCommand(
       } else {
         lines.push(c("dim", `  ${feed}.x4o2 feed unavailable right now`));
       }
+      lines.push(c("gray", "  Data by CoinGecko API · App-computed — not a CoinGecko field."));
       return { lines };
     }
     case "bin": {
@@ -246,9 +257,13 @@ export async function executeTerminalCommand(
       if (sub === "list") {
         const res = await api("/api/bin/list").catch(() => null);
         const json = res && res.ok ? await readJson(res) : null;
+        lines.push(c("bold", "raw bin queue"));
+        if (!res?.ok || json === null) {
+          lines.push(c("dim", "  raw bin queue unavailable right now"));
+          return { lines };
+        }
         const items = (json as { items?: Record<string, unknown>[] })?.items ??
           (Array.isArray(json) ? json : []);
-        lines.push(c("bold", "raw bin queue"));
         if (!items.length) lines.push(c("dim", "  (empty)"));
         for (const b of items.slice(0, 12)) {
           const risk = String(b.promptInjectionRisk ?? "none");
@@ -293,11 +308,15 @@ export async function executeTerminalCommand(
       return { lines: [c("yellow", "usage: bin list | bin unlock <id>")] };
     }
     case "blink": {
-      if (args[0] === "list") {
-        const res = await api("/api/board/feed?verifiedOnly=true&limit=8").catch(() => null);
+      if (args[0]?.toLowerCase() === "list") {
+        const res = await api("/api/board/feed?verifiedOnly=true&limit=8", { credentials: "same-origin" }).catch(() => null);
         const json = res && res.ok ? await readJson(res) : null;
+        lines.push(c("bold", "blinks (verified sources)"));
+        if (!res?.ok || json === null) {
+          lines.push(c("dim", "  verified blink sources unavailable right now"));
+          return { lines };
+        }
         const msgs = (json as { messages?: { id: string; text: string }[] })?.messages ?? [];
-        lines.push(c("bold", "blinks"));
         if (!msgs.length) lines.push(c("dim", "  no verified blink sources yet"));
         for (const m of msgs) {
           lines.push(`  ${c("magenta", cleanLine(m.id, 64))} ${cleanLine(m.text, 70)}`);
@@ -314,6 +333,7 @@ export async function executeTerminalCommand(
           `  total ${c("green", `${(f.totalFeeBps / 100).toFixed(2)}%`)}  protocol ${(f.protocolShareBps / 100).toFixed(2)}%  creator ${(f.creatorShareBps / 100).toFixed(2)}%  alpha ${(f.alphaShareBps / 100).toFixed(2)}%`,
           `  referrer gets ${f.referrerShareOfFeePct}% of fees · invitee ${f.inviteeDiscountPct}% off`,
           c("gray", "  arithmetic in BigInt base units — protocol+creator+alpha+referrer === totalFee"),
+          c("gray", "  App-computed — not a CoinGecko field."),
         ],
       };
     }

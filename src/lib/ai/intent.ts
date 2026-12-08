@@ -1,11 +1,15 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 import { isScoutLogRequest } from "./scout-log-card";
 import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint } from "./token-dossier-card";
+import { normalizeTokenSearchQuery } from "./token-search-card";
 import {
   detectMetaTopic,
+  extractTokenSearchName,
+  extractTokenFactAskName,
   hasRwaSpecificCue,
   isAdviceSeeking,
   isDemonstrativeFollowup,
@@ -84,6 +88,18 @@ export interface ParsedChatIntent {
   scanMode: PoolScanMode;
   /** Solana mint for the token dossier (`/token <mint>`, "tell me about <mint>"); null when absent. */
   tokenMint: string | null;
+  /**
+   * Token name or ticker to search (`/token moodeng`, "what about moodeng", "look up $popcat"),
+   * sanitized; set only when `kind === "token"` and there is no mint. Answered with candidates,
+   * never with a guessed token's dossier.
+   */
+  tokenQuery: string | null;
+  /**
+   * `/token <ticker>` (also `/dossier`, `/inspect`) naming a token in the app's own catalog: the
+   * canonical ticker. With `tokenMint` set it is that catalog token's pinned mint (BONK, JUP, WIF);
+   * with `tokenMint` null it is a native or quote asset (SOL, USDC, USDT) that gets no dossier.
+   */
+  tokenCatalogTicker: string | null;
   /**
    * Chart asks only: the coin the user named when it is not one the app knows ("price of FOO",
    * "/chart FOO"). The reply then shows no price instead of falling back to SOL. null otherwise.
@@ -563,6 +579,54 @@ function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symb
   return { coinId: "solana", symbol: "SOL" };
 }
 
+/** Native and quote assets: a long-tail token dossier says little about them, so none is built. */
+const NO_DOSSIER_MINTS: ReadonlySet<string> = new Set([WRAPPED_SOL_MINT, USDC_SOLANA_MINT]);
+/** Quote stablecoins outside the swap catalog that `/token` answers the same way as USDC. */
+const NO_DOSSIER_TICKERS: Readonly<Record<string, string>> = { USDT: "USDT", TETHER: "USDT" };
+
+/**
+ * `/token <ticker>` naming a token in the app's own swap catalog (or one of its aliases): the
+ * catalog's pinned mint, or `mint: null` for a native or quote asset (SOL, USDC, USDT). null when
+ * the argument is anything else, so names keep the name search.
+ */
+export function slashTokenCatalogPick(text: string): { ticker: string; mint: string | null } | null {
+  const arg = text.replace(/^\s*\/\w+/, " ").trim();
+  if (!arg) return null;
+  const quote = NO_DOSSIER_TICKERS[arg.toUpperCase().replace(/^\$/, "")];
+  if (quote) return { ticker: quote, mint: null };
+  const known = lookupKnownSymbol(arg);
+  if (!known || !Object.prototype.hasOwnProperty.call(SWAP_ASSETS, known.symbol)) return null;
+  const mint = SWAP_ASSETS[known.symbol].mint;
+  return { ticker: known.symbol, mint: NO_DOSSIER_MINTS.has(mint) ? null : mint };
+}
+
+/** `/token <name>`: the sanitized name, unless it is a catalog ticker (those use the catalog mint). */
+function slashTokenSearchQuery(text: string): string | null {
+  const arg = text.replace(/^\s*\/\w+/, " ").trim();
+  if (!arg || slashTokenCatalogPick(text)) return null;
+  return normalizeTokenSearchQuery(arg);
+}
+
+/** Free-text lookup asks naming a coin the chart router does not know ("what about moodeng"). */
+function freeTextTokenSearchQuery(text: string): string | null {
+  const name = extractTokenSearchName(text) ?? extractTokenFactAskName(text);
+  if (!name || extractSolanaMint(name)) return null;
+  if (name.split(/\s+/).some((word) => lookupKnownSymbol(word) !== null)) return null;
+  if (namesRwaAsset(name)) return null;
+  return normalizeTokenSearchQuery(name);
+}
+
+/** "gold", "tesla", "s&p 500": tracked RWA assets keep their RWA answers. */
+function namesRwaAsset(name: string): boolean {
+  const lower = name.toLowerCase().replace(/^\$/, "");
+  return Object.prototype.hasOwnProperty.call(RWA_ALIAS_MAP, lower) || RWA_TRACKED_ASSETS.some((a) => a.id === lower || a.ticker.toLowerCase() === lower || a.name.toLowerCase() === lower);
+}
+
+/** A free-text ask for a named token's facts ("is moodeng safe", "popcat holders") routed to a name search. */
+export function isTokenFactAsk(text: string): boolean {
+  return extractTokenSearchName(text) === null && extractTokenFactAskName(text) !== null;
+}
+
 export function detectChatIntent(
   promptText: string,
   roomInput?: string,
@@ -578,6 +642,7 @@ export function detectChatIntent(
   let metaTopic: MetaTopic | null = null;
   let unknownStyle: UnknownReplyStyle | null = null;
   let resolvedNamedMint: string | null = null;
+  let freeTextSearch: string | null = null;
   const adviceSeeking = !slashCommand && isAdviceSeeking(text);
   const compareOtherSymbol = !slashCommand ? extractCompareOtherSymbol(text) : null;
 
@@ -726,6 +791,10 @@ export function detectChatIntent(
       /\b(news|tweet|alpha|sentiment|conviction|narrative|headline)\b/i.test(lower)
     ) {
       kind = "alpha";
+    } else if ((freeTextSearch = freeTextTokenSearchQuery(text)) !== null) {
+      // "what about moodeng", "look up $popcat": candidates by name, after the swap, RWA and alpha
+      // routes and before the chart's unknown-coin answer.
+      kind = "token";
     } else if (
       !isUnsupportedActionRequest(text) &&
       (unknownChartSymbol(text) !== null ||
@@ -754,6 +823,9 @@ export function detectChatIntent(
   const rwaAssetId = resolveRwaAssetId(text);
   const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
   const parsedTimeframe = parseChartTimeframe(text);
+  const catalogPick = kind === "token" && slashCommand ? slashTokenCatalogPick(text) : null;
+  const tokenMint =
+    kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint ?? catalogPick?.mint ?? null) : null;
 
   return {
     kind,
@@ -768,7 +840,10 @@ export function detectChatIntent(
     timeframeExplicit: parsedTimeframe.explicit,
     unsupportedTimeframe: parsedTimeframe.unsupportedRequested,
     scanMode: /\bhottest\b/i.test(text) ? "trending" : detectPoolScanMode(text),
-    tokenMint: kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null,
+    tokenMint,
+    tokenQuery:
+      kind === "token" && !tokenMint ? (slashCommand ? slashTokenSearchQuery(text) : freeTextSearch) : null,
+    tokenCatalogTicker: catalogPick?.ticker ?? null,
     unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
     query: text,
     metaTopic,

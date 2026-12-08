@@ -33,6 +33,7 @@ import { allocateLoopbackPort, redact, stopServer, waitForServer } from "./keyle
 import { startNeonHttpBridge } from "./pg/neon-http-bridge";
 import { startNeonWsProxy } from "./pg/neon-ws-proxy";
 import { startThrowawayCluster, type ThrowawayCluster } from "./pg/throwaway-cluster";
+import { oldDropListMismatch, oldDropScheme } from "./rehearse/bin-expectation";
 
 type Scenario = "runtime" | "schema";
 const ROOT = resolve(import.meta.dir, "..");
@@ -256,9 +257,10 @@ async function rehearse(scenario: Scenario, oldCommit: string, headCommit: strin
         const item = items.find((i) => i.id === seed.binId);
         assert(status === 200 && body.storageBackend === "neon_postgres", `HTTP ${status}, ${String(body.storageBackend)}`);
         assert(item, "old drop missing");
-        assert(item.cid === seed.binCid && item.keyFingerprint === seed.binKeyFingerprint, "cid/fingerprint changed");
+        const mismatch = oldDropListMismatch(item, seed);
+        assert(mismatch === null, `cid/fingerprint changed: ${mismatch}`);
         assert(!("encryptedCiphertext" in item) && !("ciphertext" in item) && !("iv" in item), "ciphertext exposed");
-        return `found, risk ${String(item.promptInjectionRisk)}, storage ${String(item.storageKind)}`;
+        return `found, ${oldDropScheme(seed.binCid!)} drop, risk ${String(item.promptInjectionRisk)}, storage ${String(item.storageKind)}`;
       });
       await check("old drop unlocks with an old-build grant and the test key", async () => {
         const { status, body } = await getJson(base, `/api/bin/${seed.binId}/unlock`, {

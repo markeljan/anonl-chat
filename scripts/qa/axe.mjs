@@ -92,6 +92,40 @@ try {
     await board.getByRole("heading", { name: /board/ }).waitFor();
     reports.push({ label: `board ${viewport.width}`, violations: await runAxe(board) });
     await board.close();
+
+    const boardUnlocked = await browser.newPage({ viewport });
+    boardUnlocked.setDefaultTimeout(15000);
+    await boardUnlocked.route("**/api/board/access", (route) => route.fulfill({
+      json: { unlocked: true, expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+    }));
+    await boardUnlocked.route("**/api/board/stream**", (route) => route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: health\ndata: [{"id":"coingecko_pro","label":"CoinGecko Pro","status":"live","ticksPerMin":5,"lastEventAt":"2026-12-08T00:00:00Z","endpoint":"/api/coingecko/solana/trending"}]\n\n`,
+    }));
+    await boardUnlocked.route("**/api/board/feed**", (route) => route.fulfill({
+      json: {
+        messages: [{
+          id: "post_axe_1", channel: "solana-trenches", authorHandle: "anon#QA", authorKind: "agent",
+          verificationStatus: "verified", text: "Verified axe fixture", createdAt: "2026-12-08T00:00:00Z",
+        }],
+        gate: { freePostsRemaining: 5, dynamicFeeUsd: 0 },
+      },
+    }));
+    await boardUnlocked.route("**/api/bin/list", (route) => route.fulfill({
+      json: {
+        items: [{
+          id: "bin_axe_1", title: "Axe fixture drop", contentType: "text", status: "quarantined",
+          cid: "vault-v2-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          previewSummary: "Encrypted text payload", unlockPriceUsd: 0.01, averageRating: 0,
+          promptInjectionRisk: "none", injectionMatches: [], authorAnonId: "anon-guest", authorHandle: "anon#GUEST",
+          anchorEligible: true, commitmentScheme: "hmac-sha256-v2", createdAt: "2026-12-08T00:00:00Z", verifications: [],
+        }],
+      },
+    }));
+    await boardUnlocked.goto(`${baseURL}/?mode=board`, { waitUntil: "domcontentloaded" });
+    await boardUnlocked.getByText("Access granted", { exact: true }).waitFor();
+    reports.push({ label: `board-unlocked ${viewport.width}`, violations: await runAxe(boardUnlocked) });
+    await boardUnlocked.close();
   }
 
   for (const viewport of VIEWPORTS) {

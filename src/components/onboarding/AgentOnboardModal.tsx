@@ -163,12 +163,12 @@ export function AgentOnboardModal({
       className="m-auto scroll-pt-24 w-[min(95vw,720px)] max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/85 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       {/* Header */}
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 bg-gradient-to-r from-cyan-950/80 via-zinc-900 to-violet-950/70 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950 bg-gradient-to-r from-cyan-950/80 via-zinc-900 to-violet-950/70 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
             <Bot className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div>
+          <div className="min-w-0">
             <span className="block font-mono text-[11px] uppercase tracking-wider text-cyan-300">
               One-Prompt Autonomous Onboarding
             </span>
@@ -181,7 +181,7 @@ export function AgentOnboardModal({
           type="button"
           onClick={onClose}
           aria-label="Close agent onboarding modal"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

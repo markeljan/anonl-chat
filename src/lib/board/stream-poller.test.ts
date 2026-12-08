@@ -286,6 +286,15 @@ describe("Board stream route", () => {
     expect((await stream(new Request(origin + "/api/board/stream"))).status).toBe(402);
   });
 
+  test("authorized stream response sends a single private no-store no-transform Cache-Control header", async () => {
+    delete process.env.DATABASE_URL;
+    const response = await withGrant(100, (headers) => stream(new Request(origin + "/api/board/stream?replay=0", { headers })));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
+    await response.body?.cancel();
+  });
+
   test("every board event carries a monotonic cursor id and the stream leaves a resume cursor", async () => {
     delete process.env.DATABASE_URL;
     const a = publishBoardEvent({ kind: "agent_message", channel: "alpha-desks", actorAnonId: "a", actorHandle: "anon#aaaa", summary: "A" });

@@ -36,6 +36,7 @@ import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
 import { fetchPoolScanProps } from "@/lib/ai/pool-scan-props";
 import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
+import type { TokenSearchCardProps } from "@/lib/ai/token-search-card";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
@@ -55,6 +56,7 @@ export type AnOnLUIMessage = UIMessage<
     "token-dossier": TokenDossierCardProps;
     "token-dossier-mint": string;
     "scout-log": ScoutLogCardProps;
+    "token-search": TokenSearchCardProps;
     "gateway-market": true;
     "chat-source": "gateway" | "deterministic";
   }
@@ -180,6 +182,8 @@ function fallbackCardChunks({ spec, cards }: Awaited<ReturnType<typeof generateD
     if (card.type === "TokenDossierCard") chunks.push({ type: "data-token-dossier", data: card.props });
     // The scout log renders only from this server part (see groundScoutLogSpec).
     if (card.type === "ScoutLogCard") chunks.push({ type: "data-scout-log", data: card.props });
+    // Name/ticker candidates render only from this server part (see groundTokenSearchSpec).
+    if (card.type === "TokenSearchCard") chunks.push({ type: "data-token-search", data: card.props });
   }
   // A text-only reply (unrecognised request) has no card to render.
   return spec.root ? [...chunks, ...specDataPartsFromSpec(spec)] : chunks;
@@ -409,11 +413,12 @@ export async function POST(request: Request) {
   const stream = createUIMessageStream<AnOnLUIMessage>({
     execute: async ({ writer }) => {
       // The unavailable mint has no route to discover or Blink to register.
-      // `/token` without a valid mint: answer with the fixed hint so no model can pick a mint.
+      // `/token` without a valid mint (a name search or the fixed hint): no model can pick a mint.
+      // `/token <catalog ticker>` (WIF, SOL): the server says which catalog mint it used, so no model narrates it.
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
       if (
         isAnonlNoLiquidityIntent(intent) ||
-        (intent.kind === "token" && !intent.tokenMint) ||
+        (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         !hasGatewayCredentials()
       ) {

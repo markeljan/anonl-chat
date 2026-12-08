@@ -347,6 +347,20 @@ try {
     await composer.fill(message);
     const free = await command("", () => composer.press("Enter"));
     await free.getByRole("tab",{name:"30d",selected:true}).waitFor();
+    // A fact ask naming an unknown token is a name search. Keyless, nothing is searched: a stub with
+    // no candidates and no invented token, plus the labelled saved-sample button.
+    await composer.fill("who holds popcat");
+    await composer.press("Enter");
+    // The stub has no card section, so wait for its text, then for the composer to be free again.
+    await feed.getByText("Not searched: live CoinGecko data is unavailable", { exact: false }).last().waitFor();
+    await button(page, "Send").waitFor();
+    const searched = feed.locator("article").last();
+    await searched.getByText("Not searched: live CoinGecko data is unavailable", { exact: false }).waitFor();
+    await searched.getByText("Live token search is unavailable", { exact: false }).waitFor();
+    await button(searched, "Open the saved WIF sample instead").waitFor();
+    assert.equal(await searched.getByText("Name search", { exact: true }).count(), 0);
+    assert.equal(await searched.getByRole("button", { name: /^Inspect / }).count(), 0);
+    assert.doesNotMatch(await searched.innerText(), /POPCAT \/ SOL|Liquidity|Mint [1-9A-HJ-NP-Za-km-z]{6}…/);
     await room("whale-tape");
     assert.equal(await feed.locator("article").count(),0);
     await room("solana-trenches");

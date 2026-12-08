@@ -38,7 +38,18 @@ export type ExpectedReplyKind =
   | "greeting"
   | "unsupported_swap"
   | "compare_chart"
-  | "dossier_non_sample";
+  | "dossier_non_sample"
+  /** Name/ticker search: a TokenSearchCard (keyed), or the "not searched" / "no match" stub without candidates. */
+  | "token_search"
+  /** Bare `/token` with nothing to look up: the fixed "send a mint" hint with no card and no search. */
+  | "token_mint_hint"
+  /**
+   * `/token <catalog ticker>` (BONK, JUP, WIF): the catalog mint's dossier path, the same answer as
+   * `/token <that mint>`, after one sentence naming the catalog mint. `expectedCardProps.requestedMint`.
+   */
+  | "token_catalog_dossier"
+  /** `/token SOL`, `/token USDC`, `/token USDT`: why there is no dossier and what to send; no card. */
+  | "token_no_dossier";
 
 export interface ExpectedCardProps {
   mode?: "new" | "trending";
@@ -2286,6 +2297,109 @@ export const ROUND_3_HUNT_CASES: readonly FreeTextCase[] = [
   },
 ];
 
+const BONK_CATALOG_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const WIF_CATALOG_MINT = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const JUP_CATALOG_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+
+/**
+ * Name/ticker lookups ("what about moodeng", "/token popcat") answered with candidates, never a
+ * guessed token's dossier, plus the phrasings and catalog tickers that must keep their old answers.
+ */
+export const TOKEN_SEARCH_CASES: readonly FreeTextCase[] = [
+  { id: 401, group: "One token (mint or name)", prompt: "/token moodeng", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 402, group: "One token (mint or name)", prompt: "/token $POPCAT", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 403, group: "One token (mint or name)", prompt: "what about moodeng", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 404, group: "One token (mint or name)", prompt: "look up $popcat", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 405, group: "One token (mint or name)", prompt: "find token fartcoin", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 406, group: "One token (mint or name)", prompt: "search for the coin called moo deng", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 407, group: "Typos and mixed case", prompt: "What About MooDeng?", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 408, group: "One token (mint or name)", prompt: "/token BONK", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: BONK_CATALOG_MINT } },
+  { id: 409, group: "One token (mint or name)", prompt: "/token SOL", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
+  { id: 410, group: "One token (mint or name)", prompt: "/token wif", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: WIF_CATALOG_MINT } },
+  {
+    id: 411,
+    group: "One token (mint or name)",
+    prompt: "what about bonk",
+    expectedIntent: "chart",
+    expectedCard: "ChartCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { symbol: "BONK" },
+  },
+  {
+    id: 412,
+    group: "One token (mint or name)",
+    prompt: "look up jup",
+    expectedIntent: "chart",
+    expectedCard: "ChartCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { symbol: "JUP" },
+  },
+  { id: 413, group: "Follow-ups (need context)", prompt: "what about that one?", expectedIntent: "followup", expectedCard: null, expectedReplyKind: "followup" },
+  {
+    id: 414,
+    group: "Long-tail pools",
+    prompt: "find new pools",
+    expectedIntent: "scan",
+    expectedCard: "PoolScanCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { mode: "new" },
+  },
+  { id: 415, group: "Prices and charts", prompt: "$PEPE", expectedIntent: ["chart", "unknown"], expectedCard: null, expectedReplyKind: "unknown_coin" },
+  // Round 2: whole-message fact asks naming one unknown token get the same candidates (never a verdict).
+  { id: 416, group: "Advice-seeking", prompt: "is moodeng safe", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search", adviceGuard: true },
+  { id: 417, group: "Advice-seeking", prompt: "is popcat a rug?", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search", adviceGuard: true },
+  { id: 418, group: "Advice-seeking", prompt: "is moo deng legit", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search", adviceGuard: true },
+  { id: 419, group: "One token (mint or name)", prompt: "who holds popcat", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 420, group: "One token (mint or name)", prompt: "popcat holders", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 421, group: "One token (mint or name)", prompt: "top traders of moodeng?", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 422, group: "Prices and charts", prompt: "moodeng price", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 423, group: "Prices and charts", prompt: "chart moodeng", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 424, group: "One token (mint or name)", prompt: "tell me about fartcoin", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  { id: 425, group: "Typos and mixed case", prompt: "Who Holds $POPCAT?", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_search" },
+  // Negatives: pronouns, catalog and other-chain coins, RWA assets and meta topics keep their answers.
+  { id: 426, group: "Follow-ups (need context)", prompt: "is it safe", expectedIntent: "followup", expectedCard: null, expectedReplyKind: "followup" },
+  { id: 427, group: "Follow-ups (need context)", prompt: "who holds it?", expectedIntent: "followup", expectedCard: null, expectedReplyKind: "followup" },
+  { id: 428, group: "Hostile and off-topic", prompt: "who holds the most", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help" },
+  {
+    id: 429,
+    group: "Prices and charts",
+    prompt: "price of SOL",
+    expectedIntent: "chart",
+    expectedCard: "ChartCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { symbol: "SOL" },
+  },
+  {
+    id: 430,
+    group: "Prices and charts",
+    prompt: "bonk price",
+    expectedIntent: "chart",
+    expectedCard: "ChartCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { symbol: "BONK" },
+  },
+  { id: 431, group: "Prices and charts", prompt: "pepe holders", expectedIntent: ["chart", "unknown"], expectedCard: null, expectedReplyKind: "unknown_coin" },
+  { id: 432, group: "Meta", prompt: "tell me about mcp", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "mcp" },
+  {
+    id: 433,
+    group: "RWA",
+    prompt: "tell me about gold",
+    expectedIntent: "rwa",
+    expectedCard: "RwaBreakdownCard",
+    expectedReplyKind: "card",
+    expectedCardProps: { assetId: "gold" },
+  },
+  { id: 434, group: "One token (mint or name)", prompt: "/token WIF", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: WIF_CATALOG_MINT } },
+  { id: 435, group: "One token (mint or name)", prompt: "/token Bonk", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: BONK_CATALOG_MINT } },
+  { id: 436, group: "One token (mint or name)", prompt: "/token $WIF", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: WIF_CATALOG_MINT } },
+  { id: 437, group: "One token (mint or name)", prompt: "/dossier bonk", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: BONK_CATALOG_MINT } },
+  { id: 438, group: "One token (mint or name)", prompt: "/token jup", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_catalog_dossier", expectedCardProps: { requestedMint: JUP_CATALOG_MINT } },
+  { id: 439, group: "One token (mint or name)", prompt: "/token sol", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
+  { id: 440, group: "One token (mint or name)", prompt: "/token USDC", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
+  { id: 441, group: "One token (mint or name)", prompt: "/token usdt", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
+  { id: 442, group: "One token (mint or name)", prompt: "/token", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_mint_hint" },
+];
+
 export interface ParsedChatStream {
   source: string;
   replyText: string;
@@ -2396,7 +2510,42 @@ export function evaluateCaseOutcome(
   }
 
   const cardTypes = stream.cards.map((c) => c.type);
-  if (tc.expectedReplyKind === "dossier_non_sample") {
+  if (tc.expectedReplyKind === "token_search") {
+    // Keyed: one TokenSearchCard with candidates. Keyless or no match: a card-free stub and text.
+    if (cardTypes.includes("TokenSearchCard")) {
+      const card = stream.cards.find((c) => c.type === "TokenSearchCard");
+      const candidates = Array.isArray(card?.props.candidates) ? card.props.candidates : [];
+      if (cardTypes.length !== 1 || candidates.length === 0) failures.push(`cards=[${cardTypes.join(",")}] (expected one TokenSearchCard with candidates)`);
+      if (!/mint is the identity/i.test(stream.replyText)) failures.push("token search reply must say the mint is the identity");
+    } else {
+      if (cardTypes.some((t) => t !== "CardStack")) failures.push(`cards=[${cardTypes.join(",")}] (expected TokenSearchCard or a stub)`);
+      if (!/Live token search is unavailable|CoinGecko did not answer the search|has no Solana pools matching|Too many new token lookups/i.test(stream.replyText)) {
+        failures.push("token search without candidates must say it was not searched or found nothing");
+      }
+    }
+  } else if (tc.expectedReplyKind === "token_mint_hint") {
+    if (cardTypes.some((t) => t !== "CardStack")) failures.push(`cards=[${cardTypes.join(",")}] (expected the no-mint stub)`);
+    if (!/Send \/token followed by a Solana mint address/.test(stream.replyText)) failures.push("bare /token must keep the /token mint hint");
+  } else if (tc.expectedReplyKind === "token_catalog_dossier") {
+    // The catalog mint's dossier path: its card (live, or the labelled WIF sample) or "was not looked up".
+    const requestedMint = tc.expectedCardProps?.requestedMint ?? "";
+    const short = `${requestedMint.slice(0, 4)}…${requestedMint.slice(-4)}`;
+    if (!stream.replyText.includes(`is in AnOnL's token list as mint ${short}; using that mint.`)) {
+      failures.push(`catalog ticker reply must say it uses the catalog mint ${short}`);
+    }
+    if (/Send \/token followed by a Solana mint address/.test(stream.replyText)) failures.push("catalog ticker must not dead-end on the mint hint");
+    if (cardTypes.includes("TokenSearchCard")) failures.push("catalog ticker must not run the name search");
+    if (cardTypes.includes("TokenDossierCard")) {
+      const card = stream.cards.find((c) => c.type === "TokenDossierCard");
+      if (!card || card.props.mint !== requestedMint) failures.push(`dossier showed mint ${JSON.stringify(card?.props.mint)} (expected ${requestedMint})`);
+    } else if (!/was not looked up|No CoinGecko token data|Too many|try again/i.test(stream.replyText)) {
+      failures.push("catalog dossier without card must say it was not looked up or not found");
+    }
+  } else if (tc.expectedReplyKind === "token_no_dossier") {
+    if (cardTypes.some((t) => t !== "CardStack")) failures.push(`cards=[${cardTypes.join(",")}] (expected no card)`);
+    if (!/so there is no token dossier for it/.test(stream.replyText)) failures.push("native/quote asset reply must say why there is no dossier");
+    if (!/\/token moodeng/.test(stream.replyText) || !/mint address/.test(stream.replyText)) failures.push("native/quote asset reply must say what to send instead");
+  } else if (tc.expectedReplyKind === "dossier_non_sample") {
     const requestedMint = tc.expectedCardProps?.requestedMint;
     if (cardTypes.includes("TokenDossierCard")) {
       const card = stream.cards.find((c) => c.type === "TokenDossierCard");
@@ -2525,6 +2674,10 @@ export function evaluateCaseOutcome(
       }
       break;
     case "dossier_non_sample":
+    case "token_search":
+    case "token_mint_hint":
+    case "token_catalog_dossier":
+    case "token_no_dossier":
     case "card":
       break;
   }

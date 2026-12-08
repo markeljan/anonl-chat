@@ -225,6 +225,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
     attribution: "Data by CoinGecko API",
     computedDisclaimer: "App-computed — not a CoinGecko field.",
   },
+  TokenSearchCard: (anonlCatalog.data.components.TokenSearchCard as { example: CardPropsMap["TokenSearchCard"] }).example,
 };
 
 describe("AnOnL json-render catalog", () => {

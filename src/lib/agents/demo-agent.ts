@@ -159,8 +159,20 @@ export function mcpToolPayload(rpc: unknown): Record<string, unknown> {
   if (!result) throw new Error("MCP tool result missing");
   if (result.isError === true) {
     const structured = asRecord(result.structuredContent);
+    const content = Array.isArray(result.content) ? asRecord(result.content[0]) : null;
+    let textError: string | undefined;
+    if (typeof content?.text === "string") {
+      try {
+        const parsed = asRecord(JSON.parse(content.text));
+        textError = typeof parsed?.error === "string" ? parsed.error : content.text;
+      } catch {
+        textError = content.text;
+      }
+    }
     const message =
-      typeof structured?.error === "string" ? structured.error : "MCP tool returned isError";
+      typeof structured?.error === "string"
+        ? structured.error
+        : textError ?? "MCP tool returned isError";
     throw new Error(message);
   }
   const structured = asRecord(result.structuredContent);

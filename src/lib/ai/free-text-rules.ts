@@ -263,6 +263,99 @@ export function namedTokenDossierMint(text: string): string | null {
   return null;
 }
 
+/** A token name or ticker: one to three words of letters, digits, `.`, `-` or `_`, optional leading `$`. */
+const SEARCH_NAME = String.raw`\$?([\p{L}\p{N}][\p{L}\p{N}._-]{0,31}(?:\s+[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}){0,2}?)`;
+
+/**
+ * Whole-message asks to look a token up by name or ticker: "what about moodeng", "look up $popcat",
+ * "find token fartcoin", "search for the coin called moo deng". Anchored to the whole message so
+ * longer asks keep their current routes.
+ */
+const TOKEN_SEARCH_PATTERNS: readonly RegExp[] = [
+  new RegExp(String.raw`^\s*(?:and\s+|so\s+)?(?:what|how)\s+about\s+${SEARCH_NAME}\s*\??\s*$`, "iu"),
+  new RegExp(
+    String.raw`^\s*(?:(?:please|pls|can\s+you|could\s+you)\s+)?(?:look\s*up|lookup|find|search(?:\s+for)?)\s+(?:me\s+)?(?:the\s+|a\s+)?(?:(?:solana\s+)?(?:token|coin|ticker|memecoin|meme\s+coin)\s+)?(?:(?:named|called|ticker)\s+)?${SEARCH_NAME}(?:\s+(?:token|coin|on\s+solana))?(?:\s+(?:please|pls))?\s*[?.!]?\s*$`,
+    "iu",
+  ),
+];
+
+/**
+ * Whole-message asks for one named token's facts: "is moodeng safe", "who holds popcat",
+ * "popcat holders", "moodeng price", "chart moodeng", "tell me about fartcoin". They get the same
+ * candidates card as a lookup (pick a mint, then Inspect), never a verdict.
+ */
+const TOKEN_FACT_ASK_PATTERNS: readonly RegExp[] = [
+  new RegExp(
+    String.raw`^\s*(?:is|are)\s+${SEARCH_NAME}\s+(?:safe(?:\s+to\s+(?:buy|trade|hold|ape(?:\s+into)?))?|legit|a\s+rug(?:\s*pull)?|a\s+scam|a\s+honeypot|rugged)\s*[?.!]*\s*$`,
+    "iu",
+  ),
+  new RegExp(
+    String.raw`^\s*(?:who\s+(?:holds|owns|is\s+holding)|(?:the\s+)?(?:top\s+)?(?:holders|traders)\s+(?:of|for|in))\s+${SEARCH_NAME}\s*[?.!]*\s*$`,
+    "iu",
+  ),
+  new RegExp(String.raw`^\s*${SEARCH_NAME}(?:['’]s)?\s+(?:top\s+)?(?:holders|traders|price|chart)\s*[?.!]*\s*$`, "iu"),
+  new RegExp(String.raw`^\s*(?:chart|price)\s+${SEARCH_NAME}\s*[?.!]*\s*$`, "iu"),
+  new RegExp(String.raw`^\s*(?:(?:please|pls|can\s+you|could\s+you)\s+)?tell\s+me\s+(?:more\s+)?about\s+${SEARCH_NAME}\s*[?.!]*\s*$`, "iu"),
+];
+
+/**
+ * Major coins native to other chains. A Solana name search for these finds only same-name copies,
+ * so a fact ask naming one ("who holds PEPE?", "pepe price") keeps its existing reply.
+ */
+const NOT_A_FACT_ASK_NAME = new Set([
+  "most", "biggest", "largest", "whales", "who", "what", "which", "all", "yourself", "anonl", "anonl.fun", "coingecko", "mcp",
+  "privy", "chat", "app", "site", "bot", "agent", "agents", "market", "markets", "crypto", "memecoins", "memes", "stuff",
+]);
+
+const OTHER_CHAIN_MAJORS = new Set([
+  "pepe", "doge", "dogecoin", "shib", "shiba", "avax", "avalanche", "xrp", "ripple", "ada", "cardano", "bnb", "dot", "polkadot",
+  "trx", "tron", "ltc", "litecoin", "ton", "toncoin", "matic", "polygon", "pol", "link", "chainlink", "near", "sui", "apt",
+  "aptos", "arb", "arbitrum", "op", "optimism", "atom", "cosmos", "xlm", "stellar", "bch", "etc", "hype", "usdt", "tether",
+]);
+
+/** Words that make a "name" part of another ask (pools, news, follow-ups) rather than a token. */
+const NOT_A_TOKEN_NAME = new Set([
+  "that", "it", "this", "them", "these", "those", "one", "ones", "other", "others", "first", "second", "third", "last", "next",
+  "pool", "pools", "pair", "pairs", "token", "tokens", "coin", "coins", "memecoin", "memecoins", "new", "fresh", "trending",
+  "hot", "top", "risky", "latest", "recent", "news", "alpha", "tweet", "tweets", "price", "prices", "chart", "charts",
+  "holders", "traders", "scout", "scan", "board", "blink", "swap", "rwa", "stocks", "you", "me", "us", "help", "commands",
+  "my", "wallet", "rewards", "credits", "fees", "payments", "x402", "today", "now", "everything", "anything", "something",
+  "solana", "sol", "a", "an", "the", "some", "any",
+]);
+
+/**
+ * The name or ticker in a whole-message lookup ask, or null. The caller still drops names the
+ * chart router already knows (SOL, USDC, BONK, JUP, WIF, …) so their answers stay the same.
+ */
+export function extractTokenSearchName(text: string): string | null {
+  if (text.length > 120) return null;
+  for (const pattern of TOKEN_SEARCH_PATTERNS) {
+    const name = text.match(pattern)?.[1]?.trim();
+    if (!name) continue;
+    const words = name.toLowerCase().split(/\s+/);
+    if (words.some((w) => NOT_A_TOKEN_NAME.has(w.replace(/^\$/, "")))) return null;
+    return name;
+  }
+  return null;
+}
+
+/**
+ * The name in a whole-message ask for one token's facts (safety, holders, traders, price, chart,
+ * "tell me about"), or null. Same exclusions as extractTokenSearchName, plus major coins of other
+ * chains. The caller still drops catalog symbols, mints and RWA assets.
+ */
+export function extractTokenFactAskName(text: string): string | null {
+  if (text.length > 120) return null;
+  for (const pattern of TOKEN_FACT_ASK_PATTERNS) {
+    const name = text.match(pattern)?.[1]?.trim();
+    if (!name) continue;
+    const words = name.toLowerCase().split(/\s+/).map((w) => w.replace(/^\$/, ""));
+    if (words.some((w) => NOT_A_TOKEN_NAME.has(w) || NOT_A_FACT_ASK_NAME.has(w) || OTHER_CHAIN_MAJORS.has(w))) return null;
+    return name;
+  }
+  return null;
+}
+
 /**
  * Demonstrative follow-ups referring to earlier pools/tokens ("which of these pools would you avoid",
  * "what about the third pool?"). Checked before pool-scan rules when no mint/symbol/citation is given.

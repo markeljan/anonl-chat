@@ -661,6 +661,10 @@ button.aol-anon:hover {
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
   }
+
+  button.aol-anon {
+    min-height: 40px;
+  }
 }
 
 .aol-cmd {

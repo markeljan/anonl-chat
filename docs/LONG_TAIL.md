@@ -1,10 +1,10 @@
-# Long-tail agent: scanner, scout and token dossier
+# Long-tail agent: scanner, scout, token dossier and name search
 
-Moved from the README. Everything here runs on `main` and, since the owner's deploy on 2026-12-07, on anonl.fun, except the scout tick: production has no `CRON_SECRET`, so its scout log advances only when read ([production check](qa/PRODUCTION_CHECK.md)).
+Moved from the README. Everything here runs on `main`. On anonl.fun (last deployed at 21:21 UTC on 2026-12-07, build `8f7b95e`), `/scan`, `/token <mint>` and the `/scout` log run on live CoinGecko data, while newer long-tail additions on `main` are **not live on anonl.fun until the next deploy**: read-through scout re-checks and the optional scout tick (production has no `CRON_SECRET`, so its scout log advances only when read and its followed pools are not re-checked yet), the token's own GT Score inside `/token <mint>` dossiers, MCP output schemas and annotations, and [name/ticker search](#find-a-token-by-name-token-name) ([full PR-by-PR list](qa/PRODUCTION_CHECK.md#production-and-main)).
 
 ## Long-tail pool scanner (`/scan`)
 
-`/scan` is an agent's first look at the Solana long tail. It lists up to six of the newest Solana pools (or `/scan trending`) that pass CoinGecko's `checks=good_gt_score` filter and hold at least $5K in reserves. For the non-SOL/USDC/USDT side of each pool it shows pool age, liquidity, 24h volume, mint and freeze authority status, top-10 holder share, holder count and the token's own GT Score.
+`/scan` is an agent's first look at the Solana long tail. It lists up to six of the newest Solana pools (or `/scan trending`) that pass CoinGecko's `checks=good_gt_score` filter and hold at least $5K in reserves. For the non-SOL/USDC/USDT side of each pool it shows pool age, liquidity, 24h volume, mint and freeze authority status, top-10 holder share, holder count and the token's own GT Score (GeckoTerminal Score).
 
 **GT Score per row.** The filter promises a GT Score of at least 75, but CoinGecko's filtered list and its token info can disagree: the scout once logged STEADY / SOL from the list while its token info read a GT Score of 58.17 ([evidence](submission/SCOUT_EVIDENCE.md#open-item-steady--sol-not-reproduced)). So each row shows `gtScore` exactly as token info returns it (`gt_score`, from the token info call the scan already makes; no extra request). When it is below 75 the row reads "GT Score 58.2 is below the 75 that checks=good_gt_score asks for; CoinGecko listed the pool anyway."; when the token info call succeeded but has no score the row reads "Not returned" and says passing the filter is not confirmed; when the token info call failed the row reads "Info unavailable" ("Token info unavailable: the CoinGecko token info call failed, so this token's own GT Score is unknown …"), not "returned no GT Score". The card labels the fact "Token GT Score": it is the token's own score, while `good_gt_score` is CoinGecko's filter on the pool list. The card note and chat summary count each kind, and MCP `anonl_scan_pools` rows carry `gtScoreStatus` (`meets_floor`, `below_floor`, `missing`, `info_unavailable`, `not_recorded`) and `gtScoreNote`. Fixture renders of every state at 1280 and 390 px (real card code, mocked CoinGecko client, not live data): [docs/qa/gt-score](qa/gt-score/README.md). Rows saved before this field existed (the keyless sample) read "Not in sample".
 
@@ -43,9 +43,9 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 
 ## Token dossier (`/token <mint>`)
 
-On `main` and on anonl.fun (2026-12-07: `anonl_token_dossier` for WIF returned `live` with holders and traders `ok`).
+On `main` and on anonl.fun (2026-12-07: `anonl_token_dossier` for WIF returned `live` with holders and traders `ok`; the dossier's own `gtScore`/`gtScoreStatus` fields are on `main` only until the next deploy).
 
-Each `/scan` row has an **Inspect** button that opens a dossier for that row's token. You can also type `/token <mint>` (or `/dossier`), or ask "tell me about <mint>". The mint must be 32 to 44 base58 characters; anything else is rejected before any CoinGecko call.
+Each `/scan` row has an **Inspect** button that opens a dossier for that row's token. You can also type `/token <mint>` (or `/dossier`), or ask "tell me about <mint>". A Solana mint address must be 32 to 44 base58 characters; invalid `mint` arguments to MCP `anonl_token_dossier` are rejected before any CoinGecko call. To search by a token name or ticker instead of a mint on `main`, see [Find a token by name](#find-a-token-by-name-token-name).
 
 The dossier card shows the token's top pool with USD price candles (15-minute candles over 24h for pools under a day old, hourly over 48h otherwise), price, liquidity, 24h volume, FDV and pool age. FDV is the queried token's own, whichever side of the pair it is on (checked live against several USDC and wSOL pools). The pool's 24h change is shown only when the token is the pool's base token, because CoinGecko reports that change for the base side. It also shows mint and freeze authority, holder count, top-10 share, https links from token info under "Links supplied by the token deployer · unverified", the last eight trades across all pools, and the scanner's six red flags by name with "N of 6 flags" (same rules, same code). The flags carry "App-computed — not a CoinGecko field." and the card carries "Data by CoinGecko API". A swap button appears only for live data on a mint the verified Blink path already supports (WIF, BONK, JUP), and never when CoinGecko flags the token as a honeypot. Names, symbols, links and handles are deployer-chosen: they are stripped of control and bidi characters, and the JSON lists them under `untrustedText`.
 
@@ -68,3 +68,42 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 On a keyless server this prints `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`: the saved WIF capture, not a live look. For any other mint, a keyless server returns `found: false` with `reason: "live_unavailable"` and no figures. The JSON's `holdersTraders` is `null`, so the sample shows no holders and traders section. A malformed mint returns a JSON-RPC `Invalid params` error.
 
 [Dossier loader](../src/lib/coingecko/token-dossier.ts) · [Card](../src/components/cards/TokenDossierCard.tsx) · [Tests](../src/lib/coingecko/token-dossier.test.ts)
+
+## Find a token by name (`/token <name>`)
+
+**On `main` only (not live on anonl.fun until the next deploy).** On 2026-12-08 production's `anonl_token_dossier` still accepts `mint` only and rejects `query` with JSON-RPC `-32602`.
+
+**Names are not unique; the mint is the identity.** Anyone can launch a token called "Bonk" with the ticker BONK, so a name never opens a dossier for a guessed token. The one exception is the app's own token list: `/token BONK`, `/token JUP` and `/token WIF` open the mint pinned in that list, and the reply says so and that other Solana tokens can share the ticker; `/token SOL`, `/token USDC` and `/token USDT` explain why there is no dossier ([report](qa/TOKEN_TICKER.md)). `/token moodeng`, "what about moodeng", and whole-message asks about one token the app does not already know ("is moodeng safe", "who holds popcat", "popcat holders", "moodeng price", "chart moodeng", "tell me about fartcoin") all answer with a **Name search** card: up to five candidate tokens by mint, each with its deepest counted pool in CoinGecko's results, liquidity, 24h volume, pool age, a "Listed on CoinGecko" badge when CoinGecko links the token to a coin page, and an **Inspect** button that opens the dossier for that exact mint. Fact asks add one sentence: Inspect shows that mint's top holders, top traders and onchain flags; it gives no verdict. Safety asks also keep "Not investment advice." Mints, tracked RWA assets and major coins of other chains (PEPE, DOGE, SHIB, …) keep their earlier answers.
+
+One CoinGecko call per search: `GET /onchain/search/pools?query=<name>&network=solana&include=base_token,quote_token`, cached for 30 seconds and sharing the dossier's rate budget and 429 breaker. The order is app-computed ("App-computed — not a CoinGecko field.") and stated on the card (`rankingRule`): a token whose pools all look unbacked is listed last and marked (`liquidityUnbacked: true`), and such a pool never counts — either it states over $10M liquidity with under 1% of it traded in 24h, or it states $100K or more liquidity with under 0.01% of it traded in 24h (thin-volume rule). Before those: tokens CoinGecko links to a coin page (`coingeckoCoinId` set) first, and among them one whose ticker or name equals the search (letters and digits only, any case) before partial matches; then the rest; within each group, by the liquidity of the token's deepest counted pool in CoinGecko's search results, largest first. Order is not a recommendation and does not prove a token is the original. Without a server CoinGecko key, nothing is searched and no candidates are shown: the reply says `"Live token search is unavailable (no live CoinGecko data on this server)…"` and offers the labelled saved WIF sample. On a keyed server whose CoinGecko call fails (network error, 5xx, 429 or open breaker), chat and MCP say `"CoinGecko did not answer the search for \"…\" … Try again in a minute, or send /token with the token's mint address"` (MCP keeps `reason: "live_unavailable"`, and chat does not offer the saved-sample button).
+
+Agents pass `query` instead of `mint` to `anonl_token_dossier` on a local build of `main` (set `B=http://127.0.0.1:3000`, not `https://anonl.fun`, until redeployed). It never returns a dossier for a query, only `found: false`, `reason: "choose_mint"` and `candidates[]` (or `reason: "live_unavailable"` without a key or when CoinGecko fails to answer):
+
+```bash
+B=http://127.0.0.1:3000
+curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"query":"bonk"}}}'
+```
+
+From a local server with a CoinGecko key on 2026-12-08 06:11 UTC (the tool's JSON text, trimmed to a few fields per candidate):
+
+```json
+{
+  "found": false,
+  "reason": "choose_mint",
+  "query": "bonk",
+  "totalCandidates": 5,
+  "freshness": "live",
+  "candidates": [
+    { "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "symbol": "Bonk", "name": "Bonk", "coingeckoCoinId": "bonk", "liquidityUsd": 187908.29, "sameTickerCount": 2 },
+    { "mint": "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo", "symbol": "BERN", "name": "BonkEarn", "coingeckoCoinId": "bonkearn", "liquidityUsd": 239650.04, "sameTickerCount": 1 },
+    { "mint": "CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk", "symbol": "LetsBONK", "name": "Let's BONK", "coingeckoCoinId": "lets-bonk", "liquidityUsd": 82723.11, "sameTickerCount": 1 },
+    { "mint": "hqYtLoxviwGENvogcJ5324YTbYqW5H9LHtmQu5Jbonk", "symbol": "BONKAI", "name": "BonkAI", "coingeckoCoinId": "let-s-bonk-ai", "liquidityUsd": 34337.78, "sameTickerCount": 1 },
+    { "mint": "BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY", "symbol": "Bonk", "name": "Bonk", "coingeckoCoinId": null, "liquidityUsd": 1733604.22, "sameTickerCount": 2 }
+  ]
+}
+```
+
+Two tokens share the ticker Bonk. The CoinGecko-listed exact match (`DezXAZ…`, coin id `bonk`) is first even though BonkEarn's pool in these results is deeper; the unlisted "Bonk" copy (`BonkUg9t…`, stating $1.73M liquidity with $0.63 of 24h volume in the live re-check recorded in [RC2 leftovers](qa/RC2_LEFTOVERS.md)) is marked `liquidityUnbacked: true` under the thin-volume rule (`$100K+` liquidity with under `0.01%` traded in 24h) and listed last. To read one, call the tool again with `"mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"`. The response also carries `identityNote`, `rankingRule`, `untrustedText` (names, tickers and pool names are deployer-chosen text), `attribution` ("Data by CoinGecko API") and `disclaimer` ("App-computed — not a CoinGecko field.").
+
+[Search loader](../src/lib/coingecko/token-search.ts) · [Card](../src/components/cards/TokenSearchCard.tsx) · [Tests](../src/lib/coingecko/token-search.test.ts)

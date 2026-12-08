@@ -30,6 +30,7 @@ import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
 import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
 import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
 import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
+import { groundTokenSearchSpec } from "@/lib/ai/ground-token-search-spec";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -47,6 +48,8 @@ import { TokenDossierCard } from "./TokenDossierCard";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { ScoutLogCard } from "./ScoutLogCard";
 import type { ScoutLogCardProps } from "@/lib/ai/scout-log-card";
+import { TokenSearchCard } from "./TokenSearchCard";
+import type { TokenSearchCardProps } from "@/lib/ai/token-search-card";
 import { agentAuthHeaders, getBrowserAgentSession } from "@/components/onboarding/agent-session";
 
 export interface CardCallbacks {
@@ -145,6 +148,7 @@ export function createCardRegistry(callbacks: CardCallbacks = {}) {
         <TokenDossierCard {...props} onBuildBlink={callbacks.onBuildBlink} />
       ),
       ScoutLogCard: ({ props }) => <ScoutLogCard {...props} onInspectToken={callbacks.onInspectToken} />,
+      TokenSearchCard: ({ props }) => <TokenSearchCard {...props} onInspectToken={callbacks.onInspectToken} />,
     },
     actions: {
       executeBlinkSwap: async (params) => {
@@ -365,6 +369,14 @@ function DirectSpecFallbackRenderer({
                 onInspectToken={callbacks?.onInspectToken}
               />
             );
+          case "TokenSearchCard":
+            return (
+              <TokenSearchCard
+                key={key}
+                {...(props as unknown as TokenSearchCardProps)}
+                onInspectToken={callbacks?.onInspectToken}
+              />
+            );
         }
       })}
     </div>
@@ -427,8 +439,11 @@ export function MessagePartRenderer({
     () => {
       if (!spec) return spec;
       const messageParts = parts as UIMessage["parts"];
-      return groundScoutLogSpec(
-        groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+      return groundTokenSearchSpec(
+        groundScoutLogSpec(
+          groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(spec, messageParts), messageParts), messageParts),
+          messageParts,
+        ),
         messageParts,
       );
     },
@@ -588,7 +603,7 @@ export function AnOnLChatFeed({
             type="button"
             disabled={isBusy}
             onClick={() => void submitPrompt(item.prompt)}
-            className="min-h-7 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:border-cyan-400/60 hover:bg-slate-800 disabled:opacity-50"
+            className="min-h-7 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-mono text-[11px] font-medium text-cyan-200 transition hover:border-cyan-400/60 hover:bg-slate-800 disabled:opacity-50 max-lg:min-h-10"
           >
             {item.label}
           </button>
@@ -603,7 +618,7 @@ export function AnOnLChatFeed({
           <button
             type="button"
             onClick={() => setCitedMessages([])}
-            className="inline-flex items-center gap-1 rounded border border-violet-400/40 px-2 py-0.5 text-[11px] hover:bg-violet-500/20"
+            className="inline-flex items-center gap-1 rounded border border-violet-400/40 px-2 py-0.5 text-[11px] hover:bg-violet-500/20 max-lg:min-h-10"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Clear</span>
@@ -645,7 +660,7 @@ export function AnOnLChatFeed({
           <button
             type="button"
             onClick={() => clearError()}
-            className="underline"
+            className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
           >
             Dismiss
           </button>
@@ -673,7 +688,7 @@ export function AnOnLChatFeed({
         <button
           type="submit"
           disabled={isBusy || !input.trim()}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50 max-lg:min-h-10"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{isBusy ? "Streaming…" : "Send"}</span>

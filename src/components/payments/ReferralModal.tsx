@@ -153,13 +153,13 @@ export function ReferralModal({
       className="m-auto w-[min(94vw,560px)] max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-zinc-700/80 bg-zinc-950 p-0 text-zinc-100 shadow-2xl shadow-black/85 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800 bg-gradient-to-r from-amber-950/70 via-zinc-900 to-emerald-950/60 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300">
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-gradient-to-r from-amber-950/70 via-zinc-900 to-emerald-950/60 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300">
             <Users className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[11px] uppercase tracking-wider text-amber-300">
                 AnOnL Referral Program
               </span>
@@ -176,7 +176,7 @@ export function ReferralModal({
           type="button"
           onClick={onClose}
           aria-label="Close referral modal"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -279,7 +279,7 @@ export function ReferralModal({
           >
             Have an Invite Code? Apply for 10% Off Trade Fees + Bonus Credits
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <input
               id="apply-ref-code"
               name="applyCode"

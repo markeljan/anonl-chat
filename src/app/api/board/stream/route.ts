@@ -159,12 +159,10 @@ export async function GET(request: Request): Promise<Response> {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      ...access.headers,
-      "content-type": "text/event-stream",
-      "cache-control": "private, no-store, no-transform",
-      "x-accel-buffering": "no",
-    },
-  });
+  const headers = new Headers(access.headers);
+  headers.set("content-type", "text/event-stream");
+  headers.set("cache-control", "private, no-store, no-transform");
+  headers.set("x-accel-buffering", "no");
+
+  return new Response(stream, { headers });
 }

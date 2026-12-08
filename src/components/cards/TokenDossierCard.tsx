@@ -5,9 +5,12 @@ import React, { useMemo } from "react";
 import { ArrowLeftRight, ExternalLink, ListChecks, ShieldAlert, ShieldQuestion } from "lucide-react";
 import { SWAP_ASSETS } from "@/lib/ai/swap-assets";
 import {
+  GOOD_GT_SCORE_FLOOR,
   LOW_HOLDER_COUNT,
   POOL_RISK_RULES,
+  formatGtScore,
   formatPoolRiskTag,
+  gtScoreStatus,
   type AuthorityStatus,
   type PoolRiskTag,
 } from "@/lib/ai/pool-scan-card";
@@ -58,6 +61,25 @@ function Fact({ label, value, tone = "text-slate-100" }: { label: string; value:
   );
 }
 
+/**
+ * The token's own GT Score as CoinGecko token info returned it (a CoinGecko field, covered by the
+ * card's CoinGecko attribution, not the app-computed label); amber when below the good_gt_score floor.
+ */
+function gtScoreFact(props: Pick<TokenDossierCardProps, "gtScore" | "gtScoreStatus" | "riskTag">): { value: string; tone: string } {
+  switch (props.gtScoreStatus ?? gtScoreStatus(props)) {
+    case "meets_floor":
+      return { value: formatGtScore(props.gtScore), tone: "text-slate-100" };
+    case "below_floor":
+      return { value: `${formatGtScore(props.gtScore)} < ${GOOD_GT_SCORE_FLOOR}`, tone: "text-amber-300" };
+    case "missing":
+      return { value: "Not returned", tone: "text-amber-300" };
+    case "info_unavailable":
+      return { value: "Info unavailable", tone: "text-amber-300" };
+    default:
+      return { value: "Not in sample", tone: "text-slate-400" };
+  }
+}
+
 const CHART_W = 400;
 const CHART_H = 140;
 const PAD_Y = 8;
@@ -104,7 +126,7 @@ export function DossierCandles({ candles, timeframe }: { candles: DossierCandle[
           </g>
         ))}
       </svg>
-      <figcaption className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
+      <figcaption className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-400">
         <span>
           {candles.length} × {timeframe} candles (USD) · {new Date(first.t * 1000).toISOString().slice(5, 16).replace("T", " ")}–
           {new Date(last.t * 1000).toISOString().slice(5, 16).replace("T", " ")} UTC
@@ -124,7 +146,7 @@ function TradeRow({ trade, saved }: { trade: DossierTrade; saved: boolean }) {
       <span className="truncate font-mono text-slate-200">
         {formatScanUsd(trade.volumeUsd, saved)} @ {trade.priceUsd === null ? "n/a" : formatUsd(trade.priceUsd)}
       </span>
-      <span className="font-mono text-[11px] text-slate-500">{formatUtcTime(trade.timestamp)}</span>
+      <span className="font-mono text-[11px] text-slate-400">{formatUtcTime(trade.timestamp)}</span>
     </li>
   );
 }
@@ -168,7 +190,7 @@ export function formatSignedUsd(value: number | null): string {
 }
 
 function pnlTone(value: number | null): string {
-  if (value === null) return "text-slate-500";
+  if (value === null) return "text-slate-400";
   return value > 0 ? "text-emerald-300" : value < 0 ? "text-rose-300" : "text-slate-300";
 }
 
@@ -208,7 +230,7 @@ export function HoldersTrend({ points }: { points: DossierHolderPoint[] }) {
       >
         <path d={path} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       </svg>
-      <figcaption className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
+      <figcaption className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-400">
         <span>
           Holders {first.count.toLocaleString("en-US")} → {last.count.toLocaleString("en-US")} · {first.t.slice(5, 16).replace("T", " ")}–
           {last.t.slice(5, 16).replace("T", " ")} UTC
@@ -267,14 +289,14 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
 
       {holders.length > 0 ? (
         <div className="mt-2">
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[10px] text-slate-400">
             Top holders · share of total supply
             {data.holdersUpdatedAt ? ` · updated ${data.holdersUpdatedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
           </p>
           <ol aria-label="Top holders" className="divide-y divide-slate-800">
             {holders.map((h) => (
               <li key={`${h.rank}-${h.address}`} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 py-1 text-xs">
-                <span className="font-mono text-slate-500">#{h.rank}</span>
+                <span className="font-mono text-slate-400">#{h.rank}</span>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                   <span className="shrink-0 font-mono text-slate-200" title={h.address}>
                     {truncateMiddle(h.address, 4, 4)}
@@ -283,7 +305,7 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
                 </span>
                 <span className="text-right font-mono tabular-nums text-slate-100">
                   {h.sharePct === null ? "n/a" : `${h.sharePct.toFixed(2)}%`}
-                  <span className="ml-1.5 text-[11px] text-slate-500">{formatUsd(h.valueUsd, true)}</span>
+                  <span className="ml-1.5 text-[11px] text-slate-400">{formatUsd(h.valueUsd, true)}</span>
                 </span>
               </li>
             ))}
@@ -297,7 +319,7 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
 
       {traders.length > 0 ? (
         <div className="mt-2">
-          <p className="text-[10px] text-slate-500">Top traders · CoinGecko order (realized PnL, highest first) · PnL in USD as given</p>
+          <p className="text-[10px] text-slate-400">Top traders · CoinGecko order (realized PnL, highest first) · PnL in USD as given</p>
           <ol aria-label="Top traders" className="divide-y divide-slate-800">
             {traders.map((t, i) => (
               <li key={`${t.address}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1 text-xs">
@@ -311,13 +333,13 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
                   <span className={pnlTone(t.realizedPnlUsd)}>R {formatSignedUsd(t.realizedPnlUsd)}</span>
                   <span className={`ml-1.5 ${pnlTone(t.unrealizedPnlUsd)}`}>U {formatSignedUsd(t.unrealizedPnlUsd)}</span>
                 </span>
-                <span className="col-span-2 text-[10px] text-slate-500">
+                <span className="col-span-2 text-[10px] text-slate-400">
                   {t.buyCount ?? "n/a"} buys · {t.sellCount ?? "n/a"} sells
                 </span>
               </li>
             ))}
           </ol>
-          <p className="mt-0.5 text-[10px] text-slate-500">R = realized PnL, U = unrealized PnL (CoinGecko fields).</p>
+          <p className="mt-0.5 text-[10px] text-slate-400">R = realized PnL, U = unrealized PnL (CoinGecko fields).</p>
         </div>
       ) : status.topTraders === "ok" ? (
         <p className="mt-2 text-xs text-slate-400">CoinGecko returned no top traders.</p>
@@ -326,7 +348,7 @@ export function HoldersTradersSection({ data, disclaimer }: { data: DossierHolde
       )}
 
       {holders.length > 0 || traders.length > 0 ? (
-        <p className="mt-2 text-[10px] text-slate-500">Addresses are shortened here; full addresses are in the anonl_token_dossier JSON.</p>
+        <p className="mt-2 text-[10px] text-slate-400">Addresses are shortened here; full addresses are in the anonl_token_dossier JSON.</p>
       ) : null}
     </section>
   );
@@ -441,7 +463,13 @@ export function TokenDossierCard({ onBuildBlink, ...props }: TokenDossierCardInt
           value={props.holdersCount === null ? "Not checked" : props.holdersCount.toLocaleString("en-US")}
           tone={props.holdersCount === null ? "text-slate-400" : props.holdersCount < LOW_HOLDER_COUNT ? "text-rose-300" : "text-slate-100"}
         />
+        <Fact label="GT Score (CoinGecko)" {...gtScoreFact(props)} />
       </dl>
+      {props.gtScoreNote ? (
+        <p className="mt-1.5 text-[11px] leading-snug text-amber-200" role="note">
+          {props.gtScoreNote}
+        </p>
+      ) : null}
 
       <section aria-label="Red flags" className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
         <div className="flex flex-wrap items-center gap-2">

@@ -24,4 +24,4 @@ COINGECKO_API_KEY=… PORT=3590 bun dev
 QA_BASE_URL=http://localhost:3590 node scripts/deck/capture.mjs first scan dossier scout
 ```
 
-Each PNG gets a JSON sidecar with its capture time and whether the card read live or saved sample. Update the slide captions and [CLAIMS.md](CLAIMS.md) to match, then rebuild. The scout's "Then vs now" needs `GET /api/scout/tick` to run twice with a new pool in between (set a local `CRON_SECRET` and call it with `Authorization: Bearer …`).
+Each PNG gets a JSON sidecar with its capture time and whether the card read live or saved sample. Update the slide captions and [CLAIMS.md](CLAIMS.md) to match, then rebuild. The scout's "Then vs now" fills after at least two live scans (a minute or more apart) with a new pool in between: either open `/scout` (or call MCP `anonl_scout_log`) so read-through re-checks run in the background, or set an optional local `CRON_SECRET` and call `GET /api/scout/tick` with `Authorization: Bearer …`.

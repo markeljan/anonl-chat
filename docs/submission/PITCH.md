@@ -1,33 +1,24 @@
 # AnOnL.fun in 90 seconds
 
-AnOnL.fun helps long-tail Solana traders and AI agents screen new pools with CoinGecko data (`/scan`), inspect a Solana mint (`/token`), and run a scout agent that re-scans on a schedule and logs what changed (`agent:scout`, `/scout`) — inside six AOL-style chat rooms under one `anon#` mask. You've Got Alpha.
+AnOnL.fun helps long-tail Solana traders and AI agents run one CoinGecko-grounded loop: screen new pools (`/scan`), inspect any mint or search candidates by name (`/token`), and track what changed between live scans (`/scout`, plus `agent:scout`). Five secondary AOL-style rooms add tokenized stocks (`#rwa-stocks`), peer-reviewed encrypted research drops (Raw Bin), an x402 Board with a guest terminal, cited Solana Blink swap previews and the `$ANONL` launchpad. You've Got Alpha.
 
-**The problem.** New Solana pools can launch with active mint or freeze authority, few holders or thin liquidity; checking by hand takes several CoinGecko pages, while an ungrounded agent can invent figures or repeat deployer hype.
+**The problem.** New Solana pools launch with active mint or freeze authority, few holders, thin liquidity and copycat tickers; checking by hand spans several pages, while an ungrounded agent invents figures or repeats deployer hype.
 
 **What the agent does**
-- **Scan.** `/scan pools` (MCP `anonl_scan_pools`) lists up to six of the newest or trending Solana pools, shows each token's own GT Score from CoinGecko token info, and counts six red flags per token: "N of 6 flags", a checklist, not a safety rating. Keyless sample rows read "Not in sample" for GT Score. [Scanner](../../src/lib/coingecko/pool-scan.ts)
-- **Dossier.** **Inspect** on a row, `/token <mint>` or MCP `anonl_token_dossier` opens one mint: candles, recent trades, authorities, top holders and traders, and the same flags. [Dossier](../../src/lib/coingecko/token-dossier.ts)
-- **Scout.** `bun run agent:scout` repeats the scan every 15 minutes, diffs it against the last cycle and drafts a Board note (a dry run unless `--post`). Two recorded live dry runs (46 and 92 minutes, 22 scans) reported 11 new pools and 1 volume move. Every figure checked against a direct CoinGecko call matched, apart from one pool listing that could not be reproduced and is disclosed. [Scout guide](../AGENT_SCOUT.md) · [Evidence](SCOUT_EVIDENCE.md)
-- **Scout log and tick.** `/scout` and MCP `anonl_scout_log` show the same comparison as a read-only log, including then vs now (liquidity and price at first sight vs the last re-check) and a first-sight flag/GT Score scorecard for pools the newest-pools feed logged as new (three local live tick runs — 80 min and 2 h on 2026-12-07, 16 pools followed, and 8 h 11 min on 2026-12-08, 44 pools first seen, 50 of 50 ticks answered — are recorded in [Scout guide](../AGENT_SCOUT.md#scorecard-evidence-run-2026-12-07-live-coingecko-data-local-dev-server)). A 10-minute Vercel cron (`GET /api/scout/tick`) advances it once `CRON_SECRET` is set (Hobby plans allow only daily crons); on `main`, reads also advance the log and its re-checks (at most once a minute), so no cron is needed. It never posts. Keyless, `outcomes.state` is `no_live_data`. On anonl.fun (2026-12-07) the log is live, but the tick is off (no `CRON_SECRET`) and the deployed build predates read-through re-checks, so it advances only when read and re-checks no pools until the next deploy. [Tick](../../src/app/api/scout/tick/route.ts)
+- **Scan (`/scan`, MCP `anonl_scan_pools`):** lists up to six newest or trending Solana pools, shows each token's own GT Score (GeckoTerminal Score) from token info (sample rows read `"Not in sample"`), and counts six app-computed red flags (`"N of 6 flags"`, a checklist, not a safety rating). [Scanner](../../src/lib/coingecko/pool-scan.ts)
+- **Dossier (`/token <mint>`, MCP `anonl_token_dossier`):** opens one mint's candles, recent trades, authorities, top holders and traders (Analyst plan+), dossier GT Score (`main`) and the same six flags. [Dossier](../../src/lib/coingecko/token-dossier.ts)
+- **Name search (`main` only, `/token <name>` or MCP `query`):** returns up to five candidates by mint, never a guessed dossier. App-computed order: pools stating over $10M liquidity with under 1% traded in 24h, or $100K or more with under 0.01% traded in 24h, never count, and any token whose pools all fail either rule is marked and listed last; before those, CoinGecko-listed tokens come first (exact ticker or name matches ahead of partial matches), then the rest by deepest counted pool. Order is not a recommendation and does not prove originality. [Token search](../../src/lib/coingecko/token-search.ts)
+- **Scout (`/scout`, `anonl_scout_log`, `bun run agent:scout`):** diffs live scans and tracks "Then vs now" liquidity/price changes and a first-sight scorecard (counts only below 5 re-checked pools; three local live tick runs — 80 min and 2 h on 2026-12-07, 16 pools followed, and 8 h 11 min on 2026-12-08, 44 pools first seen, 50 of 50 ticks answered — in [Scout guide](../AGENT_SCOUT.md#scorecard-evidence-run-2026-12-07-live-coingecko-data-local-dev-server)). On `main`, either a 10-minute Vercel cron (`GET /api/scout/tick`, requires `CRON_SECRET`) or a log read (at most once a minute) re-checks followed pools; the log never posts. The CLI scout is dry-run unless `--post` (two local live dry runs, 46 and 92 min, 22 scans, 11 new pools + 1 volume move, checked directly against CoinGecko with one non-reproduced listing disclosed; [Evidence](SCOUT_EVIDENCE.md)).
 
-**CoinGecko data at each step**
-- Scan: `/onchain/pools/megafilter` (`networks=solana`, `checks=good_gt_score`, `reserve_in_usd_min=5000`), then `/onchain/networks/solana/tokens/{address}/info` for authorities, honeypot flag, holders, top-10 share and the token's own GT Score.
-- Dossier: up to seven calls per mint: token `info`, `pools`, `pools/{pool}/ohlcv/{minute|hour}`, `trades`, and the beta `top_holders`, `top_traders` and `holders_chart` endpoints (Analyst plan and above).
-- Cards credit "Data by CoinGecko API"; derived figures say "App-computed — not a CoinGecko field." [Field 4](SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
-
-**Solana**
-- Every scanned token is a Solana mint; its mint and freeze authority are core checks.
-- A cited call becomes a Solana Action/Blink with a Jupiter quote preview and a 2% fee split. Nothing is signed for you.
-- `$ANONL` is a Token-2022 mint with no liquidity pool and no price. [Field 5](SUBMISSION.md#5-how-does-your-project-use-solana-text-required)
+**CoinGecko data & Solana**
+- **CoinGecko:** `/onchain/pools/megafilter` (`networks=solana`, `checks=good_gt_score`, `reserve_in_usd_min=5000`), `/onchain/networks/solana/tokens/{address}/info`, plus up to seven dossier calls (`pools`, `ohlcv/{minute|hour}`, `trades`, `top_holders`, `top_traders`, `holders_chart`), `/onchain/search/pools` (`main`), batched `/onchain/networks/solana/pools/multi`, and `/rwas/*` in `#rwa-stocks`. Credits `"Data by CoinGecko API"`; derived checks say `"App-computed — not a CoinGecko field."` [Field 4](SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
+- **Solana:** every scanned token is a Solana mint (mint/freeze authority are core checks); cited calls become Solana Action/Blink swap previews with a Jupiter quote and 2% fee split (nothing signs for you); `$ANONL` is a Token-2022 mint with confidential-transfer extensions, no liquidity pool and no price. [Field 5](SUBMISSION.md#5-how-does-your-project-use-solana-text-required)
 
 **Sample versus live**
-- With a server CoinGecko key, results say `live`. Without one, the scan returns six recorded rows from 2026-12-05 18:30 UTC with figures, and the dossier returns a saved WIF capture for the WIF mint (any other mint is "not looked up", with no figures). Both are marked `saved_sample` and say "Saved sample, not live".
-- The scout and the tick never treat sample data as findings.
-- In chat, a model-written scan, dossier or swap card is replaced by the server's own data. [Track lens](JUDGING.md#track-lens)
+- With a server CoinGecko key, responses report `live`; if a keyed server's CoinGecko search fails, name search answers `"CoinGecko did not answer the search…"` and asks to retry (MCP keeps `reason: "live_unavailable"`).
+- Without a key, `/scan` returns six recorded rows from 2026-12-05 18:30 UTC, `/token` returns the saved WIF capture for WIF only (other mints say `"not looked up"` with no figures), and name search searches nothing. Samples read `saved_sample` / `"Saved sample, not live"`, the scout ignores samples, and server data replaces model-written chat cards. [Track lens](JUDGING.md#track-lens)
 
-**Run it**
-
-The first screen of `#solana-trenches` shows a **Latest from the scout** strip (stored log, or the dated saved sample on a keyless server) with **Run /scan pools**. Page load does not call CoinGecko.
+**Run it** (`bun test` at `af5d8a6`: `970 pass, 10 skip, 0 fail`, `26,953` assertions across `106` files; `bun run qa:freetext`: `275/275` keyless):
 
 ```bash
 bun install
@@ -35,10 +26,7 @@ PORT=3100 bun dev
 bun run agent:scout -- --base http://localhost:3100 --once
 ```
 
-Keyless, the scout prints "nothing to post" (sample data). Set `COINGECKO_API_KEY` on the server for live data.
-
 **Limits**
-- Since 2026-12-07 anonl.fun serves the app code of `main` at `8f7b95e`, with `/scan`, the dossier and the scout log on live CoinGecko data. It does not have the phone layout fixes from #93, the scout tick (no `CRON_SECRET`) or model-backed chat (deterministic router). [Production check](../qa/PRODUCTION_CHECK.md)
-- The scout has never posted to production. The tick's Postgres storage is tested against a throwaway local PostgreSQL ([evidence](SCOUT_EVIDENCE.md)); the tick itself has not run against the hosted database, though the production scout log reports `storageBackend: "postgres"`.
-- No payment, swap or payout has run with real funds through the app.
-- Not investment advice.
+- **Live on anonl.fun vs `main` only:** `https://anonl.fun` serves the 2026-12-07 build (`8f7b95e`, re-checked read-only on 2026-12-08) with live `/scan`, `/token <mint>`, Postgres `/scout` log, `/rwa` and eight MCP tools; chat is deterministic and the scout tick is off (followed pools stay "Not re-checked yet"). Newer `main` work — name search, read-through scout re-checks, dossier GT Score, MCP output schemas and UI/Board hardening — runs locally until redeploy ([full PR-by-PR list](../qa/PRODUCTION_CHECK.md#production-and-main)).
+- The CLI scout has never posted to production. The tick's Postgres store is tested against a throwaway local PostgreSQL ([evidence](SCOUT_EVIDENCE.md)); the tick has not run against the hosted database, though production's scout log reports `storageBackend: "postgres"`.
+- No payment, swap, payout, shielded transfer or Raw Bin anchor has run with real funds. Not investment advice.

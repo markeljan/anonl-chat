@@ -5,6 +5,7 @@ import { Activity, Radio, WifiOff } from "lucide-react";
 import { publicBoardPreview } from "@/lib/board/public-preview";
 import BoardAttribution from "./BoardAttribution";
 import SampleLabel from "./SampleLabel";
+import { applyStreamTick } from "./stream-health";
 import type { BoardStreamEvent, DataSourceHealth } from "@/contracts";
 
 const STATUS_STYLE: Record<DataSourceHealth["status"], string> = {
@@ -13,17 +14,36 @@ const STATUS_STYLE: Record<DataSourceHealth["status"], string> = {
   degraded: "text-red-400",
 };
 
+type StreamConnection = "connecting" | "live" | "reconnecting" | "disconnected";
+
+const CONNECTION_STYLE: Record<StreamConnection, string> = {
+  live: "text-emerald-400",
+  reconnecting: "text-amber-300",
+  connecting: "text-zinc-400",
+  disconnected: "text-rose-300",
+};
+
+/** The header badge describes the SSE connection, not the data: it never reads "live". */
+const CONNECTION_LABEL: Record<StreamConnection, string> = {
+  live: "connected",
+  reconnecting: "reconnecting",
+  connecting: "connecting",
+  disconnected: "disconnected",
+};
+
 export default function DataStreamsPanel({ preview = false }: { preview?: boolean }) {
   const [streams, setStreams] = useState<DataSourceHealth[]>([]);
-  const [connected, setConnected] = useState(false);
+  const [connection, setConnection] = useState<StreamConnection>("connecting");
 
   useEffect(() => {
     if (preview) return;
+    let hadLive = false;
     const es = new EventSource("/api/board/stream?replay=0");
     es.addEventListener("health", (e) => {
       try {
         setStreams(JSON.parse((e as MessageEvent).data));
-        setConnected(true);
+        hadLive = true;
+        setConnection("live");
       } catch {
         // ignore malformed event
       }
@@ -31,30 +51,22 @@ export default function DataStreamsPanel({ preview = false }: { preview?: boolea
     es.addEventListener("board", (e) => {
       try {
         const evt: BoardStreamEvent = JSON.parse((e as MessageEvent).data);
-        const sourceId = evt.payload?.sourceId as string | undefined;
-        if (evt.kind === "stream_tick" && sourceId) {
-          setConnected(true);
-          setStreams((prev) =>
-            prev.map((s) =>
-              s.id === sourceId
-                ? {
-                    ...s,
-                    ticksPerMin:
-                      typeof evt.payload?.ticksPerMin === "number"
-                        ? evt.payload.ticksPerMin
-                        : s.ticksPerMin + 1,
-                    lastEventAt: evt.timestamp,
-                    status: "live",
-                  }
-                : s,
-            ),
-          );
+        if (evt.kind === "stream_tick") {
+          hadLive = true;
+          setConnection("live");
+          setStreams((prev) => applyStreamTick(prev, evt));
         }
       } catch {
         // ignore malformed event
       }
     });
-    es.onerror = () => setConnected(false);
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        setConnection("disconnected");
+      } else {
+        setConnection(hadLive ? "reconnecting" : "connecting");
+      }
+    };
     return () => es.close();
   }, [preview]);
 
@@ -67,10 +79,10 @@ export default function DataStreamsPanel({ preview = false }: { preview?: boolea
           <Activity className="h-4 w-4 text-emerald-400" /> Data Streams
         </h2>
         {!preview && <span
-          className={`flex items-center gap-1 text-xs ${connected ? "text-emerald-400" : "text-zinc-500"}`}
+          className={`flex items-center gap-1 text-xs ${CONNECTION_STYLE[connection]}`}
         >
-          {connected ? <Radio className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-          {connected ? "live" : "connecting"}
+          {connection === "live" ? <Radio className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+          {CONNECTION_LABEL[connection]}
         </span>}
       </header>
       <ul className="space-y-1.5 text-xs">
@@ -88,13 +100,17 @@ export default function DataStreamsPanel({ preview = false }: { preview?: boolea
               {s.label}
             </span>
             <span className="flex items-center gap-2 whitespace-nowrap">
-              <span className="tabular-nums text-zinc-500">{s.ticksPerMin}/min</span>
+              <span className="tabular-nums text-zinc-400">{s.ticksPerMin}/min</span>
               <span className={`font-medium ${STATUS_STYLE[s.status]}`}>{s.status}</span>
             </span>
           </li>
         ))}
         {!preview && !streams.length && (
-          <li className="text-zinc-500">Waiting for stream health…</li>
+          <li className="text-zinc-400">
+            {connection === "disconnected"
+              ? "Stream disconnected — Board access may have expired."
+              : "Waiting for stream health…"}
+          </li>
         )}
       </ul>
       {!preview && <p className="mt-2 text-[11px] text-zinc-400">{totalTicks} ticks/min total</p>}
