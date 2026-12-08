@@ -32,6 +32,7 @@ const StoredFeedSchema = z.object({
   // Added for scout outcomes; optional so rows stored before them still parse (and stay absent).
   followed: z.array(ScoutFollowedPoolSchema).max(SCOUT_FOLLOW_MAX).optional(),
   followCheckedAt: z.string().max(40).nullable().optional(),
+  followClaimedAt: z.string().max(40).nullable().optional(),
 });
 
 async function bootstrapScoutFeed(sql: SqlClient): Promise<void> {

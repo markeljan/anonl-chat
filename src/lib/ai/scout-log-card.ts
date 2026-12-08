@@ -118,10 +118,12 @@ export interface ScoutFeed {
   scansCompared: number;
   /** Last live scan that advanced the feed. */
   lastScanAt: string | null;
-  /** Pools logged as new that the scout tick re-checks (absent in feeds stored before outcomes existed). */
+  /** Pools logged as new that the scout re-checks on a tick or a log read (absent in feeds stored before outcomes existed). */
   followed?: ScoutFollowedPool[];
   /** Last successful batched follow-up check. */
   followCheckedAt?: string | null;
+  /** A follow-up check in progress (tick or reader): no other caller sends the call until it expires. */
+  followClaimedAt?: string | null;
 }
 
 export function createScoutFeed(mode: PoolScanMode): ScoutFeed {
@@ -244,7 +246,7 @@ export function advanceScoutFeed(
   return {
     feed: {
       ...feed,
-      // Outcomes are followed on the newest-pools feed only: that is the feed the tick re-checks.
+      // Outcomes are followed on the newest-pools feed only: that is the feed the follow-up re-checks.
       ...(scan.mode === SCOUT_OUTCOMES_MODE && diff.newRows.length > 0 ? { followed: followNewPools(feed.followed ?? [], diff.newRows, at, now) } : {}),
       memory: baselineFrom(scan.rows, feed.memory, now, scan.mode),
       events: [...fresh, ...feed.events].slice(0, SCOUT_LOG_MAX_EVENTS),
