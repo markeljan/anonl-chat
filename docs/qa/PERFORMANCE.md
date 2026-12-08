@@ -39,6 +39,48 @@ A deploy that sets `NEXT_PUBLIC_PRIVY_APP_ID` still downloads Privy, now right a
 
 So with Privy on, the gain is the earlier first paint (Privy no longer sits in the hydration bundle) and nothing else; blocking time and bytes stay about the same. Side effect found while measuring: before this change, an app id Privy rejects made the whole page return HTTP 500 during server rendering; Privy no longer runs on the server.
 
+That gap is closed by [Privy on demand](#privy-on-demand) below.
+
+## Privy on demand
+
+Run on 2026-12-07 from branch `markeljan/privy-on-demand` (base `origin/main` f5bab5c). **Measured on a local Mac against local production builds, not against https://anonl.fun.**
+
+With an app id set, Privy no longer loads on every page view. `src/components/wallet/PrivySolanaProvider.tsx` imports `PrivyWalletBridge.tsx` only when one of these happens:
+
+- **Returning visitor:** right after hydration, a cheap check (`hasPrivySession` in `src/components/wallet/privy-loader.ts`, wrapped in try/catch) looks for what `@privy-io/react-auth` 3.52.2 writes after a login. Read from its code in `node_modules` (`@privy-io/js-sdk-core`, which uses `localStorage` with JSON string values): `privy:active-user` (the user id) plus `privy:<id>:refresh_token` or `privy:<id>:token`, the legacy `privy:refresh_token` / `privy:token`, or the `privy-session` / `privy-<id>-session` cookie. These are the same keys Privy checks before it tries to restore a session. If found, the bridge loads at once, the button reads "Reconnecting wallet…", and Privy restores the wallet with no click.
+- **Intent:** pointer over, focus or touch on "Connect Solana wallet" (and the vault's "Connect wallet") starts the download.
+- **Click:** every caller of the wallet hook's `connect()` (wallet bar, pay dialog, referral dialog, vault) goes through the same path. A click before Privy is ready is queued: the button shows "Opening wallet…" (disabled, `aria-busy`), and the login dialog opens once Privy reports `ready`. Repeat clicks do not queue a second dialog; if Privy restores a session first, the queued click is dropped instead of opening a login over a connected wallet.
+- **Failure:** if the chunk does not load, or Privy is not ready 20 s after a queued click, the button goes back to "Connect Solana wallet" with "Wallet could not load. Check your connection and try again." A Privy render error is also caught by an error boundary around the bridge. Before, such an error (found here with an incomplete app config) unmounted the whole app and left a blank page.
+
+Without an app id nothing changes: the wallet stays the not-connected fallback and no Privy code is requested.
+
+### Results, `/` mobile, Privy app id set
+
+Same method as above: Lighthouse 13.7.0, default mobile preset, 3 runs each, **median of 3**. Both builds used a 25-character placeholder app id (`bun --no-env-file run build` with `NEXT_PUBLIC_PRIVY_APP_ID` set on the command line, no `.env*` file present), served by `next start` on ports 3801 (before, `origin/main` f5bab5c) and 3802 (after). Every `*privy.io*`, `*privy.systems*` and `*walletconnect*` request was blocked, so nothing left the machine.
+
+| `/` mobile, Privy app id set | Score | LCP | TBT | CLS | JS (gzip) | Total transfer |
+|---|---|---|---|---|---|---|
+| Before (`origin/main`) | 96 | 1.05 s | 212 ms | 0.058 | 901 KiB | 1019 KiB |
+| After | 100 | 1.05 s | 62 ms | 0.059 | 427 KiB | 545 KiB |
+
+A first-time visitor on a Privy-configured build now gets what the keyless build already had: half the JavaScript (474 KiB less) and about 150 ms less main-thread blocking on a simulated phone. LCP does not move, because Privy already loaded after first paint. CLS is the same chat-feed shift as before (noise). A returning visitor still downloads Privy right after hydration, as before, so their numbers are the "before" row.
+
+### Browser checks
+
+A Playwright script (headless Chrome for Testing, fresh profile each time) counted every `/_next/static` chunk whose content contains Privy, WalletConnect or Coinbase wallet code. The same `privy.io`, `privy.systems` and `walletconnect` requests were blocked. To let Privy reach `ready` with a placeholder app id, its one app-config request (`auth.privy.io/api/v1/apps/<id>`) was answered by the script itself with a minimal local config. Every other Privy request was aborted.
+
+| Check | Before (`origin/main`) | After |
+|---|---|---|
+| (a) Fresh profile, load `/`, no interaction | 10 Privy chunks | **0 Privy chunks** |
+| (b) Hover, then one click | (already loaded) one Privy dialog | Hover loads 10 chunks; one click opens one Privy "Log in or sign up" dialog |
+| (b2) Chunks slowed by 1.5 s, click twice at once | one dialog | Button reads "Opening wallet…" (disabled), then one dialog (one `#privy-dialog`) |
+| (c) Returning-visitor keys set before load, no interaction | 10 chunks | 10 chunks requested on load (first after about 150 ms), button reads "Reconnecting wallet…" until Privy is ready |
+| (d) Chunk requests fail (offline), click | n/a | Button back to "Connect Solana wallet", note "Wallet could not load…", rest of the page works |
+
+With every Privy request blocked and no local config, Privy never reports `ready`. The click stays pending, and after 20 s the button returns to idle with the note.
+
+Not tested: a real login, a real session restore and signing. Each needs a Privy account and a real app id, and none was created. In (c) the planted refresh token is fake, so Privy loads, cannot refresh it, and shows the button. That proves the early load, not a real reconnect. The returning-visitor check relies on Privy's storage keys at 3.52.2; a Privy upgrade that renames them would make returning visitors load on intent instead. That is slower, not broken: they would click once and log in again. The unit tests in `src/components/wallet/privy-loader.test.ts` pin the key names.
+
 ## Where the bytes went (before)
 
 Lighthouse network requests on `/`, mobile, grouped by what the chunk contains (gzip transfer):
@@ -55,7 +97,7 @@ Other checks from the same Lighthouse runs: fonts already use `font-display: swa
 
 ## What changed
 
-1. **Privy loads only when configured, and after hydration.** `src/components/wallet/PrivySolanaProvider.tsx` now keeps only the wallet context, the `useAnonWallet()` hook and the not-connected fallback. The Privy provider and hooks moved to `src/components/wallet/PrivyWalletBridge.tsx`, loaded with `next/dynamic(..., { ssr: false })` inside that `'use client'` file. The bridge renders beside the app rather than around it and passes the wallet value up, so the app tree is not remounted when Privy arrives. Until it reports in, the wallet reads `available: false`, which is the state Privy itself reports before it is `ready`: the bar shows "Anonymous session" exactly as before. Without an app id the Privy chunks are never requested.
+1. **Privy loads only when configured, and after hydration.** `src/components/wallet/PrivySolanaProvider.tsx` now keeps only the wallet context, the `useAnonWallet()` hook and the not-connected fallback. The Privy provider and hooks moved to `src/components/wallet/PrivyWalletBridge.tsx`, loaded with `next/dynamic(..., { ssr: false })` inside that `'use client'` file. The bridge renders beside the app rather than around it and passes the wallet value up, so the app tree is not remounted when Privy arrives. Until it reports in, the wallet reads `available: false`, which is the state Privy itself reports before it is `ready`: the bar shows "Anonymous session" exactly as before. Without an app id the Privy chunks are never requested. (With an app id set, this changed again: see [Privy on demand](#privy-on-demand).)
 2. **The five closed dialogs load after hydration.** `UniversalPayModal`, `AgentOnboardModal`, `ReferralModal`, `LaunchpadDrawer` and `ConfidentialVaultDrawer` are imported with `next/dynamic(..., { ssr: false })` inside `src/components/AnOnLApp.tsx` (a `'use client'` file). They are closed on first paint and fetched immediately after hydration, so they are ready before anyone can click.
 
 Tried and dropped: `experimental.inlineCss` (inline the stylesheet into the HTML). Mobile LCP went 1.05 s to 1.09 s (3 runs, median) and the HTML grew by 42 KiB, so it was reverted.
@@ -71,7 +113,7 @@ Screenshots of `/`, `/scan` and `/scout` at 1280x800 and 390x844 from both build
 
 ## Left as is, and why
 
-- **Privy still costs about 270 KiB and ~150 ms of blocking time when an app id is set.** Loading it only on first click of "Connect Solana wallet" would stop a returning user from seeing their wallet reconnect on load, and loading it at browser idle would keep the button disabled longer for everyone. Both change behavior, so neither was done here.
+- **Privy for returning visitors.** A visitor with an earlier Privy session still downloads Privy (about 270 KiB) right after hydration, so the wallet reconnects without a click. Done for first-time visitors in [Privy on demand](#privy-on-demand).
 - **Zod (94 KiB) on the client.** The card components validate props against the shared schemas in `src/contracts/**`, which this lane must not change.
 - **CLS 0.04 to 0.06 on mobile.** All of it is one shift of the seeded chat feed list in `#solana-trenches` (`div.space-y-3` in the chat well) after hydration; the message under it differs from run to run, so the feed content is replaced on the client. It is inside the "good" range (under 0.1); fixing it means changing how the feed seeds, which is a behavior change.
 - **Render-blocking CSS (about 20 KiB gzip).** Inlining did not help (see above).

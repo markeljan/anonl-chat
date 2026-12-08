@@ -7,7 +7,10 @@ const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
 const labels = { starter: "Starter", holder: "Holder", top_1pct: "Top 1%", top_0_1pct: "Top 0.1%" };
 
 export function WalletControlBar() {
-  const { connected, address, isEmbedded, credits, available, connect, disconnect, authorize, refreshCredits } = useAnonWallet();
+  const {
+    connected, address, isEmbedded, credits, available, connecting, restoring, connectFailed,
+    connect, preload, disconnect, authorize, refreshCredits,
+  } = useAnonWallet();
   const [referral, setReferral] = useState<{ address: string; code: string }>();
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -69,9 +72,22 @@ export function WalletControlBar() {
           <button type="button" onClick={() => void disconnect().catch(() => setStatus("Disconnect unsuccessful"))}>Disconnect</button>
         </>
       ) : (
-        <button type="button" disabled={!available} onClick={connect}>
-          {available ? "Connect Solana wallet" : "Anonymous session"}
-        </button>
+        <>
+          <button
+            type="button"
+            disabled={!available || connecting || restoring}
+            aria-busy={connecting || restoring || undefined}
+            onClick={connect}
+            onPointerEnter={preload}
+            onFocus={preload}
+            onTouchStart={preload}
+          >
+            {!available ? "Anonymous session"
+              : restoring ? "Reconnecting wallet…"
+                : connecting ? "Opening wallet…" : "Connect Solana wallet"}
+          </button>
+          {connectFailed && <span role="status">Wallet could not load. Check your connection and try again.</span>}
+        </>
       )}
       {status && <span role="status">{status}</span>}
     </div>
