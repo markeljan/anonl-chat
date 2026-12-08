@@ -134,8 +134,9 @@ try {
       throw new Error("The scout did not produce a live dry-run note");
     }
   });
-  // The submission form caps the film at 3:00; the target is 2:30-2:50.
-  if (duration < 150 || duration > 170) throw new Error("Duration outside submission target: " + duration);
+  // The submission form caps the film at 3:00 (hard stop); the target is 2:35-2:50.
+  if (duration > 180) throw new Error("Film exceeds the 3:00 submission cap: " + duration + "s");
+  if (duration < 155 || duration > 170) throw new Error("Duration outside the 2:35-2:50 target: " + duration + "s");
 
   for (const {id, seconds} of shots) {
     const raw = join(work, id + ".webm");
