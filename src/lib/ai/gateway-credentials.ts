@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * Presence check for Vercel AI Gateway credentials. Never returns or logs the
  * credential itself.
