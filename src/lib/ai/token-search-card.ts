@@ -57,7 +57,7 @@ export const TokenSearchCandidateSchema = z.object({
    * of it traded in 24h, or $100K or more with under 0.01% of it traded in 24h (thin-volume rule).
    */
   liquidityUnbacked: z.boolean(),
-  /** App-computed: how many candidates in these results share this exact ticker (case-insensitive). */
+  /** App-computed: how many candidates across all search results share this ticker (case-insensitive, ignoring a leading `$`). */
   sameTickerCount: z.number().int().min(1).max(20),
 });
 export type TokenSearchCandidate = z.infer<typeof TokenSearchCandidateSchema>;

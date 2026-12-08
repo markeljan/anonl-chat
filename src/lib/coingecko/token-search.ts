@@ -121,6 +121,11 @@ function isUnbacked(liquidityUsd: number, volume24hUsd: number): boolean {
   );
 }
 
+/** Ticker collision key: uppercase, ignoring a leading `$` so `$WIF` and `Wif` count as the same ticker. */
+function tickerKey(symbol: string): string {
+  return symbol.replace(/^\$+/, "").trim().toUpperCase() || symbol.toUpperCase();
+}
+
 /**
  * CoinGecko search results (pools) to de-duplicated candidate tokens. A pool side (base or quote)
  * is a candidate when every word of the query appears in its symbol or name (letters and digits
@@ -196,7 +201,10 @@ export function parseTokenSearchResponse(raw: unknown, query: string): ParsedTok
       (a.token.mint < b.token.mint ? -1 : a.token.mint > b.token.mint ? 1 : 0),
   );
   const tickerCounts = new Map<string, number>();
-  for (const c of all) tickerCounts.set(c.token.symbol.toUpperCase(), (tickerCounts.get(c.token.symbol.toUpperCase()) ?? 0) + 1);
+  for (const c of all) {
+    const key = tickerKey(c.token.symbol);
+    tickerCounts.set(key, (tickerCounts.get(key) ?? 0) + 1);
+  }
 
   const candidates = all.slice(0, TOKEN_SEARCH_MAX_CANDIDATES).map(
     (c): TokenSearchCandidate => ({
@@ -212,7 +220,7 @@ export function parseTokenSearchResponse(raw: unknown, query: string): ParsedTok
       poolCreatedAt: c.deepest.createdAt,
       poolsInResults: c.poolsInResults,
       liquidityUnbacked: c.liquidityUnbacked,
-      sameTickerCount: Math.min(20, tickerCounts.get(c.token.symbol.toUpperCase()) ?? 1),
+      sameTickerCount: Math.min(20, tickerCounts.get(tickerKey(c.token.symbol)) ?? 1),
     }),
   );
   return { candidates, total: Math.min(40, all.length) };

@@ -394,6 +394,13 @@ describe("anonl_scout_log scorecard", () => {
     expect(bucket(scorecard, "gt_75_plus")).toMatchObject({ followed: 1 });
     expect(scorecard.window.firstSeenFrom).toBe(iso(T0 + 61_000));
     expect(JSON.stringify(scorecard)).not.toMatch(VERDICT);
+    // Field trial 2: when followed pools exist in outcomes.rows, untrustedText.fields covers outcomes.rows[].pool,
+    // and outcomes/scorecard notes self-explain lostMoreThanHalf (liquidity, not price) and liquidity_gone ($1,000).
+    expect((out.untrustedText as { fields: string[] }).fields).toContain("outcomes.rows[].pool");
+    expect((out.outcomes as { note: string }).note).toContain("awaiting_check");
+    expect((out.outcomes as { note: string }).note).toContain("$1,000");
+    expect(scorecard.note).toContain("lostMoreThanHalf = liquidity down >50% (not price)");
+    expect(scorecard.note).toContain("$1,000");
   });
 
   it("keyless: scorecard says no followed pools and carries no numbers, even with follow-ups in memory", async () => {
