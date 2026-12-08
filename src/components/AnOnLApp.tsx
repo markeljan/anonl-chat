@@ -223,6 +223,20 @@ function AnOnLAppInner({
   const [alphaPingKey, setAlphaPingKey] = useState<number>(0);
   const [chatSendKey, setChatSendKey] = useState<number>(0);
 
+  const prevWalletConnectedRef = useRef(wallet.connected);
+  const wasRestoringRef = useRef(Boolean(wallet.restoring));
+  useEffect(() => {
+    if (wallet.restoring) wasRestoringRef.current = true;
+    if (wallet.connecting) wasRestoringRef.current = false;
+    if (!prevWalletConnectedRef.current && wallet.connected) {
+      if (!wasRestoringRef.current) {
+        setAlphaPingKey((key) => key + 1);
+      }
+      wasRestoringRef.current = false;
+    }
+    prevWalletConnectedRef.current = wallet.connected;
+  }, [wallet.connected, wallet.connecting, wallet.restoring]);
+
   // Modals & drawers
   const [payIntent, setPayIntent] = useState<
     (UniversalPayIntent & { cardId?: string; initialRail?: PaymentRail; onGrant?: (grant: string) => void }) | null

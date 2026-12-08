@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ROOM_DEFINITIONS, type RoomDefinition, type RoomSlug } from "@/contracts/rooms";
 import { cx } from "@/design/cx";
@@ -13,7 +13,7 @@ import { BoardConsoleChrome } from "./BoardConsoleChrome";
 import { CoinGeckoAttributionFooter } from "./CoinGeckoAttributionFooter";
 import { TopModeToggle } from "./TopModeToggle";
 import type { RosterParticipant, UnreadCounts } from "./types";
-import { useAlphaPing } from "./useAlphaPing";
+import { installAudioUnlock, stopAllAlphaAudio, stopDialUpHandshake, useAlphaPing } from "./useAlphaPing";
 
 export interface DualModeShellProps {
   mode: UiMode;
@@ -98,8 +98,61 @@ export function DualModeShell({
   scrollToBottomKey,
   className,
 }: DualModeShellProps) {
-  const { enabled: pingEnabled, setEnabled: setPingEnabled, ping } = useAlphaPing();
+  const { enabled: pingEnabled, setEnabled: setPingEnabled, ping, dialUp, doorOpen, welcome } = useAlphaPing();
   const [mobilePane, setMobilePane] = useState<AolMobilePane>("chat");
+  const [dialUpStage, setDialUpStage] = useState<0 | 1 | 2 | 3>(0);
+  const dialUpTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearDialUpTimers = useCallback(() => {
+    for (const timer of dialUpTimersRef.current) clearTimeout(timer);
+    dialUpTimersRef.current = [];
+  }, []);
+
+  useEffect(() => installAudioUnlock(), []);
+  useEffect(() => () => {
+    clearDialUpTimers();
+    stopAllAlphaAudio();
+  }, [clearDialUpTimers]);
+
+  useEffect(() => {
+    if (mode !== "aol") {
+      clearDialUpTimers();
+      stopDialUpHandshake();
+      const resetId = setTimeout(() => setDialUpStage(0), 0);
+      return () => clearTimeout(resetId);
+    }
+  }, [clearDialUpTimers, mode]);
+
+  const replayDialUp = () => {
+    clearDialUpTimers();
+    stopDialUpHandshake();
+    setDialUpStage(1);
+    dialUp();
+    dialUpTimersRef.current = [
+      setTimeout(() => setDialUpStage(2), 650),
+      setTimeout(() => {
+        stopDialUpHandshake();
+        setDialUpStage(3);
+        welcome();
+      }, 1550),
+      setTimeout(() => setDialUpStage(0), 3600),
+    ];
+  };
+
+  const dismissDialUp = () => {
+    clearDialUpTimers();
+    stopDialUpHandshake();
+    setDialUpStage(0);
+  };
+
+  const handleModeChange = (nextMode: UiMode) => {
+    if (nextMode !== "aol") {
+      clearDialUpTimers();
+      stopDialUpHandshake();
+      setDialUpStage(0);
+    }
+    onModeChange(nextMode);
+  };
 
   // Portalled UI (modals, toasts) lives outside this subtree; mirror the mode onto <html> so it themes too.
   useEffect(() => {
@@ -121,6 +174,7 @@ export function DualModeShell({
   );
 
   const selectRoom = (slug: RoomSlug) => {
+    if (slug !== activeRoom) doorOpen();
     onRoomChange(slug);
     setMobilePane("chat");
   };
@@ -129,7 +183,7 @@ export function DualModeShell({
     <div className={cx("shell", className)} data-mode={mode}>
       <TopModeToggle
         mode={mode}
-        onModeChange={onModeChange}
+        onModeChange={handleModeChange}
         onOpenOnboard={onOpenOnboard}
         onOpenReferral={onOpenReferral}
         onOpenLaunchpad={onOpenLaunchpad}
@@ -150,6 +204,8 @@ export function DualModeShell({
               unreadTotal={unreadTotal}
               pingEnabled={pingEnabled}
               alphaPingKey={alphaPingKey}
+              dialUpStage={mode === "aol" ? dialUpStage : 0}
+              onDismissDialUp={dismissDialUp}
               mobilePane={mobilePane}
               onMobilePaneChange={setMobilePane}
               quickPrompts={quickPrompts}
@@ -165,6 +221,7 @@ export function DualModeShell({
                   unreadCounts={unreadCounts}
                   pingEnabled={pingEnabled}
                   onPingToggle={setPingEnabled}
+                  onReplayDialUp={replayDialUp}
                 />
               }
               rosterSlot={
@@ -182,6 +239,9 @@ export function DualModeShell({
             onUnlock={onOpenPayModal}
             priceUsd={boardPriceUsd}
             unlockPending={boardUnlockPending}
+            pingEnabled={pingEnabled}
+            onPingToggle={setPingEnabled}
+            alphaPingKey={alphaPingKey}
             boardViewSlot={boardViewSlot}
             terminalSlot={terminalSlot}
           />
