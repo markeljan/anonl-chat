@@ -81,3 +81,26 @@ test("/token <catalog ticker> with gateway credentials: the server answers, nami
   expect(body).not.toContain(GARBLED);
   expect(body).toContain("EKpQ…zcjm;");
 });
+
+test("/token sol, usdc, usdt: deterministic text-only stream with no data-spec stub", async () => {
+  for (const [idx, prompt] of ["/token sol", "/token usdc", "/token usdt"].entries()) {
+    const res = await POST(new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": `10.9.9.${10 + idx}` },
+      body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }] }),
+    }));
+    const body = await res.text();
+    const text = body
+      .split("\n")
+      .filter((line) => line.startsWith("data: {"))
+      .map((line) => JSON.parse(line.slice(6)) as { type?: string; delta?: string })
+      .filter((ev) => ev.type === "text-delta" && typeof ev.delta === "string")
+      .map((ev) => ev.delta)
+      .join("");
+    expect(body).toContain('"type":"data-chat-source","data":"deterministic"');
+    expect(text).toContain("so there is no token dossier for it");
+    expect(body).not.toContain('"type":"data-spec"');
+    expect(body).not.toContain("Token dossier unavailable");
+    expect(body).not.toContain("card-token-dossier-unavailable");
+  }
+});
