@@ -25,7 +25,7 @@ bun run agent:scout -- --base http://localhost:3100 --once
 The last command, in a second terminal, runs one dry-run scout cycle. [Judge's walkthrough](JUDGING.md)
 
 **Limits.**
-- anonl.fun runs `main` (`dd1d8ef`, deployed 2026-12-08) with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools.
+- anonl.fun deploys `main` on every merge (checked read-only on 2026-12-08), with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools.
 - Free-text chat there is answered through an AI model gateway (checked 2026-12-08); slash-command cards such as `/scout` come from a deterministic router.
 - Without a CoinGecko key the app shows dated, labelled saved samples.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.

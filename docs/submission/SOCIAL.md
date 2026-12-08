@@ -2,13 +2,13 @@
 
 These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` with the public video link. Nothing here has been posted.
 
-**What is live where.** anonl.fun runs `main` (`dd1d8ef`, deployed 2026-12-08, checked read-only that day; [calls](../qa/PRODUCTION_CHECK.md#production-and-main)): `/scan`, `/token <mint or name>` (with holders, traders and GT Score), the Postgres `/scout` log with re-checks, `/rwa`, eight MCP tools with output schemas, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split are live there. Production's scout log has no cron tick (`GET /api/scout/tick` 401): it advances and re-checks only when read, so do not say the production scout runs on a schedule.
+**What is live where.** anonl.fun deploys `main` on every merge (checked read-only on 2026-12-08; [calls](../qa/PRODUCTION_CHECK.md#production-and-main)): `/scan`, `/token <mint or name>` (with holders, traders and GT Score), the Postgres `/scout` log with re-checks, `/rwa`, eight MCP tools with output schemas, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split are live there. Production's scout log has no cron tick (`GET /api/scout/tick` 401): it advances and re-checks only when read, so do not say the production scout runs on a schedule.
 
 **Numbers used, and where they come from**
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Eight MCP tools: `src/lib/agents/mcp.ts`; `tools/list` on anonl.fun, 2026-12-08.
-- 1,185 passing tests: `bun test` on `main` at `598d7d3` on 2026-12-08 (production has since moved to `dd1d8ef`) (1,195 run across 124 files: 1,185 pass, 10 skip, 0 fail, 28,534 expect() calls). Recount before sending.
+- 1,262 passing tests: `bun test` on `main` at `21925ef` on 2026-12-08 (1,272 run across 128 files: 1,262 pass, 10 skip, 0 fail, 29,215 expect() calls). Recount before sending.
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of 25becab>`, 2026-12-08 ("Audit summary: 77 ok, 0 FAIL"). Field trial 2: [AGENT_FIELD_TRIAL_2.md](../AGENT_FIELD_TRIAL_2.md).
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs: `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
@@ -94,7 +94,7 @@ Media: [post6-blink-preview.jpg](media/social/post6-blink-preview.jpg) · Alt te
 **7/** (240 characters)
 
 ```
-On main: ten command chips, six rooms, 1,185 passing tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 1,262 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:45): <DEMO_LINK>
