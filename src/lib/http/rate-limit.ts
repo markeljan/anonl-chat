@@ -92,6 +92,11 @@ export const RATE_LIMITS = {
   launchpadCreate: { name: "launchpad-create", limit: 10, windowMs: 10 * 60_000 },
   referrals: { name: "referrals", limit: 20, windowMs: 10 * 60_000 },
   chat: { name: "chat", limit: 20, windowMs: 60_000 },
+  /**
+   * Chat turns that reach the AI Gateway model. Over it the turn is not refused: the route answers
+   * on the deterministic path, so the visitor still gets a reply and the model budget is not spent.
+   */
+  chatGateway: { name: "chat-gateway", limit: 6, windowMs: 60_000 },
   freshMarketData: { name: "fresh-market-data", limit: 6, windowMs: 60_000 },
   /** MCP `tools/call`: each call can hit CoinGecko, x4o2 or Postgres. */
   mcpToolCall: { name: "mcp-tool-call", limit: 30, windowMs: 60_000 },

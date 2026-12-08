@@ -26,18 +26,13 @@ import type {
 import type { PaymentRail } from "@/contracts/rewards";
 import type { RoomSlug } from "@/contracts/rooms";
 import { anonlCatalog, isCardType } from "@/lib/ai/catalog";
-import { groundBlinkSpec } from "@/lib/ai/ground-blink-spec";
-import { groundPoolScanSpec } from "@/lib/ai/ground-pool-scan-spec";
-import { groundTokenDossierSpec } from "@/lib/ai/ground-token-dossier-spec";
-import { groundScoutLogSpec } from "@/lib/ai/ground-scout-log-spec";
-import { groundTokenSearchSpec } from "@/lib/ai/ground-token-search-spec";
-import { groundToolCardSpec } from "@/lib/ai/ground-tool-card-spec";
+import { groundMessageSpec } from "@/lib/ai/ground-message-spec";
 import {
   GATEWAY_PROSE_NOTE,
-  groundGatewayLayoutSpec,
   isGatewayMessage,
   neutraliseGatewayText,
 } from "@/lib/ai/ground-gateway-text";
+import { SERVER_TEXT_PART_TYPE } from "@/lib/ai/gateway-reply-text";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -441,27 +436,17 @@ export function MessagePartRenderer({
 }: MessagePartRendererProps) {
   const normalizedParts = parts as DataPart[];
   const { spec, text: rawText, hasSpec } = useJsonRenderMessage(normalizedParts);
-  const showProse = !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
+  // The server replaced the model's prose with its own deterministic text: shown as written.
+  const serverText = (parts as UIMessage["parts"]).some(part => part.type === SERVER_TEXT_PART_TYPE);
+  const showProse = serverText || !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
   // AI-written prose carries no server evidence: its figures and "live" claims are removed.
   const gateway = isGatewayMessage(parts as UIMessage["parts"]);
-  const text = gateway && rawText ? neutraliseGatewayText(rawText) : rawText;
+  const text = gateway && rawText && !serverText ? neutraliseGatewayText(rawText) : rawText;
   const proseNeutralised = text !== rawText;
   const grounded = useMemo(
     () => {
       if (!spec) return spec;
-      const messageParts = parts as UIMessage["parts"];
-      // Model-written headings first, so the server stubs added below are kept as written.
-      const layout = groundGatewayLayoutSpec(spec, messageParts);
-      return groundToolCardSpec(
-        groundTokenSearchSpec(
-          groundScoutLogSpec(
-            groundTokenDossierSpec(groundPoolScanSpec(groundBlinkSpec(layout, messageParts), messageParts), messageParts),
-            messageParts,
-          ),
-          messageParts,
-        ),
-        messageParts,
-      );
+      return groundMessageSpec(spec, parts as UIMessage["parts"]);
     },
     [spec, parts],
   );

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isStepCount, ToolLoopAgent, type StopCondition } from "ai";
+import { isStepCount, ToolLoopAgent, type LanguageModel, type StopCondition } from "ai";
 import type { Spec } from "@json-render/core";
 import { logInternalError } from "@/lib/http/safe-error";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
@@ -29,6 +29,7 @@ import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
+import { GATEWAY_MAX_OUTPUT_TOKENS } from "./chat-limits";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossier-props";
@@ -123,14 +124,18 @@ export function createAnOnLAgent(
     room?: string;
     /** End the tool loop as soon as a tool has returned a card (see `toolReturnedCard`). */
     stopAfterToolCard?: boolean;
+    /** Tests only: a mock model in place of the AI Gateway string. */
+    model?: LanguageModel;
   } = {},
 ) {
   const tools = createAnOnLTools(context);
   return new ToolLoopAgent({
     id: "anonl-genui-agent",
-    model: ANONL_GATEWAY_MODEL,
+    model: context.model ?? ANONL_GATEWAY_MODEL,
     instructions: buildAnOnLInstructions(context),
     tools,
+    // Per step: bounds what one chat turn can spend on the gateway budget.
+    maxOutputTokens: GATEWAY_MAX_OUTPUT_TOKENS,
     stopWhen: context.stopAfterToolCard ? [isStepCount(5), toolReturnedCard] : isStepCount(5),
     onError: ({ error }) => {
       // Never log raw error.message: upstream/gateway errors can contain URLs, tokens, or keys.
@@ -173,6 +178,25 @@ function swapSummary(card: BlinkSwapCardProps): string {
   if (!card.blinkUrl) return `Swap preview for ${card.inputSymbol} → ${card.outputSymbol}. A registered Action is unavailable for this pair.`;
   const estimate = readBlinkOutput(card);
   return `${estimate.label}: ${card.suggestedAmount} ${card.inputSymbol} → ${estimate.output}. The Blink shows a ${(card.feeBps / 100).toFixed(2)}% fee split.`;
+}
+
+/**
+ * The deterministic sentence for a market card, built from that card's own props. Used when a
+ * gateway reply shows such a card with no surviving words; null for any other card type.
+ */
+export function marketCardSummary(card: AnyCardPayload): string | null {
+  switch (card.type) {
+    case "ChartCard":
+      return chartSummary(card.props);
+    case "BlinkSwapCard":
+      return swapSummary(card.props);
+    case "PoolScanCard":
+      return poolScanSummary(card.props);
+    case "TokenDossierCard":
+      return tokenDossierSummary(card.props);
+    default:
+      return null;
+  }
 }
 
 export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
