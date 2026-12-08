@@ -31,10 +31,27 @@ async function pickSearchCandidate(base) {
   return { mint: first.mint, count: search.candidates.length, unbacked: search.candidates.some(c => c.liquidityUnbacked) };
 }
 
-// The /scout card and this MCP tool share one 60s cache, so the caption describes the
-// exact result the card will show. It never claims findings the run did not produce.
+// The log exactly as the chat route sends it to the /scout card (a slash command, never a
+// model call). On the hosted app the MCP route and the chat route can run in separate
+// instances with separate 60s caches, so the caption is written from the card's own source.
+async function chatScoutLog(base) {
+  const response = await fetch(base + "/api/chat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "demo-caption", messages: [{ id: "m1", role: "user", parts: [{ type: "text", text: "/scout" }] }] }),
+  });
+  if (!response.ok) throw new Error("/scout returned " + response.status);
+  for (const line of (await response.text()).split("\n")) {
+    if (!line.startsWith("data: {")) continue;
+    const event = JSON.parse(line.slice(6));
+    if (event.type === "data-scout-log") return event.data;
+  }
+  throw new Error("The /scout reply carried no scout log");
+}
+
+// The caption describes the result the card will show (the shots below check the card
+// against it). It never claims findings the run did not produce.
 async function scoutCaption(base) {
-  const log = await mcp(base, "anonl_scout_log", {});
+  const log = await chatScoutLog(base);
   if (log.dataFreshness !== "live") throw new Error("The scout log is not live: " + log.dataFreshness);
   const checked = (log.outcomes?.rows ?? []).filter(row => row.status !== "awaiting_check").length;
   const outcomes = checked > 0
@@ -46,7 +63,7 @@ async function scoutCaption(base) {
   if (log.events.length === 0) {
     return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
   }
-  return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log),
+  return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), scansCompared: log.scansCompared,
     caption: `The /scout link opens the scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
 }
 
@@ -203,7 +220,9 @@ export async function playStory(page, base, shot) {
 
   await shot({
     id: "dossier-traders", seconds: 6, data: "live",
-    caption: "Top traders in CoinGecko's order, then the deployer's own links, marked unverified.",
+    // The deployer's links sit below the traders and can be out of frame, so the caption
+    // names only what the framed list shows.
+    caption: "Top traders in CoinGecko's order, with realized (R) and unrealized (U) PnL as CoinGecko gives it.",
   }, async () => {
     await dossier.getByRole("list", { name: "Top traders" }).waitFor();
     const links = dossier.getByRole("region", { name: "Deployer links" });
@@ -224,6 +243,10 @@ export async function playStory(page, base, shot) {
     await send.waitFor();
     log = await newCard(() => send.click());
     await log.getByText("Live", { exact: true }).first().waitFor();
+    // When the caption states a scan count, the card must state the same one.
+    if (scout.scansCompared !== undefined && !await log.getByText(`${scout.scansCompared} scan(s) compared`, { exact: false }).count()) {
+      throw new Error("The scan count on the card differs from the caption");
+    }
     await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
   });
 

@@ -318,16 +318,16 @@ AnOnL.fun reference agent · read-only
     <div class="body">
       <div class="kicker">How we checked</div>
       <div class="grid g3" style="margin-top:10px;align-items:start">
-        <div><div class="stat">1115</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 10 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test at 8e09d08, 113 files</p></div>
+        <div><div class="stat">1221</div><p class="big" style="margin-top:16px">tests pass, 0 fail, 10 skipped</p><p class="small mono" style="margin-top:10px">fresh bun test on main, 2026-12-08, 127 files</p></div>
         <div><div class="stat">CI</div><p class="big" style="margin-top:16px">test, typecheck, lint, build, smoke (22+26 ok), browser QA and docs check on every PR and push</p></div>
         <div><div class="stat">QA</div><p class="big" style="margin-top:16px;font-size:30px;line-height:1.32">284/284 free-text prompts; 30/30 grounding cases, no untraced figure; AI output held to server data (mock model); 77-check MCP audit; clone to first page &lt;15&nbsp;s; 40&nbsp;px tap targets; JS 901&rarr;427&nbsp;KiB</p><p class="small mono" style="margin-top:10px">docs/qa · local builds, not anonl.fun</p></div>
       </div>
       <div class="term" style="margin-top:auto"><span class="p">$</span> bun test
- <span class="ok">1115 pass</span>
+ <span class="ok">1221 pass</span>
  <span class="dim">10 skip</span>
  0 fail
- 27876 expect() calls
-Ran 1125 tests across 113 files.</div>
+ 28762 expect() calls
+Ran 1231 tests across 127 files.</div>
     </div>
   </div>
 </section>
@@ -339,14 +339,14 @@ Ran 1125 tests across 113 files.</div>
     <div class="body">
       <div class="kicker">What is not there yet</div>
       <ul class="scope tight" style="margin-top:14px">
-        <li class="sm">anonl.fun was last deployed 2026-12-07 at about 8f7b95e: live /scan, /token &lt;mint&gt;, /scout and 8 MCP tools; deterministic chat.</li>
-        <li class="no">Newer main work runs locally until the next deploy: token name search, scout re-checks, MCP fixes from outside-agent tests, phone and UI fixes, AI-chat safeguards (mock-tested).</li>
-        <li class="no">Production scout tick is off and pools are not re-checked there; never posted. Scorecard numbers (incl. 8 h 11 min run) are local.</li>
+        <li class="ok">anonl.fun runs main: deployed 2026-12-08 at dd1d8ef. Live /scan, /token by mint or name, /scout with re-checks, 8 MCP tools.</li>
+        <li class="ok">The walkthrough film was recorded on anonl.fun itself, read-only, on 2026-12-08.</li>
+        <li class="no">The screens in this deck come from local builds of main, not anonl.fun. Scorecard numbers on slide 5 (incl. 8 h 11 min run) are local. The scout agent has never posted.</li>
         <li class="sm">Without a CoinGecko key: /scan shows a dated saved sample; other tokens and name searches are not looked up.</li>
         <li class="no">No real-funds payment, swap or payout through the app.</li>
         <li class="ok">Everything shown runs on main today.</li>
       </ul>
-      <p class="small" style="margin-top:auto">Production deploy check: 19 ok, 0 fail (2026-12-07 22:09 UTC); still the 2026-12-07 build on 2026-12-08 (docs/qa/PRODUCTION_CHECK.md). Not investment advice.</p>
+      <p class="small" style="margin-top:auto">Production deploy check, read-only: 19 ok, 0 fail (2026-12-08 19:55 UTC). Not investment advice.</p>
     </div>
   </div>
 </section>
@@ -361,8 +361,8 @@ Ran 1125 tests across 113 files.</div>
         <li><b>Code</b><code>github.com/markeljan/anonl-chat</code></li>
         <li><b>Run locally</b><code>bun install &amp;&amp; bun dev</code></li>
         <li><b>Judge guide</b><code>docs/submission/JUDGING.md</code></li>
-        <li><b>Walkthrough</b><span><code>docs/submission/media/anonl-fun-demo.mp4</code> <span class="small">2:45, captioned</span></span></li>
-        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">deployed 2026-12-07 at about 8f7b95e, see slide 10</span></span></li>
+        <li><b>Walkthrough</b><span><code>docs/submission/media/anonl-fun-demo.mp4</code> <span class="small">2:45, captioned, recorded on anonl.fun</span></span></li>
+        <li><b>Site</b><span><code>anonl.fun</code> <span class="small">deployed 2026-12-08 at dd1d8ef, see slide 10</span></span></li>
       </ul>
       <div class="foot"><span class="small">Not investment advice.</span></div>
     </div>
