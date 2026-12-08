@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfidentialBalanceState } from "@/contracts/solana";
 import type { ConfidentialOperation } from "@/lib/solana/confidential-transfer";
-import { scheduleShowModal } from "@/components/payments/ModalDialogShell";
+import { closeDialogThenConnect, scheduleShowModal } from "@/components/payments/ModalDialogShell";
 import { useAnonWallet } from "./PrivySolanaProvider";
 
 const operations = {
@@ -69,7 +69,7 @@ export function ConfidentialVaultDrawer({
   hideTrigger = false,
   initialSelection,
 }: ConfidentialVaultDrawerProps = {}) {
-  const { address, connected, connect, preload, connecting, available, authorize, signAndSendBase64Tx } = useAnonWallet();
+  const { address, connected, connect, preload, connecting, connectFailed, available, authorize, signAndSendBase64Tx } = useAnonWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const [balance, setBalance] = useState<(ConfidentialBalanceState & { decimals?: number })>();
   const [operation, setOperation] = useState<Operation>(initialSelection?.operation ?? "deposit");
@@ -187,11 +187,25 @@ export function ConfidentialVaultDrawer({
           </p>
         )}
         {!connected && available && (
-          <button type="button" disabled={connecting} aria-busy={connecting || undefined} onClick={connect}
-            onPointerEnter={preload} onFocus={preload} onTouchStart={preload}
-            className="mb-3 inline-flex min-h-10 items-center rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/20">
-            {connecting ? "Opening wallet…" : "Connect wallet"}
-          </button>
+          <div className="mb-3 space-y-1.5">
+            <button
+              type="button"
+              disabled={connecting}
+              aria-busy={connecting || undefined}
+              onClick={() => closeDialogThenConnect(dialog.current, onClose, connect)}
+              onPointerEnter={preload}
+              onFocus={preload}
+              onTouchStart={preload}
+              className="inline-flex min-h-10 items-center rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/20"
+            >
+              {connecting ? "Opening wallet…" : "Connect wallet"}
+            </button>
+            {connectFailed && (
+              <p role="status" className="text-xs text-amber-200">
+                Wallet could not load. Check your connection and try again.
+              </p>
+            )}
+          </div>
         )}
         <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void prepare(); }}
           onChange={() => { setPlan(undefined); setStatus(""); }}>

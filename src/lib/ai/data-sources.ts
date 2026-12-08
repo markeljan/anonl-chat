@@ -53,6 +53,8 @@ const TIMEFRAME_DAYS: Record<ChartCardProps["timeframe"], number> = {
   "90d": 90,
 };
 
+const TRACKED_RWA_IDS = new Set<string>(RWA_TRACKED_ASSETS.map((asset) => asset.id));
+
 /**
  * Name, symbol and verified Solana mint per CoinGecko coin id. The chart title and mint come only
  * from a coin's own entry: a coin with no entry is titled by its symbol and gets no mint (never
@@ -211,15 +213,31 @@ export async function fetchChartCardProps(params: {
   }
 
   // Server-side CoinGecko Pro call through the shared cached client (no HTTP self-hop).
-  const chartResult = await cgFetchJson<{ prices?: Array<[number, number]> }>(
-    `coins/${encodeURIComponent(coinId)}/market_chart`,
-    { vs_currency: "usd", days },
+  // Tracked RWA assets live under /rwas/{id}/market_chart (returning tokenized_prices), not /coins/{id}/market_chart.
+  const isRwa = TRACKED_RWA_IDS.has(coinId);
+  const chartResult = await cgFetchJson<{
+    prices?: Array<[number, number]>;
+    tokenized_prices?: Array<[number, number]>;
+  }>(
+    isRwa
+      ? `rwas/${encodeURIComponent(coinId)}/market_chart`
+      : `coins/${encodeURIComponent(coinId)}/market_chart`,
+    isRwa ? { days } : { vs_currency: "usd", days },
     { ttlMs: 60_000 },
   );
-  const chartData = chartResult.dataFreshness === "live" ? chartResult.data : null;
+  const rawSeries =
+    chartResult.dataFreshness === "live"
+      ? (isRwa ? chartResult.data?.tokenized_prices ?? chartResult.data?.prices : chartResult.data?.prices)
+      : null;
+  const chartPrices = Array.isArray(rawSeries)
+    ? rawSeries.filter(
+        (pt): pt is [number, number] =>
+          Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]) && pt[1] > 0,
+      )
+    : [];
 
-  if (chartData?.prices && chartData.prices.length >= 2) {
-    const sampled = chartData.prices.filter(
+  if (chartPrices.length >= 2) {
+    const sampled = chartPrices.filter(
       (_, idx, arr) => idx === 0 || idx === arr.length - 1 || idx % Math.max(1, Math.floor(arr.length / 32)) === 0,
     );
     const first = sampled[0][1];

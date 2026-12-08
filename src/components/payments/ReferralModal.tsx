@@ -16,6 +16,7 @@ import {
 } from "@/contracts";
 import {
   DIALOG_CLOSEDBY_ANY,
+  closeDialogThenConnect,
   useCopyToClipboard,
   useModalDialog,
 } from "./ModalDialogShell";
@@ -39,10 +40,19 @@ export function isApplicableInviteCode(input: string): boolean {
 export function referralGenerateButtonLabel(options: {
   ownerWallet?: string | null;
   walletAvailable: boolean;
+  connecting?: boolean;
 }): string {
   if (options.ownerWallet) return "Generate referral link";
   if (!options.walletAvailable) return "Generate referral link — needs wallet sign-in";
+  if (options.connecting) return "Opening wallet…";
   return "Connect a wallet to generate a referral link";
+}
+
+export function referralSignedOutNote(walletAvailable: boolean): string {
+  if (!walletAvailable) {
+    return "Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to create your own referral link). You can still test an invite code below.";
+  }
+  return "Creating your own link needs a connected wallet; signed out you can still review the fee split above or apply an invite code below.";
 }
 
 export function ReferralModal({
@@ -278,16 +288,36 @@ export function ReferralModal({
           <div className="space-y-1.5">
             <button
               type="button"
-              disabled={loading || (!ownerWallet && !wallet.available)}
-              aria-describedby={!ownerWallet && !wallet.available ? "referral-keyless-note" : undefined}
-              onClick={() => ownerWallet ? void generateInvite() : wallet.connect()}
-              className="min-h-10 rounded-md border border-zinc-700 px-3 py-2 text-xs text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={loading || (!ownerWallet && (!wallet.available || Boolean(wallet.connecting)))}
+              aria-busy={!ownerWallet && wallet.connecting ? true : undefined}
+              aria-describedby={!ownerWallet ? (wallet.available ? "referral-signed-out-note" : "referral-keyless-note") : undefined}
+              onClick={() =>
+                ownerWallet
+                  ? void generateInvite()
+                  : closeDialogThenConnect(dialogRef.current, onClose, wallet.connect)
+              }
+              onPointerEnter={!ownerWallet && wallet.available ? wallet.preload : undefined}
+              onFocus={!ownerWallet && wallet.available ? wallet.preload : undefined}
+              onTouchStart={!ownerWallet && wallet.available ? wallet.preload : undefined}
+              className="min-h-10 rounded-md border border-zinc-700 px-3 py-2 text-xs text-zinc-200 hover:enabled:border-cyan-500/60 hover:enabled:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {referralGenerateButtonLabel({ ownerWallet, walletAvailable: wallet.available })}
+              {referralGenerateButtonLabel({
+                ownerWallet,
+                walletAvailable: wallet.available,
+                connecting: wallet.connecting,
+              })}
             </button>
-            {!ownerWallet && !wallet.available ? (
-              <p id="referral-keyless-note" className="text-[11px] text-amber-200/90">
-                Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to create your own referral link). You can still test an invite code below.
+            {!ownerWallet ? (
+              <p
+                id={wallet.available ? "referral-signed-out-note" : "referral-keyless-note"}
+                className={wallet.available ? "text-[11px] text-zinc-400" : "text-[11px] text-amber-200/90"}
+              >
+                {referralSignedOutNote(wallet.available)}
+              </p>
+            ) : null}
+            {!ownerWallet && wallet.connectFailed ? (
+              <p role="status" className="text-[11px] text-amber-200">
+                Wallet could not load. Check your connection and try again.
               </p>
             ) : null}
           </div>
