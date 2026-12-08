@@ -176,15 +176,24 @@ try {
 
     // At 1280x800 the full guest greeting AND prompt must fit inside the initial terminal viewport.
     if (width === 1280) {
-      const greetingBox = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox();
-      const promptBox = await term.getByText("guest@board:~$", { exact: false }).last().boundingBox();
-      const termBox = await term.boundingBox();
-      assert.ok(
-        termBox && greetingBox && promptBox &&
-          greetingBox.y >= termBox.y - 1 &&
-          promptBox.y + promptBox.height <= termBox.y + termBox.height + 1,
-        "1280px guest terminal shows both greeting and prompt on initial load",
-      );
+      // The first resize redraws the greeting (clear, then rewrite), so a row can be gone for a moment:
+      // retry the same check for up to 5 s instead of reading the boxes once.
+      const greetingAndPromptFit = async () => {
+        const greetingBox = await term.getByText("AnOnL guest terminal", { exact: true }).first().boundingBox().catch(() => null);
+        const promptBox = await term.getByText("guest@board:~$", { exact: false }).last().boundingBox().catch(() => null);
+        const termBox = await term.boundingBox();
+        return Boolean(
+          termBox && greetingBox && promptBox &&
+            greetingBox.y >= termBox.y - 1 &&
+            promptBox.y + promptBox.height <= termBox.y + termBox.height + 1,
+        );
+      };
+      let fits = await greetingAndPromptFit();
+      for (const deadline = Date.now() + 5000; !fits && Date.now() < deadline; ) {
+        await new Promise((r) => setTimeout(r, 100));
+        fits = await greetingAndPromptFit();
+      }
+      assert.ok(fits, "1280px guest terminal shows both greeting and prompt on initial load");
     }
 
     const readTerm = () =>
