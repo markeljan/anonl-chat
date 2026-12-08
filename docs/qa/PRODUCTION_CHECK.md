@@ -140,7 +140,7 @@ Production serves the app code of `main` at `8f7b95e`, and not `a541851` (#93) o
 
 ## Production and main
 
-Production equals `main`: the owner redeployed https://anonl.fun from `main` at `598d7d3` at 18:44 UTC on 2026-12-08. The table is the PR-by-PR record of what that deploy added over the 2026-12-07 build (`8f7b95e`).
+Production deploys `main` on every merge. Recorded here: the owner redeployed https://anonl.fun from `main` at `598d7d3` at 18:44 UTC on 2026-12-08, and the table is the PR-by-PR record of what that deploy added over the 2026-12-07 build (`8f7b95e`).
 
 **2026-12-08 read-only re-check, 19:03–19:10 UTC** (GETs, read-only MCP `tools/call`, four chat messages, headless Chrome; no writes):
 

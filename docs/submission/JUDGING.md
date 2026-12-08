@@ -5,7 +5,7 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 ## Before you start
 
 **What is live and what is not.**
-- anonl.fun runs `main` (`dd1d8ef`, deployed 2026-12-08) with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked that day](../qa/PRODUCTION_CHECK.md#production-and-main)).
+- anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked read-only on 2026-12-08](../qa/PRODUCTION_CHECK.md#production-and-main)).
 - Free-text chat there is answered through an AI model gateway (checked 2026-12-08); slash-command cards such as `/scout` come from a deterministic router.
 - Without a CoinGecko key the app shows dated, labelled saved samples ("Saved sample · not live") and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
