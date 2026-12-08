@@ -339,35 +339,72 @@ export async function fetchRwaBreakdownProps(params: {
     }
   }
 
-  // 2. Try CoinGecko Pro live market data for the underlying RWA coin
-  const [coinInfo, chart] = await Promise.all([
-    fetchCoinGeckoPro<{
+  // 2. Fallback when step 1 is skipped or throws: fetch RWA spot + 7d tokenized chart from /rwas/{id}.
+  // Tracked RWA assets live under /rwas/{id} (tokenized_market_data) and /rwas/{id}/market_chart (tokenized_prices),
+  // not /coins/{id}. Stamp "partly saved" only when at least one live market figure lands on the card.
+  const [rwaRes, chartRes] = await Promise.all([
+    cgFetchJson<{
       name?: string;
       symbol?: string;
-      market_data?: {
-        current_price?: { usd?: number };
-        price_change_percentage_24h?: number;
+      tokenized_market_data?: {
+        current_price?: number | null;
+        price_change_percentage_24h?: number | null;
+        market_cap?: number | null;
       };
-    }>(`/coins/${encodeURIComponent(matched.id)}?localization=false&tickers=false&community_data=false&developer_data=false`),
-    fetchCoinGeckoPro<{ prices?: Array<[number, number]> }>(
-      `/coins/${encodeURIComponent(matched.id)}/market_chart?vs_currency=usd&days=7`,
+    } | null>(
+      `rwas/${encodeURIComponent(matched.id)}`,
+      { tokenized_market_data: true },
+      { ttlMs: 45_000, fallback: () => null },
+    ),
+    cgFetchJson<{
+      tokenized_prices?: Array<[number, number]>;
+    } | null>(
+      `rwas/${encodeURIComponent(matched.id)}/market_chart`,
+      { days: 7 },
+      { ttlMs: 60_000, fallback: () => null },
     ),
   ]);
 
-  const nyse = chart?.prices ? computeNyseSplitFromPrices(chart.prices) : null;
+  const rwaInfo = rwaRes.dataFreshness === "live" ? rwaRes.data : null;
+  const tmd = rwaInfo?.tokenized_market_data;
+  const livePrice =
+    typeof tmd?.current_price === "number" && Number.isFinite(tmd.current_price) && tmd.current_price > 0
+      ? tmd.current_price
+      : null;
+  const liveChange24h =
+    typeof tmd?.price_change_percentage_24h === "number" && Number.isFinite(tmd.price_change_percentage_24h)
+      ? Number(tmd.price_change_percentage_24h.toFixed(2))
+      : null;
+  const liveMarketCap =
+    typeof tmd?.market_cap === "number" && Number.isFinite(tmd.market_cap) && tmd.market_cap > 0
+      ? tmd.market_cap
+      : null;
+
+  const rawSeries =
+    chartRes.dataFreshness === "live" && Array.isArray(chartRes.data?.tokenized_prices)
+      ? chartRes.data.tokenized_prices.filter(
+          (pt): pt is [number, number] =>
+            Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]) && pt[1] > 0,
+        )
+      : [];
+  const nyse = computeNyseSplitFromPrices(rawSeries);
+  const hasLiveMeta = livePrice !== null || liveChange24h !== null || liveMarketCap !== null;
+  const hasLiveField = hasLiveMeta || nyse !== null;
 
   return {
     ...fallback,
-    name: coinInfo?.name || fallback.name,
-    symbol: (coinInfo?.symbol || fallback.symbol).toUpperCase(),
-    priceUsd: coinInfo?.market_data?.current_price?.usd ?? fallback.priceUsd,
-    change24hPct:
-      coinInfo?.market_data?.price_change_percentage_24h != null
-        ? Number(coinInfo.market_data.price_change_percentage_24h.toFixed(2))
-        : fallback.change24hPct,
+    name: hasLiveMeta && typeof rwaInfo?.name === "string" && rwaInfo.name.trim() ? rwaInfo.name.trim() : fallback.name,
+    symbol: (
+      hasLiveMeta && typeof rwaInfo?.symbol === "string" && rwaInfo.symbol.trim()
+        ? rwaInfo.symbol.trim()
+        : fallback.symbol
+    ).toUpperCase(),
+    priceUsd: livePrice ?? fallback.priceUsd,
+    change24hPct: liveChange24h ?? fallback.change24hPct,
+    totalMarketCapUsd: liveMarketCap ?? fallback.totalMarketCapUsd,
     nyseRegularPct: nyse?.regularPct ?? fallback.nyseRegularPct,
     nyseOffHoursPct: nyse?.offHoursPct ?? fallback.nyseOffHoursPct,
-    attribution: coinInfo || chart ? "Data by CoinGecko API · partly saved" : "Data by CoinGecko API · saved sample",
+    attribution: hasLiveField ? "Data by CoinGecko API · partly saved" : "Data by CoinGecko API · saved sample",
   };
 }
 
