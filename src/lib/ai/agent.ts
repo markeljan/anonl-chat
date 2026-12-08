@@ -18,6 +18,7 @@ import {
 } from "./data-sources";
 import {
   detectChatIntent,
+  isTokenFactAsk,
   normalizeRoomSlug,
   type CitedMessageInput,
   type ParsedChatIntent,
@@ -32,7 +33,7 @@ import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossier-props";
 import { lookupTokenSearchForAnswer } from "./token-search-props";
-import { tokenSearchSummary } from "./token-search-card";
+import { TOKEN_SEARCH_INSPECT_NOTE, tokenSearchSummary } from "./token-search-card";
 import { isValidSolanaMint } from "./token-dossier-card";
 import { scoutLogSummary } from "./scout-log-card";
 import { fetchScoutLogProps } from "./scout-log-props";
@@ -362,9 +363,18 @@ async function resolveDeterministicFallback(
     case "token": {
       if (!intent.tokenMint && intent.tokenQuery) {
         const search = await lookupTokenSearchForAnswer(intent.tokenQuery, { callerKey: params.callerKey });
+        // "is moodeng safe", "popcat holders": say what Inspect shows; never a verdict on a name.
+        const factAsk = !intent.slashCommand && isTokenFactAsk(intent.query);
+        const tail = [
+          factAsk && search.found ? TOKEN_SEARCH_INSPECT_NOTE : null,
+          intent.adviceSeeking ? "Not investment advice." : null,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const withTail = (text: string) => (tail ? `${text} ${tail}` : text);
         if (!search.found) {
           return {
-            summaryText: search.message + (search.reason === "busy" ? "." : ""),
+            summaryText: withTail(search.message + (search.reason === "busy" ? "." : "")),
             spec:
               search.reason === "live_unavailable"
                 ? tokenDossierUnavailableSpec(
@@ -380,7 +390,7 @@ async function resolveDeterministicFallback(
           };
         }
         return {
-          summaryText: tokenSearchSummary(search.props),
+          summaryText: withTail(tokenSearchSummary(search.props)),
           spec: specFromCard("TokenSearchCard", search.props),
           cards: [{ type: "TokenSearchCard", props: search.props }],
         };
