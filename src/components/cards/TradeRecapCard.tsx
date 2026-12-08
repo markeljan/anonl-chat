@@ -12,6 +12,7 @@ import {
   CardShell,
   CoinGeckoAttributionFooter,
   CopyPillButton,
+  NoCoinGeckoFooter,
   formatUsd,
   truncateMiddle,
 } from "./CardChrome";
@@ -136,7 +137,12 @@ export function TradeRecapCard(props: TradeRecapCardProps) {
       </div>
       ) : null}
 
-      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
+      {/* The illustrative example is fixed figures (SOL at a saved Jupiter price): no CoinGecko data to credit. */}
+      {illustrative ? (
+        <NoCoinGeckoFooter note="No CoinGecko data on this card" disclaimer="App-computed — not a CoinGecko field." />
+      ) : (
+        <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
+      )}
     </CardShell>
   );
 }

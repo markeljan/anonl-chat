@@ -96,32 +96,76 @@ export function CopyPillButton({
   );
 }
 
+/**
+ * Freshness pill in a card header, same wording and colours as the scan and dossier cards:
+ * green "Live" or amber "Saved sample · not live".
+ */
+export function FreshnessBadge({ freshness, testId }: { freshness: "live" | "saved_sample"; testId?: string }) {
+  const saved = freshness === "saved_sample";
+  return (
+    <span
+      data-testid={testId}
+      className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+        saved ? "border-amber-400/50 bg-amber-500/15 text-amber-200" : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+      }`}
+    >
+      {saved ? "Saved sample · not live" : "Live"}
+    </span>
+  );
+}
+
+function CoinGeckoLink({ label }: { label: string }) {
+  return (
+    <a
+      href="https://www.coingecko.com"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-10 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
+    >
+      <span>{label}</span>
+      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+    </a>
+  );
+}
+
+const DISCLAIMER_CHIP = "rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200";
+
+/** Footer for a card that shows no CoinGecko data: no credit, only what the card itself says. */
+export function NoCoinGeckoFooter({ note, disclaimer }: { note: string; disclaimer?: string }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-[11px] text-slate-400">
+      <span data-testid="card-source-note" className="inline-flex min-h-10 items-center">{note}</span>
+      {disclaimer ? <span className={DISCLAIMER_CHIP}>{disclaimer}</span> : null}
+    </div>
+  );
+}
+
 export function CoinGeckoAttributionFooter({
   attribution = "Data by CoinGecko API",
   disclaimer,
+  scope,
 }: {
   attribution?: string;
   disclaimer?: string;
+  /** What on the card the credit covers, read before the link (e.g. "Cited context"). */
+  scope?: string;
 }) {
   const label = attribution.startsWith("Powered by CoinGecko API") ? "Powered by CoinGecko API" : "Data by CoinGecko API";
 
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-[11px] text-slate-400">
-      <a
-        href="https://www.coingecko.com"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-10 items-center gap-1 font-medium text-emerald-300/90 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-200"
-      >
-        <span>{label}</span>
-        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-      </a>
+      {scope ? (
+        <span data-testid="coingecko-credit-scope" className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
+          <span>{scope}:</span>
+          <CoinGeckoLink label={label} />
+        </span>
+      ) : (
+        <CoinGeckoLink label={label} />
+      )}
       {attribution.includes("saved sample") && <span>Saved sample</span>}
       {attribution.includes("partly saved") && <span>Partly saved</span>}
       {disclaimer ? (
-        <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
-          {disclaimer}
-        </span>
+        <span className={DISCLAIMER_CHIP}>{disclaimer}</span>
       ) : null}
     </div>
   );

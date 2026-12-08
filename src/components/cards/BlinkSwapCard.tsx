@@ -21,8 +21,27 @@ import {
   CardShell,
   CoinGeckoAttributionFooter,
   CopyPillButton,
+  NoCoinGeckoFooter,
   truncateMiddle,
 } from "./CardChrome";
+
+/**
+ * What on a shareable swap card is CoinGecko data. The quote never is (Jupiter or a saved Jupiter
+ * sample); a cited source tagged "coingecko" is, and so is an RWA leg's mint (picked from live
+ * CoinGecko RWA data, see pickTopSolanaIssuerToken). Null when nothing on the card is.
+ */
+export function swapCoinGeckoCreditScope(
+  card: Pick<BlinkSwapCardProps, "contextSources" | "inputSymbol" | "outputSymbol">,
+): string | null {
+  const context = card.contextSources.some((src) => src.sourceType === "coingecko");
+  const rwaMint = isTrackedRwaTicker(card.inputSymbol) || isTrackedRwaTicker(card.outputSymbol);
+  if (context && rwaMint) return "Cited context and RWA token mint";
+  if (context) return "Cited context";
+  if (rwaMint) return "RWA token mint";
+  return null;
+}
+
+export const SWAP_NO_COINGECKO_NOTE = "No CoinGecko data on this card";
 
 export interface BlinkSwapCardInteractiveProps extends BlinkSwapCardProps {
   onExecuteSwap?: (
@@ -60,6 +79,7 @@ export function BlinkSwapCard({
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const shareable = swapCardIsActionable(props);
+  const creditScope = swapCoinGeckoCreditScope(props);
 
   const estimate = readBlinkOutput(props, amount);
   const paySymbol = blinkDisplayedSymbol(props.title, "input", props.inputSymbol);
@@ -314,7 +334,12 @@ export function BlinkSwapCard({
         </div>
       ) : null}
 
-      <CoinGeckoAttributionFooter disclaimer="App-computed — not a CoinGecko field." />
+      {/* The CoinGecko credit names what it covers, so it cannot be read as crediting the Jupiter quote. */}
+      {creditScope ? (
+        <CoinGeckoAttributionFooter scope={creditScope} disclaimer="App-computed — not a CoinGecko field." />
+      ) : (
+        <NoCoinGeckoFooter note={SWAP_NO_COINGECKO_NOTE} disclaimer="App-computed — not a CoinGecko field." />
+      )}
     </CardShell>
   );
 }
