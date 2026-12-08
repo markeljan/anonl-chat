@@ -10,7 +10,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
   wantsMcpSse,
 } from "@/lib/agents/mcp";
-import { AGENT_CORS_HEADERS } from "@/lib/agents/origin";
+import { AGENT_CORS_HEADERS, resolveAppOrigin } from "@/lib/agents/origin";
 import { readJsonBody } from "@/lib/http/read-json-object";
 import { clientAddress, hitRateLimit, RATE_LIMITS, type RateLimitRule } from "@/lib/http/rate-limit";
 
@@ -107,7 +107,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       headers: { ...AGENT_CORS_HEADERS, "Retry-After": String(retryAfter), "Cache-Control": "private, no-store" },
     });
   }
-  const result = await handleMcpRequest(body, { callerKey: client });
+  const result = await handleMcpRequest(body, {
+    callerKey: client,
+    origin: resolveAppOrigin(request),
+  });
   if (result.json === null) {
     return new NextResponse(null, { status: result.status, headers: AGENT_CORS_HEADERS });
   }
