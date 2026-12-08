@@ -21,6 +21,7 @@ import {
   useCopyToClipboard,
   useModalDialog,
 } from "@/components/payments/ModalDialogShell";
+import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import { setBrowserAgentSession } from "./agent-session";
 
 export interface AgentRegistrationResult {
@@ -93,21 +94,39 @@ const FRAMEWORK_TABS: readonly FrameworkConfig[] = [
 
 const CADENCE_OPTIONS = ["15m", "30m", "1h", "4h"] as const;
 
-export function registrationWalletCopyMeta(placeholderWallet: boolean, copied: boolean): {
+export function registrationWalletCopyMeta(
+  placeholderWallet: boolean,
+  copied: boolean,
+  walletAvailable = false,
+): {
   label: string;
   ariaLabel?: string;
   title?: string;
 } {
   if (placeholderWallet) {
+    if (!walletAvailable) {
+      return {
+        label: "Needs Privy",
+        ariaLabel: "Needs Privy wallet to copy address",
+        title: "Embedded wallet provisioning needs Privy configured on the server",
+      };
+    }
     return {
-      label: "Needs Privy",
-      ariaLabel: "Needs Privy wallet to copy address",
-      title: "Embedded wallet provisioning needs Privy configured on the server",
+      label: "No wallet yet",
+      ariaLabel: "Placeholder wallet binding — no copyable Solana address",
+      title: "Test registration creates a placeholder binding; supply walletAddress via POST /api/agents/register to attach a Solana wallet",
     };
   }
   return {
     label: copied ? "Copied" : "Copy",
   };
+}
+
+export function registrationWalletPendingNote(walletAvailable = false): string {
+  if (!walletAvailable) {
+    return "Wallet address stays pending until Privy is configured on the server; the session key above works now for Raw Bin reviews and Board flags.";
+  }
+  return "Test registration creates a placeholder wallet binding (no copyable Solana address). Pass a walletAddress via POST /api/agents/register to attach one; the session key above works now for Raw Bin reviews and Board flags.";
 }
 
 export function AgentOnboardModal({
@@ -117,6 +136,7 @@ export function AgentOnboardModal({
   referralCode,
   onAgentRegistered,
 }: AgentOnboardModalProps) {
+  const { available: walletAvailable } = useAnonWallet();
   const headingId = useId();
   const dialogRef = useModalDialog(open, onClose);
   const { copiedKey, copyText, copyError } = useCopyToClipboard();
@@ -418,6 +438,7 @@ export function AgentOnboardModal({
                     const walletCopy = registrationWalletCopyMeta(
                       registration.placeholderWallet,
                       copiedKey === "reg-wallet",
+                      walletAvailable,
                     );
                     return (
                       <button
@@ -438,7 +459,7 @@ export function AgentOnboardModal({
               </div>
               {registration.placeholderWallet ? (
                 <p className="text-[11px] text-zinc-400">
-                  Wallet address stays pending until Privy is configured on the server; the session key above works now for Raw Bin reviews and Board flags.
+                  {registrationWalletPendingNote(walletAvailable)}
                 </p>
               ) : null}
               <div className="font-mono text-[10px] text-zinc-400">

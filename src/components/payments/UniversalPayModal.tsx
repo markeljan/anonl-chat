@@ -28,6 +28,7 @@ import { PreparedSwapReceipt } from "./PreparedSwapReceipt";
 import { useAnonWallet } from "@/components/wallet/PrivySolanaProvider";
 import {
   DIALOG_CLOSEDBY_ANY,
+  closeDialogThenConnect,
   handleTablistKeyDown,
   useCopyToClipboard,
   useModalDialog,
@@ -208,6 +209,7 @@ export function x402PrimaryButtonLabel(options: {
   hasSigner: boolean;
   chargeUsd: number | null;
   networkChoice: "svm" | "base";
+  connecting?: boolean;
 }): string {
   if (options.submitting) return "Verifying x402 Settlement...";
   switch (options.reason) {
@@ -218,7 +220,7 @@ export function x402PrimaryButtonLabel(options: {
     case "paused":
       return "x402 payments are temporarily paused";
     case "swap_without_wallet":
-      return "Connect a wallet to request a swap quote";
+      return options.connecting ? "Opening wallet…" : "Connect a wallet to request a swap quote";
     case "no_payout_config":
       return "x402 settlement needs server payout config";
     case "no_live_challenge":
@@ -239,7 +241,7 @@ export function x402EmptyAcceptsNote(reason: X402AvailabilityReason): string | n
     case "paused":
       return "Settlement networks are paused until payment receipt storage is available.";
     case "swap_without_wallet":
-      return "Connect a Solana wallet to request an account-specific swap quote.";
+      return "Connect a Solana wallet to request an account-specific swap quote. Signed out, you can still inspect the Blink URL and live Jupiter quote on the swap card.";
     case "no_payout_config":
       return "No settlement networks are configured on this server (set X402_PAY_TO_SOLANA to enable live x402 payouts).";
     case "no_live_challenge":
@@ -247,6 +249,52 @@ export function x402EmptyAcceptsNote(reason: X402AvailabilityReason): string | n
     case "available":
       return null;
   }
+}
+
+export function x402BrowserSignerNote(
+  reason: X402AvailabilityReason,
+  hasSigner: boolean,
+): string | null {
+  if (reason === "available" && !hasSigner) {
+    return "In-browser x402 signing is not built in here — inspect or copy the live PAYMENT-REQUIRED header above for an x402 agent/CLI client, paste a signed PAYMENT-SIGNATURE header below, or switch to Crypto or $ANONL Credits.";
+  }
+  return null;
+}
+
+export function shouldShowX402ErrorNote(
+  reason: X402AvailabilityReason,
+  errorNote?: string,
+): boolean {
+  return Boolean(errorNote) && reason !== "paused" && reason !== "preview_only" && reason !== "swap_without_wallet";
+}
+
+export function canRefreshX402Challenge(
+  reason: X402AvailabilityReason,
+  loadingChallenge: boolean,
+): boolean {
+  return !loadingChallenge && reason !== "preview_only" && reason !== "swap_without_wallet";
+}
+
+export function x402RefreshDisabledTitle(reason: X402AvailabilityReason): string | undefined {
+  if (reason === "preview_only") return "Preview only — saved launch samples do not query a live 402 endpoint";
+  if (reason === "swap_without_wallet") return "Connect a wallet first to request an account-specific swap quote";
+  return undefined;
+}
+
+export function canConnectFromPaymentTab(options: {
+  walletAddress?: string | null;
+  walletAvailable: boolean;
+  previewOnly: boolean;
+  paymentsPaused: boolean;
+  hasConnectHandler: boolean;
+}): boolean {
+  return Boolean(
+    !options.walletAddress &&
+    options.walletAvailable &&
+    !options.previewOnly &&
+    !options.paymentsPaused &&
+    options.hasConnectHandler,
+  );
 }
 
 export function x402NetworkFallbackLabel(reason: X402AvailabilityReason): string {
@@ -291,11 +339,13 @@ export function cryptoPrimaryButtonLabel(options: {
   previewOnly: boolean;
   walletAddress?: string | null;
   walletAvailable: boolean;
+  connecting?: boolean;
 }): string {
   if (options.submitting) return "Submitting Solana Settlement...";
   if (options.previewOnly) return "Preview only — settlement disabled";
   if (options.walletAddress) return "Verify finalized transfer";
   if (!options.walletAvailable) return "Connect a wallet to pay (needs Privy config)";
+  if (options.connecting) return "Opening wallet…";
   return "Connect a wallet to pay";
 }
 
@@ -305,13 +355,14 @@ export function creditsPrimaryButtonLabel(options: {
   walletAddress?: string | null;
   walletAvailable: boolean;
   chargeUsd: number | null;
+  connecting?: boolean;
 }): string {
   if (options.submitting) return "Applying credit…";
   if (options.previewOnly) return "Preview only — credits disabled";
   if (!options.walletAddress) {
-    return options.walletAvailable
-      ? "Connect a wallet to use credits"
-      : "Connect a wallet to use credits (needs Privy config)";
+    if (!options.walletAvailable) return "Connect a wallet to use credits (needs Privy config)";
+    if (options.connecting) return "Opening wallet…";
+    return "Connect a wallet to use credits";
   }
   return `Pay with Sponsored Credit • $${options.chargeUsd?.toFixed(3) ?? "—"}`;
 }
@@ -320,9 +371,13 @@ export function creditsRemainingDisplay(options: {
   remainingCreditUsd: number | null;
   walletAddress?: string | null;
   walletAvailable: boolean;
+  previewOnly?: boolean;
 }): string {
   if (options.remainingCreditUsd !== null) {
     return `$${options.remainingCreditUsd.toFixed(2)}`;
+  }
+  if (options.previewOnly) {
+    return "Preview only";
   }
   if (!options.walletAddress) {
     return options.walletAvailable ? "Connect wallet" : "Keyless session";
@@ -502,8 +557,22 @@ export function UniversalPayModal({
   });
   const x402Available = x402Reason === "available";
   const emptyAcceptsNote = x402EmptyAcceptsNote(x402Reason);
+  const browserSignerNote = x402BrowserSignerNote(x402Reason, Boolean(onSignX402));
   const networkFallbackLabel = x402NetworkFallbackLabel(x402Reason);
   const manualHeaderHint = x402ManualHeaderHint(x402Reason);
+  const connectHandler = onConnectWallet ?? (wallet.available ? wallet.connect : undefined);
+  const canConnect = canConnectFromPaymentTab({
+    walletAddress,
+    walletAvailable: wallet.available,
+    previewOnly,
+    paymentsPaused,
+    hasConnectHandler: Boolean(connectHandler),
+  });
+  const triggerConnectWallet = () => {
+    if (!connectHandler) return;
+    closeDialogThenConnect(dialogRef.current, onClose, connectHandler);
+  };
+  const x402ConnectMode = x402Reason === "swap_without_wallet" && canConnect;
   const chargeUsd = challenge?.priceUsd ?? (swap ? null : effectiveAmountUsd);
   const cryptoOffer = cryptoAsset === "SPL_ATOMIC" ? undefined : challenge?.crypto?.find(
     offer => cryptoAsset === "SOL" ? offer.decimals === 9 && offer.asset !== USDC_SOLANA_MINT : offer.asset === USDC_SOLANA_MINT,
@@ -704,13 +773,18 @@ export function UniversalPayModal({
                       : "Privy Embedded / External Solana Wallet"}
                   </span>
                 </div>
-                {!walletAddress && onConnectWallet && wallet.available ? (
+                {!walletAddress && !previewOnly && connectHandler && wallet.available ? (
                   <button
                     type="button"
-                    onClick={onConnectWallet}
-                    className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-500/25"
+                    disabled={wallet.connecting}
+                    aria-busy={wallet.connecting || undefined}
+                    onClick={triggerConnectWallet}
+                    onPointerEnter={wallet.preload}
+                    onFocus={wallet.preload}
+                    onTouchStart={wallet.preload}
+                    className="min-h-10 rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-60"
                   >
-                    Connect Wallet
+                    {wallet.connecting ? "Opening wallet…" : "Connect Wallet"}
                   </button>
                 ) : (
                   <span
@@ -722,15 +796,25 @@ export function UniversalPayModal({
                   >
                     {walletAddress
                       ? "Solana wallet"
-                      : wallet.available
-                        ? "Wallet disconnected"
-                        : "Keyless session"}
+                      : previewOnly
+                        ? "Preview only"
+                        : wallet.available
+                          ? "Wallet disconnected"
+                          : "Keyless session"}
                   </span>
                 )}
               </div>
-              {!walletAddress && !wallet.available && !previewOnly ? (
+              {previewOnly ? (
+                <p className="text-[11px] text-zinc-400">
+                  Saved sample — inspect the reference estimate and fee split below; connecting a wallet does not enable sample settlement.
+                </p>
+              ) : !walletAddress && !wallet.available ? (
                 <p className="text-[11px] text-amber-200/90">
                   Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to connect a Solana wallet). You can still inspect the fee estimate and quote preview.
+                </p>
+              ) : !walletAddress && purpose === "swap_ticket" ? (
+                <p className="text-[11px] text-zinc-400">
+                  Select SOL or USDC for the preparation fee once connected. Signed out, you can still inspect the live Jupiter quote, fee split, and Blink URL on the swap card.
                 </p>
               ) : null}
 
@@ -820,11 +904,21 @@ export function UniversalPayModal({
                     ~${cryptoQuote.feeUsd.toFixed(4)}
                   </span>
                 </div>}
+                {cryptoAsset === "SPL_ATOMIC" && !walletAddress && (
+                  <p className="pt-1 text-[11px] text-zinc-400">
+                    Reference Jupiter swap estimate only — direct settlement accepts SOL or USDC.
+                  </p>
+                )}
               </div>}
 
               {cryptoOffer && <div className="space-y-1 break-all text-xs">
                 <p>Transfer {cryptoOffer.amount} base units of {cryptoOffer.asset} to {cryptoOffer.payTo}.</p>
                 <p>Required memo: {cryptoOffer.memo}</p>
+                {!walletAddress && (
+                  <p className="break-normal text-[11px] text-amber-200/90">
+                    Connect a wallet before sending — verifying a transfer requires a wallet signature. Signed out, you can inspect the fee estimate and memo.
+                  </p>
+                )}
               </div>}
               {walletAddress && !cryptoOffer && <p className="text-xs">Direct settlement is unavailable for this asset.</p>}
               {walletAddress && cryptoOffer && <label className="grid gap-1 text-xs">Finalized transfer signature
@@ -833,8 +927,16 @@ export function UniversalPayModal({
               </label>}
               <button
                 type="button"
-                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()}
-                onClick={() => void submitPayment("crypto")}
+                disabled={
+                  canConnect
+                    ? Boolean(wallet.connecting)
+                    : submitting || paymentsPaused || previewOnly || !walletAddress || !cryptoOffer || !transferSignature.trim()
+                }
+                aria-busy={canConnect && wallet.connecting ? true : undefined}
+                onClick={() => (canConnect ? triggerConnectWallet() : void submitPayment("crypto"))}
+                onPointerEnter={canConnect ? wallet.preload : undefined}
+                onFocus={canConnect ? wallet.preload : undefined}
+                onTouchStart={canConnect ? wallet.preload : undefined}
                 className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Coins className="h-4 w-4" aria-hidden="true" />
@@ -843,6 +945,7 @@ export function UniversalPayModal({
                   previewOnly,
                   walletAddress,
                   walletAvailable: wallet.available,
+                  connecting: canConnect ? wallet.connecting : false,
                 })}
               </button>
             </>
@@ -864,9 +967,10 @@ export function UniversalPayModal({
                 </span>
                 <button
                   type="button"
-                  disabled={loadingChallenge}
+                  disabled={!canRefreshX402Challenge(x402Reason, loadingChallenge)}
+                  title={x402RefreshDisabledTitle(x402Reason)}
                   onClick={inspectX402Challenge}
-                  className="max-lg:min-h-10 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="max-lg:min-h-10 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:enabled:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loadingChallenge ? "Probing 402..." : "Refresh 402 Challenge"}
                 </button>
@@ -892,7 +996,7 @@ export function UniversalPayModal({
                     </span>
                   </div>
 
-                  {challenge.errorNote && !paymentsPaused ? (
+                  {shouldShowX402ErrorNote(x402Reason, challenge.errorNote) ? (
                     <p className="text-[11px] text-zinc-400">
                       {challenge.errorNote}
                     </p>
@@ -965,8 +1069,16 @@ export function UniversalPayModal({
 
               <button
                 type="button"
-                disabled={submitting || previewOnly || !onSignX402 || !x402Available || chargeUsd === null}
-                onClick={() => void submitPayment("x402")}
+                disabled={
+                  x402ConnectMode
+                    ? Boolean(wallet.connecting)
+                    : submitting || previewOnly || !onSignX402 || !x402Available || chargeUsd === null
+                }
+                aria-busy={x402ConnectMode && wallet.connecting ? true : undefined}
+                onClick={() => (x402ConnectMode ? triggerConnectWallet() : void submitPayment("x402"))}
+                onPointerEnter={x402ConnectMode ? wallet.preload : undefined}
+                onFocus={x402ConnectMode ? wallet.preload : undefined}
+                onTouchStart={x402ConnectMode ? wallet.preload : undefined}
                 className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Key className="h-4 w-4" aria-hidden="true" />
@@ -976,8 +1088,14 @@ export function UniversalPayModal({
                   hasSigner: Boolean(onSignX402),
                   chargeUsd,
                   networkChoice: x402NetworkChoice,
+                  connecting: x402ConnectMode ? wallet.connecting : false,
                 })}
               </button>
+              {browserSignerNote ? (
+                <p className="text-[11px] text-zinc-400">
+                  {browserSignerNote}
+                </p>
+              ) : null}
 
               <div className="space-y-1.5 pt-1">
                 <label
@@ -1055,6 +1173,7 @@ export function UniversalPayModal({
                         remainingCreditUsd,
                         walletAddress,
                         walletAvailable: wallet.available,
+                        previewOnly,
                       })}
                     </span>
                   </div>
@@ -1093,16 +1212,28 @@ export function UniversalPayModal({
                   })}
                 </div>
                 <p className="text-[11px] text-zinc-400">
-                  {!walletAddress && !wallet.available
-                    ? "Daily credits reset at midnight UTC. Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to check or spend $ANONL credits)."
-                    : "Daily credits reset at midnight UTC. Authorize your wallet to apply available credit to the fee."}
+                  {!walletAddress && previewOnly
+                    ? "Daily credits reset at midnight UTC. Preview only — saved launch samples do not spend credits; tier thresholds above are shown for reference."
+                    : !walletAddress && !wallet.available
+                      ? "Daily credits reset at midnight UTC. Wallet sign-in is off in this keyless session (set NEXT_PUBLIC_PRIVY_APP_ID to check or spend $ANONL credits)."
+                      : !walletAddress
+                        ? "Daily credits reset at midnight UTC. You can inspect the tier schedule above signed out; connect a wallet to check your balance or apply credits."
+                        : "Daily credits reset at midnight UTC. Authorize your wallet to apply available credit to the fee."}
                 </p>
               </div>
 
               <button
                 type="button"
-                disabled={submitting || paymentsPaused || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd}
-                onClick={() => void submitPayment("anonl_credits")}
+                disabled={
+                  canConnect
+                    ? Boolean(wallet.connecting)
+                    : submitting || paymentsPaused || previewOnly || !walletAddress || remainingCreditUsd === null || chargeUsd === null || !challenge?.walletProofScope || remainingCreditUsd < chargeUsd
+                }
+                aria-busy={canConnect && wallet.connecting ? true : undefined}
+                onClick={() => (canConnect ? triggerConnectWallet() : void submitPayment("anonl_credits"))}
+                onPointerEnter={canConnect ? wallet.preload : undefined}
+                onFocus={canConnect ? wallet.preload : undefined}
+                onTouchStart={canConnect ? wallet.preload : undefined}
                 className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -1112,6 +1243,7 @@ export function UniversalPayModal({
                   walletAddress,
                   walletAvailable: wallet.available,
                   chargeUsd,
+                  connecting: canConnect ? wallet.connecting : false,
                 })}
               </button>
             </>
@@ -1119,6 +1251,15 @@ export function UniversalPayModal({
         </div>
 
         {/* Status / Error / Receipt Banner */}
+        {!walletAddress && wallet.connectFailed ? (
+          <div
+            role="status"
+            className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+          >
+            Wallet could not load. Check your connection and try again.
+          </div>
+        ) : null}
+
         {errorMessage ? (
           <div
             role="alert"
