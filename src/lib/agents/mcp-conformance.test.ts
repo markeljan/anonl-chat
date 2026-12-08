@@ -158,6 +158,7 @@ describe("MCP Streamable HTTP conformance", () => {
       "anonl_scout_log",
       "anonl_token_dossier",
       "anonl_check_rewards",
+      "anonl_quote_preview",
     ]);
     for (const tool of tools) {
       expect(tool.inputSchema.type).toBe("object");

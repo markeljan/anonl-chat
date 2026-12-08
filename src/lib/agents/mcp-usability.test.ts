@@ -152,7 +152,7 @@ describe("MCP 2025-11-25 protocol and schema completeness", () => {
   test("every tool declares annotations, outputSchema, additionalProperties:false, and descriptions on every property", async () => {
     const res = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tools = (res.json as { result: { tools: Array<Record<string, unknown>> } }).result.tools;
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(9);
 
     function assertPropsDescribed(schema: Record<string, unknown>, path: string) {
       const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
@@ -418,9 +418,9 @@ describe("official MCP SDK outputSchema + isError interoperability", () => {
       await client.connect(transport);
       expect(client.getInstructions()).toContain("AnOnL.fun");
 
-      // Caches outputSchema validators for all 8 tools
+      // Caches outputSchema validators for all 9 tools
       const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(8);
+      expect(listed.tools).toHaveLength(9);
 
       // found: false dossier response must pass outputSchema validation
       const keylessOther = await client.callTool({ name: "anonl_token_dossier", arguments: { mint: USDC_MINT } });
@@ -624,7 +624,7 @@ describe("field-trial regression fixes", () => {
 });
 
 describe("discovery documents match MCP contract", () => {
-  test("/skill.md includes worked examples for all eight tools and accurate keyless dossier rules", () => {
+  test("/skill.md includes worked examples for all nine tools and accurate keyless dossier rules", () => {
     const skill = renderSkillMarkdown("https://anonl.fun");
     for (const tool of listMcpToolNames()) {
       expect(skill).toContain(`"name":"${tool}"`);
@@ -713,7 +713,7 @@ describe("discovery documents match MCP contract", () => {
 
     const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 12, method: "tools/list" });
     const tools = (listRes.json as { result: { tools: Array<Record<string, unknown>> } }).result.tools;
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(9);
 
     const dossier = tools.find((t) => t.name === "anonl_token_dossier")!;
     const dOut = (dossier.outputSchema as { properties: Record<string, Record<string, unknown>> }).properties;

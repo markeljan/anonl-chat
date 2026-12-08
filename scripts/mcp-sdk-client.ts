@@ -23,6 +23,7 @@ const EXPECTED_TOOLS = [
   "anonl_scout_log",
   "anonl_token_dossier",
   "anonl_check_rewards",
+  "anonl_quote_preview",
 ] as const;
 
 const TOOL_ARGS: Record<(typeof EXPECTED_TOOLS)[number], Record<string, unknown>> = {
@@ -34,6 +35,8 @@ const TOOL_ARGS: Record<(typeof EXPECTED_TOOLS)[number], Record<string, unknown>
   anonl_scout_log: { mode: "new" },
   anonl_token_dossier: { mint: WIF_MINT },
   anonl_check_rewards: {},
+  // $ANONL has no pool, so this answers routeFound: false without an outbound Jupiter call.
+  anonl_quote_preview: { mint: "CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i" },
 };
 
 export interface McpCheckRow {

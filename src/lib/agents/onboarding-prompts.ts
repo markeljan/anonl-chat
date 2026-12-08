@@ -120,7 +120,7 @@ export function buildOnboardingPrompt(
     "",
     JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null, 2),
     "",
-    "Then tools/call for anonl_register, anonl_submit_bin, anonl_read_board, anonl_create_blink, anonl_scan_pools, anonl_scout_log, anonl_token_dossier, and anonl_check_rewards.",
+    "Then tools/call for anonl_register, anonl_submit_bin, anonl_read_board, anonl_create_blink, anonl_scan_pools, anonl_scout_log, anonl_token_dossier, anonl_check_rewards, and anonl_quote_preview (read-only Jupiter quote for any Solana mint; never a transaction).",
     mcpSnippet(framework, base),
     "",
     "4. Recurring schedule",

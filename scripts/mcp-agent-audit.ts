@@ -11,6 +11,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const WIF_MINT = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const ANONL_MINT = "CwK7cPKuUFBpP6Riij4NYXk1SkLqr86NJr1SxdjBpf7i";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
 const BAD_SOL = "0OIl_not_a_solana_address_!@#";
@@ -97,7 +98,7 @@ async function main() {
 
     await check("tools/list schemas + annotations + outputSchema", async () => {
       const { tools } = await client.listTools();
-      if (tools.length !== 8) throw new Error(`expected 8 tools, got ${tools.length}`);
+      if (tools.length !== 9) throw new Error(`expected 9 tools, got ${tools.length}`);
       for (const tool of tools) {
         if (!tool.annotations || typeof tool.annotations.readOnlyHint !== "boolean") throw new Error(`${tool.name} missing annotations`);
         if (tool.inputSchema.additionalProperties !== false) throw new Error(`${tool.name} missing additionalProperties:false`);
@@ -107,7 +108,7 @@ async function main() {
         }
         if (!rec((tool as Record<string, unknown>).outputSchema).type) throw new Error(`${tool.name} missing outputSchema`);
       }
-      return "8 tools, all annotated with inputSchema & outputSchema";
+      return "9 tools, all annotated with inputSchema & outputSchema";
     });
 
     const expectOk = async (tool: string, label: string, args: Record<string, unknown>, extra?: (data: Record<string, unknown>) => void) => {
@@ -283,6 +284,35 @@ async function main() {
     await expectToolError("anonl_check_rewards", "bad: malformed Solana as handle", { handle: BAD_SOL });
     await expectToolError("anonl_check_rewards", "bad: oversized handle", { handle: HUGE });
     await expectToolError("anonl_check_rewards", "bad: unknown extra field", { handle: "anon#7741", tier: "holder" });
+
+    // 9. anonl_quote_preview (read-only; the WIF call is one real Jupiter quote, cached 30 s)
+    const assertNotSignable = (d: Record<string, unknown>) => {
+      if (d.executable !== false) throw new Error("executable must be false");
+      const signableKey = Object.keys(d).find((key) => /transaction|blink|action|signature|account|payment|fee/i.test(key));
+      if (signableKey) throw new Error(`quote preview carries ${signableKey}`);
+      // The only link allowed anywhere is CoinGecko's attribution inside riskContext.
+      if (/https?:\/\/|solana-action:/i.test(JSON.stringify({ ...d, riskContext: undefined }))) throw new Error("quote preview carries a URL");
+    };
+    await expectOk("anonl_quote_preview", "$ANONL has no pool: routeFound false without a Jupiter call", { mint: ANONL_MINT }, (d) => {
+      if (d.routeFound !== false || d.reason !== "no_route") throw new Error(`unexpected ${JSON.stringify([d.routeFound, d.reason])}`);
+      assertNotSignable(d);
+    });
+    await expectOk("anonl_quote_preview", "WIF 0.1 SOL: a quote or a clean routeFound false", { mint: WIF_MINT }, (d) => {
+      assertNotSignable(d);
+      if (d.source !== "Jupiter" || d.inAmountLamports !== "100000000") throw new Error("missing source or lamports");
+      if (d.routeFound === true) {
+        if (d.outDecimals !== 6 || typeof d.expectedOut !== "string" || !/^\d+$/.test(String(d.outAmountBaseUnits))) throw new Error("quote missing amounts");
+      } else if (typeof d.reason !== "string" || typeof d.message !== "string") {
+        throw new Error("routeFound false without reason/message");
+      }
+    });
+    await expectRpcError("anonl_quote_preview", "bad: missing mint", {}, -32602);
+    await expectRpcError("anonl_quote_preview", "bad: malformed Solana mint", { mint: BAD_SOL }, -32602);
+    await expectRpcError("anonl_quote_preview", "bad: oversized mint", { mint: HUGE }, -32602);
+    await expectRpcError("anonl_quote_preview", "bad: wrapped SOL as output", { mint: WSOL_MINT }, -32602);
+    await expectRpcError("anonl_quote_preview", "bad: amountSol above 10", { mint: WIF_MINT, amountSol: 11 }, -32602);
+    await expectRpcError("anonl_quote_preview", "bad: amountSol as string", { mint: WIF_MINT, amountSol: "0.1" }, -32602);
+    await expectToolError("anonl_quote_preview", "bad: unknown extra field", { mint: WIF_MINT, account: WSOL_MINT });
 
     // Protocol faults
     await expectRpcError("anonl_no_such_tool", "unknown tool name", {}, -32602);
