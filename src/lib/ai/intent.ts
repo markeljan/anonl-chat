@@ -8,6 +8,7 @@ import { normalizeTokenSearchQuery } from "./token-search-card";
 import {
   detectMetaTopic,
   extractTokenSearchName,
+  extractTokenFactAskName,
   hasRwaSpecificCue,
   isAdviceSeeking,
   isDemonstrativeFollowup,
@@ -586,10 +587,22 @@ function slashTokenSearchQuery(text: string): string | null {
 
 /** Free-text lookup asks naming a coin the chart router does not know ("what about moodeng"). */
 function freeTextTokenSearchQuery(text: string): string | null {
-  const name = extractTokenSearchName(text);
+  const name = extractTokenSearchName(text) ?? extractTokenFactAskName(text);
   if (!name || extractSolanaMint(name)) return null;
   if (name.split(/\s+/).some((word) => lookupKnownSymbol(word) !== null)) return null;
+  if (namesRwaAsset(name)) return null;
   return normalizeTokenSearchQuery(name);
+}
+
+/** "gold", "tesla", "s&p 500": tracked RWA assets keep their RWA answers. */
+function namesRwaAsset(name: string): boolean {
+  const lower = name.toLowerCase().replace(/^\$/, "");
+  return Object.prototype.hasOwnProperty.call(RWA_ALIAS_MAP, lower) || RWA_TRACKED_ASSETS.some((a) => a.id === lower || a.ticker.toLowerCase() === lower || a.name.toLowerCase() === lower);
+}
+
+/** A free-text ask for a named token's facts ("is moodeng safe", "popcat holders") routed to a name search. */
+export function isTokenFactAsk(text: string): boolean {
+  return extractTokenSearchName(text) === null && extractTokenFactAskName(text) !== null;
 }
 
 export function detectChatIntent(

@@ -1,4 +1,4 @@
-# Long-tail agent: scanner, scout and token dossier
+# Long-tail agent: scanner, scout, token dossier and name search
 
 Moved from the README. Everything here runs on `main` and, since the owner's deploy at 21:21 UTC on 2026-12-07 (build `8f7b95e`), on anonl.fun, except read-through scout re-checks and the optional scout tick: production predates read-through re-checks and has no `CRON_SECRET`, so its scout log advances only when read and its followed pools are not re-checked yet ([production check](qa/PRODUCTION_CHECK.md)).
 
@@ -68,3 +68,39 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
 On a keyless server this prints `Token dossier · saved sample (WIF) saved_sample 48 candles 0 of 6 flags`: the saved WIF capture, not a live look. For any other mint, a keyless server returns `found: false` with `reason: "live_unavailable"` and no figures. The JSON's `holdersTraders` is `null`, so the sample shows no holders and traders section. A malformed mint returns a JSON-RPC `Invalid params` error.
 
 [Dossier loader](../src/lib/coingecko/token-dossier.ts) · [Card](../src/components/cards/TokenDossierCard.tsx) · [Tests](../src/lib/coingecko/token-dossier.test.ts)
+
+## Find a token by name (`/token <name>`)
+
+**Names are not unique; the mint is the identity.** Anyone can launch a token called "Bonk" with the ticker BONK, so a name never opens a dossier. `/token moodeng`, "what about moodeng", and whole-message asks about one token the app does not already know ("is moodeng safe", "who holds popcat", "popcat holders", "moodeng price", "chart moodeng", "tell me about fartcoin") all answer with a **Name search** card: up to five candidate tokens by mint, each with its deepest pool in CoinGecko's results, liquidity, 24h volume, pool age, a "Listed on CoinGecko" badge when CoinGecko links the token to a coin page, and an **Inspect** button that opens the dossier for that exact mint. Fact asks add one sentence: Inspect shows that mint's top holders, top traders and onchain flags; it gives no verdict. Safety asks also keep "Not investment advice." Catalog tickers (SOL, USDC, BONK, JUP, WIF), mints, tracked RWA assets and major coins of other chains (PEPE, DOGE, SHIB, …) keep their earlier answers.
+
+One CoinGecko call per search: `GET /onchain/search/pools?query=<name>&network=solana&include=base_token,quote_token`, cached for 30 seconds and sharing the dossier's rate budget and 429 breaker. The order is app-computed and stated on the card (`rankingRule`): tokens whose only pools state over $10M liquidity with under 1% of it traded in 24h go last and are marked; before them, CoinGecko-listed tokens first, and among those an exact ticker or name match (letters and digits only, any case) before partial matches; then the rest; within each group, deepest counted pool first. Order is not a recommendation. Keyless, nothing is searched and no candidates are shown: the reply says "Live token search is unavailable" and offers the labelled saved WIF sample.
+
+Agents pass `query` instead of `mint` to `anonl_token_dossier`. It never returns a dossier for a query, only `found: false`, `reason: "choose_mint"` and `candidates[]`:
+
+```bash
+curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"anonl_token_dossier","arguments":{"query":"bonk"}}}'
+```
+
+From a local server with a CoinGecko key on 2026-12-08 06:11 UTC (the tool's JSON text, trimmed to a few fields per candidate):
+
+```json
+{
+  "found": false,
+  "reason": "choose_mint",
+  "query": "bonk",
+  "totalCandidates": 5,
+  "freshness": "live",
+  "candidates": [
+    { "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "symbol": "Bonk", "name": "Bonk", "coingeckoCoinId": "bonk", "liquidityUsd": 187908.29, "sameTickerCount": 2 },
+    { "mint": "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo", "symbol": "BERN", "name": "BonkEarn", "coingeckoCoinId": "bonkearn", "liquidityUsd": 239650.04, "sameTickerCount": 1 },
+    { "mint": "CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk", "symbol": "LetsBONK", "name": "Let's BONK", "coingeckoCoinId": "lets-bonk", "liquidityUsd": 82723.11, "sameTickerCount": 1 },
+    { "mint": "hqYtLoxviwGENvogcJ5324YTbYqW5H9LHtmQu5Jbonk", "symbol": "BONKAI", "name": "BonkAI", "coingeckoCoinId": "let-s-bonk-ai", "liquidityUsd": 34337.78, "sameTickerCount": 1 },
+    { "mint": "BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY", "symbol": "Bonk", "name": "Bonk", "coingeckoCoinId": null, "liquidityUsd": 1733604.22, "sameTickerCount": 2 }
+  ]
+}
+```
+
+Two tokens share the ticker Bonk. The CoinGecko-listed exact match (`DezXAZ…`, coin id `bonk`) is first even though BonkEarn's pool in these results is deeper; the unlisted "Bonk" copy with $1.7M stated liquidity is last. To read one, call the tool again with `"mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"`. The response also carries `identityNote`, `rankingRule`, `untrustedText` (names, tickers and pool names are deployer-chosen text), `attribution` ("Data by CoinGecko API") and `disclaimer` ("App-computed — not a CoinGecko field.").
+
+[Search loader](../src/lib/coingecko/token-search.ts) · [Card](../src/components/cards/TokenSearchCard.tsx) · [Tests](../src/lib/coingecko/token-search.test.ts)

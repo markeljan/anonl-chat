@@ -9,7 +9,7 @@ const { getTokenDossierCache } = await import("./cache");
 const { getCoinGeckoClient } = await import("./client");
 const { isDossierBreakerOpen, resetTokenDossierGuardsForTests } = await import("./token-dossier");
 const { InvalidTokenSearchQueryError, parseTokenSearchResponse, searchSolanaTokens } = await import("./token-search");
-const { normalizeTokenSearchQuery, TokenSearchCardPropsSchema, tokenSearchSummary } = await import("@/lib/ai/token-search-card");
+const { normalizeTokenSearchQuery, TOKEN_SEARCH_RANKING_RULE, TokenSearchCardPropsSchema, tokenSearchSummary } = await import("@/lib/ai/token-search-card");
 const { lookupTokenSearchForAnswer } = await import("@/lib/ai/token-search-props");
 const { detectChatIntent } = await import("@/lib/ai/intent");
 const { generateDeterministicFallback } = await import("@/lib/ai/agent");
@@ -135,6 +135,57 @@ describe("parseTokenSearchResponse (captured CoinGecko response for popcat)", ()
       [real[0], "bonk", 2],
       [copy[0], null, 2],
     ]);
+  });
+
+  it("among CoinGecko-listed tokens, an exact ticker or name match comes before a deeper partial match (live bonk search, 2026-12-08)", () => {
+    const listed = (t: [string, string, string], id: string) => ({ ...token(t), attributes: { ...token(t).attributes, coingecko_coin_id: id } });
+    const bern: [string, string, string] = ["CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo", "BERN", "BonkEarn"];
+    const real: [string, string, string] = ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "Bonk", "Bonk"];
+    const copy: [string, string, string] = ["BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY", "BONK", "Bonk"];
+    const fakeExact: [string, string, string] = ["FakeBonkAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "BONK", "Bonk"];
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", bern, SOL, "240000", "30000"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", real, SOL, "187968", "50000"),
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", copy, SOL, "900000", "90000"),
+          // Listed and an exact match, but its only pool states $50M with no trading: still last.
+          pool("PooLDaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", fakeExact, SOL, "50000000", "10"),
+        ],
+        included: [listed(bern, "bonkearn"), listed(real, "bonk"), token(copy), listed(fakeExact, "fake-bonk"), token(SOL)],
+      },
+      "bonk",
+    );
+    // Every candidate is still listed; only the order changes.
+    expect(res.candidates.map((c) => c.symbol)).toEqual(["Bonk", "BERN", "BONK", "BONK"]);
+    expect(res.candidates.map((c) => c.mint)).toEqual([real[0], bern[0], copy[0], fakeExact[0]]);
+    expect(res.candidates.at(-1)!.liquidityUnbacked).toBe(true);
+    expect(res.total).toBe(4);
+  });
+
+  it("exact match compares letters and digits only, any case, on ticker or name; unlisted exact matches get no boost", () => {
+    const listed = (t: [string, string, string], id: string) => ({ ...token(t), attributes: { ...token(t).attributes, coingecko_coin_id: id } });
+    const partial: [string, string, string] = ["PartiaLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "MOODENGX", "Moo Deng Extra"];
+    const exactByName: [string, string, string] = ["ExactNameAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "MDENG", "Moo-Deng"];
+    const unlistedExact: [string, string, string] = ["UnListedAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "moo deng", "x"];
+    const res = parseTokenSearchResponse(
+      {
+        data: [
+          pool("PooLAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", partial, SOL, "500000", "60000"),
+          pool("PooLBaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", exactByName, SOL, "100000", "20000"),
+          pool("PooLCaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", unlistedExact, SOL, "800000", "90000"),
+        ],
+        included: [listed(partial, "moodengx"), listed(exactByName, "moo-deng"), token(unlistedExact), token(SOL)],
+      },
+      "Moo Deng",
+    );
+    expect(res.candidates.map((c) => c.mint)).toEqual([exactByName[0], partial[0], unlistedExact[0]]);
+  });
+
+  it("the stated ranking rule names every sort key the code uses", () => {
+    for (const phrase of ["over $10M liquidity", "under 1% of it in 24h", "listed last", "coingeckoCoinId", "equals the search", "letters and digits only", "partial matches", "largest first", "not a recommendation"]) {
+      expect(TOKEN_SEARCH_RANKING_RULE).toContain(phrase);
+    }
   });
 
   it("attributes a pool where the match is the quote side to that token", () => {
@@ -288,6 +339,87 @@ describe("chat router: names and tickers", () => {
     }
     expect(detectChatIntent(`/token ${WIF}`).tokenMint).toBe(WIF);
     expect(detectChatIntent(`/token ${WIF}`).tokenQuery).toBeNull();
+  });
+
+  it("routes whole-message fact asks naming one unknown token to the same search", () => {
+    const cases: Array<[string, string]> = [
+      ["is moodeng safe", "moodeng"],
+      ["is moodeng safe to buy?", "moodeng"],
+      ["is moo deng legit", "moo deng"],
+      ["is popcat a rug?", "popcat"],
+      ["who holds popcat", "popcat"],
+      ["top holders of popcat?", "popcat"],
+      ["popcat holders", "popcat"],
+      ["moodeng's top traders", "moodeng"],
+      ["moodeng price", "moodeng"],
+      ["chart moodeng", "moodeng"],
+      ["tell me about fartcoin", "fartcoin"],
+      ["Tell me more about $FARTCOIN", "FARTCOIN"],
+    ];
+    for (const [prompt, query] of cases) {
+      const intent = detectChatIntent(prompt);
+      expect({ prompt, kind: intent.kind, mint: intent.tokenMint, query: intent.tokenQuery }).toEqual({ prompt, kind: "token", mint: null, query });
+    }
+  });
+
+  it("fact asks keep existing answers for pronouns, catalog symbols, other-chain majors, RWA assets and meta topics", () => {
+    const cases: Array<[string, string]> = [
+      ["is it safe", "followup"],
+      ["is this safe?", "followup"],
+      ["who holds it", "followup"],
+      ["who holds the most", "unknown"],
+      ["price of SOL", "chart"],
+      ["SOL price", "chart"],
+      ["bonk price", "chart"],
+      ["chart sol", "chart"],
+      ["tell me about bonk", "chart"],
+      ["is bonk safe", "token"],
+      ["who holds PEPE?", "unknown"],
+      ["pepe price", "chart"],
+      ["chart for doge", "chart"],
+      ["is gold safe", "rwa"],
+      ["tell me about nvidia", "rwa"],
+      ["tell me about x402", "meta"],
+      ["tell me about mcp", "meta"],
+      ["tell me about yourself", "unknown"],
+      ["tell me about pools", "unknown"],
+    ];
+    for (const [prompt, kind] of cases) {
+      const intent = detectChatIntent(prompt);
+      expect({ prompt, kind: intent.kind, query: intent.tokenQuery }).toEqual({ prompt, kind: kind as typeof intent.kind, query: null });
+    }
+    // A catalog ticker in a safety ask still opens its own dossier by mint, not a search.
+    expect(detectChatIntent("is bonk safe").tokenMint).toBe(SWAP_ASSETS.BONK.mint);
+  });
+
+  it("fact-ask replies: keyless says not searched and keeps the not-advice line; keyed adds what Inspect shows, no verdict", async () => {
+    const keyless = await generateDeterministicFallback({ promptText: "is moodeng safe" });
+    expect(keyless.cards).toEqual([]);
+    expect(keyless.summaryText).toContain("Live token search is unavailable");
+    expect(keyless.summaryText).toContain("Not investment advice.");
+    expect(keyless.summaryText).not.toMatch(/\b(safe|safer|buy|avoid|recommend)\b/i);
+    expect(keyless.summaryText).not.toContain("Inspect shows");
+
+    const { client } = fakeClient(FIXTURE.response);
+    await searchSolanaTokens("popcat", { client, now: () => NOW });
+    process.env.COINGECKO_API_KEY = "test-key";
+    try {
+      const holders = await generateDeterministicFallback({ promptText: "who holds popcat" });
+      expect(holders.cards.map((c) => c.type)).toEqual(["TokenSearchCard"]);
+      expect(holders.summaryText).toContain("the mint is the identity");
+      expect(holders.summaryText).toContain("Inspect shows that mint's top holders, top traders and onchain flags");
+      expect(holders.summaryText).not.toContain("Not investment advice.");
+      const safety = await generateDeterministicFallback({ promptText: "is popcat a rug?" });
+      expect(safety.cards.map((c) => c.type)).toEqual(["TokenSearchCard"]);
+      expect(safety.summaryText).toContain("it gives no verdict");
+      expect(safety.summaryText.endsWith("Not investment advice.")).toBe(true);
+      expect(safety.summaryText).not.toMatch(/\b(safe|safer|buy|avoid|recommend|rug)\b/i);
+      // A plain lookup keeps its exact old reply.
+      const lookup = await generateDeterministicFallback({ promptText: "look up $popcat" });
+      expect(lookup.summaryText).not.toContain("Inspect shows");
+    } finally {
+      delete process.env.COINGECKO_API_KEY;
+    }
   });
 
   it("keyless deterministic reply: no candidates, names the saved sample, offers it as a button", async () => {

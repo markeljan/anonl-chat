@@ -113,7 +113,8 @@ function isUnbacked(liquidityUsd: number, volume24hUsd: number): boolean {
  * CoinGecko search results (pools) to de-duplicated candidate tokens. A pool side (base or quote)
  * is a candidate when every word of the query appears in its symbol or name (letters and digits
  * only, any case); tokens that merely share a pool with a match are not listed. Each candidate
- * keeps its deepest counted pool; see TOKEN_SEARCH_RANKING_RULE for the order. Malformed entries
+ * keeps its deepest counted pool; see TOKEN_SEARCH_RANKING_RULE for the order (the sort below is
+ * that rule, key for key). Malformed entries
  * are skipped.
  */
 export function parseTokenSearchResponse(raw: unknown, query: string): ParsedTokenSearch {
@@ -125,6 +126,8 @@ export function parseTokenSearchResponse(raw: unknown, query: string): ParsedTok
     }
   }
   const words = query.split(/\s+/).map(matchKey).filter(Boolean);
+  const whole = matchKey(query);
+  const isExact = (t: SideToken) => whole !== "" && (matchKey(t.symbol) === whole || matchKey(t.name) === whole);
   const isMatch = (t: SideToken) => {
     const symbol = matchKey(t.symbol);
     const name = matchKey(t.name);
@@ -162,12 +165,21 @@ export function parseTokenSearchResponse(raw: unknown, query: string): ParsedTok
     const counted = pools.filter((p) => !p.unbacked);
     const pickFrom = counted.length > 0 ? counted : pools;
     const deepest = pickFrom.reduce((a, b) => (b.liquidityUsd > a.liquidityUsd ? b : a));
-    return { token, deepest, poolsInResults: Math.min(20, pools.length), liquidityUnbacked: counted.length === 0 };
+    const listed = token.coingeckoCoinId !== null;
+    return {
+      token,
+      deepest,
+      poolsInResults: Math.min(20, pools.length),
+      liquidityUnbacked: counted.length === 0,
+      listed,
+      listedExact: listed && isExact(token),
+    };
   });
   all.sort(
     (a, b) =>
       Number(a.liquidityUnbacked) - Number(b.liquidityUnbacked) ||
-      Number(b.token.coingeckoCoinId !== null) - Number(a.token.coingeckoCoinId !== null) ||
+      Number(b.listed) - Number(a.listed) ||
+      Number(b.listedExact) - Number(a.listedExact) ||
       b.deepest.liquidityUsd - a.deepest.liquidityUsd ||
       (a.token.mint < b.token.mint ? -1 : a.token.mint > b.token.mint ? 1 : 0),
   );
