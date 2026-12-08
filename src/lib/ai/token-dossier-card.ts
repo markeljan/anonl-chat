@@ -195,6 +195,15 @@ export const TokenDossierCardPropsSchema = z.object({
   freezeAuthority: AuthorityStatusSchema,
   top10HoldersPct: z.number().min(0).max(100).nullable(),
   holdersCount: z.number().int().nonnegative().nullable(),
+  /**
+   * The token's own GT Score from CoinGecko Token Info (`gt_score`), as returned: a CoinGecko field.
+   * null = token info had no score (or, riskTag "unchecked", the call failed); absent = not recorded
+   * (the saved sample). gtScoreStatus/gtScoreNote use the same statuses as anonl_scan_pools rows;
+   * buildTokenDossierCardProps always sets them (optional so earlier saved props still parse).
+   */
+  gtScore: z.number().min(0).max(100).nullable().optional(),
+  gtScoreStatus: z.enum(["meets_floor", "below_floor", "missing", "info_unavailable", "not_recorded"]).optional(),
+  gtScoreNote: z.string().max(240).nullable().optional(),
   socials: DossierSocialsSchema,
   riskTag: PoolRiskTagSchema,
   flags: z.array(z.string().max(80)).max(8),
