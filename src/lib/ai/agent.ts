@@ -400,6 +400,14 @@ async function resolveDeterministicFallback(
           cards: [{ type: "TokenSearchCard", props: search.props }],
         };
       }
+      if (!intent.tokenMint && intent.tokenCatalogTicker) {
+        // SOL, USDC, USDT: no dossier and no CoinGecko call; say why and what to send instead.
+        return {
+          summaryText: noDossierAssetReply(intent.tokenCatalogTicker),
+          spec: tokenDossierUnavailableSpec(),
+          cards: [],
+        };
+      }
       if (!intent.tokenMint) {
         return {
           summaryText: "Send /token followed by a Solana mint address (32 to 44 base58 characters).",
@@ -407,38 +415,12 @@ async function resolveDeterministicFallback(
           cards: [],
         };
       }
-      const lookup = await lookupTokenDossierForAnswer(intent.tokenMint, { callerKey: params.callerKey });
-      if (!lookup.found && lookup.reason === "live_unavailable") {
-        // No live data: the saved sample describes another token, so it is offered, not shown.
-        return {
-          summaryText: `${lookup.requestedMint} was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint. For the labelled saved sample (a different token), send /token ${lookup.sampleMint}.`,
-          spec: tokenDossierUnavailableSpec(
-            lookup.requestedMint,
-            "Not looked up: live CoinGecko data is unavailable",
-            lookup.sampleMint ? { mint: lookup.sampleMint, label: savedSampleActionLabel(lookup.sampleMint) } : undefined,
-          ),
-          cards: [],
-        };
+      const dossier = await tokenDossierAnswer(intent.tokenMint, params.callerKey);
+      // `/token WIF`: the mint comes from the app's own catalog, so the reply says which mint it is.
+      if (intent.tokenCatalogTicker) {
+        return { ...dossier, summaryText: `${catalogTickerNote(intent.tokenCatalogTicker, intent.tokenMint)} ${dossier.summaryText}` };
       }
-      if (!lookup.found) {
-        const busy = lookup.reason === "busy";
-        return {
-          summaryText: busy
-            ? `${lookup.message}.`
-            : `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
-          spec: tokenDossierUnavailableSpec(
-            lookup.requestedMint,
-            busy ? `Busy: try again in ${lookup.retryAfterSeconds ?? 60} seconds` : "No CoinGecko token data for this mint",
-          ),
-          cards: [],
-        };
-      }
-      const props = lookup.props;
-      return {
-        summaryText: tokenDossierSummary(props),
-        spec: specFromCard("TokenDossierCard", props),
-        cards: [{ type: "TokenDossierCard", props }],
-      };
+      return dossier;
     }
 
     case "rwa": {
@@ -560,4 +542,62 @@ async function resolveDeterministicFallback(
       };
     }
   }
+}
+
+type AnswerParts = { summaryText: string; spec: Spec; cards: AnyCardPayload[] };
+
+/** "EKpQ…zcjm": first and last four characters of a mint. */
+function shortCatalogMint(mint: string): string {
+  return `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
+
+/** One sentence before a `/token <catalog ticker>` dossier: the mint is the app's own catalog pick. */
+export function catalogTickerNote(ticker: string, mint: string): string {
+  return `${ticker} is in AnOnL's token list as mint ${shortCatalogMint(mint)}; using that mint. Other Solana tokens can share the ticker: send /token with a mint to inspect a different one.`;
+}
+
+/** `/token SOL`, `/token USDC`, `/token USDT`: why there is no dossier and what to send instead. */
+export function noDossierAssetReply(ticker: string): string {
+  const what =
+    ticker === "SOL"
+      ? "SOL is Solana's native coin"
+      : `${ticker} is a dollar stablecoin that most Solana pools quote against`;
+  const chart = ticker === "SOL" ? " For its price, send /chart SOL." : "";
+  return `${what}, so there is no token dossier for it: a dossier inspects one long-tail SPL token (holders, traders, mint and freeze authority).${chart} To inspect a token, send /token with its mint address, or a name such as /token moodeng.`;
+}
+
+/** Dossier reply for one mint: the card, or text plus a stub when it was not looked up or not found. */
+async function tokenDossierAnswer(mint: string, callerKey: string | undefined): Promise<AnswerParts> {
+  const lookup = await lookupTokenDossierForAnswer(mint, { callerKey });
+  if (!lookup.found && lookup.reason === "live_unavailable") {
+    // No live data: the saved sample describes another token, so it is offered, not shown.
+    return {
+      summaryText: `${lookup.requestedMint} was not looked up: live CoinGecko data is unavailable, so nothing is shown for this mint. For the labelled saved sample (a different token), send /token ${lookup.sampleMint}.`,
+      spec: tokenDossierUnavailableSpec(
+        lookup.requestedMint,
+        "Not looked up: live CoinGecko data is unavailable",
+        lookup.sampleMint ? { mint: lookup.sampleMint, label: savedSampleActionLabel(lookup.sampleMint) } : undefined,
+      ),
+      cards: [],
+    };
+  }
+  if (!lookup.found) {
+    const busy = lookup.reason === "busy";
+    return {
+      summaryText: busy
+        ? `${lookup.message}.`
+        : `${lookup.message}: ${lookup.requestedMint}. Check the address; a wallet address is not a token mint.`,
+      spec: tokenDossierUnavailableSpec(
+        lookup.requestedMint,
+        busy ? `Busy: try again in ${lookup.retryAfterSeconds ?? 60} seconds` : "No CoinGecko token data for this mint",
+      ),
+      cards: [],
+    };
+  }
+  const props = lookup.props;
+  return {
+    summaryText: tokenDossierSummary(props),
+    spec: specFromCard("TokenDossierCard", props),
+    cards: [{ type: "TokenDossierCard", props }],
+  };
 }
