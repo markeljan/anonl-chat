@@ -22,10 +22,12 @@ let gatewayOn = true;
 /** Model streams started (one per agent step). */
 let modelCalls = 0;
 /**
- * `/chart SOL` stays on the deterministic path even with model credentials (see
- * `isSlashCommand` in route.ts), so the gateway tests below ask in free text.
+ * `/chart SOL` and a free-text chart question both stay on the deterministic path even with model
+ * credentials (see `isSlashCommand` and `isChartReadAsk` in route.ts): the model is never asked.
  */
 const SOL_CHART_FREE_TEXT = "show me the SOL chart";
+/** A free-text ask that still reaches the model, which may answer it with a chart tool call. */
+const MODEL_PATH_ASK = "what can you do";
 
 const finish = (reason: "stop" | "tool-calls"): ModelChunk => ({
   type: "finish",
@@ -192,11 +194,12 @@ const rawText = (message: UIMessage) => message.parts.map((p) => (p.type === "te
 const serverEvidence = (message: UIMessage) => message.parts.filter((p) => p.type === "data-card-evidence");
 
 /**
- * A model-written chart with no server data for its coin is not what the visitor gets: the route
- * replaces the reply with the server's deterministic answer, words and its own chart together.
+ * A model-written chart with no server data for its coin is not what the visitor gets: a chart
+ * question is answered by the server alone, words and its own chart together, and the model that
+ * would have written the card is never called.
  */
 function expectServerAnswerInstead(message: UIMessage, inventedPrices: string[]) {
-  expect(modelCalls).toBeGreaterThan(0);
+  expect(modelCalls).toBe(0);
   expect(source(message)).toBe("deterministic");
   expect(rawText(message).trim().length).toBeGreaterThan(0);
   const html = render(message);
@@ -271,8 +274,6 @@ describe("gateway path: a model-written ChartCard shows no LIVE badge, credit or
     };
     steps = [chartToolStep("SOL"), textStep(specText("ChartCard", otherCoin))];
     const message = await chat(SOL_CHART_FREE_TEXT);
-    // The tool did run, and the model wrote its BONK card after it.
-    expect(modelCalls).toBe(2);
     expectServerAnswerInstead(message, ["$0.0421", "0.0421", "12.5"]);
     // Live SOL data from the server is in the message, but it is not evidence for BONK.
     const solEvidence = serverEvidence(message);
@@ -316,7 +317,7 @@ describe("gateway path: an honest tool-backed chart renders as it does today", (
         return textStep(specText("ChartCard", output.props))();
       },
     ];
-    const message = await chat(SOL_CHART_FREE_TEXT);
+    const message = await chat(MODEL_PATH_ASK);
     expect(source(message)).toBe("gateway");
     expect(upstreamCalls).toBe(1);
     expect(toolProps).not.toBeNull();
@@ -338,7 +339,7 @@ describe("gateway path: an honest tool-backed chart renders as it does today", (
 
   test("the model calls the tool and writes no spec: the route's tool-built card renders live", async () => {
     steps = [chartToolStep("SOL"), textStep("SOL over the initial 7d view.")];
-    const html = render(await chat(SOL_CHART_FREE_TEXT));
+    const html = render(await chat(MODEL_PATH_ASK));
     expect(freshnessBadge(html)).toBe("Live");
     expect(html).toContain("$142.75");
     expect(html).toContain(COINGECKO_LINK);
@@ -433,12 +434,12 @@ describe("gateway credentials on: slash commands for grounded cards never reach 
     expect(html).not.toContain("Chart unavailable");
   });
 
-  test("free text for a chart still reaches the model", async () => {
+  test("free text for a chart is answered by the server too: no model call", async () => {
     liveCoinGecko();
     steps = [chartToolStep("SOL"), textStep("SOL over 7d.")];
     const message = await chat(SOL_CHART_FREE_TEXT);
-    expect(modelCalls).toBeGreaterThan(0);
-    expect(source(message)).toBe("gateway");
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
   });
 
   // Until 2026-12-08 `/swap` and `/scan` reached the model; now every slash command is deterministic

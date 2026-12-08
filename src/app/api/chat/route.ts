@@ -58,11 +58,8 @@ import {
   gatewayReplyProse,
   isFillerOnlyProse,
   withAppendedText,
-  withGroundedText,
   withServerText,
 } from "@/lib/ai/gateway-reply-text";
-import { chartMarketRead, chartReadBrief, groundedModelRead } from "@/lib/ai/chart-read";
-import { isSampleChart } from "@/lib/ai/sample-labels";
 import { withAdviceDisclaimerText } from "@/lib/ai/free-text-rules";
 import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
@@ -395,6 +392,19 @@ function isSlashCommand(intent: ReturnType<typeof detectChatIntent>): boolean {
 }
 
 /**
+ * A free-text question about one coin's chart ("why is sol moving today", "should I buy WIF") is
+ * answered by the server alone, like a slash command. The read is computed from the card's own
+ * props in well under a second (measured locally on 2026-12-08 with a CoinGecko key: chart load
+ * 83 to 184 ms, headlines 148 to 296 ms). The model was only allowed to restate those same
+ * figures, with no cause, forecast or advice, so waiting for it added 8 to 12 s on anonl.fun and
+ * nothing the read lacks. No model call is made and no model-path budget is used. A ticker the
+ * app cannot look up and a "chart and swap" ask keep the model path.
+ */
+function isChartReadAsk(intent: ReturnType<typeof detectChatIntent>, promptText: string): boolean {
+  return intent.kind === "chart" && !intent.unknownSymbol && !isChartAndSwapAsk(intent, promptText);
+}
+
+/**
  * The model's whole reply, or null when it has to be replaced by the deterministic answer: the
  * stream reported an error, was cancelled at the deadline, or closed without a `finish` chunk.
  */
@@ -531,11 +541,13 @@ export async function POST(request: Request) {
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
       // Any slash command (`/scan`, `/token <mint>`, `/swap`, `/chart`, `/rwa`, …): the server builds
       // the card with the same single data load the model's tool would make (see isSlashCommand).
+      // A free-text chart question: the server's own read, at once (see isChartReadAsk).
       if (
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         isSlashCommand(intent) ||
+        isChartReadAsk(intent, promptText) ||
         !hasGatewayCredentials(request.headers) ||
         // The model path has its own tighter per-client limit. Over it the visitor is still
         // answered, on the deterministic path, and no model budget is spent. Counted last, so only
@@ -546,25 +558,11 @@ export async function POST(request: Request) {
         return;
       }
 
-      // Free text only from here. The model's reply is held until it is complete, under a deadline:
-      // a hung or slow model is aborted and the visitor gets the deterministic answer instead.
+      // Free text other than a chart question from here. The model's reply is held until it is
+      // complete, under a deadline: a hung or slow model is aborted and the visitor gets the
+      // deterministic answer instead.
       const abort = new AbortController();
-      // What the model wrote before the narrative guard dropped it (market asks only).
-      let modelProse = "";
       const gatewayReply = (async (): Promise<AnOnLChunk[] | null> => {
-        // A chart question: the server loads the chart first (the same cached CoinGecko load the
-        // model's tool then reuses) and hands the model its computed facts as the only figures it
-        // may write. A saved sample gets no brief: its read is always the server's own.
-        let marketBrief: string | undefined;
-        if (intent.kind === "chart" && !intent.unknownSymbol && !isChartAndSwapAsk(intent, promptText)) {
-          const preload = await loadFallback().catch(() => null);
-          const card = preload?.chartRead && preload.cards.length === 1 ? preload.cards[0] : null;
-          if (card?.type === "ChartCard" && !isSampleChart(card.props)) {
-            marketBrief = chartReadBrief(card.props, chartMarketRead(card.props));
-          }
-        }
-        if (abort.signal.aborted) return null;
-
         const agent = createAnOnLAgent({
           room: body.room,
           origin,
@@ -575,7 +573,6 @@ export async function POST(request: Request) {
           // The guard below drops the model's prose for a market intent, so once a tool has
           // returned the card a further step could only re-type that card (measured: +20 s to +56 s).
           stopAfterToolCard: isMarketIntent(intent.kind) && !isChartAndSwapAsk(intent, promptText),
-          ...(marketBrief ? { marketBrief } : {}),
         });
 
         // Older turns stay on the page: the model reads the newest few only.
@@ -619,16 +616,7 @@ export async function POST(request: Request) {
                 : undefined,
         });
         if (!verified.ok) return null;
-        const proseTap = new TransformStream<AnOnLChunk, AnOnLChunk>({
-          transform(chunk, controller) {
-            if (chunk.type === "text-delta") modelProse += chunk.delta;
-            controller.enqueue(chunk);
-          },
-        });
-        return collectGatewayReply(
-          verified.stream.pipeThrough(proseTap).pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)),
-          abort.signal,
-        );
+        return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
       })().catch(() => null);
 
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -667,19 +655,9 @@ export async function POST(request: Request) {
         const shown = await gatewayReplyCards(out).catch(() => []);
         const fallback = await loadFallback().catch(() => null);
         let serverText: string | null = null;
-        // The model's own sentences, kept only when every figure in them is one of the shown chart's.
-        let grounded = false;
         if (fallback && cardsAgree(fallback.cards, shown)) {
           // Same cards as the deterministic answer: its summary (advice line included) fits as written.
           serverText = fallback.summaryText;
-          const chart = shown.length === 1 && shown[0].type === "ChartCard" ? shown[0].props : null;
-          if (fallback.chartRead && chart) {
-            // The read is written from the chart this reply shows, so text and card cannot differ.
-            const read = chartMarketRead(chart, fallback.chartRead);
-            const modelRead = isMarketIntent(intent.kind) && !prose.hidden ? groundedModelRead(modelProse, chart, read) : null;
-            grounded = modelRead !== null;
-            serverText = (modelRead ? [modelRead, read.why, read.disclaimer].filter(Boolean).join(" ") : read.text) + fallback.chartRead.tail;
-          }
         } else if (shown.length > 0) {
           // The model chose another card: describe that card from its own props, or not at all.
           const lines = shown.map(marketCardSummary);
@@ -693,7 +671,7 @@ export async function POST(request: Request) {
           await runFallback(writer);
           return;
         }
-        out = grounded ? withGroundedText(out, serverText) : withServerText(out, serverText);
+        out = withServerText(out, serverText);
       } else {
         // Same rule as the deterministic path (generateDeterministicFallback): an advice ask always
         // carries the "not investment advice" line, whatever the model wrote.

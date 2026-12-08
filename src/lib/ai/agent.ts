@@ -50,7 +50,7 @@ import {
   withTimeframeNote,
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
-import { chartMarketRead, isWhyAsk, type ChartHeadline } from "./chart-read";
+import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { fetchChartHeadlines } from "./chart-headlines";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
@@ -248,20 +248,13 @@ export async function generateDeterministicFallback(params: {
   /** A spec with an empty root means a text-only reply (an unrecognised request). */
   spec: Spec;
   cards: AnyCardPayload[];
-  /**
-   * Set for a single-chart answer: what the read was written with, and the notes that follow it in
-   * `summaryText` (timeframe, compare, advice line). The chat route uses it to write the same read
-   * from the chart a gateway reply shows.
-   */
-  chartRead?: ChartReadParts;
 }> {
   const intent = detectChatIntent(
     params.promptText,
     params.room,
     params.citedMessages,
   );
-  const resolved = await resolveDeterministicFallback(params, intent);
-  const result = withChartReadTail(resolved, resolved.summaryText);
+  const result = await resolveDeterministicFallback(params, intent);
   let summaryText = result.summaryText;
   if (intent.compareOtherSymbol && result.cards[0]?.type === "ChartCard") {
     summaryText = withCompareChartNote(summaryText, intent.compareOtherSymbol, intent.timeframe);
@@ -269,23 +262,7 @@ export async function generateDeterministicFallback(params: {
   if (intent.adviceSeeking) {
     summaryText = withAdviceDisclaimerText(summaryText, result.cards.length > 0);
   }
-  return summaryText === result.summaryText ? result : withChartReadTail({ ...result, summaryText }, summaryText);
-}
-
-export interface ChartReadParts {
-  why: boolean;
-  headlines: ChartHeadline[] | null;
-  /** The read as written for the deterministic chart. */
-  readText: string;
-  /** Everything in `summaryText` after the read, with its leading space; may be empty. */
-  tail: string;
-}
-
-type FallbackAnswer = { summaryText: string; spec: Spec; cards: AnyCardPayload[]; chartRead?: ChartReadParts };
-
-function withChartReadTail(answer: FallbackAnswer, summaryText: string): FallbackAnswer {
-  if (!answer.chartRead || !summaryText.startsWith(answer.chartRead.readText)) return answer;
-  return { ...answer, chartRead: { ...answer.chartRead, tail: summaryText.slice(answer.chartRead.readText.length) } };
+  return summaryText === result.summaryText ? result : { ...result, summaryText };
 }
 
 /** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
@@ -313,7 +290,7 @@ async function resolveDeterministicFallback(
     callerKey?: string;
   },
   intent: ParsedChatIntent,
-): Promise<FallbackAnswer> {
+): Promise<AnswerParts> {
   const room = normalizeRoomSlug(params.room);
 
   // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
@@ -598,9 +575,8 @@ async function resolveDeterministicFallback(
         why ? fetchChartHeadlines(intent.coinId).catch(() => null) : null,
       ]);
       if (!props) return { summaryText: chartUnavailableReply(intent.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
-      const readText = chartMarketRead(props, { why, headlines }).text;
       return {
-        summaryText: withTimeframeNote(readText, {
+        summaryText: withTimeframeNote(chartMarketRead(props, { why, headlines }).text, {
           requestedTimeframe: intent.timeframe,
           shownTimeframe: props.timeframe,
           unsupportedRequested: intent.unsupportedTimeframe,
@@ -608,7 +584,6 @@ async function resolveDeterministicFallback(
         }),
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
-        chartRead: { why, headlines, readText, tail: "" },
       };
     }
   }

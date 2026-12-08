@@ -101,7 +101,8 @@ test("the chat route supplies its deterministic card when a Gateway market reply
       summaryText: "Initial chart", spec: specFromCard("ChartCard", chart), cards: [{ type: "ChartCard", props: chart }],
     });
     const response = await POST(new Request("http://localhost/api/chat", { method: "POST", body: JSON.stringify({
-      messages: [{ role: "user", parts: [{ type: "text", text: "Show a SOL chart" }] }],
+      // A swap ask: a market request that still reaches the model (a chart question does not).
+      messages: [{ role: "user", parts: [{ type: "text", text: "swap 1 SOL to USDC" }] }],
     }) }));
     const events = await response.text();
     expect(model).toHaveBeenCalledTimes(1);

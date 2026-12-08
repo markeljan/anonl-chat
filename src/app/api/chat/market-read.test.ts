@@ -2,10 +2,10 @@
  * The market read on the chat route, proven without gateway credentials: the real route runs a real
  * `ToolLoopAgent` whose model is the AI SDK's mock language model, CoinGecko is a counted stub.
  *
- * 1. A chart question's words are the read, on the deterministic path and on the model path.
- * 2. The model is handed the read's facts; its own sentences are shown only when every figure in
- *    them is the shown chart's, and are otherwise replaced by the deterministic read.
- * 3. The deadline fallback and a model that picks another card both end in the deterministic read.
+ * 1. A chart question's words are the read, with or without model credentials.
+ * 2. A free-text chart question never reaches the model: the read and the card are sent at once,
+ *    and it uses none of the model-path budget. Other free text keeps the model path.
+ * 3. A "why" reply is short paragraphs: facts, the why sentence, headlines on their own lines.
  * 4. CoinGecko calls per reply: one chart load, plus one cached /news call for a "why" question.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -238,110 +238,138 @@ describe("1. the deterministic path writes the read", () => {
   });
 });
 
-describe("2. the model path lands a grounded read, or the deterministic one", () => {
+describe("2. a free-text chart question is answered by the server at once, never by the model", () => {
   const ASK = "how is sol doing today";
 
-  test("the model is handed the read's facts as the only figures it may write; spend limits are unchanged", async () => {
+  test("credentials on and a model that never answers: the read and the card arrive without waiting for it", async () => {
     liveCoinGecko();
-    steps = [chartStep("")];
-    await chat(ASK);
-    expect(agentContext?.marketBrief).toContain(LIVE_FACTS);
-    expect(agentContext?.marketBrief).toContain("use no other number");
-    // Still one model step for a chart ask, and the same output cap.
-    expect(agentContext?.stopAfterToolCard).toBe(true);
-    expect(GATEWAY_MAX_OUTPUT_TOKENS).toBe(2_000);
-    expect(RATE_LIMITS.chatGateway.limit).toBe(6);
-    // The real agent puts the brief in its instructions.
-    expect(realAgent.buildAnOnLInstructions({ marketBrief: agentContext?.marketBrief })).toContain(LIVE_FACTS);
-    expect(realAgent.buildAnOnLInstructions({})).not.toContain("Server facts for this reply");
-  });
-
-  test("model sentences that use only the card's figures are shown as written, then the server's app-computed line", async () => {
-    liveCoinGecko();
-    const prose = "SOL is at $147.00, up 5.00% on the 24h window. Most of that climb came in the last 2 hours, and it sits at the top of a $140.00 to $147.00 range.";
-    steps = [chartStep(prose)];
+    // Before this change the reply was held for the model, up to the 15 s deadline.
+    hang = true;
+    expect(process.env.ANONL_GATEWAY_DEADLINE_MS).toBeUndefined();
+    const started = performance.now();
     const message = await chat(ASK);
-    expect(source(message)).toBe("gateway");
-    expect(has(message, GROUNDED_TEXT_PART_TYPE)).toBe(true);
-    expect(has(message, SERVER_TEXT_PART_TYPE)).toBe(false);
-    expect(rawText(message)).toBe(`${prose} ${DISCLAIMER}`);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(source(message)).toBe("deterministic");
+    expect(modelCalls).toBe(0);
+    // No agent is built: no model call, no brief, no model spend.
+    expect(agentContext).toBeUndefined();
+    expect(rawText(message)).toBe(`${LIVE_FACTS} ${DISCLAIMER}`);
+    expect(rawText(message)).toBe(chartMarketRead(chartProps(message)).text);
     const html = render(message);
     expect(html).toContain(escapeHtml(rawText(message)));
-    expect(html).not.toContain(FIGURE_PLACEHOLDER);
-    expect(html).not.toContain(GATEWAY_PROSE_NOTE);
-    // One chart load: the tool reuses the load the brief was written from.
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html).toContain(APP_COMPUTED_DISCLAIMER);
     expect(cgCalls).toEqual({ chart: 1, news: 0, other: 0 });
+  });
+
+  test("the text is on the wire before the card, in one response, and is never replaced", async () => {
+    liveCoinGecko();
+    const res = await POST(new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [userMsg(ASK)] }),
+    }));
+    const chunks = (await res.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)) as UIMessageChunk);
+    const types = chunks.map((c) => c.type as string);
+    // One text part, written once: nothing shown is later swapped for other words.
+    expect(types.filter((t) => t === "text-start")).toHaveLength(1);
+    expect(types.indexOf("text-start")).toBeLessThan(types.indexOf("data-card-evidence"));
+    expect(types).not.toContain(SERVER_TEXT_PART_TYPE);
+    expect(types).not.toContain(GROUNDED_TEXT_PART_TYPE);
+  });
+
+  test("spend limits are unchanged, and chart questions use none of the model-path budget", async () => {
+    liveCoinGecko();
+    expect(GATEWAY_MAX_OUTPUT_TOKENS).toBe(2_000);
+    expect(RATE_LIMITS.chatGateway.limit).toBe(6);
+    for (let i = 0; i < RATE_LIMITS.chatGateway.limit + 2; i++) {
+      expect(source(await chat(ASK))).toBe("deterministic");
+    }
+    expect(modelCalls).toBe(0);
+    // The budget is intact: a non-chart ask still reaches the model.
+    steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
+    const message = await chat("any alpha on CRCL?");
+    expect(source(message)).toBe("gateway");
+    expect(modelCalls).toBe(1);
   });
 
   test.each([
     ["an invented figure", "SOL is trading at $999.99, up 12.4% on the window."],
     ["a cause", "SOL is up 5.00% because whales bought."],
     ["a live claim", "SOL is live at $147.00."],
-    ["no prose at all", ""],
-  ])("%s: none of it is shown; the deterministic read takes its place", async (_name, prose) => {
+    ["a forecast", "SOL is at $147.00, up 5.00% on the 24h window. It will hit $200 next week."],
+  ])("a model that would write %s is never asked; the deterministic read is the reply", async (_name, prose) => {
     liveCoinGecko();
     steps = [chartStep(prose)];
     const message = await chat(ASK);
-    expect(source(message)).toBe("gateway");
-    expect(has(message, SERVER_TEXT_PART_TYPE)).toBe(true);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
     expect(has(message, GROUNDED_TEXT_PART_TYPE)).toBe(false);
     expect(rawText(message)).toBe(`${LIVE_FACTS} ${DISCLAIMER}`);
     const html = render(message);
-    for (const claim of ["999.99", "12.4%", "whales", "live at"]) expect(html).not.toContain(claim);
+    for (const claim of ["999.99", "12.4%", "whales", "live at", "$200"]) expect(html).not.toContain(claim);
     expect(html).not.toContain(FIGURE_PLACEHOLDER);
     expect(html).not.toContain(LIVE_PLACEHOLDER);
+    expect(html).not.toContain(GATEWAY_PROSE_NOTE);
   });
 
-  test("a good sentence beside a bad one: only the good one is shown", async () => {
-    liveCoinGecko();
-    steps = [chartStep("SOL is at $147.00, up 5.00% on the 24h window. It will hit $200 next week.")];
-    const message = await chat(ASK);
-    expect(rawText(message)).toBe(`SOL is at $147.00, up 5.00% on the 24h window. ${DISCLAIMER}`);
-    expect(render(message)).not.toContain("$200");
-  });
-
-  test("the model charts another coin: sentences written from SOL's facts are not shown beside it", async () => {
+  test("a model that would chart another coin is never asked: the words and the card are the asked coin's", async () => {
     liveCoinGecko();
     steps = [chartStep("SOL is at $147.00, up 5.00% on the 24h window.", "BTC")];
     const message = await chat(ASK);
-    expect(source(message)).toBe("gateway");
-    expect(has(message, GROUNDED_TEXT_PART_TYPE)).toBe(false);
-    expect(rawText(message)).toContain("Bitcoin (BTC) is at $147.00");
-    expect(rawText(message)).not.toContain("Solana");
+    expect(modelCalls).toBe(0);
+    expect(rawText(message)).toContain("Solana (SOL) is at $147.00");
+    expect(rawText(message)).not.toContain("Bitcoin");
     expect(rawText(message)).toBe(chartMarketRead(chartProps(message)).text);
   });
 
-  test("an advice ask: grounded model sentences still end with the advice line; advice in them is dropped", async () => {
+  test("an advice ask: the read, then the advice line once; nothing a model would add", async () => {
     liveCoinGecko();
     steps = [chartStep("SOL is at $147.00, up 5.00% on the 24h window. That makes it a good time to buy.")];
     const message = await chat("should I buy SOL today");
-    expect(has(message, GROUNDED_TEXT_PART_TYPE)).toBe(true);
-    expect(rawText(message)).toBe(`SOL is at $147.00, up 5.00% on the 24h window. ${DISCLAIMER} Data only — not investment advice.`);
+    expect(modelCalls).toBe(0);
+    expect(rawText(message)).toBe(`${LIVE_FACTS} ${DISCLAIMER} Data only — not investment advice.`);
     expect(render(message)).not.toContain("good time to buy");
   });
 
-  test("keyless (saved sample): the model gets no brief and its sentences are never shown", async () => {
+  test("keyless (saved sample), credentials on: the same sample read, and no model call", async () => {
     const sample = rawText(await deterministic(ASK));
     steps = [chartStep("SOL is at $60.79 on the 24h window.")];
     const message = await chat(ASK);
-    expect(agentContext?.marketBrief).toBeUndefined();
-    expect(source(message)).toBe("gateway");
-    expect(has(message, SERVER_TEXT_PART_TYPE)).toBe(true);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
     expect(rawText(message)).toBe(sample);
     expect(rawText(message)).toContain("uses a saved sample, not live data");
   });
 
-  test("a non-chart ask gets no brief", async () => {
+  test("a non-chart ask keeps the model path, and gets no brief", async () => {
     liveCoinGecko();
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
-    await chat("any alpha on CRCL?");
+    const message = await chat("any alpha on CRCL?");
+    expect(source(message)).toBe("gateway");
+    expect(modelCalls).toBe(1);
+    expect(agentContext).toBeDefined();
     expect(agentContext?.marketBrief).toBeUndefined();
     expect(cgCalls.chart).toBe(0);
   });
+
+  test("a chart-and-swap ask and an unknown ticker keep the model path", async () => {
+    liveCoinGecko();
+    for (const ask of ["chart and swap SOL", "how is ZZZQQQ doing today"]) {
+      agentContext = undefined;
+      steps = [textStep("ok")];
+      modelCalls = 0;
+      await chat(ask);
+      expect(agentContext).toBeDefined();
+    }
+  });
 });
 
-describe("3. when the model path fails, the reply is the deterministic read", () => {
-  test("the deadline fires: deterministic source, the read as text", async () => {
+describe("3. a \"why\" question with credentials on: the whole deterministic answer, in short paragraphs", () => {
+  test("a hung model changes nothing: deterministic source, the read as text", async () => {
     liveCoinGecko();
     process.env.ANONL_GATEWAY_DEADLINE_MS = "40";
     hang = true;
@@ -351,23 +379,51 @@ describe("3. when the model path fails, the reply is the deterministic read", ()
     expect(cgCalls.chart).toBe(1);
   });
 
-  test("walk 3, \"why is sol moving today\": the model answers with the news tool, so the whole deterministic answer is sent", async () => {
+  test("walk 3, \"why is sol moving today\": facts, the why sentence, headlines on their own lines, the disclaimer", async () => {
     liveCoinGecko();
     news = [
-      { title: "Solana ETF decision delayed", source_name: "CoinDesk", posted_at: new Date().toISOString(), related_coin_ids: ["solana"], type: "news", url: "https://example.com/a" },
+      { title: "Solana ETF decision delayed", source_name: "CoinDesk", posted_at: new Date(Date.now() - 3 * HOUR).toISOString(), related_coin_ids: ["solana"], type: "news", url: "https://example.com/a" },
+      { title: "Validators ship 2 client updates", source_name: "The Block", posted_at: new Date(Date.now() - 26 * HOUR).toISOString(), related_coin_ids: ["solana"] },
     ];
+    // A model that would answer with the news tool (production, 2026-12-08) is never asked.
     steps = [toolStep("", "getAlphaNews", { topic: "why is sol moving", symbol: "SOL" })];
     const message = await chat("why is sol moving today");
     news = [];
-    // Before this change the same path ended in the one-line chart sentence (production, 2026-12-08).
-    expect(modelCalls).toBeGreaterThan(0);
+    expect(modelCalls).toBe(0);
     expect(source(message)).toBe("deterministic");
     const text = rawText(message);
-    expect(text.startsWith(LIVE_FACTS)).toBe(true);
-    expect(text).toContain("Why it moved is not in this data: the app shows prices, not causes.");
-    expect(text).toContain("Recent CoinGecko news headlines tagged to this coin, listed as context and not as the cause: “Solana ETF decision delayed” (CoinDesk).");
+    expect(text).toBe(
+      [
+        LIVE_FACTS,
+        "Why it moved is not in this data: the app shows prices, not causes.",
+        "Recent CoinGecko headlines for this coin (context, not the cause):\n" +
+          "“Solana ETF decision delayed” · CoinDesk · 3h ago\n" +
+          "“Validators ship 2 client updates” · The Block · 26h ago",
+        DISCLAIMER,
+      ].join("\n\n"),
+    );
     expect(text.replace(/“[^”]*”/g, "")).not.toMatch(/\b(because|due to|driven by|caused by|amid|after|following)\b/i);
     expect(text.endsWith(DISCLAIMER)).toBe(true);
+
+    // At most four sentences of prose; the rest is headline lines and the app-computed line.
+    const [facts, why, headlines, disclaimer] = text.split("\n\n");
+    expect(`${facts} ${why}`.split(/(?<=[.!?])\s+(?=\p{Lu})/u).length).toBeLessThanOrEqual(4);
+    expect(headlines.split("\n")).toHaveLength(3);
+    expect(disclaimer).toBe(DISCLAIMER);
+
+    // Every number in the prose is one of the read's figures, each computed from the card's props.
+    const read = chartMarketRead(chartProps(message), { why: true });
+    const allowed = new Set([...read.figures.map((f) => f.text.replace(/[$,%]/g, "")), String(Number.parseInt(chartProps(message).timeframe, 10))]);
+    const numbers = `${facts} ${why} ${disclaimer}`.match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
+    expect(numbers.length).toBeGreaterThan(4);
+    for (const n of numbers) expect(allowed.has(n.replace(/,/g, ""))).toBe(true);
+
+    // The page keeps the line breaks and carries the attribution and the disclaimer.
+    const html = render(message);
+    expect(html).toContain("whitespace-pre-wrap");
+    expect(html).toContain(escapeHtml(text));
+    expect(html).toContain("Data by CoinGecko API");
+    expect(html).toContain(APP_COMPUTED_DISCLAIMER);
   });
 });
 
@@ -391,7 +447,7 @@ describe("4. CoinGecko calls per reply", () => {
     ];
     const first = rawText(await deterministic("why is sol moving today"));
     expect(cgCalls).toEqual({ chart: 1, news: 1, other: 0 });
-    expect(first).toContain("“Solana ETF decision delayed” (CoinDesk)");
+    expect(first).toContain("\n“Solana ETF decision delayed” · CoinDesk · just now\n");
     // Old articles and articles about other coins are not named.
     expect(first).not.toContain("An old story");
     expect(first).not.toContain("About another coin");

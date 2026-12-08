@@ -215,27 +215,64 @@ describe('a "why is it moving" question', () => {
       expect(read.text).toContain(read.why);
       expect(read.text).not.toMatch(CAUSAL);
     }
-    // Not asked: no why sentence at all.
+    // Not asked: no why sentence at all, and the read stays one paragraph.
     expect(chartMarketRead(RISING).why).toBe("");
+    expect(chartMarketRead(RISING).text).not.toContain("\n");
   });
 
-  test("at most two headlines, each with its source, named as recent headlines and not as the cause", () => {
+  test("at most two headlines, each on its own line with source and age, named as context and not as the cause", () => {
+    const now = Date.UTC(2026, 11, 8, 12);
     const headlines = [
-      { title: "Solana ETF decision delayed", source: "CoinDesk" },
+      { title: "Solana ETF decision delayed", source: "CoinDesk", postedAt: now - 3 * 3_600_000 },
       { title: "Validators ship client update", source: "The Block" },
-      { title: "A third story", source: "Decrypt" },
+      { title: "A third story", source: "Decrypt", postedAt: now },
     ];
-    const read = chartMarketRead(FALLING, { why: true, headlines });
-    expect(read.why).toBe(
-      "Why it moved is not in this data: the app shows prices, not causes. " +
-        "Recent CoinGecko news headlines tagged to this coin, listed as context and not as the cause: " +
-        "“Solana ETF decision delayed” (CoinDesk); “Validators ship client update” (The Block).",
+    const read = chartMarketRead(FALLING, { why: true, headlines, now });
+    expect(read.why).toBe("Why it moved is not in this data: the app shows prices, not causes.");
+    // A label line, then title, source and age; a headline without a known time shows no age.
+    expect(read.headlines).toBe(
+      "Recent CoinGecko headlines for this coin (context, not the cause):\n" +
+        "“Solana ETF decision delayed” · CoinDesk · 3h ago\n" +
+        "“Validators ship client update” · The Block",
     );
+    // Short paragraphs: facts, the why sentence, the headline lines, the disclaimer.
+    expect(read.text).toBe([read.facts, read.why, read.headlines, read.disclaimer].join("\n\n"));
     expect(read.text).not.toContain("A third story");
     // Outside the headlines' own words, nothing causal is said.
     expect(read.text.replace(/“[^”]*”/g, "")).not.toMatch(CAUSAL);
     // Headlines are never offered without the why question.
     expect(chartMarketRead(FALLING, { headlines }).text).not.toContain("CoinDesk");
+  });
+});
+
+describe("the shape of a why read", () => {
+  const now = Date.UTC(2026, 11, 8, 12);
+  const at = (msAgo: number) => chartMarketRead(RISING, { why: true, now, headlines: [{ title: "T", source: "S", postedAt: now - msAgo }] }).headlines.split("\n")[1];
+
+  test("headline age: just now, minutes, hours, days; never negative", () => {
+    expect(at(20_000)).toBe("“T” · S · just now");
+    expect(at(-5 * 60_000)).toBe("“T” · S · just now");
+    expect(at(40 * 60_000)).toBe("“T” · S · 40 min ago");
+    expect(at(5 * 3_600_000)).toBe("“T” · S · 5h ago");
+    expect(at(47 * 3_600_000)).toBe("“T” · S · 47h ago");
+    expect(at(72 * 3_600_000)).toBe("“T” · S · 3d ago");
+  });
+
+  test("at most four prose sentences, and no number in the prose outside the read's figures", () => {
+    for (const props of [RISING, FALLING, REBOUND, FLAT]) {
+      const headlines = [{ title: "Token jumps 77.7% to $9,999", source: "CoinDesk", postedAt: now - 7 * 3_600_000 }];
+      const read = chartMarketRead(props, { why: true, headlines, now });
+      const paragraphs = read.text.split("\n\n");
+      expect(paragraphs).toEqual([read.facts, read.why, read.headlines, read.disclaimer]);
+      expect(`${read.facts} ${read.why}`.split(/(?<=[.!?])\s+(?=\p{Lu})/u).length).toBeLessThanOrEqual(4);
+      // Prose only: the headline lines are CoinGecko news rows (title, source, age), not chart figures.
+      const allowed = new Set([...read.figures.map((f) => f.text.replace(/[$,%]/g, "")), String(Number.parseInt(props.timeframe, 10))]);
+      const numbers = `${read.facts} ${read.why} ${read.disclaimer}`.match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
+      expect(numbers.length).toBeGreaterThan(0);
+      for (const n of numbers) expect(allowed.has(n.replace(/,/g, ""))).toBe(true);
+      // The headline's own digits never leak into the prose paragraphs.
+      expect(`${read.facts} ${read.why} ${read.disclaimer}`).not.toMatch(/77\.7|9,999/);
+    }
   });
 });
 

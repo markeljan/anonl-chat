@@ -172,8 +172,26 @@ async function deterministicText(ask: string): Promise<string> {
 }
 
 describe("1. a gateway reply with no surviving prose gets the server's deterministic words", () => {
+  test("why is SOL down this week? (chart): the model is never asked; the deterministic summary is shown as written", async () => {
+    const ask = "why is SOL down this week?";
+    const expected = await deterministicText(ask);
+    expect(expected.trim().length).toBeGreaterThan(0);
+
+    steps = [textStep("It is trading live at $999.99, down 12.4% because whales sold.")];
+    const message = await chat(ask);
+    // A chart question is answered by the server alone (isChartReadAsk in route.ts).
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
+    expect(rawText(message)).toBe(expected);
+    const html = render(message);
+    expect(html).toContain(escapeHtml(expected));
+    for (const claim of ["999.99", "12.4%", "whales"]) expect(html).not.toContain(claim);
+    expect(html).not.toContain(FIGURE_PLACEHOLDER);
+    expect(html).not.toContain(LIVE_PLACEHOLDER);
+    expect(html).not.toContain(GATEWAY_PROSE_NOTE);
+  });
+
   test.each([
-    ["why is SOL down this week?", "chart"],
     ["what is the riskiest new pool right now and why?", "scan"],
     ["swap 1 SOL to USDC", "swap"],
   ])("%s (%s): the guard drops the model's prose, the deterministic summary is shown as written", async (ask) => {
@@ -218,10 +236,11 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
     expect(rawText(message)).toBe(await deterministicText("what can you do"));
   });
 
-  test("the model charts another coin than the one parsed: the words describe the chart shown", async () => {
+  test("the model charts a coin the ask did not name: the words describe the chart shown", async () => {
     liveCoinGecko();
     steps = [chartToolStep("BTC"), textStep("Bitcoin is at $999.99.")];
-    const message = await chat("why is SOL down this week?");
+    // Not a chart question (those never reach the model): a swap ask the model answers with a chart.
+    const message = await chat("swap 1 SOL to USDC");
     expect(source(message)).toBe("gateway");
     expect(isServerText(message)).toBe(true);
     const text = rawText(message);
@@ -284,8 +303,9 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
 
     steps = [textStep("Yes, buy now, it is at $999.99 and going up.")];
     const message = await chat(ask);
-    expect(modelCalls).toBe(1);
-    expect(source(message)).toBe("gateway");
+    // A chart question: the server's own read, with the line, and no model call.
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
     expect(rawText(message)).toMatch(ADVICE_LINE);
     const html = render(message);
     expect(html).toMatch(ADVICE_LINE);
@@ -296,7 +316,8 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
   test("the model's own card for another coin: the card summary still ends with the line", async () => {
     liveCoinGecko();
     steps = [chartToolStep("BTC"), textStep("")];
-    const message = await chat("should I buy SOL");
+    // An advice ask that still reaches the model ("should I buy SOL" is a chart question and does not).
+    const message = await chat("should I buy CRCL?");
     expect(source(message)).toBe("gateway");
     expect(rawText(message)).toContain("Bitcoin");
     expect(rawText(message)).toMatch(ADVICE_LINE);

@@ -217,7 +217,8 @@ test("the tool loop ends after a tool card only for market asks whose prose is d
   expect(await flagFor("scan new solana pools")).toBe(true);
   expect(await flagFor("tell me about EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).toBe(true);
   expect(await flagFor("swap 1 SOL to USDC")).toBe(true);
-  expect(await flagFor("show me the SOL chart")).toBe(true);
+  // A chart question is answered by the server: no agent is built for it at all.
+  expect(await flagFor("show me the SOL chart")).toBeUndefined();
   // Two cards asked for: the model may need a second step.
   expect(await flagFor("chart and swap SOL")).toBe(false);
   // Not a market ask: the model's prose is shown, so it gets its second step.

@@ -5,8 +5,10 @@ import { isSampleChart } from "./sample-labels";
 /**
  * The "market read": two to four short sentences about a chart, computed only from the ChartCard's
  * own props (`currentPriceUsd`, `changePct`, `timeframe`, `points`). Client- and server-safe, no
- * I/O. Every figure the text holds is listed in `figures`, so a test (and the model-prose check
- * below) can tie each number on screen back to the card.
+ * I/O. Every figure the prose holds is listed in `figures`, so a test (and the model-prose check
+ * below) can tie each number on screen back to the card. A "why" read is laid out in short
+ * paragraphs, and any headlines sit on their own lines (title, source, age): those lines are
+ * CoinGecko news rows, not chart figures.
  */
 
 export const APP_COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field.";
@@ -15,6 +17,8 @@ export const APP_COMPUTED_DISCLAIMER = "App-computed — not a CoinGecko field."
 export interface ChartHeadline {
   title: string;
   source: string;
+  /** When the article was posted (ms since epoch); its age is shown when known. */
+  postedAt?: number;
 }
 
 export interface ChartReadContext {
@@ -22,6 +26,8 @@ export interface ChartReadContext {
   why?: boolean;
   /** Headlines already fetched for this coin; null or empty when there are none to name. */
   headlines?: readonly ChartHeadline[] | null;
+  /** The time headline ages are counted from; defaults to now. */
+  now?: number;
 }
 
 export type ChartReadFigure =
@@ -35,11 +41,16 @@ export type PctRole = "change" | "position" | "range" | "distance" | "threshold"
 export interface ChartRead {
   /** Price, change, range and one observation. */
   facts: string;
-  /** The honest "why" sentence and any headlines; empty unless `why` was asked. */
+  /** The honest "why" sentence; empty unless `why` was asked. */
   why: string;
+  /** A label line, then one line per headline (title, source, age); empty when there are none to name. */
+  headlines: string;
   /** Says which statements are app-computed; ends with the exact AGENTS.md disclaimer. */
   disclaimer: string;
-  /** `facts`, `why` and `disclaimer` joined: the deterministic read as shown. */
+  /**
+   * The deterministic read as shown: `facts` and `disclaimer` in one paragraph, or for a "why"
+   * question `facts`, `why`, `headlines` and `disclaimer` as paragraphs with a blank line between.
+   */
   text: string;
   figures: ChartReadFigure[];
   direction: "up" | "down" | "unchanged";
@@ -69,6 +80,15 @@ export function formatReadUsd(value: number): string {
 
 function parseUsd(text: string): number {
   return Number(text.replace(/[$,]/g, ""));
+}
+
+/** "40 min ago", "5h ago", "2d ago": how long before `now` a headline was posted. */
+function headlineAge(postedAt: number, now: number): string {
+  const minutes = Math.max(0, Math.round((now - postedAt) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
 /** "6 hours", "3 days", or "hour" when under 90 minutes. */
@@ -194,14 +214,20 @@ export function chartMarketRead(chart: ChartCardProps, context: ChartReadContext
   }
 
   let why = "";
+  let headlines = "";
   if (context.why) {
     why = sample
       ? "Why the price moved is not in this data: the app shows recorded prices, not causes."
       : "Why it moved is not in this data: the app shows prices, not causes.";
-    const headlines = sample ? [] : (context.headlines ?? []).slice(0, 2);
-    if (headlines.length > 0) {
-      const listed = headlines.map((h) => `“${h.title}” (${h.source})`).join("; ");
-      why += ` Recent CoinGecko news headlines tagged to this coin, listed as context and not as the cause: ${listed}.`;
+    const named = sample ? [] : (context.headlines ?? []).slice(0, 2);
+    if (named.length > 0) {
+      const now = context.now ?? Date.now();
+      headlines = [
+        "Recent CoinGecko headlines for this coin (context, not the cause):",
+        ...named.map((h) =>
+          [`“${h.title}”`, h.source, ...(h.postedAt === undefined ? [] : [headlineAge(h.postedAt, now)])].join(" · "),
+        ),
+      ].join("\n");
     }
   }
 
@@ -210,8 +236,10 @@ export function chartMarketRead(chart: ChartCardProps, context: ChartReadContext
   return {
     facts,
     why,
+    headlines,
     disclaimer,
-    text: [facts, why, disclaimer].filter(Boolean).join(" "),
+    // A "why" read has more to say: short paragraphs instead of one block of six sentences.
+    text: context.why ? [facts, why, headlines, disclaimer].filter(Boolean).join("\n\n") : `${facts} ${disclaimer}`,
     figures,
     direction,
     sample,
@@ -226,9 +254,13 @@ export function isWhyAsk(text: string): boolean {
 }
 
 /**
- * What the model is told before it answers a chart question on a live chart: the same facts the
- * deterministic read uses, as the only figures it may write. Its sentences are then checked by
- * `groundedModelRead`; anything that fails is replaced by the deterministic read.
+ * What a model is told before it writes about a live chart: the same facts the deterministic read
+ * uses, as the only figures it may write. Its sentences are then checked by `groundedModelRead`.
+ *
+ * The chat route no longer calls either: a chart question is answered by the server's own read at
+ * once (`isChartReadAsk` in the chat route), because sentences held to these rules can only
+ * restate the read. Both stay, with their tests, as the guard any model-written chart text must
+ * pass before it is shown.
  */
 export function chartReadBrief(chart: ChartCardProps, read: ChartRead): string {
   return [
