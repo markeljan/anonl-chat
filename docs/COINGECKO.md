@@ -27,4 +27,19 @@ Issuer tokens are sorted by market cap and duplicate symbols are flagged. The Ci
 
 **Token search by name (`/onchain/search/pools`, on `main` only).** `/token <name>`, fact asks (e.g. `"who holds popcat"`) and MCP `anonl_token_dossier` with `query` make one `GET /onchain/search/pools?query=<name>&network=solana&include=base_token,quote_token` call (cached 30 seconds) and return up to five candidates by mint, never a guessed dossier; `sameTickerCount` ignores a leading `$` (`$WIF` and `Wif` count as copies). App-computed ranking (`App-computed — not a CoinGecko field.`): pools stating over $10M liquidity with under 1% traded in 24h, or $100K or more liquidity with under 0.01% traded in 24h, do not count, and any token whose pools all fail either rule is marked and listed last; before those, tokens CoinGecko links to a coin page (`coingeckoCoinId`) come first (exact ticker or name matches ahead of partial matches), then the rest by deepest counted pool. Order is not a recommendation and does not prove a token is the original. Without a key, nothing is searched (MCP returns `reason: "live_unavailable"` with `sampleMint`); when CoinGecko has no matches, MCP returns `reason: "no_match"`; on a keyed server whose CoinGecko call fails, chat answers `"CoinGecko did not answer the search…"` and MCP returns `reason: "live_unavailable"` with `upstreamFailed: true` and `sampleMint` omitted ([Field trial 2](AGENT_FIELD_TRIAL_2.md)). [Token search](LONG_TAIL.md#find-a-token-by-name-token-name)
 
-For charting, use `GET /api/chart?coinId=solana&timeframe=7d`. The GET-only market proxy exposes `solana/trending`, `simple/price` and `simple/token_price/solana` under `/api/coingecko/`. The separate `/api/cg-live/` family serves the Solana token and tracked-RWA trade routes. See [accepted paths and parameters](submission/JUDGING.md#public-market-routes).
+For charting, use `GET /api/chart?coinId=solana&timeframe=7d`. The GET-only market proxy exposes `solana/trending`, `simple/price` and `simple/token_price/solana` under `/api/coingecko/`. The separate `/api/cg-live/` family serves the Solana token and tracked-RWA trade routes. See [accepted paths and parameters](#public-market-routes).
+
+## Public market routes
+
+Moved from the judge's guide.
+
+| GET path | Accepted parameters |
+| --- | --- |
+| `/api/coingecko/solana/trending` | Optional `duration` (`5m`, `1h`, `6h`, `24h`) and integer `page` (`1`–`10`) |
+| `/api/coingecko/simple/price` | One coin ID in `ids`, plus `vs_currencies=usd` |
+| `/api/coingecko/simple/token_price/solana` | One mint in `contract_addresses`, plus `vs_currencies=usd` |
+| `/api/cg-live/rwa/{assetId}/trades` | One of the six tracked asset IDs in the path |
+| `/api/cg-live/onchain/networks/solana/tokens/{mint}/trades` | Solana mint in the path |
+| `/api/chart` | `coinId`, optional `symbol` and `timeframe` (`24h`, `7d`, `30d`, `90d`) |
+
+These routes accept GET and share a per-instance limit of 60 requests per minute per client bucket. Local requests use one bucket. Unsupported market-proxy paths return 404. The general CoinGecko API path space, including megafilter and wallet PnL, is outside this public surface. The project also has internal typed market helpers. [Allowlist tests](../src/lib/coingecko/public-route.test.ts) · [Request limits](../src/lib/coingecko/public-route.ts)
