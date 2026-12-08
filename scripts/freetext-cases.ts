@@ -2499,7 +2499,7 @@ export function evaluateCaseOutcome(
       if (!/mint is the identity/i.test(stream.replyText)) failures.push("token search reply must say the mint is the identity");
     } else {
       if (cardTypes.some((t) => t !== "CardStack")) failures.push(`cards=[${cardTypes.join(",")}] (expected TokenSearchCard or a stub)`);
-      if (!/Live token search is unavailable|has no Solana pools matching|Too many new token lookups/i.test(stream.replyText)) {
+      if (!/Live token search is unavailable|CoinGecko did not answer the search|has no Solana pools matching|Too many new token lookups/i.test(stream.replyText)) {
         failures.push("token search without candidates must say it was not searched or found nothing");
       }
     }

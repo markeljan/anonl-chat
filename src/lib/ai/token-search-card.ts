@@ -95,7 +95,17 @@ export function normalizeTokenSearchQuery(raw: unknown): string | null {
 export type TokenSearchNoCandidates =
   | { found: false; reason: "no_match"; query: string; message: string; attribution: string }
   | { found: false; reason: "busy"; query: string; message: string; retryAfterSeconds: number; attribution: string }
-  | { found: false; reason: "live_unavailable"; query: string; message: string; sampleMint: string; sampleSymbol: string; attribution: string };
+  | {
+      found: false;
+      reason: "live_unavailable";
+      query: string;
+      message: string;
+      sampleMint: string;
+      sampleSymbol: string;
+      attribution: string;
+      /** true: a keyed server asked CoinGecko and it did not answer (retry). false: keyless, nothing searched. */
+      upstreamFailed: boolean;
+    };
 
 export type TokenSearchLookup = { found: true; props: TokenSearchCardProps } | TokenSearchNoCandidates;
 
@@ -105,6 +115,14 @@ export function tokenSearchNoMatchMessage(query: string): string {
 
 export function tokenSearchUnavailableMessage(sampleMint: string, sampleSymbol: string): string {
   return `Live token search is unavailable (no live CoinGecko data on this server), so nothing was searched and no candidates are shown. Send /token with a mint address, or /token ${sampleMint} for the labelled saved ${sampleSymbol} sample.`;
+}
+
+/**
+ * A keyed server asked CoinGecko and got no answer (network error, 5xx, rate limit). Unlike the
+ * keyless wording, live data does exist on this server: the search should simply be retried.
+ */
+export function tokenSearchUpstreamFailedMessage(query: string, rateLimited: boolean): string {
+  return `CoinGecko did not answer the search for "${query}" (${rateLimited ? "rate limit reached" : "the data source returned an error or did not respond"}), so no candidates are shown. This says nothing about whether the token exists. Try again in a minute, or send /token with the token's mint address.`;
 }
 
 /** Chat reply text for a candidates card. */

@@ -12,6 +12,7 @@ import {
   TokenSearchCardPropsSchema,
   tokenSearchNoMatchMessage,
   tokenSearchUnavailableMessage,
+  tokenSearchUpstreamFailedMessage,
   type TokenSearchLookup,
 } from "./token-search-card";
 
@@ -28,10 +29,14 @@ export async function lookupTokenSearchForAnswer(rawQuery: string, opts: SolanaT
         found: false,
         reason: "live_unavailable",
         query: result.query,
-        message: tokenSearchUnavailableMessage(TOKEN_DOSSIER_SAMPLE.mint, TOKEN_DOSSIER_SAMPLE.symbol),
+        message:
+          result.cause === "upstream"
+            ? tokenSearchUpstreamFailedMessage(result.query, result.rateLimited)
+            : tokenSearchUnavailableMessage(TOKEN_DOSSIER_SAMPLE.mint, TOKEN_DOSSIER_SAMPLE.symbol),
         sampleMint: TOKEN_DOSSIER_SAMPLE.mint,
         sampleSymbol: TOKEN_DOSSIER_SAMPLE.symbol,
         attribution,
+        upstreamFailed: result.cause === "upstream",
       };
     case "busy":
       return {

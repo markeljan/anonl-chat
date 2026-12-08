@@ -41,7 +41,12 @@ export type SolanaTokenSearchResult =
   | ({ kind: "ok"; query: string; asOf: string } & ParsedTokenSearch)
   | { kind: "no_match"; query: string; asOf: string }
   | { kind: "busy"; query: string; retryAfterSeconds: number }
-  | { kind: "unavailable"; query: string; rateLimited: boolean };
+  /**
+   * Nothing to show. cause no_key: this server has no CoinGecko key, so nothing was searched.
+   * cause upstream: a keyed server asked CoinGecko and it did not answer (network error, 5xx,
+   * 429, or the shared 429 breaker / failure cache is still open): worth retrying.
+   */
+  | { kind: "unavailable"; query: string; rateLimited: boolean; cause: "no_key" | "upstream" };
 
 export interface SolanaTokenSearchOptions {
   client?: Coingecko | null;
@@ -225,18 +230,18 @@ export async function searchSolanaTokens(rawQuery: string, opts: SolanaTokenSear
   const query = normalizeTokenSearchQuery(rawQuery);
   if (!query) throw new InvalidTokenSearchQueryError();
   const client = opts.client !== undefined ? opts.client : getCoinGeckoClient({ apiKey: opts.apiKey });
-  if (!client) return { kind: "unavailable", query, rateLimited: false };
+  if (!client) return { kind: "unavailable", query, rateLimited: false, cause: "no_key" };
 
   const cache = getTokenDossierCache();
   const key = `cg:sol:token-search:${query.toLowerCase()}`;
   const failKey = `${key}:failed`;
   if (!opts.bypassCache) {
     const failed = cache.get<CachedFailure>(failKey);
-    if (failed) return { kind: "unavailable", query, rateLimited: failed.status === 429 };
+    if (failed) return { kind: "unavailable", query, rateLimited: failed.status === 429, cause: "upstream" };
   }
   const cached = !opts.bypassCache && cache.get(key) !== undefined;
   if (!cached) {
-    if (isDossierBreakerOpen()) return { kind: "unavailable", query, rateLimited: true };
+    if (isDossierBreakerOpen()) return { kind: "unavailable", query, rateLimited: true, cause: "upstream" };
     const retryAfterSeconds = admitDossierLookup(`search:${query.toLowerCase()}`, opts.callerKey, Date.now());
     if (retryAfterSeconds !== undefined) return { kind: "busy", query, retryAfterSeconds };
   }
@@ -257,6 +262,6 @@ export async function searchSolanaTokens(rawQuery: string, opts: SolanaTokenSear
     const status = statusOf(err);
     if (status === 429) openDossierBreaker();
     cache.set<CachedFailure>(failKey, { status }, DOSSIER_FAILURE_TTL_MS);
-    return { kind: "unavailable", query, rateLimited: status === 429 };
+    return { kind: "unavailable", query, rateLimited: status === 429, cause: "upstream" };
   }
 }
