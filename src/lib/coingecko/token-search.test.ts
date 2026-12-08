@@ -429,8 +429,12 @@ describe("chat router: names and tickers", () => {
     expect(reply.summaryText).toContain(WIF);
     expect(validateAnonlSpec(reply.spec).valid).toBe(true);
     expect(JSON.stringify(reply.spec)).toContain("Open the saved WIF sample instead");
-    const hint = await generateDeterministicFallback({ promptText: "/token BONK" });
-    expect(hint.summaryText).toBe("Send /token followed by a Solana mint address (32 to 44 base58 characters).");
+    // A catalog ticker is the catalog's pinned mint, not a name search: keyless BONK is not looked up.
+    const catalog = await generateDeterministicFallback({ promptText: "/token BONK" });
+    expect(catalog.cards).toEqual([]);
+    expect(catalog.summaryText).toContain("BONK is in AnOnL's token list as mint DezX…B263; using that mint.");
+    expect(catalog.summaryText).toContain(`${SWAP_ASSETS.BONK.mint} was not looked up`);
+    expect(catalog.summaryText).not.toContain("Live token search is unavailable");
   });
 
   it("keyed deterministic reply (cached search): a TokenSearchCard with every candidate", async () => {

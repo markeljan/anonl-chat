@@ -68,3 +68,16 @@ test("a dossier the model fetched for a different mint is not evidence; the serv
   expect(evidence[0].data.requestedMint).toBe(ASKED);
   expect(body.indexOf('"type":"data-token-dossier"')).toBeLessThan(body.indexOf('"type":"finish"'));
 });
+
+test("/token <catalog ticker> with gateway credentials: the server answers, naming the catalog mint, never the model", async () => {
+  const res = await POST(new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "10.9.9.2" },
+    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: "/token WIF" }] }] }),
+  }));
+  const body = await res.text();
+  expect(body).toContain('"type":"data-chat-source","data":"deterministic"');
+  expect(body).not.toContain('"data":"gateway"');
+  expect(body).not.toContain(GARBLED);
+  expect(body).toContain("EKpQ…zcjm;");
+});

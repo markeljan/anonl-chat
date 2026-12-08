@@ -1,4 +1,5 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 import { isScoutLogRequest } from "./scout-log-card";
@@ -93,6 +94,12 @@ export interface ParsedChatIntent {
    * never with a guessed token's dossier.
    */
   tokenQuery: string | null;
+  /**
+   * `/token <ticker>` (also `/dossier`, `/inspect`) naming a token in the app's own catalog: the
+   * canonical ticker. With `tokenMint` set it is that catalog token's pinned mint (BONK, JUP, WIF);
+   * with `tokenMint` null it is a native or quote asset (SOL, USDC, USDT) that gets no dossier.
+   */
+  tokenCatalogTicker: string | null;
   /**
    * Chart asks only: the coin the user named when it is not one the app knows ("price of FOO",
    * "/chart FOO"). The reply then shows no price instead of falling back to SOL. null otherwise.
@@ -572,16 +579,31 @@ function extractSymbolHint(text: string, room: RoomSlug): { coinId: string; symb
   return { coinId: "solana", symbol: "SOL" };
 }
 
-/** The five swap-catalog tickers (and their aliases) keep their existing `/token` and chat answers. */
-function isCatalogSymbol(name: string): boolean {
-  const known = lookupKnownSymbol(name);
-  return known !== null && Object.prototype.hasOwnProperty.call(SWAP_ASSETS, known.symbol);
+/** Native and quote assets: a long-tail token dossier says little about them, so none is built. */
+const NO_DOSSIER_MINTS: ReadonlySet<string> = new Set([WRAPPED_SOL_MINT, USDC_SOLANA_MINT]);
+/** Quote stablecoins outside the swap catalog that `/token` answers the same way as USDC. */
+const NO_DOSSIER_TICKERS: Readonly<Record<string, string>> = { USDT: "USDT", TETHER: "USDT" };
+
+/**
+ * `/token <ticker>` naming a token in the app's own swap catalog (or one of its aliases): the
+ * catalog's pinned mint, or `mint: null` for a native or quote asset (SOL, USDC, USDT). null when
+ * the argument is anything else, so names keep the name search.
+ */
+export function slashTokenCatalogPick(text: string): { ticker: string; mint: string | null } | null {
+  const arg = text.replace(/^\s*\/\w+/, " ").trim();
+  if (!arg) return null;
+  const quote = NO_DOSSIER_TICKERS[arg.toUpperCase().replace(/^\$/, "")];
+  if (quote) return { ticker: quote, mint: null };
+  const known = lookupKnownSymbol(arg);
+  if (!known || !Object.prototype.hasOwnProperty.call(SWAP_ASSETS, known.symbol)) return null;
+  const mint = SWAP_ASSETS[known.symbol].mint;
+  return { ticker: known.symbol, mint: NO_DOSSIER_MINTS.has(mint) ? null : mint };
 }
 
-/** `/token <name>`: the sanitized name, unless it is a catalog ticker (those keep the mint hint). */
+/** `/token <name>`: the sanitized name, unless it is a catalog ticker (those use the catalog mint). */
 function slashTokenSearchQuery(text: string): string | null {
   const arg = text.replace(/^\s*\/\w+/, " ").trim();
-  if (!arg || isCatalogSymbol(arg)) return null;
+  if (!arg || slashTokenCatalogPick(text)) return null;
   return normalizeTokenSearchQuery(arg);
 }
 
@@ -801,7 +823,9 @@ export function detectChatIntent(
   const rwaAssetId = resolveRwaAssetId(text);
   const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
   const parsedTimeframe = parseChartTimeframe(text);
-  const tokenMint = kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint) : null;
+  const catalogPick = kind === "token" && slashCommand ? slashTokenCatalogPick(text) : null;
+  const tokenMint =
+    kind === "token" ? (extractSolanaMint(text.replace(/^\s*\/\w+/, " ")) ?? resolvedNamedMint ?? catalogPick?.mint ?? null) : null;
 
   return {
     kind,
@@ -819,6 +843,7 @@ export function detectChatIntent(
     tokenMint,
     tokenQuery:
       kind === "token" && !tokenMint ? (slashCommand ? slashTokenSearchQuery(text) : freeTextSearch) : null,
+    tokenCatalogTicker: catalogPick?.ticker ?? null,
     unknownSymbol: kind === "chart" ? unknownChartSymbol(text) : null,
     query: text,
     metaTopic,
