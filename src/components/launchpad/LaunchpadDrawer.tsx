@@ -21,6 +21,9 @@ import {
 } from "@/contracts";
 import {
   FLAGSHIP_ANONL_TOKENOMICS,
+  GRADUATION_LIQUIDITY_TARGET_USD,
+  GRADUATION_RAISE_TARGET_USD,
+  INITIAL_VIRTUAL_LIQUIDITY_USD,
   LAUNCH_QUOTE_OPTIONS,
   QUOTE_ASSET_CONFIGS,
   QUOTE_ASSET_LIST,
@@ -40,6 +43,11 @@ import {
 } from "@/lib/launchpad/bonding-curve";
 import { ANONL_NO_LIQUIDITY_MESSAGE } from "@/lib/solana/anonl-token";
 import { LAUNCH_CREDIT_LABEL, LAUNCH_CREDIT_SCOPE } from "@/lib/launchpad/attribution";
+import {
+  DEFAULT_LAUNCH_BUY_AMOUNT,
+  buildLaunchBuyPayIntent,
+  launchBuyUnpricedReason,
+} from "@/lib/launchpad/buy-preview";
 import {
   DIALOG_CLOSEDBY_ANY,
   handleTablistKeyDown,
@@ -79,6 +87,31 @@ export interface LaunchpadDrawerProps {
 }
 
 type DrawerTab = "overview" | "create" | "feed";
+
+const usdWhole = (value: number) => `$${value.toLocaleString("en-US")}`;
+
+/** The create form's graduation line, spelled out from the curve constants instead of a bare "$69,000 LP". */
+export const GRADUATION_NOTE = `Graduates at ${usdWhole(GRADUATION_RAISE_TARGET_USD)} raised (${usdWhole(GRADUATION_LIQUIDITY_TARGET_USD)} curve liquidity incl. ${usdWhole(INITIAL_VIRTUAL_LIQUIDITY_USD)} virtual)`;
+
+/** Said once above the feed: these are saved plans, and none of their figures is a market value. */
+export const LAUNCH_FEED_NOTE =
+  "Saved launch plans, not live tokens: nothing here trades, and each curve figure is an illustrative example, not a market value.";
+
+/** What the feed's purchase preview hands the pay dialog: a dollar value priced from the saved quote price, or null. */
+export function launchFeedBuyIntent(item: Pick<TokenLaunchSpec, "launchId" | "symbol" | "quoteAsset" | "quoteMint" | "mintAddress">): UniversalPayIntent | null {
+  const intent = buildLaunchBuyPayIntent({ symbol: item.symbol, quoteAsset: item.quoteAsset, amountUi: DEFAULT_LAUNCH_BUY_AMOUNT });
+  if (!intent) return null;
+  return {
+    ...intent,
+    purpose: "token_launch",
+    previewOnly: true,
+    targetEndpoint: "/api/x402/swap",
+    inputMint: item.quoteMint,
+    outputMint: item.mintAddress,
+    symbol: item.symbol,
+    requestPayload: { launchId: item.launchId, quoteAsset: item.quoteAsset, amount: String(DEFAULT_LAUNCH_BUY_AMOUNT) },
+  };
+}
 
 const DRAWER_TABS: readonly { id: DrawerTab; label: string }[] = [
   { id: "overview", label: "$ANONL Tokenomics" },
@@ -800,13 +833,13 @@ export function LaunchpadDrawer({
 
                 {/* Live Bonding Curve & Blink Preview */}
                 <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/15 p-3.5 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span className="font-semibold text-cyan-200 flex items-center gap-1.5">
                       <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                      Live Bonding Curve &amp; Blink Preview
+                      Bonding Curve &amp; Blink Preview
                     </span>
                     <span className="font-mono text-[11px] text-zinc-400">
-                      Grad target: $69,000 LP
+                      {GRADUATION_NOTE}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono">
@@ -829,7 +862,7 @@ export function LaunchpadDrawer({
                     </div>
                     <div className="rounded bg-zinc-950/80 p-2">
                       <span className="block text-[10px] text-zinc-500">
-                        Virtual MCap
+                        Curve example mcap
                       </span>
                       <span className="text-white font-semibold">
                         {formatUsdCompact(
@@ -846,6 +879,9 @@ export function LaunchpadDrawer({
                       </span>
                     </div>
                   </div>
+                  <p className="text-[11px] text-zinc-400">
+                    Recomputed from this form as you type, at the saved quote price. A plan preview: nothing is minted or traded.
+                  </p>
                   <div className="flex items-center justify-between gap-2 rounded bg-zinc-950 px-2.5 py-1.5 font-mono text-[10px] text-zinc-300">
                     <span className="truncate">
                       Blink: {liveCurvePreview.blinkUrl}
@@ -950,6 +986,7 @@ export function LaunchpadDrawer({
                   </button>
                 </div>
 
+                <p data-testid="launch-feed-note" className="text-xs text-zinc-400">{LAUNCH_FEED_NOTE}</p>
                 {feedError && <p role="alert" className="text-xs text-amber-200">Could not refresh the launch feed. Try Refresh Feed again.</p>}
                 {filteredLaunches.length === 0 && !feedError ? (
                   <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-400">
@@ -957,7 +994,9 @@ export function LaunchpadDrawer({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {filteredLaunches.map((item) => (
+                    {filteredLaunches.map((item) => {
+                      const buyIntent = launchFeedBuyIntent(item);
+                      return (
                       <article
                         key={item.launchId}
                         className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-2.5"
@@ -975,7 +1014,7 @@ export function LaunchpadDrawer({
                                 paired w/ {item.quoteAsset}
                               </span>
                               {item.confidentialEnabled ? (
-                                <span className="inline-flex items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                                <span title="Token-2022 Confidential Transfers extension is part of this plan" className="inline-flex items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
                                   <Shield className="h-2.5 w-2.5" aria-hidden="true" />
                                   CT
                                 </span>
@@ -985,9 +1024,9 @@ export function LaunchpadDrawer({
                               {item.description}
                             </p>
                           </div>
-                          <div className="text-right font-mono">
+                          <div className="text-right font-mono" title="Illustrative bonding-curve virtual market cap, not a market value">
                             <span className="block text-[10px] text-zinc-500">
-                              Virtual MCap
+                              Curve example
                             </span>
                             <span className="text-sm font-bold text-emerald-300">
                               {formatUsdCompact(item.virtualMarketCapUsd)}
@@ -1043,31 +1082,20 @@ export function LaunchpadDrawer({
 
                           <button
                             type="button"
-                            onClick={() =>
-                              triggerUniversalPay({
-                                title: `Buy $${item.symbol} (${item.quoteAsset} Pair)`,
-                                subtitle: `Token-2022 ${item.mintAddress.slice(0, 8)}... • Curve ${item.bondingCurveProgressPct.toFixed(1)}%`,
-                                purpose: "token_launch",
-                                previewOnly: true,
-                                amountUsd: 10,
-                                targetEndpoint: "/api/x402/swap",
-                                inputMint: item.quoteMint,
-                                outputMint: item.mintAddress,
-                                symbol: item.symbol,
-                                requestPayload: {
-                                  launchId: item.launchId,
-                                  quoteAsset: item.quoteAsset,
-                                },
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                            disabled={!buyIntent}
+                            onClick={() => { if (buyIntent) triggerUniversalPay(buyIntent); }}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                            Preview ${item.symbol} purchase
+                            Preview ${item.symbol} purchase{buyIntent ? ` · ${DEFAULT_LAUNCH_BUY_AMOUNT} ${item.quoteAsset}` : ""}
                           </button>
                         </div>
+                        {!buyIntent ? (
+                          <p className="text-xs text-zinc-400">{launchBuyUnpricedReason(item.quoteAsset)}</p>
+                        ) : null}
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </>
