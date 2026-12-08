@@ -42,6 +42,7 @@ import type { TokenSearchCardProps } from "@/lib/ai/token-search-card";
 import type { TokenDossierCardProps } from "@/lib/ai/token-dossier-card";
 import { fetchTokenDossier } from "@/lib/ai/token-dossier-props";
 import { readJsonBody } from "@/lib/http/read-json-object";
+import { logInternalError } from "@/lib/http/safe-error";
 import { clientAddress, RATE_LIMITS, rateLimited } from "@/lib/http/rate-limit";
 import { isGroundedToolCardType, type CardEvidence } from "@/lib/ai/ground-tool-card-spec";
 
@@ -381,6 +382,9 @@ async function collectGatewayReply(stream: ReadableStream<AnOnLChunk>, signal: A
   return !signal.aborted && chunks.some((chunk) => chunk.type === "finish") ? chunks : null;
 }
 
+/** Sent when the deterministic data load itself threw: the reply still ends with `finish`. */
+const FALLBACK_FAILED_REPLY = "That request could not be completed just now. Please send it again.";
+
 export function OPTIONS() {
   // Earlier deployments register a Blink even for unavailable pairs.
   return new Response(null, { status: 204, headers: {
@@ -428,6 +432,8 @@ export async function POST(request: Request) {
   const runFallback = async (writer: {
     write: (chunk: AnOnLChunk) => void;
   }) => {
+    // Nothing is written before the load settles, so a failure still yields one complete reply
+    // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
     const fallback = await generateDeterministicFallback({
       promptText,
       room: body.room,
@@ -436,18 +442,24 @@ export async function POST(request: Request) {
       citedMessages: body.citedMessages,
       origin,
       callerKey,
+    }).catch((error: unknown) => {
+      logInternalError("chat.fallback", error);
+      return { summaryText: FALLBACK_FAILED_REPLY, spec: { root: "", elements: {} }, cards: [] };
     });
 
     writer.write({ type: "start" });
     writer.write({ type: "data-chat-source", data: "deterministic" });
     writer.write({ type: "start-step" });
 
-    const textId = `anonl-txt-${Date.now().toString(36)}`;
-    writer.write({ type: "text-start", id: textId });
-    for (const delta of splitTextForStreaming(fallback.summaryText)) {
-      writer.write({ type: "text-delta", id: textId, delta });
+    // No empty text part: a reply without words carries its card alone.
+    if (fallback.summaryText.trim()) {
+      const textId = `anonl-txt-${Date.now().toString(36)}`;
+      writer.write({ type: "text-start", id: textId });
+      for (const delta of splitTextForStreaming(fallback.summaryText)) {
+        writer.write({ type: "text-delta", id: textId, delta });
+      }
+      writer.write({ type: "text-end", id: textId });
     }
-    writer.write({ type: "text-end", id: textId });
 
     for (const part of fallbackCardChunks(fallback)) writer.write(part);
 
@@ -558,10 +570,15 @@ export async function POST(request: Request) {
         return;
       }
 
+      // The server's own parts go after the model's `start`, never before it: `start` carries the
+      // message id, and a part written earlier makes the page keep a second, empty assistant message.
+      const startIndex = reply.findIndex((chunk) => chunk.type === "start");
+      if (startIndex === -1) writer.write({ type: "start" });
+      for (const chunk of reply.slice(0, startIndex + 1)) writer.write(chunk);
       writer.write({ type: "data-chat-source", data: "gateway" });
       // The client renders only dossiers for the mint the user typed (groundTokenDossierSpec).
       if (intent.kind === "token" && intent.tokenMint) writer.write({ type: "data-token-dossier-mint", data: intent.tokenMint });
-      for (const chunk of reply) writer.write(chunk);
+      for (const chunk of reply.slice(startIndex + 1)) writer.write(chunk);
     },
     onError: () => "AnOnL chat stream encountered an error.",
   });

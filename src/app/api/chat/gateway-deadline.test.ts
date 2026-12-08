@@ -177,7 +177,8 @@ test("a model reply that finishes inside the deadline is still served from the g
     .map((ev) => ev.delta)
     .join("");
   expect(text).toBe("A complete model reply.");
-  expect(body.indexOf(GATEWAY)).toBeLessThan(body.indexOf('"type":"start"'));
+  // The source part follows the model's `start` chunk (see the one-message tests below).
+  expect(body.indexOf('"type":"start"')).toBeLessThan(body.indexOf(GATEWAY));
   expect(abortSignal?.aborted).toBe(false);
   expect(streamCancelled).toBe(false);
 });
@@ -248,4 +249,104 @@ test("toolReturnedCard stops a real tool loop after the step whose tool returned
   expect(stopped.types.at(-1)).toBe("finish");
   // Without the condition the same model is asked a second time.
   expect((await run(isStepCount(5) as never)).modelCalls).toBe(2);
+});
+
+/**
+ * The reply as the page receives it: the real `Chat` from `@ai-sdk/react` (what `useChat` wraps)
+ * over the real transport, with `fetch` routed to this route's POST.
+ */
+async function replyInChat(text: string) {
+  const { Chat } = await import("@ai-sdk/react");
+  const { DefaultChatTransport } = await import("ai");
+  const routeFetch = (async (_url: unknown, init?: RequestInit) =>
+    POST(new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": `10.66.1.${++ip}` },
+      body: init?.body as string,
+    }))) as unknown as typeof fetch;
+  const session = new Chat({ transport: new DefaultChatTransport({ api: "/api/chat", fetch: routeFetch }) });
+  await session.sendMessage({ text });
+  return session;
+}
+
+/** One user message, then exactly one assistant message that is not empty and has no empty text part. */
+function expectOneFinishedReply(session: Awaited<ReturnType<typeof replyInChat>>, source: "gateway" | "deterministic") {
+  // "ready" means the stream ended with `finish`: the composer leaves "Streaming…".
+  expect(session.status).toBe("ready");
+  expect(session.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  const parts = session.messages[1].parts as Array<{ type: string; text?: string; data?: unknown }>;
+  expect(parts.filter((p) => p.type === "data-chat-source").map((p) => p.data)).toEqual([source]);
+  expect(parts.some((p) => p.type === "text" || p.type === "data-spec")).toBe(true);
+  for (const part of parts) if (part.type === "text") expect(part.text?.trim()).not.toBe("");
+}
+
+const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+/** A model reply for a dossier ask: one tool step whose card the server renders. */
+const dossierModelReply = async (): Promise<Chunk[]> => {
+  const { buildTokenDossierCardProps } = await import("@/lib/ai/token-dossier-props");
+  const { sampleDossier } = await import("@/lib/coingecko/token-dossier");
+  const props = { ...buildTokenDossierCardProps(sampleDossier(WIF, "x")), requestedMint: WIF };
+  return [
+    { type: "start", messageId: "model-message-id" },
+    { type: "start-step" },
+    { type: "tool-input-available", toolCallId: "t1", toolName: "getTokenDossier", input: { mint: WIF } },
+    { type: "tool-output-available", toolCallId: "t1", output: { cardType: "TokenDossierCard", props } },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "stop" },
+  ];
+};
+
+test("/token <mint> is one finished assistant message on the page", async () => {
+  expectOneFinishedReply(await replyInChat(`/token ${WIF}`), "deterministic");
+});
+
+test("a model dossier reply is one finished assistant message, not an empty one above the card", async () => {
+  completeWith = await dossierModelReply();
+  const session = await replyInChat(`tell me about ${WIF}`);
+  expectOneFinishedReply(session, "gateway");
+  const parts = session.messages[1].parts as Array<{ type: string; data?: unknown }>;
+  expect(parts.filter((p) => p.type === "data-token-dossier-mint").map((p) => p.data)).toEqual([WIF]);
+});
+
+test("the deadline fallback is one finished assistant message on the page", async () => {
+  beforeHang = (await dossierModelReply()).slice(0, 3);
+  expectOneFinishedReply(await replyInChat(`tell me about ${WIF}`), "deterministic");
+  expect(streamCancelled).toBe(true);
+});
+
+test("every reply starts with `start` and ends with finish-step then finish, once each", async () => {
+  const shapes: Array<[string, Chunk[] | null, Chunk[] | null]> = [
+    ["/scan new solana pools", [], null],
+    ["scan new solana pools", [], null], // deadline fallback
+    [`tell me about ${WIF}`, [], await dossierModelReply()], // complete model reply
+    ["what is this place", [], [{ type: "start" }, { type: "error", errorText: "model failed" }]], // model error
+  ];
+  for (const [text, hang, complete] of shapes) {
+    beforeHang = hang;
+    completeWith = complete;
+    const { body } = await chat(text);
+    const types = body
+      .split("\n")
+      .filter((line) => line.startsWith("data: {"))
+      .map((line) => (JSON.parse(line.slice(6)) as { type: string }).type);
+    expect(types[0]).toBe("start");
+    expect(types.slice(-2)).toEqual(["finish-step", "finish"]);
+    for (const once of ["start", "finish", "data-chat-source"]) expect(types.filter((t) => t === once)).toHaveLength(1);
+    expect(types).not.toContain("error");
+  }
+});
+
+test("a deterministic data load that throws still ends the reply with text, finish-step and finish", async () => {
+  const dataSources = await import("@/lib/ai/pool-scan-props");
+  mock.module("@/lib/ai/pool-scan-props", () => ({
+    ...dataSources,
+    fetchPoolScanProps: async () => { throw new Error("upstream exploded"); },
+  }));
+  try {
+    const session = await replyInChat("/scan new solana pools");
+    expectOneFinishedReply(session, "deterministic");
+    expect(JSON.stringify(session.messages[1].parts)).not.toContain("upstream exploded");
+  } finally {
+    mock.module("@/lib/ai/pool-scan-props", () => dataSources);
+  }
 });
