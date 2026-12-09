@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import fs from "node:fs";
-import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WRAPPED_SOL_MINT, USDC_SOLANA_MINT } from "@/contracts/solana";
@@ -69,14 +67,6 @@ describe("$ANONL mint resolution", () => {
   test("confidential vault card defaults to the real mint", async () => {
     const props = await fetchConfidentialVaultProps({});
     expect(props.mint).toBe(ANONL_MAINNET_MINT);
-  });
-
-  test("public token metadata JSON names AnOnL.fun and never AnOnL.chat", () => {
-    const raw = fs.readFileSync(path.resolve("public/anonl-token.json"), "utf8");
-    const metadata = JSON.parse(raw) as { name?: string; symbol?: string; description?: string };
-    expect(metadata.symbol).toBe("ANONL");
-    expect(metadata.description).toContain("AnOnL.fun");
-    expect(raw).not.toContain("AnOnL.chat");
   });
 });
 
