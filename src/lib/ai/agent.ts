@@ -6,6 +6,7 @@ import { logInternalError } from "@/lib/http/safe-error";
 import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "./catalog";
 import {
   fetchAlphaNews,
+  findAlphaNewsItem,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   ChartSampleUnavailableError,
@@ -42,8 +43,12 @@ import { readBlinkOutput } from "./blink-quote";
 import { listMcpToolNames, MCP_JSONRPC_METHODS } from "@/lib/agents/mcp";
 import {
   asksNonUsdCurrency,
+  buildBinUnlockPriceReply,
   buildFeatureHowToReply,
   buildFeeSplitReply,
+  buildPostCostReply,
+  isBinUnlockPriceAsk,
+  x402SetupFromEnv,
   buildFollowupReply,
   buildGreetingReply,
   buildMetaReply,
@@ -60,8 +65,20 @@ import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
-import { poolScanRankingReply } from "./scan-ranking";
-import { dossierHoldersReply, dossierSafetyReply, quotePreviewReply, rwaTopIssuerReply, scoutMoveReply, shortAddress } from "./follow-up-replies";
+import { poolScanRankingReply, poolScanSortReply } from "./scan-ranking";
+import {
+  alphaCiteHelpReply,
+  alphaItemReply,
+  dossierHoldersReply,
+  dossierSafetyReply,
+  quoteAskNotes,
+  quotePreviewReply,
+  recapExplainReply,
+  rwaTopIssuerReply,
+  scoutMoveReply,
+  shortAddress,
+  symbolSwapNote,
+} from "./follow-up-replies";
 import { formatPoolRiskTag } from "./pool-scan-card";
 import { QUOTE_PREVIEW_DEFAULT_SOL, QUOTE_PREVIEW_MAX_SOL, QUOTE_PREVIEW_MIN_SOL, quotePreview } from "@/lib/agents/quote-preview";
 import { knownChartCoin, SYMBOL_TO_COINGECKO_ID } from "./intent";
@@ -386,6 +403,9 @@ async function resolveDeterministicFallback(
           commandList: COMMAND_LIST,
           mcpTools: listMcpToolNames(),
           mcpMethods: MCP_JSONRPC_METHODS,
+          promptText: params.promptText,
+          // Booleans only: whether a Base payee and the CDP facilitator are configured.
+          x402: x402SetupFromEnv(process.env),
         }),
         spec: TEXT_ONLY_SPEC,
         cards: [],
@@ -529,8 +549,10 @@ async function resolveDeterministicFallback(
         query: intent.query,
         origin: params.origin,
       });
+      // "how much is a raw bin unlock?": the price rule first, then the card's own line.
+      const cardLine = withHowTo("bin", binDeskLine(props));
       return {
-        summaryText: withHowTo("bin", binDeskLine(props)),
+        summaryText: !intent.slashCommand && isBinUnlockPriceAsk(params.promptText) ? `${buildBinUnlockPriceReply()}\n${cardLine}` : cardLine,
         spec: specFromCard("RawBinDropCard", props),
         cards: [{ type: "RawBinDropCard", props }],
       };
@@ -657,7 +679,11 @@ async function followUpAnswer(
       return { ...answer, summaryText: `${scanRowNote(followUp.row, followUp.mint)} ${answer.summaryText}` };
     }
     case "token_ask": {
-      if (followUp.aspect === "quote") return quotePreviewAnswer(followUp.mint, followUp.amountSol, params.callerKey);
+      if (followUp.aspect === "quote") {
+        const answer = await quotePreviewAnswer(followUp.mint, followUp.amountSol, params.callerKey);
+        const notes = quoteAskNotes(followUp, QUOTE_PREVIEW_DEFAULT_SOL);
+        return notes ? { ...answer, summaryText: `${notes} ${answer.summaryText}` } : answer;
+      }
       const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
       const card = dossier.cards[0];
       const note = dossierAboveNote(followUp.mint);
@@ -685,6 +711,38 @@ async function followUpAnswer(
     }
     case "fee_split":
       return { summaryText: buildFeeSplitReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "scan_sort": {
+      // The same cached scan `/scan` reads; pool age, liquidity and volume are its own row fields.
+      const props = await fetchPoolScanProps({ mode: followUp.mode });
+      const sameList = sameScanList(props.rows, followUp.shownMints);
+      const summaryText = poolScanSortReply(props, followUp.metric, sameList);
+      return sameList
+        ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
+        : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
+    }
+    case "symbol_swap": {
+      // The usual swap answer for a symbol the server's own swap table lists.
+      const sellsSol = followUp.inputSymbol === "SOL";
+      const amount = followUp.amount ?? (followUp.inputSymbol === "USDC" ? 50 : sellsSol ? 0.5 : 1);
+      const answer = await resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "swap", inputSymbol: followUp.inputSymbol, outputSymbol: followUp.outputSymbol, suggestedAmount: Math.max(0.01, amount), unknownStyle: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+      return { ...answer, summaryText: `${symbolSwapNote(followUp.symbol, followUp.source)} ${answer.summaryText}` };
+    }
+    case "alpha_item": {
+      // The same cached feed `/alpha` reads; the client's item id is only compared with its ids.
+      const item = await findAlphaNewsItem(followUp.itemId);
+      return { summaryText: alphaItemReply(item, followUp.aspect), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "alpha_cite_help":
+      return { summaryText: alphaCiteHelpReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "recap_explain": {
+      const props = await fetchTradeRecapProps({ referralCode: params.referralCode });
+      return { summaryText: recapExplainReply(isIllustrativeTradeRecap(props)), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "post_cost":
+      return { summaryText: buildPostCostReply(), spec: TEXT_ONLY_SPEC, cards: [] };
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }

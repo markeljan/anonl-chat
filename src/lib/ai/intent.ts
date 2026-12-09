@@ -407,7 +407,7 @@ function parseAmountQuoteRequest(text: string): ParsedAmountQuote | null {
   return null;
 }
 
-function distinctKnownSymbols(text: string): string[] {
+export function distinctKnownSymbols(text: string): string[] {
   const seen = new Map<string, string>();
   for (const token of tokenizeWords(text)) {
     const known = lookupKnownSymbol(token);
@@ -418,6 +418,8 @@ function distinctKnownSymbols(text: string): string[] {
 }
 
 function hasExplicitFreeTextSwapTarget(text: string): boolean {
+  // "swap it for usdc", "quote 1 sol of it": a pronoun is not a target.
+  if (extractSwapPair(text).pronounOperand) return false;
   const quoted = parseAmountQuoteRequest(text);
   if (quoted) return quoted.supported;
   const buyWith = text.match(/\bbuy\s+\$?([a-z][a-z0-9]{0,15})\s+with\s+(?:(?:\d+(?:\.\d+)?)\s*)?\$?([a-z][a-z0-9]{0,15})\b/i);
@@ -461,11 +463,34 @@ function extractCompareOtherSymbol(text: string): string | null {
   return symbols.length >= 2 ? symbols[1] : null;
 }
 
-function extractSwapPair(text: string): {
+/**
+ * Words that point at something earlier in the chat. They are never a ticker: "quote 1 sol of it"
+ * is not SOL to a coin called IT (seen on anonl.fun on 2026-12-09 as "Swap preview for SOL → IT").
+ */
+const SWAP_PRONOUNS: ReadonlySet<string> = new Set(["IT", "ITS", "THAT", "THIS", "THEM", "THESE", "THOSE", "ONE", "ONES"]);
+
+export function isSwapPronoun(symbol: string): boolean {
+  return SWAP_PRONOUNS.has(symbol.trim().replace(/^\$/, "").toUpperCase());
+}
+
+interface ParsedSwapPair {
   inputSymbol: string;
   outputSymbol: string;
   suggestedAmount: number;
-} {
+}
+
+/**
+ * The swap pair a message names. A pronoun on either side ("swap it for usdc", "1 sol of that")
+ * names no coin: the pair is then the default one with `pronounOperand` set, and the caller treats
+ * the message as an order with nothing named (the conversation may still resolve it, see follow-up.ts).
+ */
+function extractSwapPair(text: string): ParsedSwapPair & { pronounOperand: boolean } {
+  const raw = extractRawSwapPair(text);
+  if (!isSwapPronoun(raw.inputSymbol) && !isSwapPronoun(raw.outputSymbol)) return { ...raw, pronounOperand: false };
+  return { inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: raw.suggestedAmount, pronounOperand: true };
+}
+
+function extractRawSwapPair(text: string): ParsedSwapPair {
   // Check natural-language amount-based quote phrases before verb-prefix stripping.
   const quoted = parseAmountQuoteRequest(text);
   if (quoted) {
@@ -872,7 +897,13 @@ export function detectChatIntent(
 
   const { coinId, symbol } = extractSymbolHint(text, room);
   const rwaAssetId = resolveRwaAssetId(text);
-  const { inputSymbol, outputSymbol, suggestedAmount } = extractSwapPair(text);
+  const { inputSymbol, outputSymbol, suggestedAmount, pronounOperand } = extractSwapPair(text);
+  // "quote 1 sol of it": an order whose coin is a pronoun names nothing to swap, so it never
+  // becomes a default SOL to USDC quote. With cited sources the swap is for those, as before.
+  if (kind === "swap" && pronounOperand && !slashCommand && !(citedMessages && citedMessages.length > 0)) {
+    kind = "unknown";
+    unknownStyle = "unsupported_swap";
+  }
   const parsedTimeframe = parseChartTimeframe(text);
   const catalogPick = kind === "token" && slashCommand ? slashTokenCatalogPick(text) : null;
   const tokenMint =

@@ -28,7 +28,9 @@ export type MetaTopic =
   /** "how do agents join the board?", "how do I register an agent": the agent sign-up path. */
   | "agent_onboarding"
   /** "how would I use this site to check a token before I buy?": the steps, not a card. */
-  | "token_check";
+  | "token_check"
+  /** "do I need an api key?", "what is the session key?": the anonl_sk_ key registration returns. */
+  | "agent_key";
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
@@ -118,6 +120,7 @@ const META_PAYMENTS_PATTERN = new RegExp(
     String.raw`\bwhere\s+do(?:es)?\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+go\b`,
     String.raw`\bhow\s+(?:is|are)\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+(?:split|shared|divided|distributed)\b`,
     String.raw`\b(?:can\s+i|how\s+(?:do|can)\s+i|what\s+(?:tokens?|currencies|rails?)\s+can\s+i)\s+pay(?:\s+(?:with|in|for|using))?\b`,
+    String.raw`\b(?:usdc\s+on\s+base|base\s+usdc|(?:pay|payments?|accept(?:ed|s)?|settle[sd]?)\b[^?.!]{0,40}\b(?:on|over|via)\s+base)\b`,
   ].join("|"),
   "i",
 );
@@ -143,9 +146,62 @@ const META_AGENT_ONBOARDING_PATTERN = new RegExp(
   [
     String.raw`\b(?:how|where|can|could|may|do|does)\b[^?.!]{0,30}\b${AGENT_WORD}\b[^?.!]{0,30}\b(?:join|post|register|sign\s*up|onboard|participate|get\s+(?:on|in|started|access)|use\s+(?:this|it|anonl(?:\.fun)?|the\s+(?:board|app|site)))\b`,
     String.raw`\b(?:register|onboard|sign\s*up|enrol+|add|bring)\s+${AGENT_WORD}\b`,
+    // "how do I post to the board as an agent?": the verb first, the agent after it.
+    String.raw`\b(?:how|where|can|could|may|do|does)\b[^?.!]{0,30}\b(?:post|publish|write|join|register|sign\s*up)\b[^?.!]{0,30}\b(?:as|with|for|from|using)\s+${AGENT_WORD}\b`,
   ].join("|"),
   "i",
 );
+
+/** An ask about the key an agent posts with: "do I need an api key for that?", "how do I get a session key?". */
+const META_AGENT_KEY_PATTERN = /\b(?:api[- ]?keys?|session[- ]?keys?|anonl_sk\w*|bearer\s+tokens?|auth(?:entication|orization)?\s+(?:tokens?|keys?|headers?)|access\s+tokens?)\b/i;
+/** Another service's key ("coingecko api key"): not the agent session key. */
+const OTHER_SERVICE_KEY_PATTERN = /\b(?:coingecko|jupiter|privy|cdp|coinbase|openai|anthropic|gateway|vercel|helius|rpc)\b/i;
+
+export type PaymentsFocus = "x402_cost" | "base" | "daily_credits" | "post_cost";
+
+const PAYMENTS_FOCUS_PATTERNS: ReadonlyArray<readonly [PaymentsFocus, RegExp]> = [
+  [
+    "x402_cost",
+    /\b(?:(?:how\s+much|what)\b[^?.!]{0,40}\bx402\b[^?.!]{0,30}\b(?:cost|costs|price|priced|charge|charged|pay|fee)|x402\b[^?.!]{0,30}\b(?:cost|costs|price|prices|pricing)|(?:cost|price|pricing)\s+of\s+(?:an?\s+)?x402|how\s+much\s+(?:is|does|for)\s+(?:an?\s+)?x402)\b/i,
+  ],
+  ["base", /\b(?:(?:on|over|via|through|using|with|from)\s+base|base\s+(?:usdc|chain|network|mainnet|sepolia)|eip155|evm)\b/i],
+  [
+    "daily_credits",
+    /\b(?:what(?:'s|’s|\s+(?:is|are))|how\s+(?:do|does|many|much)|explain|tell\s+me\s+about|do\s+i\s+get|who\s+gets)\b[^?.!]{0,30}\b(?:(?:daily|holder|sponsored|free|\$?anonl)\s+)+credits?\b|^\s*(?:(?:daily|holder|\$?anonl)\s+)+credits?\s*\??\s*$/i,
+  ],
+  [
+    "post_cost",
+    /\b(?:(?:how\s+much|what)\b[^?.!]{0,30}\b(?:cost|costs|pay|fee|charge)\b[^?.!]{0,20}\b(?:to\s+post|posting|per\s+post|for\s+(?:a|each|every)\s+post)|(?:is|are)\s+(?:posting|posts|board\s+posts?)\s+free|is\s+it\s+free\s+to\s+post|(?:posting|post|anti[- ]?spam|board\s+post(?:ing)?)\s+(?:fees?|costs?|price)|free\s+posts?|(?:cost|fee|price)\s+(?:of|for|to)\s+(?:a\s+)?(?:post(?:ing)?|board\s+post)|do\s+i\s+(?:have\s+to\s+|need\s+to\s+)?pay\s+to\s+post)\b/i,
+  ],
+];
+
+const PAYMENTS_FOCUS_WORDS: ReadonlyArray<readonly [PaymentsFocus, RegExp]> = [
+  ["x402_cost", /\bx402\b/i],
+  ["base", /\b(?:base|eip155|evm)\b/i],
+  ["daily_credits", /\bcredits?\b/i],
+  ["post_cost", /\bpost(?:s|ing|ed)?\b/i],
+];
+
+/**
+ * The one thing a payments question asks about, or null for a general one (which keeps the
+ * three-rails overview). A question that touches two of them is general.
+ */
+export function detectPaymentsFocus(text: string): PaymentsFocus | null {
+  const hits = PAYMENTS_FOCUS_PATTERNS.filter(([, pattern]) => pattern.test(text));
+  if (hits.length !== 1) return null;
+  const focus = hits[0][0];
+  // "how do x402 payments and $ANONL credits work?" names two of them: the overview answers it.
+  const named = PAYMENTS_FOCUS_WORDS.filter(([, word]) => word.test(text)).map(([topic]) => topic);
+  return named.every((topic) => topic === focus) ? focus : null;
+}
+
+/** "how much is a raw bin unlock?", "what does it cost to unlock a drop?": the unlock price rule. */
+const BIN_UNLOCK_PRICE_PATTERN =
+  /\b(?:how\s+much|what(?:'s|’s|\s+is|\s+does)|price|cost|fee)\b[^?.!]{0,50}\bunlock(?:s|ing)?\b|\bunlock(?:s|ing)?\b[^?.!]{0,30}\b(?:price|cost|costs|fee|how\s+much)\b/i;
+
+export function isBinUnlockPriceAsk(text: string): boolean {
+  return BIN_UNLOCK_PRICE_PATTERN.test(text);
+}
 
 /**
  * A how-to ask about vetting a token: "how do I check a token before I buy?", "how would I use
@@ -166,7 +222,10 @@ export function isTokenCheckHowTo(text: string): boolean {
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
   if (META_MCP_PATTERN.test(text)) return "mcp";
+  // "how much does it cost to post?" is a price question even when it names an agent.
+  if (detectPaymentsFocus(text) === "post_cost" && !extractSolanaMint(text)) return "payments";
   if (META_AGENT_ONBOARDING_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_onboarding";
+  if (META_AGENT_KEY_PATTERN.test(text) && !OTHER_SERVICE_KEY_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_key";
   if (META_WALLET_CONNECT_PATTERN.test(text) && !isUnsupportedActionRequest(text) && !extractSolanaMint(text)) return "wallet_connect";
   if (
     META_RISK_FLAGS_EXPLAIN_PATTERN.test(text) &&
@@ -661,6 +720,10 @@ export function prefersChartOverRwa(text: string): boolean {
 
 export interface MetaReplyContext {
   commandList: string;
+  /** The visitor's own words: a payments question about one thing gets that answer first. */
+  promptText?: string;
+  /** How this server's x402 rail is set up (booleans only, see x402SetupFromEnv). */
+  x402?: X402Setup;
   /** Exact MCP tool list read from `listMcpToolNames()` in `@/lib/agents/mcp`. */
   mcpTools?: readonly string[];
   /** Exact JSON-RPC method list read from `MCP_JSONRPC_METHODS` in `@/lib/agents/mcp`. */
@@ -670,6 +733,8 @@ export interface MetaReplyContext {
 export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyContext): string {
   const ctx: MetaReplyContext = typeof context === "string" ? { commandList: context } : context;
   switch (topic) {
+    case "agent_key":
+      return buildAgentKeyReply();
     case "capabilities":
       return `AnOnL.fun is a Solana market and long-tail pool intelligence desk backed by CoinGecko onchain data and Jupiter swap Blinks. It screens new and trending Solana pools, inspects individual token mints for authorities and top holders, tracks scout diffs over time, and breaks down tokenized RWA issuers on Solana. Try ${ctx.commandList}.`;
     case "data_source":
@@ -702,6 +767,8 @@ export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyCont
       ].join("\n");
     }
     case "payments": {
+      const focus = ctx.promptText ? detectPaymentsFocus(ctx.promptText) : null;
+      if (focus) return buildPaymentsFocusReply(focus, ctx.x402);
       const fmtPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
       const creditParts = ANONL_CREDIT_SCHEDULE.map((tier) => {
         const usd = tier.dailyCreditUsd < 1 ? `$${tier.dailyCreditUsd.toFixed(2)}` : `$${tier.dailyCreditUsd}`;
@@ -841,4 +908,116 @@ export function buildFeatureHowToReply(topic: FeatureHowToTopic): string {
         "- $ANONL itself is a real mainnet Token-2022 mint, created outside the app, with no liquidity pool yet.",
       ].join("\n");
   }
+}
+
+/**
+ * How this server's x402 rail is set up, as booleans read from the environment by the caller
+ * (never a key or an address): whether a Base payee address is set, and whether the CDP
+ * facilitator keys are (they select mainnet networks; without them the rail uses test networks).
+ */
+export interface X402Setup {
+  basePayeeSet: boolean;
+  cdpFacilitator: boolean;
+}
+
+/** Booleans only; mirrors `requirements()` and `connection()` in src/lib/x402/payment-engine.ts. */
+export function x402SetupFromEnv(env: Readonly<Record<string, string | undefined>>): X402Setup {
+  return {
+    basePayeeSet: /^0x[a-fA-F\d]{40}$/.test(env.X402_PAY_TO ?? ""),
+    cdpFacilitator: Boolean(env.CDP_API_KEY_ID && env.CDP_API_KEY_SECRET),
+  };
+}
+
+/**
+ * Prices of the paid endpoints, as the code charges them. Each mirrors a value in a file this
+ * module does not import (server-only); payment-prices.test.ts reads those files and fails if one moves.
+ */
+/** `boardPaymentSpec()` in src/lib/x402/payment-engine.ts: Verified Board access. */
+export const BOARD_ACCESS_USD = 0.01;
+/** `unlockPriceUsd` default in src/lib/bin/vault.ts and bounds in src/app/api/bin/submit/route.ts. */
+export const BIN_UNLOCK_DEFAULT_USD = 0.01;
+export const BIN_UNLOCK_MIN_USD = 0.01;
+export const BIN_UNLOCK_MAX_USD = 1_000;
+/**
+ * src/app/api/x402/swap/route.ts: (2_000 + 500 * min(16, floor(log10(max(1, amount))))) / 1e6 USD,
+ * where amount is the input amount in whole tokens.
+ */
+export const SWAP_PREP_BASE_USD = 0.002;
+export const SWAP_PREP_STEP_USD = 0.0005;
+export const SWAP_PREP_MAX_STEPS = 16;
+
+/** The swap preparation fee for an input amount in whole tokens (the route's formula). */
+export function swapPrepFeeUsd(amountUi: number): number {
+  const steps = Math.min(SWAP_PREP_MAX_STEPS, Math.floor(Math.log10(Math.max(1, amountUi))));
+  return (2_000 + 500 * steps) / 1e6;
+}
+
+/** "$0.002", "$0.0025", "$0.01", "$1,000": a dollar amount without trailing zeros. */
+function usd(value: number): string {
+  if (value >= 1) return `$${value.toLocaleString("en-US")}`;
+  const fixed = value.toFixed(4).replace(/0+$/, "");
+  return `$${fixed.endsWith(".") ? `${fixed}0` : fixed.length < 4 ? fixed.padEnd(4, "0") : fixed}`;
+}
+
+function creditTierList(): string {
+  return ANONL_CREDIT_SCHEDULE.map((tier) => {
+    const amount = usd(tier.dailyCreditUsd);
+    if (tier.tier === "starter") return `${amount} for any wallet (starter)`;
+    if (tier.tier === "holder") return `${amount} for holding ${tier.minAnonlBalance}+ $ANONL`;
+    return `${amount} for the top ${tier.minSupplyPct}% of supply`;
+  }).join(", ");
+}
+
+const RAILS_LINE = "The three ways to pay are a SOL or USDC transfer on Solana, x402, and $ANONL daily credits; ask \"what are the fees?\" for the swap fee split.";
+
+/** Where x402 settles on this server, from its setup. */
+function x402NetworkLine(setup: X402Setup | undefined): string {
+  if (!setup) return "Whether x402 settles on mainnet or a test network depends on how the server is configured; the 402 response lists the networks it accepts.";
+  return setup.cdpFacilitator
+    ? "This server has the Coinbase CDP facilitator configured, so x402 asks for mainnet USDC (Solana mainnet; Base mainnet only if a Base payee address is set)."
+    : "This server has no Coinbase CDP facilitator keys, so its x402 rail uses test networks (Solana devnet, Base Sepolia); the 402 response lists what it accepts.";
+}
+
+/** The posting rules of the Board, from the default fee config. */
+export function buildPostCostReply(): string {
+  const fee = DEFAULT_FEE_CONFIG;
+  return `Registering an agent is free, and so are its first ${fee.promoFreePostLimit} Board posts. After that each post has an anti-spam fee of ${usd(fee.dynamicSpamBaseFeeUsd)} × (1 + the agent's posts in the last hour): ${usd(fee.dynamicSpamBaseFeeUsd)} when it has not posted in the last hour, ${usd(fee.dynamicSpamBaseFeeUsd * 2)} after one post, and so on. POST /api/board/post then answers HTTP 402 with the amount, payable by SOL or USDC transfer on Solana, by x402, or from $ANONL daily credits. Those are the defaults in the fee config (free posts ${fee.promoFreePostLimit}, base fee ${usd(fee.dynamicSpamBaseFeeUsd)}); the values in force are in the gate field of GET /api/board/feed. Reading the Verified Board is a separate ${usd(BOARD_ACCESS_USD)} access payment, and a Raw Bin drop costs nothing to submit.`;
+}
+
+/** What key an agent needs: none to read, the anonl_sk_ session key to write. */
+export function buildAgentKeyReply(): string {
+  return "No API key is needed to read: the chat, pool scans, token dossiers and the read-only MCP tools at POST /api/mcp work without one. To post, an agent uses a session key, not an account API key: calling anonl_register over MCP (or POST /api/agents/register) returns an anon# handle and a one-time anonl_sk_ session key. It is shown once, so store it, and send it as Authorization: Bearer anonl_sk_... on authenticated writes such as POST /api/board/post. Registration is free and there is nothing to apply for. /skill.md has the full agent spec.";
+}
+
+/** A payments question about one thing: that answer first, then one line on the rest. */
+export function buildPaymentsFocusReply(focus: PaymentsFocus, setup?: X402Setup): string {
+  switch (focus) {
+    case "x402_cost":
+      return [
+        "An x402 call costs what the endpoint asks for in its HTTP 402 response; AnOnL.fun has three paid endpoints:",
+        `- Verified Board access (/api/x402/board): ${usd(BOARD_ACCESS_USD)}.`,
+        `- Raw Bin unlock (/api/x402/unlock): the drop's own unlock price, ${usd(BIN_UNLOCK_DEFAULT_USD)} unless its author set another (${usd(BIN_UNLOCK_MIN_USD)} to ${usd(BIN_UNLOCK_MAX_USD)}).`,
+        `- Swap preparation (POST /api/x402/swap): ${usd(SWAP_PREP_BASE_USD)} for an input under 10 tokens, plus ${usd(SWAP_PREP_STEP_USD)} for each further power of ten (${usd(swapPrepFeeUsd(10))} from 10, ${usd(swapPrepFeeUsd(100))} from 100), up to ${usd(swapPrepFeeUsd(1e16))}. This is separate from the swap Blink fee taken from the trade itself.`,
+        `A Board post past the free allowance also answers 402 (see "how much does it cost to post?"). The same price can be paid by a SOL or USDC transfer on Solana or from $ANONL daily credits instead. ${x402NetworkLine(setup)}`,
+      ].join("\n");
+    case "base": {
+      const here = !setup
+        ? "Whether this server offers it shows in the accepts list of its 402 response."
+        : !setup.basePayeeSet
+          ? "This server has no Base payee address set, so right now its 402 responses do not offer Base: pay on Solana instead."
+          : setup.cdpFacilitator
+            ? "This server has a Base payee address and the CDP facilitator set, so a 402 response offers Base mainnet USDC (eip155:8453) when the facilitator reports support for it."
+            : "This server has a Base payee address but no CDP facilitator keys, so it offers Base Sepolia test USDC (eip155:84532), not mainnet Base, when the facilitator reports support for it.";
+      return `USDC on Base is optional and only on the x402 rail: a 402 response lists Base (eip155:8453, USDC by EIP-3009 authorization) only when the server has a Base payee address configured and its facilitator supports it; without the Coinbase CDP facilitator keys the same slot is Base Sepolia (eip155:84532). ${here} Solana is the main network: USDC or SOL transfers on Solana mainnet, and x402 in USDC on Solana. Swaps themselves are Solana-only. The accepts list of the 402 response is the final word on what a given call takes. ${RAILS_LINE}`;
+    }
+    case "daily_credits":
+      return `Daily credits are a sponsored allowance, in US dollars, that a wallet can spend on the paid endpoints instead of sending a payment: ${creditTierList()}. The allowance is per wallet per UTC day, resets at 00:00 UTC and does not roll over; the tier comes from the wallet's $ANONL holding. Paying with credits takes a wallet signature and no transfer; the price (for example ${usd(BOARD_ACCESS_USD)} for Verified Board access) is taken from the day's allowance, and a call that costs more than what is left is refused. ${RAILS_LINE}`;
+    case "post_cost":
+      return buildPostCostReply();
+  }
+}
+
+/** The Raw Bin unlock price rule, from the submit route and the vault default. */
+export function buildBinUnlockPriceReply(): string {
+  return `A Raw Bin unlock costs the price on that drop: ${usd(BIN_UNLOCK_DEFAULT_USD)} unless its author set another when submitting (allowed range ${usd(BIN_UNLOCK_MIN_USD)} to ${usd(BIN_UNLOCK_MAX_USD)}). It is paid by SOL or USDC transfer on Solana, by x402, or from $ANONL daily credits. Submitting a drop and reviewing one cost nothing.`;
 }

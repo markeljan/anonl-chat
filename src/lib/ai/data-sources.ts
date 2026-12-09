@@ -701,7 +701,13 @@ export async function fetchAlphaNews(params: {
       pickFrom(savedMarket) ??
       pickFrom(items);
 
-  const top = chosen ?? savedUnifiedAlphaFeed().items[0];
+  return alphaNewsFromItem(chosen ?? savedUnifiedAlphaFeed().items[0]);
+}
+
+type AlphaFeedItem = Awaited<ReturnType<typeof loadUnifiedAlphaFeed>>["items"][number];
+
+/** The alpha card for one feed item, with the freshness of that item. */
+function alphaNewsFromItem(top: AlphaFeedItem): { props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness } {
   const isSample = top.id.startsWith("sample:");
 
   return {
@@ -721,6 +727,18 @@ export async function fetchAlphaNews(params: {
       disclaimer: "App-computed — not a CoinGecko field.",
     },
   };
+}
+
+/**
+ * One item of the server's own alpha feed (the same cached feed `/alpha` reads), by id; null when
+ * the feed no longer holds it. The id may come from the client: it is only compared, never shown.
+ */
+export async function findAlphaNewsItem(
+  itemId: string,
+): Promise<{ props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness; source: string } | null> {
+  const feed = await loadUnifiedAlphaFeed().catch(() => savedUnifiedAlphaFeed());
+  const item = [...feed.items, ...savedUnifiedAlphaFeed().items].find((candidate) => candidate.id === itemId);
+  return item ? { ...alphaNewsFromItem(item), source: item.source } : null;
 }
 
 export async function fetchConfidentialVaultProps(params: {
