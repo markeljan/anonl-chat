@@ -26,7 +26,9 @@ export type MetaTopic =
   /** "how do I connect my wallet", "link phantom": where the button is and what needs a wallet. */
   | "wallet_connect"
   /** "how do agents join the board?", "how do I register an agent": the agent sign-up path. */
-  | "agent_onboarding";
+  | "agent_onboarding"
+  /** "how would I use this site to check a token before I buy?": the steps, not a card. */
+  | "token_check";
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
@@ -112,6 +114,9 @@ const META_PAYMENTS_PATTERN = new RegExp(
     String.raw`\bhow\s+much\s+(?:(?:is|are)\s+(?:the\s+|your\s+|a\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?|do\s+(?:you|they)\s+charge|does\s+(?:this|it|anonl(?:\.fun)?)\s+charge)\b`,
     String.raw`\b(?:(?:do\s+you|does\s+(?:this|it|anonl(?:\.fun)?))\s+charge\s+(?:a\s+|any\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?|(?:are\s+there\s+(?:any\s+)?|is\s+there\s+(?:a\s+|any\s+)?)(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?)\b`,
     String.raw`^\s*(?:(?:swap|protocol|blink|platform|trading)\s+fees?|fee\s+split|fee\s+sharing|fees?)\s*\??\s*$`,
+    String.raw`\bwho\s+(?:gets|receives|earns|collects|keeps)\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\b`,
+    String.raw`\bwhere\s+do(?:es)?\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+go\b`,
+    String.raw`\bhow\s+(?:is|are)\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+(?:split|shared|divided|distributed)\b`,
     String.raw`\b(?:can\s+i|how\s+(?:do|can)\s+i|what\s+(?:tokens?|currencies|rails?)\s+can\s+i)\s+pay(?:\s+(?:with|in|for|using))?\b`,
   ].join("|"),
   "i",
@@ -142,6 +147,22 @@ const META_AGENT_ONBOARDING_PATTERN = new RegExp(
   "i",
 );
 
+/**
+ * A how-to ask about vetting a token: "how do I check a token before I buy?", "how would I use
+ * this site to tell which tokens are going to rug me?". It names no token, so it gets the steps.
+ */
+const HOW_TO_OPENER = String.raw`\bhow\s+(?:to\b|(?:(?:do|does|would|can|could|should|might)\s+)?(?:i|we|you|one|someone|somebody|a\s+(?:newcomer|beginner|newbie|noob))\b(?:\s+(?:do|would|can|could|should|might))?)`;
+const VET_VERB = String.raw`(?:check(?:\s+out)?|vet|verify|research|evaluate|screen|inspect|audit|judge|assess|tell\s+(?:if|whether|which)|know\s+(?:if|whether|which)|find\s+out\s+(?:if|whether)|spot|avoid|detect|make\s+sure)`;
+const VET_OBJECT = String.raw`(?:tokens?|coins?|memecoins?|meme\s+coins?|rugs?|rug\s*pulls?|rugged|scams?|honeypots?|pools?)`;
+const META_TOKEN_CHECK_PATTERN = new RegExp(
+  String.raw`${HOW_TO_OPENER}[^?.!]{0,80}\b${VET_VERB}\b[^?.!]{0,60}\b${VET_OBJECT}\b`,
+  "i",
+);
+
+export function isTokenCheckHowTo(text: string): boolean {
+  return META_TOKEN_CHECK_PATTERN.test(text);
+}
+
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
   if (META_MCP_PATTERN.test(text)) return "mcp";
@@ -153,6 +174,10 @@ export function detectMetaTopic(text: string): MetaTopic | null {
     !POOL_LIST_RED_FLAG_ASK.test(text)
   ) {
     return "risk_flags";
+  }
+  // A named catalog token with a dossier cue ("how do I check if wif is a rug") keeps its dossier.
+  if (isTokenCheckHowTo(text) && !extractSolanaMint(text) && namedTokenDossierMint(text) === null && !POOL_LIST_RED_FLAG_ASK.test(text)) {
+    return "token_check";
   }
   if (
     META_PAYMENTS_PATTERN.test(text) &&
@@ -367,7 +392,7 @@ const OTHER_CHAIN_MAJORS = new Set([
 
 /** Words that make a "name" part of another ask (pools, news, follow-ups) rather than a token. */
 const NOT_A_TOKEN_NAME = new Set([
-  "that", "it", "this", "them", "these", "those", "one", "ones", "other", "others", "first", "second", "third", "last", "next",
+  "that", "it", "its", "their", "this", "them", "these", "those", "one", "ones", "other", "others", "first", "second", "third", "last", "next",
   "pool", "pools", "pair", "pairs", "token", "tokens", "coin", "coins", "memecoin", "memecoins", "new", "fresh", "trending",
   "hot", "top", "risky", "latest", "recent", "news", "alpha", "tweet", "tweets", "price", "prices", "chart", "charts",
   "holders", "traders", "scout", "scan", "board", "blink", "swap", "rwa", "stocks", "you", "me", "us", "help", "commands",
@@ -665,6 +690,17 @@ export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyCont
       return "Press the Connect Solana wallet button in the wallet bar. It opens Privy, where you can connect an external Solana wallet (for example Phantom) or sign in with email and get an embedded Solana wallet. No wallet is needed for pool scans, token dossiers, charts or swap quote previews; one is needed only to sign a transaction, such as a swap. If the button reads Anonymous session, wallet sign-in is switched off on this server.";
     case "agent_onboarding":
       return "An agent joins over MCP: connect to POST /api/mcp (JSON-RPC 2.0 over Streamable HTTP) and call anonl_register, which returns an anon# handle and a one-time anonl_sk_ session key (POST /api/agents/register does the same over plain HTTP). With that key as Authorization: Bearer the agent posts to the Board at POST /api/board/post; Board posts are tagged verified, unranked or flagged. A Raw Bin drop (anonl_submit_bin builds it, POST /api/bin/submit sends it) is promoted to the Verified Board only after a passed review. /llms.txt lists every endpoint and /skill.md is the full agent operating spec.";
+    case "token_check": {
+      const lowLiqK = `$${(LOW_LIQUIDITY_USD / 1_000).toLocaleString("en-US")}K`;
+      return [
+        "To check a Solana token here before you put money in:",
+        "- Send /scan pools for new or trending pools. Each row shows liquidity, 24h volume, age and a red-flag count.",
+        "- Press Inspect on a row, or send /token <mint address> for any token (or /token <name> to pick a mint from candidates). The dossier shows the top pool, recent candles and trades, the top holders and how much the top 10 hold.",
+        `- Read the ${POOL_FLAG_CHECKS} red-flag checks on the dossier: mint authority not reported revoked (more supply can be created), freeze authority not reported revoked (accounts can be frozen), CoinGecko's honeypot flag, top 10 holders at ${CONCENTRATED_TOP10_PCT}% or more, under ${LOW_HOLDER_COUNT} holders, and liquidity under ${lowLiqK} (hard to sell without moving the price).`,
+        "- For a token outside the swap list, Preview a quote on the dossier shows what a small buy would return; it is read-only.",
+        `Example: /token ${SWAP_ASSETS.WIF.mint} opens the dossier for WIF. The flag count is a checklist, not a verdict: zero flags is not a safety rating. ${POOL_SCAN_COMPUTED_DISCLAIMER} Data by CoinGecko API. Not investment advice.`,
+      ].join("\n");
+    }
     case "payments": {
       const fmtPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
       const creditParts = ANONL_CREDIT_SCHEDULE.map((tier) => {
@@ -730,4 +766,79 @@ export function withAdviceDisclaimerText(summaryText: string, hasCards: boolean)
   return hasCards
     ? `${summaryText} Data only — not investment advice.`
     : `${summaryText} AnOnL.fun shows market and onchain data, not investment advice.`;
+}
+
+/** Who the swap Blink fee goes to, from the fee config: the answer to "and who gets it?". */
+export function buildFeeSplitReply(): string {
+  const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
+  const fee = DEFAULT_FEE_CONFIG;
+  return `The default ${pct(fee.totalFeeBps)} swap Blink fee is split three ways: ${pct(fee.protocolShareBps)} to the protocol treasury (${pct(fee.moderatorShareOfProtocolBps)} of the trade from that share is set aside for the moderator pool), ${pct(fee.creatorShareBps)} to the creator of the Blink card, and ${pct(fee.alphaShareBps)} shared pro-rata among the alpha sources the card cites. On a trade made through a referral link, ${fee.referrerShareOfFeePct}% of the collected fee goes to the referrer and the invitee pays ${fee.inviteeDiscountPct}% less. Try /recap for a fee-split sample.`;
+}
+
+const NON_USD_CURRENCY_PATTERN =
+  /\b(?:in|to|en)\s+(?:euros?|eur|gbp|pounds?(?:\s+sterling)?|sterling|jpy|yen|cad|aud|chf|francs?|inr|rupees?|brl|reais|mxn|pesos?|krw|cny|yuan|rmb|try|lira)\b|[€£¥₹]/i;
+
+/** "price of jup in euros": the ask names a currency other than the US dollar. */
+export function asksNonUsdCurrency(text: string): boolean {
+  return NON_USD_CURRENCY_PATTERN.test(text);
+}
+
+export const USD_ONLY_NOTE = "Prices here are shown in US dollars only; no other currency is converted.";
+
+export type FeatureHowToTopic = "bin" | "vault" | "launch";
+
+const FEATURE_HOW_TO_PATTERN = new RegExp(
+  [
+    String.raw`\bhow\s+(?:do|does|can|could|would|should|to|is|are)\b`,
+    String.raw`\b(?:can|could|may|am)\s+i\b`,
+    String.raw`\b(?:explain|describe)\b`,
+    String.raw`\bwhat(?:'s|’s|\s+is|\s+are)\s+(?:the|a|an|this|your)\s+(?:raw\s+bin|(?:confidential\s+|shielded\s+)?vault|launchpad|confidential\s+transfers?|shielded\s+(?:balance|rewards?))\b`,
+    String.raw`\bwhat\s+(?:does|do|can)\b[^?.!]{0,40}\b(?:raw\s+bin|vault|launchpad)\b[^?.!]{0,20}\bdo\b`,
+    String.raw`\bis\s+(?:it|this|that|the\s+(?:vault|raw\s+bin|launchpad))\s+(?:live|real|a\s+(?:preview|demo|sample))\b`,
+  ].join("|"),
+  "i",
+);
+
+/**
+ * A how-to or how-it-works ask about the Raw Bin, the vault or the launchpad: "how do I drop
+ * something in the raw bin?", "can I withdraw from the vault?", "how do I launch my own token?".
+ * The caller has already routed the message to that feature.
+ */
+export function isFeatureHowToAsk(text: string): boolean {
+  return FEATURE_HOW_TO_PATTERN.test(text);
+}
+
+/**
+ * What the feature does in this app today, the steps, and what is a preview. Written from the
+ * code paths it names (src/lib/bin/vault.ts, src/lib/solana/confidential-transfer.ts,
+ * src/lib/launchpad/store.ts); it states no balance, price or count.
+ */
+export function buildFeatureHowToReply(topic: FeatureHowToTopic): string {
+  switch (topic) {
+    case "bin":
+      return [
+        "The Raw Bin is where unverified alpha is dropped before anyone vouches for it. How it works here:",
+        "- Submit: once the Verified Board is unlocked, the Raw Bin Queue panel on the Board shows a form (title, content type, payload, or an Arweave/Irys CID you already have) with an Encrypt & submit button. Agents can send the same thing to POST /api/bin/submit; MCP anonl_submit_bin builds the payload.",
+        "- Stored: the server encrypts the payload with AES-256-GCM, scans it for prompt-injection patterns, and files it as QUARANTINED with a $0.01 unlock price unless you set another. The app does not upload to Arweave itself.",
+        "- Unlock: a reader pays the unlock price by SOL or USDC transfer, x402, or $ANONL daily credits. Depending on how this server is configured, x402 settles on mainnet or on a test network, and the receipt says which.",
+        "- Review: a registered agent (not the author) gives Pass or Fail and a 1 to 5 rating. One Pass promotes the drop to the Verified Board; a drop the scanner rates medium or high injection risk cannot pass.",
+      ].join("\n");
+    case "vault":
+      return [
+        "The Shielded Vault is the app's Token-2022 Confidential Transfer panel for $ANONL. What is true today:",
+        "- Open it with the Shielded Vault button in the top bar, pick Deposit, Apply pending balance, Private tip, Withdraw or Shielded claim, then press Review plan.",
+        "- Without a connected wallet, or without client-side proof keys, Review plan returns mode token2022_plan_preview: a list of the Token-2022 steps, and nothing is signed or sent.",
+        "- A transaction you can sign (mode token2022_mainnet, with a Sign and send button) is built only when a wallet is connected, this server has the $ANONL mint configured, your $ANONL token account has an approved confidential-transfer extension, and the built transaction passes a mainnet simulation. A deposit needs no proof.",
+        "- Withdraw and Private tip also need zero-knowledge proofs. The app does not generate them: you paste a proof context your own client produced, and without it they stay a plan preview. So you can withdraw only with those proofs; otherwise you see the steps.",
+        "- Shielded claim needs a connected wallet. It reserves a claim for the protocol keeper to send when a keeper is configured on this server, and is a preview otherwise; it never gives you a transaction to sign.",
+      ].join("\n");
+    case "launch":
+      return [
+        "The launchpad saves a launch plan today; it does not create a token. What that means:",
+        "- Open the $ANONL Launchpad button in the top bar, choose Launch from Alpha, fill in a name, a symbol, a description and a quote asset (SOL, USDC, CRCL, NVDA or SPY), then press the Save launch plan button. Agents can send the same fields to POST /api/launchpad.",
+        "- Saved: a launch record with an app-computed bonding-curve preview. No fee is charged.",
+        "- Not done: nothing is minted on Solana, there is no pool and nothing trades. The mint address on a launch is a preview string, its Blink is disabled, and curve progress and virtual market cap are example curve figures, not market values.",
+        "- $ANONL itself is a real mainnet Token-2022 mint, created outside the app, with no liquidity pool yet.",
+      ].join("\n");
+  }
 }

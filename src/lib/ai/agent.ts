@@ -41,10 +41,16 @@ import { fetchScoutLogProps } from "./scout-log-props";
 import { readBlinkOutput } from "./blink-quote";
 import { listMcpToolNames, MCP_JSONRPC_METHODS } from "@/lib/agents/mcp";
 import {
+  asksNonUsdCurrency,
+  buildFeatureHowToReply,
+  buildFeeSplitReply,
   buildFollowupReply,
   buildGreetingReply,
   buildMetaReply,
   buildUnsupportedSwapReply,
+  isFeatureHowToAsk,
+  SUPPORTED_CHART_TIMEFRAMES,
+  USD_ONLY_NOTE,
   withAdviceDisclaimerText,
   withCompareChartNote,
   withTimeframeNote,
@@ -55,6 +61,10 @@ import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
 import { poolScanRankingReply } from "./scan-ranking";
+import { dossierHoldersReply, dossierSafetyReply, quotePreviewReply, rwaTopIssuerReply, scoutMoveReply, shortAddress } from "./follow-up-replies";
+import { formatPoolRiskTag } from "./pool-scan-card";
+import { QUOTE_PREVIEW_DEFAULT_SOL, QUOTE_PREVIEW_MAX_SOL, QUOTE_PREVIEW_MIN_SOL, quotePreview } from "@/lib/agents/quote-preview";
+import { knownChartCoin, SYMBOL_TO_COINGECKO_ID } from "./intent";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -353,6 +363,10 @@ async function resolveDeterministicFallback(
     };
   }
 
+  // "how do I drop something in the raw bin?": the written explanation first, then the card's own line.
+  const withHowTo = (topic: "bin" | "vault" | "launch", cardLine: string) =>
+    !intent.slashCommand && isFeatureHowToAsk(params.promptText) ? `${buildFeatureHowToReply(topic)}\n${cardLine}` : cardLine;
+
   switch (intent.kind) {
     case "unknown": {
       const summaryText =
@@ -516,7 +530,7 @@ async function resolveDeterministicFallback(
         origin: params.origin,
       });
       return {
-        summaryText: binDeskLine(props),
+        summaryText: withHowTo("bin", binDeskLine(props)),
         spec: specFromCard("RawBinDropCard", props),
         cards: [{ type: "RawBinDropCard", props }],
       };
@@ -528,7 +542,7 @@ async function resolveDeterministicFallback(
         origin: params.origin,
       });
       return {
-        summaryText: `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`,
+        summaryText: withHowTo("vault", `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`),
         spec: specFromCard("ConfidentialVaultCard", props),
         cards: [{ type: "ConfidentialVaultCard", props }],
       };
@@ -541,7 +555,7 @@ async function resolveDeterministicFallback(
         origin: params.origin,
       });
       return {
-        summaryText: launchDeskLine(props),
+        summaryText: withHowTo("launch", launchDeskLine(props)),
         spec: specFromCard("TokenLaunchCard", props),
         cards: [{ type: "TokenLaunchCard", props }],
       };
@@ -578,13 +592,15 @@ async function resolveDeterministicFallback(
         why ? fetchChartHeadlines(intent.coinId).catch(() => null) : null,
       ]);
       if (!props) return { summaryText: chartUnavailableReply(intent.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      const chartText = withTimeframeNote(chartMarketRead(props, { why, headlines }).text, {
+        requestedTimeframe: intent.timeframe,
+        shownTimeframe: props.timeframe,
+        unsupportedRequested: intent.unsupportedTimeframe,
+        explicit: intent.timeframeExplicit,
+      });
       return {
-        summaryText: withTimeframeNote(chartMarketRead(props, { why, headlines }).text, {
-          requestedTimeframe: intent.timeframe,
-          shownTimeframe: props.timeframe,
-          unsupportedRequested: intent.unsupportedTimeframe,
-          explicit: intent.timeframeExplicit,
-        }),
+        // "price of jup in euros": the figure is in dollars, so the reply says so.
+        summaryText: !intent.slashCommand && asksNonUsdCurrency(params.promptText) ? `${chartText} ${USD_ONLY_NOTE}` : chartText,
         spec: specFromCard("ChartCard", props),
         cards: [{ type: "ChartCard", props }],
       };
@@ -636,15 +652,81 @@ async function followUpAnswer(
         { ...params, followUp: null },
         { ...intent, kind: "chart", coinId: followUp.coinId, symbol: followUp.symbol, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
       );
+    case "scan_row_quote": {
+      const answer = await quotePreviewAnswer(followUp.mint, followUp.amountSol, params.callerKey);
+      return { ...answer, summaryText: `${scanRowNote(followUp.row, followUp.mint)} ${answer.summaryText}` };
+    }
+    case "token_ask": {
+      if (followUp.aspect === "quote") return quotePreviewAnswer(followUp.mint, followUp.amountSol, params.callerKey);
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      const card = dossier.cards[0];
+      const note = dossierAboveNote(followUp.mint);
+      // No dossier this time (busy, not found, no live data): its own reply says why.
+      if (card?.type !== "TokenDossierCard" || followUp.aspect === "dossier") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
+      const words = followUp.aspect === "holders" ? dossierHoldersReply(card.props) : dossierSafetyReply(card.props);
+      return { ...dossier, summaryText: `${note} ${words}` };
+    }
+    case "token_chart_unlisted":
+      return { summaryText: tokenChartUnlistedReply(followUp.mint), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "scout_move": {
+      // The same cached scout log `/scout` reads.
+      const props = await fetchScoutLogProps({ mode: followUp.mode });
+      return { summaryText: scoutMoveReply(props, followUp.direction), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "swap_amount":
+      // The usual swap answer for that pair: the same Jupiter quote path as `/swap`.
+      return resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "swap", inputSymbol: followUp.inputSymbol, outputSymbol: followUp.outputSymbol, suggestedAmount: Math.max(0.01, followUp.amount), unknownStyle: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+    case "rwa_top_issuer": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaTopIssuerReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "fee_split":
+      return { summaryText: buildFeeSplitReply(), spec: TEXT_ONLY_SPEC, cards: [] };
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }
 }
 
-/** "EKpQ…zcjm": first and last four characters of a mint. */
-function shortCatalogMint(mint: string): string {
-  return `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+/** One sentence before a pronoun follow-up's answer: which token "it" was read as. */
+export function dossierAboveNote(mint: string): string {
+  return `Using the token in the dossier above, mint ${shortAddress(mint)}.`;
 }
+
+/** The symbols `/chart` knows, for the "charts cover listed symbols" reply. */
+const CHART_SYMBOLS = Object.keys(SYMBOL_TO_COINGECKO_ID).filter((symbol) => symbol !== "ANONL" && knownChartCoin(symbol)?.symbol === symbol);
+
+/** "chart it" on a token `/chart` does not list: no chart, and where its candles are. */
+export function tokenChartUnlistedReply(mint: string): string {
+  return `I can't chart mint ${shortAddress(mint)}: price charts cover listed symbols only (${CHART_SYMBOLS.join(", ")}; windows ${SUPPORTED_CHART_TIMEFRAMES.join(", ")}). Its dossier shows the token's top-pool candles: send /token ${mint}.`;
+}
+
+/**
+ * A read-only Jupiter quote for SOL into `mint`, in words, beside that mint's dossier card when
+ * there is one: the same quote the card's "Preview a quote" button asks for.
+ */
+async function quotePreviewAnswer(mint: string, askedSol: number | null, callerKey: string | undefined): Promise<AnswerParts> {
+  const amountSol = Math.min(QUOTE_PREVIEW_MAX_SOL, Math.max(QUOTE_PREVIEW_MIN_SOL, askedSol ?? QUOTE_PREVIEW_DEFAULT_SOL));
+  const [dossier, result] = await Promise.all([
+    tokenDossierAnswer(mint, callerKey),
+    // A mint the preview rejects (wrapped SOL, not a 32-byte address) throws; any upstream outcome is a result.
+    quotePreview({ mint, amountSol }, { callerKey }).catch(() => null),
+  ]);
+  const card = dossier.cards[0];
+  const props = card?.type === "TokenDossierCard" && card.props.mint === mint ? card.props : null;
+  const summaryText = quotePreviewReply({
+    mint,
+    symbol: props?.symbol ?? (result && typeof result.catalogSymbol === "string" ? result.catalogSymbol : null),
+    result,
+    riskTag: props && props.dataFreshness !== "saved_sample" ? formatPoolRiskTag(props) : null,
+  });
+  return props ? { ...dossier, summaryText } : { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+}
+
+/** "EKpQ…zcjm": first and last four characters of a mint. */
+const shortCatalogMint = shortAddress;
 
 /** One sentence before a `/token <catalog ticker>` dossier: the mint is the app's own catalog pick. */
 export function catalogTickerNote(ticker: string, mint: string): string {
