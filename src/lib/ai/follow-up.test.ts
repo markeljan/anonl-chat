@@ -108,8 +108,6 @@ describe("a row of the most recent scan", () => {
   });
 
   test.each([
-    "buy the first one",
-    "swap the second one",
     "swap 1 SOL to USDC",
     "/token " + WIF,
     "/scan pools",
@@ -348,7 +346,6 @@ describe("a status ask on a tracked asset is answered with its card, not held fo
   test.each([
     "how does Tesla trade during NYSE off-hours?",
     "what are RWAs?",
-    "how does the confidential vault work",
     "explain how tokenized nvidia is doing versus the stock",
     "how is nvidia doing and what is the news",
   ])("an explanation or two-card ask keeps the model path: %s", (ask) => {

@@ -6,6 +6,7 @@
  */
 import type { ParsedChatIntent } from "./intent";
 import type { ChatFollowUp } from "./follow-up";
+import { isFeatureHowToAsk } from "./free-text-rules";
 
 /** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
 export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
@@ -89,6 +90,9 @@ export function isMixedCardAsk(text: string): boolean {
  *   is answered with that grounded card, and so is a status ask ("how is tokenized nvidia
  *   doing?"). Any other question that asks for an explanation keeps the model.
  * - A chart-and-swap ask and any other ask that joins two card topics keep the model path.
+ * - bin, vault, launch: a how-to or how-it-works ask ("how do I drop something in the raw bin?",
+ *   "can I withdraw from the vault?", "how do I launch my own token?") gets the written
+ *   explanation of what the feature does today and what is a preview, with the card.
  * - meta: a question about the app itself ("what can you do", "explain how the six red flags
  *   work", "where does the data come from", "what are the fees") has its own written reply built
  *   from the app's constants. On anonl.fun on 2026-12-09 "explain how the six red flags work" got
@@ -117,11 +121,13 @@ export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: s
     case "token":
     case "scout":
       return !isMixedCardAsk(promptText);
-    case "rwa":
-    case "alpha":
     case "bin":
     case "vault":
     case "launch":
+      // A how-to ask has a written answer of its own (buildFeatureHowToReply), shown with the card.
+      return !isMixedCardAsk(promptText) && (!isExplanatoryAsk(promptText) || isStatusAsk(promptText) || isFeatureHowToAsk(promptText));
+    case "rwa":
+    case "alpha":
     case "recap":
       return !isMixedCardAsk(promptText) && (!isExplanatoryAsk(promptText) || isStatusAsk(promptText));
     case "meta":

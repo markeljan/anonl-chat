@@ -4,7 +4,8 @@ import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
 import { isScoutLogRequest } from "./scout-log-card";
 import { SWAP_ASSETS } from "./swap-assets";
-import { extractSolanaMint } from "./token-dossier-card";
+import { extractSolanaMint, isValidSolanaMint } from "./token-dossier-card";
+import { isExplanatoryAsk } from "./free-text-path";
 import { normalizeTokenSearchQuery } from "./token-search-card";
 import {
   detectMetaTopic,
@@ -666,6 +667,12 @@ export function isTokenFactAsk(text: string): boolean {
   return extractTokenSearchName(text) === null && extractTokenFactAskName(text) !== null;
 }
 
+/** A long explanation ask ("... can you explain how I would ..."): a coin named in passing is not its subject. */
+const LONG_EXPLANATION_MIN_CHARS = 200;
+function isLongExplanationAsk(text: string): boolean {
+  return text.length >= LONG_EXPLANATION_MIN_CHARS && isExplanatoryAsk(text);
+}
+
 export function detectChatIntent(
   promptText: string,
   roomInput?: string,
@@ -748,6 +755,9 @@ export function detectChatIntent(
     if (isHostileOrOffTopic(text)) {
       // Prompt injections and off-topic asks always get the plain help reply, never a card.
       kind = "unknown";
+    } else if (isValidSolanaMint(text)) {
+      // A message that is only a mint address is `/token <mint>`.
+      kind = "token";
     } else if (isGreetingOrThanks(text)) {
       // Keeps kind "unknown" (existing assertion on "hello there"), with a friendly reply naming two commands.
       kind = "unknown";
@@ -848,8 +858,9 @@ export function detectChatIntent(
     } else if (isUnsupportedActionRequest(text)) {
       // Staking, gas fees, bridging, or direct wallet sends mentioning a coin fall back honestly.
       kind = "unknown";
-    } else if (namesKnownSymbol(text)) {
+    } else if (namesKnownSymbol(text) && !isLongExplanationAsk(text)) {
       // A known coin mention such as "SOL", "bonk 30d", "tell me about bonk", or "should I buy bonk?".
+      // A long how-to question that only mentions a coin in passing is not a price ask.
       kind = "chart";
     } else if (isUnresolvableFollowup(text)) {
       kind = "followup";

@@ -49,6 +49,16 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     // Pool-scan phrasing that also says "to trade" is the server's pool scan.
     ["what makes a new Solana pool risky to trade?", "scan"],
     ["is it risky to trade new pools?", "scan"],
+    // A how-to or how-it-works ask on the Raw Bin, the vault or the launchpad has a written answer.
+    ["how does the confidential vault work", "vault"],
+    ["explain the raw bin", "bin"],
+    ["how do I drop something in the raw bin?", "bin"],
+    ["can I withdraw from the vault?", "vault"],
+    ["how do I launch my own token?", "launch"],
+    // A message that is only a mint is `/token <mint>`.
+    [WIF, "token"],
+    // A how-to about vetting a token gets the steps, even when it names a coin in passing.
+    ["how do I check a token before I buy?", "meta"],
   ])("%s (%s) is answered by the server", (text, kind) => {
     expect(detectChatIntent(text).kind).toBe(kind as never);
     expect(answeredBy(text)).toBe("server");
@@ -61,8 +71,6 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     ["compare CRCL and NVDA", "rwa"],
     ["why should I buy CRCL?", "rwa"],
     ["what does the alpha sentiment score mean", "alpha"],
-    ["how does the confidential vault work", "vault"],
-    ["explain the raw bin", "bin"],
     ["what is the bonding curve", "launch"],
     // Two cards asked for.
     ["chart and swap SOL", "swap"],
