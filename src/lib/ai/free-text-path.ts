@@ -102,6 +102,9 @@ export function isMixedCardAsk(text: string): boolean {
  * - A follow-up the conversation resolves (`followUp`, from `resolveChatFollowUp`): a scan row's
  *   dossier, a ranking of the scan, the same chart at another window. One with nothing earlier in
  *   the chat to point to is told so at once: the model has no more to go on than the server.
+ * - An order naming only "it" ("quote 1 sol of it", "swap it for usdc"), an ordering of the scan
+ *   ("which is the newest?"), a question on the alpha item or the recap card just above, and the
+ *   cost of posting after an agent question are follow-ups too, each answered from server data.
  * - Any other unknown ask, and a follow-up such as "inspect that" after earlier replies, keep the
  *   model path: the server has only the generic command list or "can't tell which one" for them,
  *   and only the model can say more.

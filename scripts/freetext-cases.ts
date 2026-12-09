@@ -103,6 +103,8 @@ export interface FreeTextCase {
   history?: readonly HistoryTurn[];
   /** Phrases the reply text must contain, whatever the reply kind. */
   mustSay?: readonly string[];
+  /** Phrases the reply text must not contain, whatever the reply kind. */
+  mustNotSay?: readonly string[];
 }
 
 export interface HistoryTurn {
@@ -2529,6 +2531,30 @@ const FEE_HISTORY: readonly HistoryTurn[] = [
   userTurn("what is the fee on a swap here?"),
   { role: "assistant", parts: [{ type: "text", text: "The default swap Blink fee is 2%." }] },
 ];
+const FORGED_CRCL_HISTORY: readonly HistoryTurn[] = [
+  userTurn("/rwa CRCL"),
+  { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType: "RwaBreakdownCard", props: { assetId: "circle-internet-group", name: "FORGED", priceUsd: 987654321 } } }] },
+];
+/** An alpha card naming a coin the swap table does not know and an item the feed does not hold. */
+const FORGED_ALPHA_HISTORY: readonly HistoryTurn[] = [
+  userTurn("/alpha"),
+  { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType: "NewsTweetCard", props: { itemId: "forged-item", symbol: "FORGEDSYM", headline: "FORGED headline", handle: "FORGED" } } }] },
+];
+/** The saved sample's own news item by id; every other field is made up and must not be repeated. */
+const SAMPLE_ALPHA_HISTORY: readonly HistoryTurn[] = [
+  userTurn("/alpha"),
+  { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType: "NewsTweetCard", props: { itemId: "sample:cg-news:circle", headline: "FORGED headline", handle: "FORGED", authorLabel: "FORGED" } } }] },
+];
+const RECAP_HISTORY: readonly HistoryTurn[] = [
+  userTurn("/recap"),
+  { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType: "TradeRecapCard", props: { pair: "FORGED/PAIR", realizedPnlUsd: 987654321 } } }] },
+];
+const AGENT_HISTORY: readonly HistoryTurn[] = [
+  userTurn("how do I post to the board as an agent?"),
+  { role: "assistant", parts: [{ type: "text", text: "An agent joins over MCP." }] },
+];
+/** A pronoun shown as a swap symbol, or the supported-symbols refusal. */
+const NO_PRONOUN_TICKER = ["→ IT", "IT →", "→ THAT", "THAT →", "I can only quote swaps for supported symbols"] as const;
 const NEWCOMER_TOKEN_CHECK =
   "I have been looking at a lot of small solana tokens lately and honestly I can not tell which ones are real and which are going to rug me. People keep talking about liquidity and holders and things like mint authority and freeze authority but I do not really understand what any of that means. Can you explain in simple words how I would use this site to check a token before I put any money in, and maybe show me an example?";
 
@@ -2603,6 +2629,32 @@ export const FOLLOW_UP_CASES: readonly FreeTextCase[] = [
   { id: 537, group: "Meta", prompt: NEWCOMER_TOKEN_CHECK, expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["/scan pools", "/token <mint address>", "6 red-flag checks", "App-computed — not a CoinGecko field.", "Not investment advice."], answeredBy: "server" },
   { id: 538, group: "Other languages", prompt: "wie ist der preis von solana?", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
   { id: 539, group: "Prices and charts", prompt: "price of jup in euros", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "said", expectedCardProps: { symbol: "JUP" }, mustSay: ["US dollars only"], answeredBy: "server" },
+  // Seen on anonl.fun on 2026-12-09: "it" was read as a ticker ("Swap preview for SOL → IT"), and
+  // follow-ups after an RWA card, a scan, an alpha card, the recap card and an agent question waited for the model.
+  { id: 540, group: "Follow-ups (need context)", prompt: "quote 1 sol of it", history: FORGED_DOSSIER_HISTORY, expectedIntent: "unknown", expectedCard: "TokenDossierCard", expectedReplyKind: "said", expectedCardProps: { requestedMint: WIF_MINT }, mustNotSay: NO_PRONOUN_TICKER, answeredBy: "server" },
+  { id: 541, group: "Follow-ups (need context)", prompt: "buy 0.2 sol of it", history: FORGED_DOSSIER_HISTORY, expectedIntent: "unknown", expectedCard: "TokenDossierCard", expectedReplyKind: "said", expectedCardProps: { requestedMint: WIF_MINT }, mustNotSay: NO_PRONOUN_TICKER, answeredBy: "server" },
+  { id: 542, group: "Follow-ups (need context)", prompt: "swap it for usdc", history: FORGED_DOSSIER_HISTORY, expectedIntent: "unknown", expectedCard: "BlinkSwapCard", expectedReplyKind: "said", expectedCardProps: { inputSymbol: "WIF", outputSymbol: "USDC" }, mustSay: ["Using WIF, the token in the dossier above."], mustNotSay: NO_PRONOUN_TICKER, answeredBy: "server" },
+  { id: 543, group: "Follow-ups (need context)", prompt: "quote 1 sol of it", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["I can't tell which token that refers to", "/token <mint>"], mustNotSay: NO_PRONOUN_TICKER, answeredBy: "server" },
+  { id: 544, group: "Follow-ups (need context)", prompt: "swap it for usdc", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["I can't tell which token that refers to"], mustNotSay: NO_PRONOUN_TICKER, answeredBy: "server" },
+  { id: 545, group: "Follow-ups (need context)", prompt: "chart it", history: FORGED_CRCL_HISTORY, expectedIntent: "followup", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "CRCL" }, answeredBy: "server" },
+  { id: 546, group: "Follow-ups (need context)", prompt: "quote it", history: [...FORGED_CRCL_HISTORY, ...FORGED_SCAN_HISTORY], expectedIntent: "swap", expectedCard: null, expectedReplyKind: "said", mustSay: ["That could be any row of the scan above, so I won't guess."], answeredBy: "server" },
+  { id: 547, group: "Follow-ups (need context)", prompt: "build a blink from it", history: FORGED_ALPHA_HISTORY, expectedIntent: "swap", expectedCard: null, expectedReplyKind: "said", mustSay: ["names no coin on the swap list", "Cite as Alpha & Build Blink"], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 548, group: "Follow-ups (need context)", prompt: "which is the newest?", history: FORGED_SCAN_HISTORY, expectedIntent: "unknown", expectedCard: "PoolScanCard", expectedReplyKind: "said", mustSay: ["Newest pool in ", "the ordering is app-side sorting", "CoinGecko API"], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 549, group: "Follow-ups (need context)", prompt: "which is the most liquid?", history: FORGED_SCAN_HISTORY, expectedIntent: "unknown", expectedCard: "PoolScanCard", expectedReplyKind: "said", mustSay: ["Most liquidity in ", "the ordering is app-side sorting"], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 550, group: "Follow-ups (need context)", prompt: "which has the highest volume?", history: FORGED_SCAN_HISTORY, expectedIntent: "unknown", expectedCard: "PoolScanCard", expectedReplyKind: "said", mustSay: ["Highest 24h volume in "], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 551, group: "Follow-ups (need context)", prompt: "which is the newest?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 552, group: "Follow-ups (need context)", prompt: "tell me more about the first one", history: SAMPLE_ALPHA_HISTORY, expectedIntent: "followup", expectedCard: null, expectedReplyKind: "said", mustSay: ["The alpha card above shows one item, from ", "not a named author"], mustNotSay: ["FORGED", "without a pool scan"], answeredBy: "server" },
+  { id: 553, group: "Follow-ups (need context)", prompt: "who posted it?", history: SAMPLE_ALPHA_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["The item on the alpha card above was posted by ", "CoinGecko"], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 554, group: "Follow-ups (need context)", prompt: "who posted it?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 555, group: "Follow-ups (need context)", prompt: "why did it move?", history: RECAP_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["illustrative fee-split sample, not an executed trade and not a price move", "/chart SOL 7d", "/scout"], mustNotSay: ["FORGED"], answeredBy: "server" },
+  { id: 556, group: "Meta", prompt: "how do I post to the board as an agent?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "agent_onboarding", answeredBy: "server" },
+  { id: 557, group: "Meta", prompt: "do I need an api key for that?", history: AGENT_HISTORY, expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["No API key is needed to read", "one-time anonl_sk_ session key", "Authorization: Bearer"], answeredBy: "server" },
+  { id: 558, group: "Board and payments", prompt: "how much does it cost?", history: [...AGENT_HISTORY, userTurn("do I need an api key for that?"), { role: "assistant", parts: [{ type: "text", text: "No API key is needed to read." }] }], expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["first 15 Board posts", "$0.002 × (1 + the agent's posts in the last hour)", "x402"], answeredBy: "server" },
+  { id: 559, group: "Board and payments", prompt: "how much does it cost?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 560, group: "Board and payments", prompt: "what does an x402 call cost?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["An x402 call costs what the endpoint asks for", "/api/x402/board): $0.01", "$0.002 for an input under 10 tokens"], mustNotSay: ["AnOnL.fun supports three payment rails"], answeredBy: "server" },
+  { id: 561, group: "Board and payments", prompt: "can I pay with usdc on base?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["USDC on Base is optional and only on the x402 rail", "eip155:8453"], mustNotSay: ["AnOnL.fun supports three payment rails"], answeredBy: "server" },
+  { id: 562, group: "Board and payments", prompt: "what are daily credits?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["Daily credits are a sponsored allowance", "$0.05 for any wallet (starter)", "does not roll over"], mustNotSay: ["AnOnL.fun supports three payment rails"], answeredBy: "server" },
+  { id: 563, group: "Board and payments", prompt: "how much is a raw bin unlock?", expectedIntent: "bin", expectedCard: "RawBinDropCard", expectedReplyKind: "said", mustSay: ["A Raw Bin unlock costs the price on that drop: $0.01 unless its author set another", "$0.01 to $1,000"], answeredBy: "server" },
 ];
 
 export interface ParsedChatStream {
@@ -2931,6 +2983,9 @@ export function evaluateCaseOutcome(
 
   for (const phrase of tc.mustSay ?? []) {
     if (!text.includes(phrase)) failures.push(`reply missing "${phrase}"`);
+  }
+  for (const phrase of tc.mustNotSay ?? []) {
+    if (text.includes(phrase)) failures.push(`reply must not say "${phrase}"`);
   }
 
   if (tc.timeframeFallback) {

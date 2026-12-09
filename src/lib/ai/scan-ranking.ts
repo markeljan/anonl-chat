@@ -10,7 +10,9 @@ import {
   type PoolScanCardProps,
   type PoolScanRow,
 } from "./pool-scan-card";
-import type { ScanRankDirection } from "./follow-up";
+import { formatCompactUsd } from "@/lib/agents/scout-text";
+import { formatPoolAge } from "./pool-scan-card";
+import type { ScanRankDirection, ScanSortMetric } from "./follow-up";
 
 export interface RankedScanRow {
   /** 1-based position on the card. */
@@ -72,4 +74,67 @@ export function poolScanRankingReply(props: PoolScanCardProps, direction: ScanRa
   const unchecked = props.rows.map((row, index) => (row.riskTag === "unchecked" ? `row ${index + 1}` : null)).filter(Boolean);
   const skipped = unchecked.length > 0 ? ` Not checked, so not ranked: ${unchecked.join(", ")}.` : "";
   return `${lead} in ${label}: ${rowLine(first)}${flags}.${tie}${then}${skipped} ${tail}`;
+}
+
+interface SortSpec {
+  /** The row's value for the metric, or null when CoinGecko gave none. */
+  value: (row: PoolScanRow) => number | null;
+  /** Largest first. */
+  descending: boolean;
+  lead: string;
+  /** What a row without the value lacks. */
+  missing: string;
+  field: string;
+}
+
+const createdMs = (row: PoolScanRow): number | null => {
+  const ms = row.poolCreatedAt ? Date.parse(row.poolCreatedAt) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+const SORT_SPECS: Readonly<Record<ScanSortMetric, SortSpec>> = {
+  newest: { value: createdMs, descending: true, lead: "Newest pool", missing: "no creation time", field: "Pool creation time" },
+  oldest: { value: createdMs, descending: false, lead: "Oldest pool", missing: "no creation time", field: "Pool creation time" },
+  most_liquid: { value: (row) => row.liquidityUsd, descending: true, lead: "Most liquidity", missing: "no liquidity figure", field: "Liquidity" },
+  least_liquid: { value: (row) => row.liquidityUsd, descending: false, lead: "Least liquidity", missing: "no liquidity figure", field: "Liquidity" },
+  most_volume: { value: (row) => row.volume24hUsd, descending: true, lead: "Highest 24h volume", missing: "no 24h volume figure", field: "24h volume" },
+  least_volume: { value: (row) => row.volume24hUsd, descending: false, lead: "Lowest 24h volume", missing: "no 24h volume figure", field: "24h volume" },
+};
+
+/** Rows that have the metric's value, in answer order; card order breaks ties. */
+export function sortPoolScanRows(rows: ReadonlyArray<PoolScanRow>, metric: ScanSortMetric): RankedScanRow[] {
+  const spec = SORT_SPECS[metric];
+  return rows
+    .map((row, index) => ({ position: index + 1, row, value: spec.value(row) }))
+    .filter((entry): entry is { position: number; row: PoolScanRow; value: number } => entry.value !== null)
+    .sort((a, b) => (spec.descending ? b.value - a.value : a.value - b.value) || a.position - b.position)
+    .map(({ position, row }) => ({ position, row }));
+}
+
+/**
+ * "which is the newest?", "which is the most liquid?" in words: the scan's rows ordered by one
+ * CoinGecko field. It repeats the card's own figures and gives no verdict.
+ */
+export function poolScanSortReply(props: PoolScanCardProps, metric: ScanSortMetric, sameList: boolean): string {
+  const spec = SORT_SPECS[metric];
+  const tail = `${spec.field} is a CoinGecko field; the ordering is app-side sorting, not a rating. ${props.attribution}. Data only — not investment advice.`;
+  const label = scanLabel(props, sameList);
+  const sorted = sortPoolScanRows(props.rows, metric);
+  if (sorted.length === 0) {
+    return `No row in ${label} has ${spec.missing.replace(/^no /, "a ")} from CoinGecko, so there is nothing to order. ${tail}`;
+  }
+  const line = ({ position, row }: RankedScanRow): string => {
+    if (metric === "newest" || metric === "oldest") {
+      const age = formatPoolAge(row.poolCreatedAt, props.asOf);
+      const created = new Date(row.poolCreatedAt as string).toISOString().slice(0, 16).replace("T", " ");
+      return `row ${position} ${row.pair}, created ${created} UTC${age === "—" ? "" : ` (${age} before the scan)`}`;
+    }
+    const amount = metric === "most_liquid" || metric === "least_liquid" ? row.liquidityUsd : row.volume24hUsd;
+    return `row ${position} ${row.pair}, ${formatCompactUsd(amount)}`;
+  };
+  const [first, ...rest] = sorted;
+  const then = rest.length > 0 ? ` Then: ${rest.map(line).join("; ")}.` : "";
+  const without = props.rows.map((row, index) => (spec.value(row) === null ? `row ${index + 1}` : null)).filter(Boolean);
+  const skipped = without.length > 0 ? ` Left out (${spec.missing} from CoinGecko): ${without.join(", ")}.` : "";
+  return `${spec.lead} in ${label}: ${line(first)}.${then}${skipped} ${tail}`;
 }

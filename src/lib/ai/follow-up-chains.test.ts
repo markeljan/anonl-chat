@@ -156,7 +156,7 @@ describe("'it' after a token dossier", () => {
     },
   );
 
-  test.each(["any red flags?", "its holders", "holders?", "what's the price?", "quote it", "preview a quote"])(
+  test.each(["any red flags?", "its holders", "holders?", "what's the price?", "preview a quote"])(
     "without a dossier '%s' keeps its usual route",
     (ask) => {
       expect(resolve(ask)).toBeNull();

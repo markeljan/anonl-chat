@@ -8,17 +8,24 @@
  * the most recent chart, accepted only when the server's own symbol table knows it, (4) the mint of
  * the most recent token dossier, validated the same way, (5) the two symbols of the most recent swap
  * quote, each accepted only when the server's swap table knows it, (6) the asset id of the most
- * recent RWA card, accepted only when it is a tracked asset, and (7) the scout log's mode. No
+ * recent RWA card, accepted only when it is a tracked asset, (7) the scout log's mode, and (8) the
+ * item id and coin symbol of the most recent alpha card: the id is only compared with the ids in the
+ * server's own feed, and the symbol is accepted only when the server's swap table knows it. No
  * figure, name, flag or tag is read from the history; the answer is built from the server's own lookup.
  */
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { detectChatIntent, knownChartCoin, type ParsedChatIntent } from "./intent";
+import { detectChatIntent, distinctKnownSymbols, knownChartCoin, type ParsedChatIntent } from "./intent";
 import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
 import { isValidSolanaMint } from "./token-dossier-card";
 
 export type ScanRankDirection = "fewest_flags" | "most_flags";
+/** A CoinGecko row field the scan can be ordered by: pool age, liquidity or 24h volume. */
+export type ScanSortMetric = "newest" | "oldest" | "most_liquid" | "least_liquid" | "most_volume" | "least_volume";
+/** Which card "it" pointed at when an order was resolved to a listed symbol. */
+export type SymbolSwapSource = "dossier" | "rwa" | "chart" | "alpha" | "swap";
+export type AlphaItemAspect = "about" | "source";
 export type TokenAskAspect = "holders" | "safety" | "dossier" | "quote";
 export type ScoutMoveDirection = "any" | "down" | "up";
 
@@ -34,7 +41,16 @@ export type ChatFollowUp =
   /** "quote the second one", "buy #2": a read-only Jupiter quote preview for that row's mint. */
   | { type: "scan_row_quote"; row: number; mint: string; amountSol: number | null }
   /** "who holds it?", "is it safe?", "quote it" after a token dossier: answered from that mint's dossier. */
-  | { type: "token_ask"; aspect: TokenAskAspect; mint: string; amountSol: number | null }
+  | {
+      type: "token_ask";
+      aspect: TokenAskAspect;
+      mint: string;
+      amountSol: number | null;
+      /** The ask was to sell: the preview quotes SOL into the token only, and the reply says so. */
+      sellAsked?: boolean;
+      /** The ask named an amount in a unit other than SOL: the preview's default size is used, and the reply says so. */
+      amountNotSol?: boolean;
+    }
   /** "chart it" after the dossier of a token the chart table does not list. */
   | { type: "token_chart_unlisted"; mint: string }
   /** "which one moved the most?" after a scout log: the largest then-vs-now change the scout measured. */
@@ -45,8 +61,20 @@ export type ChatFollowUp =
   | { type: "rwa_top_issuer"; assetId: string }
   /** "and who gets it?" after a fee question: who the swap fee is split between. */
   | { type: "fee_split" }
+  /** "which is the newest?", "which is the most liquid?": the server's own scan ordered by that row field. */
+  | { type: "scan_sort"; metric: ScanSortMetric; mode: PoolScanMode; shownMints: Array<string | null> }
+  /** "quote it" after an RWA card, a chart or an alpha card, "swap it for usdc" after a listed token's dossier: the usual swap answer for that listed symbol. */
+  | { type: "symbol_swap"; symbol: string; inputSymbol: string; outputSymbol: string; amount: number | null; source: SymbolSwapSource }
+  /** "tell me more about the first one", "who posted it?" after an alpha card: that item, looked up in the server's own feed. */
+  | { type: "alpha_item"; itemId: string; aspect: AlphaItemAspect }
+  /** "build a blink from it" after an alpha card naming no listed coin: what the card's cite button does. */
+  | { type: "alpha_cite_help" }
+  /** "why did it move?" after the recap card: what that card is. */
+  | { type: "recap_explain" }
+  /** "how much does it cost?" after an agent sign-up or session-key question: the Board posting rules. */
+  | { type: "post_cost" }
   /** Nothing earlier in the chat for the ask to point to. */
-  | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" };
+  | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
 /** The shape of a chat message as far as this module reads it. */
 export interface FollowUpHistoryMessage {
@@ -189,6 +217,35 @@ function latestHistoryScoutMode(messages: ReadonlyArray<FollowUpHistoryMessage>)
   const card = newestCard(messages);
   if (card?.cardType !== "ScoutLogCard") return null;
   return isRecord(card.props) && card.props.mode === "trending" ? "trending" : "new";
+}
+
+/** The swap table's own symbol for a mint, or null for a mint it does not list. */
+export function swapSymbolForMint(mint: string): string | null {
+  for (const [symbol, asset] of Object.entries(SWAP_ASSETS)) {
+    if (asset.mint === mint) return symbol;
+  }
+  return null;
+}
+
+/** The ticker of the tracked asset on the RWA card that is the newest card. */
+function newestRwaTicker(messages: ReadonlyArray<FollowUpHistoryMessage>): { coinId: string; symbol: string } | null {
+  const card = newestCard(messages);
+  if (card?.cardType !== "RwaBreakdownCard" || !isRecord(card.props)) return null;
+  const asset = RWA_TRACKED_ASSETS.find((item) => item.id === (card.props as Record<string, unknown>).assetId);
+  return asset ? { coinId: asset.id, symbol: asset.ticker } : null;
+}
+
+/**
+ * The alpha card that is the newest card: its item id (a bounded string the server only compares
+ * with its own feed's ids) and its coin symbol when the swap table knows it.
+ */
+export function newestAlphaItem(messages: ReadonlyArray<FollowUpHistoryMessage>): { itemId: string; swapSymbol: string | null } | null {
+  const card = newestCard(messages);
+  if (card?.cardType !== "NewsTweetCard" || !isRecord(card.props)) return null;
+  const { itemId, symbol } = card.props;
+  if (typeof itemId !== "string" || itemId.length === 0 || itemId.length > 200) return null;
+  const upper = typeof symbol === "string" && symbol.length <= 12 ? symbol.replace(/^\$/, "").toUpperCase() : null;
+  return { itemId, swapSymbol: upper && isSwapSymbol(upper) ? upper : null };
 }
 
 /** The text of a user turn's text parts. */
@@ -455,11 +512,212 @@ export function isFeeRecipientAsk(text: string): boolean {
   return text.length <= 80 && FEE_RECIPIENT_ASK.test(text);
 }
 
+const SORT_SUBJECT = String.raw`(?:which|what)(?:\s+(?:one|ones|pools?|tokens?|coins?|rows?|pairs?))?(?:\s+(?:of|among|out\s+of)\s+(?:these|those|them|the\s+(?:pools?|tokens?|rows?|list|scan)))?`;
+const SORT_TAIL = String.raw`(?:\s+(?:one|pool|token|coin|row|pair|here|right\s+now|of\s+(?:them|these|those|the\s+(?:list|pools|scan))))*`;
+const VOLUME_WINDOW = String.raw`(?:24h\s+|24[- ]hour\s+|daily\s+|trading\s+)?`;
+const SORT_WORDS: ReadonlyArray<readonly [ScanSortMetric, string]> = [
+  ["newest", String.raw`newest|youngest|most\s+recent|latest|freshest|most\s+recently\s+(?:created|launched|made)`],
+  ["oldest", String.raw`oldest|earliest|longest[- ]running`],
+  ["most_liquid", String.raw`most\s+liquid|deepest|(?:the\s+)?(?:most|highest|biggest|largest|deepest)\s+liquidity`],
+  ["least_liquid", String.raw`least\s+liquid|thinnest|shallowest|(?:the\s+)?(?:least|lowest|smallest|thinnest)\s+liquidity`],
+  ["most_volume", String.raw`most\s+(?:traded|active)|busiest|(?:the\s+)?(?:most|highest|biggest|largest)\s+${VOLUME_WINDOW}volume`],
+  ["least_volume", String.raw`least\s+(?:traded|active)|quietest|(?:the\s+)?(?:least|lowest|smallest)\s+${VOLUME_WINDOW}volume`],
+];
+const SORT_ASKS: ReadonlyArray<readonly [ScanSortMetric, RegExp]> = SORT_WORDS.map(([metric, words]) => [
+  metric,
+  whole(
+    [
+      String.raw`${SORT_SUBJECT}\s+(?:is|are|was|were|has|have|had|got|looks?)\s+(?:the\s+)?(?:${words})${SORT_TAIL}`,
+      String.raw`(?:(?:what|which)(?:'s|’s|\s+is)\s+)?the\s+(?:${words})\s+(?:one|row)`,
+    ].join("|"),
+  ),
+]);
+
+/**
+ * "which is the newest?", "which one has the most liquidity?", "which has the highest volume?":
+ * the row field the scan is to be ordered by, or null. Whole-message only.
+ */
+export function parseScanSortAsk(text: string): ScanSortMetric | null {
+  if (text.length > 100) return null;
+  return SORT_ASKS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+}
+
+const ORDER_WORD = String.raw`(?:quote|price\s+out|sw(?:ap|pa)|sawp|buy|sell|trade|ape|convert|exchange|blink|route)`;
+/** A word that points at something earlier in the chat, where an order would name a coin. */
+const ORDER_PRON = String.raw`(?:(?:it|that|this|them|these|those)(?:\s+one)?|(?:this|that|the)\s+(?:token|coin|mint))`;
+const PRONOUN_ORDER_DIRECT = new RegExp(
+  String.raw`\b${ORDER_WORD}\s+(?:me\s+)?(?:some\s+(?:of\s+)?|a\s+(?:bit|little)\s+of\s+|(?:(?:a|the)\s+)?(?:quote|blink|swap)\s+(?:for|on|of|from|with)\s+)?${ORDER_PRON}(?![\w-])`,
+  "i",
+);
+const PRONOUN_ORDER_OPERAND = new RegExp(String.raw`\b${ORDER_WORD}\b(?:[^?.!]|\.\d)*?\b(?:of|for|to|into|from|on)\s+${ORDER_PRON}(?![\w-])`, "i");
+const PRONOUN_SELL = new RegExp(
+  String.raw`\bsell\b|\b(?:sw(?:ap|pa)|sawp|convert|exchange|trade)\s+(?:(?:\d+(?:\.\d+)?|some|all)\s+(?:of\s+)?)?${ORDER_PRON}\s+(?:for|to|into)\b`,
+  "i",
+);
+
+export interface PronounOrderAsk {
+  side: "buy" | "sell";
+  /** The SOL amount named ("1 sol of it"), or null. */
+  amountSol: number | null;
+  /** An amount was named in another unit ("5 usdc of it", "$20 of it"). */
+  amountNotSol: boolean;
+  /** Sell side only: the coin asked for in return, when it is SOL or USDC. */
+  outputSymbol: "SOL" | "USDC" | null;
+  /** Sell side only: how many of the token ("sell 10 of it"), or null. */
+  tokenAmount: number | null;
+}
+
+/**
+ * An order whose coin is a pronoun: "quote 1 sol of it", "buy 0.2 sol of it", "swap it for usdc",
+ * "sell that one", "build a blink from it". A message that names two listed coins is a full order
+ * and is not one. Returns null for anything else.
+ */
+export function parsePronounOrderAsk(text: string): PronounOrderAsk | null {
+  if (text.length > 100) return null;
+  if (!PRONOUN_ORDER_DIRECT.test(text) && !PRONOUN_ORDER_OPERAND.test(text)) return null;
+  if (distinctKnownSymbols(text).length >= 2) return null;
+  const sol = text.match(/(\d+(?:\.\d+)?)\s*sol\b/i)?.[1];
+  const side = PRONOUN_SELL.test(text) ? "sell" : "buy";
+  const out = side === "sell" ? text.match(/\b(?:for|to|into)\s+\$?(sol|usdc)\b/i)?.[1]?.toUpperCase() : undefined;
+  const tokenAmount = side === "sell" ? text.match(/(\d+(?:\.\d+)?)\s+(?:of\s+)?(?:it|that|this|them|these|those)\b/i)?.[1] : undefined;
+  return {
+    side,
+    amountSol: askedAmountSol(sol),
+    amountNotSol: sol === undefined && side === "buy" && /\$\s*\d|\d+(?:\.\d+)?\s*(?:usdc|usd|dollars?|bucks|usdt)\b/i.test(text),
+    outputSymbol: out === "SOL" || out === "USDC" ? out : null,
+    tokenAmount: askedAmountSol(tokenAmount),
+  };
+}
+
+const ITEM_NOUN = String.raw`(?:the|that|this)\s+(?:post|item|story|article|headline|news|alpha|signal|tweet|card|one)`;
+const ITEM = String.raw`(?:it|that|this|${ITEM_NOUN})`;
+const ALPHA_SOURCE_ASK = whole(
+  [
+    String.raw`who\s+(?:posted|wrote|published|said|tweeted|shared|reported|made|sent|is\s+behind)\s+${ITEM}`,
+    String.raw`(?:who|what)(?:'s|’s|\s+is|\s+was)\s+(?:the\s+|its\s+)?(?:source|author|poster)(?:\s+(?:of|for)\s+${ITEM})?`,
+    String.raw`where\s+(?:is|was|did|does)\s+${ITEM}\s+(?:from|come\s+from|posted|published)`,
+    String.raw`where(?:'s|’s|\s+is|\s+was)\s+${ITEM}\s+from`,
+    String.raw`when\s+was\s+${ITEM}\s+(?:posted|published|written|made)`,
+    String.raw`how\s+old\s+is\s+${ITEM}`,
+    String.raw`(?:the\s+|its\s+)?source`,
+  ].join("|"),
+);
+const ALPHA_ABOUT_ASK = whole(
+  [
+    String.raw`(?:tell\s+me\s+more|more\s+(?:info|details?)|go\s+deeper|what\s+else)(?:\s+(?:on|about)\s+${ITEM})?`,
+    String.raw`(?:tell\s+me\s+about|(?:what|how)\s+about|expand(?:\s+on)?|explain|summari[sz]e|open|show(?:\s+me)?|read)\s+${ITEM}`,
+    String.raw`what\s+(?:does|did)\s+${ITEM}\s+(?:say|mean)`,
+    String.raw`what(?:'s|’s|\s+is)\s+${ITEM}(?:\s+about)?`,
+  ].join("|"),
+);
+
+/** "who posted it?", "what's the source?" (source) or "tell me more about it" (about): an ask on one alpha item. */
+export function parseAlphaItemAsk(text: string): AlphaItemAspect | null {
+  if (text.length > 80) return null;
+  if (ALPHA_SOURCE_ASK.test(text)) return "source";
+  return ALPHA_ABOUT_ASK.test(text) ? "about" : null;
+}
+
+const RECAP_SUBJECT = String.raw`(?:it|that|this|(?:the|that|this)\s+(?:price|trade|recap|swap|pnl))`;
+const RECAP_EXPLAIN_ASK = whole(
+  [
+    String.raw`why\s+(?:did|has|is|was|does)\s+${RECAP_SUBJECT}\s+(?:moved?|moving|go(?:ne)?\s+(?:up|down)|going\s+(?:up|down)|drop(?:ped|ping)?|fall(?:en|ing)?|fell|rise|risen|rose|rising|pump(?:ed|ing)?|dump(?:ed|ing)?|chang(?:e|ed|ing))`,
+    String.raw`what\s+(?:moved|caused|drove|happened\s+(?:to|with))\s+${RECAP_SUBJECT}`,
+    String.raw`what\s+happened(?:\s+(?:here|there))?`,
+    String.raw`(?:is|was)\s+${RECAP_SUBJECT}\s+(?:a\s+|an\s+)?(?:real|live|executed|actual|genuine)(?:\s+trade)?`,
+    String.raw`did\s+${RECAP_SUBJECT}\s+(?:really\s+|actually\s+)?(?:happen|execute|go\s+through|settle)`,
+    String.raw`(?:whose\s+trade\s+(?:is|was)|who\s+(?:made|did|placed))\s+${RECAP_SUBJECT}`,
+  ].join("|"),
+);
+
+/** "why did it move?", "is that a real trade?": a question about the recap card just above. */
+export function isRecapExplainAsk(text: string): boolean {
+  return text.length <= 80 && RECAP_EXPLAIN_ASK.test(text);
+}
+
+const COST_ASK = whole(
+  [
+    String.raw`how\s+much\s+(?:does|is|will|would|do)\s+(?:it|that|this|posting|a\s+post|i\s+pay)(?:\s+cost)?(?:\s+to\s+post)?`,
+    String.raw`what\s+(?:does|will|would)\s+(?:it|that|this|posting|a\s+post)\s+cost`,
+    String.raw`what(?:'s|’s|\s+is)\s+(?:the|its)\s+(?:cost|price|fee)`,
+    String.raw`(?:is|are)\s+(?:it|that|this|posting|posts)\s+free`,
+    String.raw`(?:does|will)\s+(?:it|that|this|posting)\s+cost\s+(?:anything|money|something|me\s+anything)`,
+    String.raw`do\s+i\s+(?:have\s+to\s+|need\s+to\s+)?pay(?:\s+(?:for\s+(?:it|that|this)|to\s+post))?`,
+    String.raw`(?:any|are\s+there(?:\s+any)?|is\s+there\s+(?:a|any))\s+(?:fees?|costs?|charges?)`,
+  ].join("|"),
+);
+
+/** "how much does it cost?", "is it free?": a price ask that names only "it". */
+export function isCostAsk(text: string): boolean {
+  return text.length <= 80 && COST_ASK.test(text);
+}
+
 /** The chart follow-up for the subject a chart ask points at. */
 function chartFollowUp(subject: NonNullable<ReturnType<typeof latestChartSubject>>): ChatFollowUp {
   if (subject.kind === "coin") return { type: "chart_timeframe", coinId: subject.coinId, symbol: subject.symbol };
   const coin = chartCoinForMint(subject.mint);
   return coin ? { type: "chart_timeframe", ...coin } : { type: "token_chart_unlisted", mint: subject.mint };
+}
+
+/** The usual swap pair for buying or selling one listed symbol: SOL in (USDC in for SOL itself, and for tracked RWA tickers). */
+function symbolSwap(symbol: string, order: PronounOrderAsk, source: SymbolSwapSource): ChatFollowUp {
+  if (order.side === "sell") {
+    const outputSymbol = order.outputSymbol && order.outputSymbol !== symbol ? order.outputSymbol : symbol === "USDC" ? "SOL" : "USDC";
+    return { type: "symbol_swap", symbol, inputSymbol: symbol, outputSymbol, amount: order.tokenAmount, source };
+  }
+  if (order.amountSol !== null && symbol !== "SOL") return { type: "symbol_swap", symbol, inputSymbol: "SOL", outputSymbol: symbol, amount: order.amountSol, source };
+  const inputSymbol = symbol === "SOL" || isTrackedRwaTicker(symbol) ? "USDC" : "SOL";
+  return { type: "symbol_swap", symbol, inputSymbol, outputSymbol: symbol, amount: null, source };
+}
+
+/**
+ * What an order naming only "it" means, from the newest card: a dossier's mint (the read-only
+ * quote preview), any row of a scan (ask which), or the listed symbol of an RWA card, a chart, an
+ * alpha card or a swap quote (the usual swap answer). null when the newest card is none of these.
+ */
+function resolvePronounOrder(order: PronounOrderAsk, messages: ReadonlyArray<FollowUpHistoryMessage>): ChatFollowUp | null {
+  const newest = newestCard(messages);
+  if (!newest) return null;
+  switch (newest.cardType) {
+    case "TokenDossierCard": {
+      const mint = dossierMint(newest.props);
+      if (!mint) return null;
+      const listed = swapSymbolForMint(mint);
+      // Selling a listed token is the usual swap answer; the preview itself only quotes SOL in.
+      if (order.side === "sell" && listed) return symbolSwap(listed, order, "dossier");
+      return {
+        type: "token_ask",
+        aspect: "quote",
+        mint,
+        amountSol: order.amountSol,
+        ...(order.side === "sell" ? { sellAsked: true } : {}),
+        ...(order.amountNotSol ? { amountNotSol: true } : {}),
+      };
+    }
+    case "PoolScanCard":
+      return { type: "unresolved", missing: "row" };
+    case "RwaBreakdownCard": {
+      const asset = newestRwaTicker(messages);
+      return asset && isSwapSymbol(asset.symbol) ? symbolSwap(asset.symbol, order, "rwa") : null;
+    }
+    case "ChartCard": {
+      const coin = latestHistoryChartCoin(messages);
+      return coin && isSwapSymbol(coin.symbol) ? symbolSwap(coin.symbol, order, "chart") : null;
+    }
+    case "NewsTweetCard": {
+      const item = newestAlphaItem(messages);
+      return item?.swapSymbol ? symbolSwap(item.swapSymbol, order, "alpha") : { type: "alpha_cite_help" };
+    }
+    case "BlinkSwapCard": {
+      // "buy 0.2 sol of it" after a quote: the quote's coin (the side that is not SOL or USDC, else what it paid out).
+      const pair = latestHistorySwapPair(messages);
+      if (!pair) return null;
+      const subject = [pair.outputSymbol, pair.inputSymbol].find((symbol) => symbol !== "SOL" && symbol !== "USDC") ?? pair.outputSymbol;
+      return symbolSwap(subject, order, "swap");
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -512,10 +770,22 @@ export function resolveChatFollowUp(
       ? { type: "scan_row_quote", row: index + 1, mint, amountSol: rowQuote.amountSol }
       : { type: "scan_row_missing", row: index + 1, reason: "no_mint" };
   }
-  const pronounQuote = isBareOrder ? parseTokenPronounAsk(text) : null;
-  if (pronounQuote?.aspect === "quote") {
-    const mint = latestHistoryDossierMint(messages);
-    return mint ? { type: "token_ask", aspect: "quote", mint, amountSol: pronounQuote.amountSol } : null;
+  // "quote 1 sol of it", "swap it for usdc", "build a blink from it": the coin is whatever the card
+  // just above shows. A bare "quote" (no pronoun) is still read only after a dossier.
+  // "should I buy it?" and "is it safe to buy?" ask for the red flags, not for a quote.
+  const pronounAskAspect = parseTokenPronounAsk(text)?.aspect ?? null;
+  const pronounOrder =
+    (isBareOrder || isFollowup || isPlainUnknown) && !intent.adviceSeeking && (pronounAskAspect === null || pronounAskAspect === "quote")
+      ? parsePronounOrderAsk(text)
+      : null;
+  const bareQuote = !pronounOrder && isBareOrder ? parseTokenPronounAsk(text) : null;
+  if (pronounOrder || bareQuote?.aspect === "quote") {
+    const order: PronounOrderAsk = pronounOrder ?? { side: "buy", amountSol: bareQuote?.amountSol ?? null, amountNotSol: false, outputSymbol: null, tokenAmount: null };
+    // A bare "quote" after a swap quote keeps its usual route; only a pronoun points at the quote's coin.
+    const resolved = !pronounOrder && newestCard(messages)?.cardType === "BlinkSwapCard" ? null : resolvePronounOrder(order, messages);
+    if (resolved) return resolved;
+    // An order naming only "it", with no card it could mean: said so, never an unrelated default quote.
+    if (pronounOrder) return { type: "unresolved", missing: "token" };
   }
 
   if (!isFollowup && !isPlainUnknown && !isNameSearch) return null;
@@ -527,6 +797,22 @@ export function resolveChatFollowUp(
     return isNameSearch ? null : { type: "unresolved", missing: "chart" };
   }
   if (isNameSearch) return null;
+
+  // Straight after an alpha card, "the first one", "tell me more about it" and "who posted it?" mean that item.
+  const alphaItem = newestAlphaItem(messages);
+  if (alphaItem) {
+    const aspect = parseAlphaItemAsk(text) ?? (parseScanRowAsk(text) !== null || TOKEN_DOSSIER_ASK.test(text) ? "about" : null);
+    if (aspect) return { type: "alpha_item", itemId: alphaItem.itemId, aspect };
+  }
+  // Straight after the recap card, "why did it move?" is about that card.
+  if (newestCard(messages)?.cardType === "TradeRecapCard" && isRecapExplainAsk(text)) return { type: "recap_explain" };
+
+  const sortMetric = parseScanSortAsk(text);
+  if (sortMetric) {
+    const scan = latestHistoryScan(messages);
+    // With no scan in the chat the ask keeps its usual reply, like "which one looks worst?".
+    if (scan) return { type: "scan_sort", metric: sortMetric, mode: scan.mode, shownMints: scan.mints };
+  }
 
   const chartRow = parseScanRowChartAsk(text);
   const row = chartRow ?? parseScanRowAsk(text);
@@ -553,6 +839,9 @@ export function resolveChatFollowUp(
       const newest = newestCard(messages);
       // "chart it" means the card just above: a list or another card in between leaves it unresolved.
       if (subject && (newest?.cardType === "ChartCard" || newest?.cardType === "TokenDossierCard")) return chartFollowUp(subject);
+      // "chart it" straight after an RWA card: that tracked asset's own ticker.
+      const rwa = newestRwaTicker(messages);
+      if (rwa) return { type: "chart_timeframe", ...rwa };
     } else {
       const mint = latestHistoryDossierMint(messages);
       if (mint) return { type: "token_ask", aspect: pronounAsk.aspect, mint, amountSol: pronounAsk.amountSol };
@@ -581,14 +870,23 @@ export function resolveChatFollowUp(
     if (before && detectChatIntent(before).metaTopic === "payments") return { type: "fee_split" };
   }
 
+  // "how much does it cost?": "it" is posting to the Board when the question before was about agents joining or their key.
+  if (isCostAsk(text)) {
+    const before = previousUserText(messages, text);
+    const topic = before ? detectChatIntent(before).metaTopic : null;
+    if (topic === "agent_onboarding" || topic === "agent_key") return { type: "post_cost" };
+  }
+
   // "inspect that", "is it safe": with nothing said before there is nothing it can refer to.
   if (isFollowup && !messages.some((message) => message.role === "assistant")) return { type: "unresolved", missing: "context" };
   return null;
 }
 
 /** Reply when a follow-up has nothing earlier in the chat to point to. No card, no figure. */
-export function unresolvedFollowUpReply(missing: "scan" | "chart" | "context" | "row", timeframe = "30d"): string {
+export function unresolvedFollowUpReply(missing: "scan" | "chart" | "context" | "row" | "token", timeframe = "30d"): string {
   switch (missing) {
+    case "token":
+      return 'I can\'t tell which token that refers to: there is no token dossier, scan row, chart or RWA card just above in this chat, so I won\'t guess or quote an unrelated pair. Send /token <mint> (or a name, such as /token wif) and then ask "quote it", or name the pair: /swap 0.5 SOL to USDC.';
     case "scan":
       return 'I can\'t resolve that without a pool scan earlier in this chat, so I won\'t guess. Send /scan pools first, then ask about a row ("the second one", "which has the fewest red flags?"), or send /token <mint> for one token.';
     case "chart":

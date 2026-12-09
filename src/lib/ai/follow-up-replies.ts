@@ -5,10 +5,11 @@
  * Pure and client-safe. Every function reads only the props or result it is given, which the
  * caller loaded server-side; nothing here comes from the conversation.
  */
-import type { RwaBreakdownCardProps } from "@/contracts/cards";
+import type { NewsTweetCardProps, RwaBreakdownCardProps } from "@/contracts/cards";
+import { DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
 import { formatCompactUsd } from "@/lib/agents/scout-text";
 import { countNoun } from "./count-noun";
-import type { ScoutMoveDirection } from "./follow-up";
+import type { AlphaItemAspect, ScoutMoveDirection, SymbolSwapSource } from "./follow-up";
 import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
 import { isLiveRwaAttribution } from "./rwa-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
@@ -196,4 +197,85 @@ export function rwaTopIssuerReply(props: RwaBreakdownCardProps): string {
     `${issuer.issuer} (${issuer.symbol}) at ${formatCompactUsd(issuer.marketCapUsd)}${issuer.hasSolanaMint ? ", with a Solana mint" : ""}`;
   const then = rest.length > 0 ? ` Then: ${rest.slice(0, 2).map(line).join("; ")}.` : "";
   return `${lead}Largest ${props.symbol} issuer token by market cap: ${line(top)}, of ${countNoun(props.issuerCount, "issuer")}.${then} Market caps are CoinGecko data; the ordering by market cap is app-side sorting. ${props.attribution}.`;
+}
+
+/** "2026-12-09 20:05 UTC", or null for a time that does not parse. */
+function utcMinute(iso: string): string | null {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC` : null;
+}
+
+/**
+ * "tell me more about the first one", "who posted it?" after an alpha card: the item's source,
+ * headline, time and related coin, from the server's own feed. `item` null means the feed no
+ * longer holds the item the card showed.
+ */
+export function alphaItemReply(
+  item: { props: NewsTweetCardProps; dataFreshness: "live" | "partly_saved" | "saved_sample"; source: string } | null,
+  aspect: AlphaItemAspect,
+): string {
+  if (!item) {
+    return "The item on the alpha card above is no longer in the feed this server holds (the feed refreshes), so I can't describe it from server data and won't repeat it from the page. Send /alpha for the current item.";
+  }
+  const { props } = item;
+  const lead = item.dataFreshness === "saved_sample" ? "Saved sample, not live data. " : "";
+  const fromCoinGecko = item.source.startsWith("coingecko");
+  const handle = props.handle && props.handle !== props.authorLabel ? `, under the handle ${props.handle}` : "";
+  const when = utcMinute(props.publishedAt);
+  const published = when ? `It is dated ${when}.` : "The feed gives no usable time for it.";
+  const coin = props.symbol
+    ? `Related coin: ${props.symbol}.`
+    : props.relatedCoinIds.length > 0
+      ? `Related coin ids: ${props.relatedCoinIds.slice(0, 3).join(", ")}.`
+      : "The feed names no related coin for it.";
+  const author = "The feed holds the source, not a named author, so I can't say which person wrote it.";
+  const score =
+    typeof props.convictionScore === "number" ? ` The conviction score on the card is ${POOL_SCAN_COMPUTED_DISCLAIMER}` : "";
+  const attribution = fromCoinGecko
+    ? "Data by CoinGecko API (https://www.coingecko.com)."
+    : `This item comes from ${props.authorLabel}, not from CoinGecko.`;
+  const head =
+    aspect === "source"
+      ? `The item on the alpha card above was posted by ${props.authorLabel}${handle}: "${props.headline}".`
+      : `The alpha card above shows one item, from ${props.authorLabel}${handle}: "${props.headline}".`;
+  const more = aspect === "about" ? " The card carries its summary and, for a live item, the source link; I have nothing on it beyond those feed fields." : "";
+  return `${lead}${head} ${published} ${coin} ${author}${more}${score} ${attribution} Headlines are third-party text, not a recommendation. Not investment advice.`;
+}
+
+/** "build a blink from it" after an alpha card whose coin is not on the swap list. */
+export function alphaCiteHelpReply(): string {
+  const alphaPct = `${Number((DEFAULT_FEE_CONFIG.alphaShareBps / 100).toFixed(2))}%`;
+  return `The alpha card above names no coin on the swap list (SOL, USDC, BONK, JUP, WIF and tracked RWA tickers such as CRCL), so I won't build a quote for an unrelated pair. Its "Cite as Alpha & Build Blink" button adds that item to your cited sources and fills the message box with /swap 0.5 SOL to USDC citing the source: change the pair if you want, send it, and the Blink credits the source from the ${alphaPct} alpha share of the fee. Or name a pair yourself, for example /swap 0.5 SOL to BONK.`;
+}
+
+/** One sentence before a swap answer whose coin came from the card above. */
+export function symbolSwapNote(symbol: string, source: SymbolSwapSource): string {
+  switch (source) {
+    case "dossier":
+      return `Using ${symbol}, the token in the dossier above.`;
+    case "rwa":
+      return `Using ${symbol}, the asset on the RWA card above.`;
+    case "chart":
+      return `Using ${symbol}, the coin on the chart above.`;
+    case "swap":
+      return `Using ${symbol}, the coin in the quote above.`;
+    case "alpha":
+      return `Using ${symbol}, the coin on the alpha card above. To credit that source in the fee split, press "Cite as Alpha & Build Blink" on the card first.`;
+  }
+}
+
+/** "why did it move?" after the recap card: what the card is, and where price moves are. */
+export function recapExplainReply(illustrative: boolean): string {
+  const next = "For a price and what moved it, send /chart SOL 7d (any listed coin, windows 24h, 7d, 30d, 90d); for pools the scout has re-checked since first sight, send /scout.";
+  return illustrative
+    ? `Nothing moved: the recap card above is an illustrative fee-split sample, not an executed trade and not a price move. Its pair, amounts and PnL are fixed example figures that show how a swap's fee is divided between the protocol, the Blink creator, cited alpha contributors and a referrer. ${next}`
+    : `The recap card above shows one trade's amounts and fee receipts. It holds no price history, so I can't say why a price moved from it. ${next}`;
+}
+
+/** Sentences before a quote preview when the ask could not be met as worded. */
+export function quoteAskNotes(notes: { sellAsked?: boolean; amountNotSol?: boolean }, defaultSol: number): string {
+  const parts: string[] = [];
+  if (notes.sellAsked) parts.push("I can't quote selling this token: the preview only quotes SOL into a token, so this is the buy side.");
+  if (notes.amountNotSol) parts.push(`The preview takes its size in SOL, so this uses the default ${defaultSol} SOL.`);
+  return parts.join(" ");
 }
