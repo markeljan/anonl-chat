@@ -78,6 +78,7 @@ import {
   scoutMoveReply,
   shortAddress,
   symbolSwapNote,
+  scoutPoolLabel,
 } from "./follow-up-replies";
 import { formatPoolRiskTag } from "./pool-scan-card";
 import { QUOTE_PREVIEW_DEFAULT_SOL, QUOTE_PREVIEW_MAX_SOL, QUOTE_PREVIEW_MIN_SOL, quotePreview } from "@/lib/agents/quote-preview";
@@ -735,7 +736,7 @@ async function followUpAnswer(
       const props = await fetchScoutLogProps({ mode: followUp.mode });
       const row = scoutRowAt(props, followUp.row, followUp.shownMint);
       if ("missing" in row) return { summaryText: row.missing, spec: TEXT_ONLY_SPEC, cards: [] };
-      return scoutRowAnswer(row, `${row.label} on the scout log is ${row.pool} (${row.mint}).`, followUp.action, followUp.amountSol, params.callerKey);
+      return scoutRowAnswer(row, `${row.label} on the scout log is ${scoutPoolLabel(row.pool)} (${row.mint}).`, followUp.action, followUp.amountSol, params.callerKey);
     }
     case "scout_named": {
       const props = await fetchScoutLogProps({ mode: followUp.mode });
@@ -747,8 +748,8 @@ async function followUpAnswer(
       }
       const note =
         followUp.pick.kind === "newest_finding"
-          ? `Using the newest finding on the scout log: ${row.pool} (${row.mint}).`
-          : `Using the pool the scout log ranks as its ${row.label}: ${row.pool} (${row.mint}).`;
+          ? `Using the newest finding on the scout log: ${scoutPoolLabel(row.pool)} (${row.mint}).`
+          : `Using the pool the scout log ranks as its ${row.label}: ${scoutPoolLabel(row.pool)} (${row.mint}).`;
       return scoutRowAnswer(row, note, followUp.action, followUp.amountSol, params.callerKey);
     }
     case "feature_help": {

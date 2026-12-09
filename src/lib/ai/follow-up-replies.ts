@@ -134,10 +134,24 @@ interface MeasuredMove {
   pct: number;
 }
 
+/**
+ * The scout's pool field reads `pool name "AAA / SOL"` (or the withheld marker). In a sentence that
+ * already says it is a pool, the two words are noise: keep the quoted name only.
+ */
+export function scoutPoolLabel(pool: string): string {
+  return pool.replace(/^pool name (?=")/, "");
+}
+
+/** Liquidity now $0, or a drop that prints as −100.0%: a price on such a pool means little. */
+export function isDrainedScoutRow(row: ScoutOutcomeRow): boolean {
+  return (row.liquidityNowUsd !== null && row.liquidityNowUsd <= 0) || (row.liquidityChangePct !== null && row.liquidityChangePct <= -99.95);
+}
+
 function measuredMoves(rows: ReadonlyArray<ScoutOutcomeRow>): MeasuredMove[] {
   const moves: MeasuredMove[] = [];
   for (const row of rows) {
-    if (row.priceChangePct !== null) moves.push({ row, metric: "price", pct: row.priceChangePct });
+    // A drained pool is ranked by its liquidity drop only, never by its price change.
+    if (row.priceChangePct !== null && !isDrainedScoutRow(row)) moves.push({ row, metric: "price", pct: row.priceChangePct });
     if (row.liquidityChangePct !== null) moves.push({ row, metric: "liquidity", pct: row.liquidityChangePct });
   }
   return moves;
@@ -165,7 +179,10 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
   const move = largestScoutMove(props, direction, metricAsked);
   if (!move) {
     const asked = `${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
-    return `The scout has no measured ${asked} to rank yet: a pool it logs as new is re-checked later, and then-vs-now changes appear on the log after that. Send /scout to see what it is following. ${tail}`;
+    const drained = metricAsked !== "liquidity" && (props.outcomes?.rows ?? []).some((row) => row.priceChangePct !== null && isDrainedScoutRow(row))
+      ? " A pool whose liquidity is gone is left out of price rankings: a price on a drained pool means little."
+      : "";
+    return `The scout has no measured ${asked} to rank yet: a pool it logs as new is re-checked later, and then-vs-now changes appear on the log after that.${drained} Send /scout to see what it is following. ${tail}`;
   }
   const { row, metric, pct } = move;
   const thenNow =
@@ -175,10 +192,12 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
   const other =
     metric === "price"
       ? row.liquidityChangePct !== null ? `; its liquidity ${formatPctChange(row.liquidityChangePct)}` : ""
-      : row.priceChangePct !== null ? `; its price ${formatPctChange(row.priceChangePct)}` : "";
+      : isDrainedScoutRow(row)
+        ? "; the price of a drained pool means little, so no price change is quoted"
+        : row.priceChangePct !== null ? `; its price ${formatPctChange(row.priceChangePct)}` : "";
   const followed = props.outcomes?.rows.length ?? 0;
   const lead = `Largest ${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
-  return `${lead} among the ${countNoun(followed, "pool")} the scout is following: ${row.pool} (${row.mint}), ${metric} ${formatPctChange(pct)} since first sight ${row.age} ago (${thenNow})${other}. Then = first sight, now = last re-check. ${tail} The full list is on /scout.`;
+  return `${lead} among the ${countNoun(followed, "pool")} the scout is following: ${scoutPoolLabel(row.pool)} (${row.mint}), ${metric} ${formatPctChange(pct)} since first sight ${row.age} ago (${thenNow})${other}. Then = first sight, now = last re-check. ${tail} The full list is on /scout.`;
 }
 
 /** "which issuer is biggest?" after an RWA card: the issuer tokens ordered by market cap. */
@@ -221,7 +240,9 @@ export function alphaItemReply(
   const { props } = item;
   const lead = item.dataFreshness === "saved_sample" ? "Saved sample, not live data. " : "";
   const fromCoinGecko = item.source.startsWith("coingecko");
-  const handle = props.handle && props.handle !== props.authorLabel ? `, under the handle ${props.handle}` : "";
+  // "from CoinGecko Trending, under the handle CoinGecko" says the same thing twice: name a handle
+  // only when the source label does not already contain it.
+  const handle = props.handle && !props.authorLabel.toLowerCase().includes(props.handle.toLowerCase()) ? `, under the handle ${props.handle}` : "";
   const when = utcMinute(props.publishedAt);
   const published = when ? `It is dated ${when}.` : "The feed gives no usable time for it.";
   const coin = props.symbol
