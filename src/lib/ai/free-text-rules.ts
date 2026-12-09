@@ -11,6 +11,7 @@ import {
   LOW_HOLDER_COUNT,
   LOW_LIQUIDITY_USD,
   POOL_FLAG_CHECKS,
+  POOL_SCAN_MAX_ROWS,
   POOL_SCAN_COMPUTED_DISCLAIMER,
 } from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
@@ -26,6 +27,8 @@ export type MetaTopic =
   | "data_source"
   | "advice"
   | "risk_flags"
+  /** "what is a long tail token?": a short definition and the /scan pools offer, never a scan. */
+  | "long_tail"
   | "mcp"
   | "payments"
   /** "how do I connect my wallet", "link phantom": where the button is and what needs a wallet. */
@@ -110,9 +113,27 @@ const META_RISK_FLAGS_EXPLAIN_PATTERN = new RegExp(
     String.raw`\b(?:what\s+(?:is|are|does|do)|how\s+(?:do|does|are|is)|explain|describe|define|meaning\s+of|tell\s+me\s+(?:how|about))\b[^?.!]{0,60}\b(?:(?:6\s+)?(?:red\s+)?flags?|risk\s+(?:flags?|tags?|checks?|rules?|thresholds?)|safety\s+flags?|gt\s+score|good_gt_score)\b`,
     String.raw`\b(?:(?:6\s+)?red\s+flags?|pool\s+(?:risk|safety)\s+(?:flags?|tags?|checks?)|gt\s+score|good_gt_score)\b[^?.!]{0,60}\b(?:work|mean|calculated|computed|defined|thresholds?|filter|checked|checks)\b`,
     String.raw`^\s*(?:gt\s+score|good_gt_score|6\s+red\s+flags?|red\s+flags?)\s*\??\s*$`,
+    // "how do you score risk?", "how is risk calculated?", "what is the risk score based on?"
+    String.raw`\bhow\s+(?:do|does|did|would)\s+(?:you|u|the\s+(?:app|scanner|scan|site|bot)|it|this|anonl(?:\.fun)?)\s+(?:score|rate|rank|measure|judge|assess|calculate|compute|decide|determine|work\s+out|grade)\s+(?:the\s+|a\s+|pool\s+|token\s+)*(?:risk|safety|riskiness)\b`,
+    String.raw`\bhow\s+(?:is|are)\s+(?:the\s+|pool\s+|token\s+)*(?:risk|safety)(?:\s+(?:scores?|tags?|levels?|ratings?))?\s+(?:scored|rated|ranked|measured|judged|assessed|calculated|computed|decided|determined|worked\s+out|graded)\b`,
+    String.raw`\bwhat(?:'?s|’s|\s+is|\s+goes\s+into)\s+(?:the\s+|your\s+)?risk\s+(?:scores?|ratings?|scoring|model|method(?:ology)?)\b`,
   ].join("|"),
   "i",
 );
+
+/** A definition question about the term "long tail": explained, never answered with a scan. */
+const META_LONG_TAIL_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:what(?:'?s|’s|\s+is|\s+are|\s+does|\s+do)|define|explain|meaning\s+of|what\s+do\s+you\s+mean\s+by|what\s+counts\s+as|wtf\s+is)\b[^?.!]{0,25}\blong[- ]?tail\b(?![^?.!]*\b(?:pools?\s+(?:are|is)\s+(?:new|trending|hot)|right\s+now|today|launching)\b)`,
+    String.raw`\blong[- ]?tail\b[^?.!]{0,20}\b(?:mean|means|meaning|definition|defined)\b`,
+    String.raw`^\s*long[- ]?tail\s*\?\s*$`,
+  ].join("|"),
+  "i",
+);
+
+export function isLongTailDefinitionAsk(text: string): boolean {
+  return text.length <= 120 && META_LONG_TAIL_PATTERN.test(text);
+}
 
 const POOL_LIST_RED_FLAG_ASK =
   /\b(?:(?:which|show|list|find|any)\s+(?:(?:new|newest|trending|solana|sol|risky)\s+)*pools?\b[^?.!]{0,40}\b(?:red\s+flags?|flags?)|did\s+any\s+pools?\b)\b/i;
@@ -259,6 +280,7 @@ export function detectMetaTopic(text: string): MetaTopic | null {
     if (appAsk) return appAsk;
   }
   if (META_WALLET_CONNECT_PATTERN.test(text) && !isUnsupportedActionRequest(text) && !extractSolanaMint(text)) return "wallet_connect";
+  if (isLongTailDefinitionAsk(text) && !extractSolanaMint(text)) return "long_tail";
   if (
     META_RISK_FLAGS_EXPLAIN_PATTERN.test(text) &&
     !extractSolanaMint(text) &&
@@ -806,6 +828,8 @@ export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyCont
       const lowLiqK = `$${(LOW_LIQUIDITY_USD / 1_000).toLocaleString("en-US")}K`;
       return `The pool scanner checks ${POOL_FLAG_CHECKS} red flags (${POOL_SCAN_COMPUTED_DISCLAIMER}): (1) mint authority not reported revoked, (2) freeze authority not reported revoked, (3) CoinGecko honeypot flag (is_honeypot), (4) top 10 holders ≥ ${CONCENTRATED_TOP10_PCT}%, (5) under ${LOW_HOLDER_COUNT} holders, and (6) liquidity under ${lowLiqK} (1 flag or missing data marks caution; 2+ flags mark high risk; zero flags is not a safety rating). GT Score (0–100) is a CoinGecko/GeckoTerminal field: the scanner filters CoinGecko's Solana pool list with checks=good_gt_score (documented floor ${GOOD_GT_SCORE_FLOOR}) and also shows each token's own gt_score from token info, noting when it is below ${GOOD_GT_SCORE_FLOOR} or missing. Try /scan pools.`;
     }
+    case "long_tail":
+      return `"Long tail" means the many small, mostly new tokens outside the handful of large, widely listed coins. Here it means Solana tokens that trade in an onchain liquidity pool, most of them too new or too small to be in this app's chart and swap list. They are the tokens the pool scanner and the token dossier are for: /scan pools lists up to ${POOL_SCAN_MAX_ROWS} of the newest Solana pools with a red-flag count each (/scan trending for trending pools), and /token <mint> opens one token's dossier (top pool, holders, mint and freeze authority). Small pools can have little liquidity and few holders, which is what the ${POOL_FLAG_CHECKS} red-flag checks look at; the flag count is app-computed — not a CoinGecko field, and zero flags is not a safety rating. Pool and token data by CoinGecko API (https://www.coingecko.com). Send /scan pools to see the current list.`;
     case "mcp": {
       const tools = ctx.mcpTools ?? [];
       const methods = ctx.mcpMethods ?? ["initialize", "ping", "tools/list", "tools/call"];

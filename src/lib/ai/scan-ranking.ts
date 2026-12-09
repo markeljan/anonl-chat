@@ -12,6 +12,7 @@ import {
 } from "./pool-scan-card";
 import { formatCompactUsd } from "@/lib/agents/scout-text";
 import { formatPoolAge } from "./pool-scan-card";
+import { scanLabel } from "./card-follow-ups";
 import type { ScanRankDirection, ScanSortMetric } from "./follow-up";
 
 export interface RankedScanRow {
@@ -43,15 +44,6 @@ export function rankPoolScanRows(rows: ReadonlyArray<PoolScanRow>, direction: Sc
 
 function rowLine({ position, row }: RankedScanRow): string {
   return `row ${position} ${row.pair}: ${formatPoolRiskTag(row)}, GT Score ${formatGtScore(row.gtScore)}`;
-}
-
-/** Which scan the ranking read, in the visitor's terms. */
-function scanLabel(props: PoolScanCardProps, sameList: boolean): string {
-  const sample = props.dataFreshness === "saved_sample";
-  if (sameList) return sample ? "the scan above (a saved sample, not live)" : "the scan above";
-  return sample
-    ? "the saved sample scan on the card below (not live; the list may differ from the one above)"
-    : "a fresh scan, on the card below (the list may differ from the one above)";
 }
 
 /**
@@ -98,6 +90,8 @@ const SORT_SPECS: Readonly<Record<ScanSortMetric, SortSpec>> = {
   most_liquid: { value: (row) => row.liquidityUsd, descending: true, lead: "Most liquidity", missing: "no liquidity figure", field: "Liquidity" },
   least_liquid: { value: (row) => row.liquidityUsd, descending: false, lead: "Least liquidity", missing: "no liquidity figure", field: "Liquidity" },
   most_volume: { value: (row) => row.volume24hUsd, descending: true, lead: "Highest 24h volume", missing: "no 24h volume figure", field: "24h volume" },
+  most_holders: { value: (row) => row.holdersCount, descending: true, lead: "Most holders", missing: "no holder count", field: "Holder count" },
+  fewest_holders: { value: (row) => row.holdersCount, descending: false, lead: "Fewest holders", missing: "no holder count", field: "Holder count" },
   least_volume: { value: (row) => row.volume24hUsd, descending: false, lead: "Lowest 24h volume", missing: "no 24h volume figure", field: "24h volume" },
 };
 
@@ -129,6 +123,7 @@ export function poolScanSortReply(props: PoolScanCardProps, metric: ScanSortMetr
       const created = new Date(row.poolCreatedAt as string).toISOString().slice(0, 16).replace("T", " ");
       return `row ${position} ${row.pair}, created ${created} UTC${age === "—" ? "" : ` (${age} before the scan)`}`;
     }
+    if (metric === "most_holders" || metric === "fewest_holders") return `row ${position} ${row.pair}, ${(row.holdersCount as number).toLocaleString("en-US")} holders`;
     const amount = metric === "most_liquid" || metric === "least_liquid" ? row.liquidityUsd : row.volume24hUsd;
     return `row ${position} ${row.pair}, ${formatCompactUsd(amount)}`;
   };

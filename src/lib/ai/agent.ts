@@ -66,6 +66,7 @@ import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
 import { poolScanRankingReply, poolScanSortReply } from "./scan-ranking";
+import { chartCompareReply, dossierFieldReply, poolScanCompareReply, poolScanFilterReply, rwaNyseSplitReply, scanModeNote } from "./card-follow-ups";
 import {
   alphaCiteHelpReply,
   alphaItemReply,
@@ -808,6 +809,50 @@ async function followUpAnswer(
       return sameList
         ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
         : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
+    }
+    case "scan_filter": {
+      // The same cached scan `/scan` reads; the filter is applied to its own rows.
+      const props = await fetchPoolScanProps({ mode: followUp.mode });
+      const sameList = sameScanList(props.rows, followUp.shownMints);
+      const summaryText = poolScanFilterReply(props, followUp.filter, sameList);
+      return sameList
+        ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
+        : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
+    }
+    case "scan_compare": {
+      const props = await fetchPoolScanProps({ mode: followUp.mode });
+      const sameList = sameScanList(props.rows, followUp.shownMints);
+      const summaryText = poolScanCompareReply(props, followUp.rows, sameList);
+      return sameList
+        ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
+        : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
+    }
+    case "scan_mode": {
+      // The usual scan answer in the mode asked for.
+      const answer = await resolveDeterministicFallback({ ...params, followUp: null }, { ...intent, kind: "scan", scanMode: followUp.mode, unknownStyle: null });
+      return { ...answer, summaryText: `${scanModeNote(followUp.mode, followUp.previous)} ${answer.summaryText}` };
+    }
+    case "dossier_field": {
+      // The same cached dossier `/token` reads; the card is already in view, so only the figure is said.
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      const card = dossier.cards[0];
+      const note = dossierAboveNote(followUp.mint);
+      if (card?.type !== "TokenDossierCard") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
+      return { summaryText: `${note} ${dossierFieldReply(card.props, followUp.field)}`, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "rwa_nyse_split": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaNyseSplitReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "chart_compare": {
+      // Both coins over one window, from the same cached chart lookup `/chart` uses.
+      const timeframe = followUp.timeframe ?? intent.timeframe;
+      const [first, second] = await Promise.all(
+        followUp.coins.map((coin) => chartOrNull({ coinId: coin.coinId, symbol: coin.symbol, timeframe, origin: params.origin })),
+      );
+      const missing = !first ? followUp.coins[0] : !second ? followUp.coins[1] : null;
+      if (!first || !second) return { summaryText: chartUnavailableReply((missing as { symbol: string }).symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      return { summaryText: chartCompareReply(first, second), spec: TEXT_ONLY_SPEC, cards: [] };
     }
     case "symbol_swap": {
       // The usual swap answer for a symbol the server's own swap table lists.

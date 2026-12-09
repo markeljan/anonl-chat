@@ -14,8 +14,8 @@
  * figure, name, flag or tag is read from the history; the answer is built from the server's own lookup.
  */
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { detectChatIntent, distinctKnownSymbols, knownChartCoin, type ParsedChatIntent } from "./intent";
-import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, withEnglishTimeUnits } from "./free-text-rules";
+import { detectChatIntent, distinctKnownSymbols, knownChartCoin, namedRwaAssetId, type ParsedChatIntent } from "./intent";
+import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, SUPPORTED_CHART_TIMEFRAMES, withEnglishTimeUnits, type ChartTimeframe } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
 import { isValidSolanaMint } from "./token-dossier-card";
@@ -32,10 +32,20 @@ import {
   type RwaCardAsk,
 } from "./how-to-follow-ups";
 import { isBecomeOneAsk, type AppAskTopic } from "./app-asks";
+import {
+  isChartCompareAsk,
+  isNyseSplitAsk,
+  parseDossierFieldAsk,
+  parseScanCompareAsk,
+  parseScanFilterAsk,
+  parseScanModeAsk,
+  type DossierField,
+  type ScanFilter,
+} from "./card-follow-ups";
 
 export type ScanRankDirection = "fewest_flags" | "most_flags";
-/** A CoinGecko row field the scan can be ordered by: pool age, liquidity or 24h volume. */
-export type ScanSortMetric = "newest" | "oldest" | "most_liquid" | "least_liquid" | "most_volume" | "least_volume";
+/** A CoinGecko row field the scan can be ordered by: pool age, liquidity, 24h volume or holder count. */
+export type ScanSortMetric = "newest" | "oldest" | "most_liquid" | "least_liquid" | "most_volume" | "least_volume" | "most_holders" | "fewest_holders";
 /** Which card "it" pointed at when an order was resolved to a listed symbol. */
 export type SymbolSwapSource = "dossier" | "rwa" | "chart" | "alpha" | "swap";
 export type AlphaItemAspect = "about" | "source";
@@ -109,6 +119,18 @@ export type ChatFollowUp =
   | { type: "post_cost" }
   /** "how do I become one?" after a moderator question: what a person can do today. */
   | { type: "app_ask"; topic: AppAskTopic }
+  /** "which ones have mint authority?", "only the ones above 50k liquidity": the server's own scan, filtered. */
+  | { type: "scan_filter"; filter: ScanFilter; mode: PoolScanMode; shownMints: Array<string | null> }
+  /** "compare the first two": two rows of the server's own scan, field by field. */
+  | { type: "scan_compare"; rows: [number, number]; mode: PoolScanMode; shownMints: Array<string | null> }
+  /** "what about new ones?" straight after a scan: the scan in the mode asked for. */
+  | { type: "scan_mode"; mode: PoolScanMode; previous: PoolScanMode }
+  /** "what is the market cap?", "fdv?", "price?" after a token dossier: that figure of that mint's dossier. */
+  | { type: "dossier_field"; field: DossierField; mint: string }
+  /** "what is the nyse session split?" with an RWA card in view: that card's asset, never the default one. */
+  | { type: "rwa_nyse_split"; assetId: string }
+  /** "compare them" with two charts in view: both coins over one window. */
+  | { type: "chart_compare"; coins: [{ coinId: string; symbol: string }, { coinId: string; symbol: string }]; timeframe: ChartTimeframe | null }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -176,6 +198,41 @@ export function latestHistoryChartCoin(messages: ReadonlyArray<FollowUpHistoryMe
     if (card.cardType !== "ChartCard") continue;
     const symbol = isRecord(card.props) ? card.props.symbol : null;
     return typeof symbol === "string" && symbol.length <= 16 ? knownChartCoin(symbol) : null;
+  }
+  return null;
+}
+
+/**
+ * The two charts in view when a chart is the newest card: the newest chart's coin and the nearest
+ * earlier chart of another coin, in the order they were shown, each accepted only when the
+ * server's symbol table knows it. The window is the newest chart's, when it is a supported one.
+ */
+export function latestHistoryChartPair(
+  messages: ReadonlyArray<FollowUpHistoryMessage>,
+): { coins: [{ coinId: string; symbol: string }, { coinId: string; symbol: string }]; timeframe: ChartTimeframe | null } | null {
+  let newest: { coinId: string; symbol: string } | null = null;
+  let timeframe: ChartTimeframe | null = null;
+  let seen = 0;
+  for (const card of cardsNewestFirst(messages)) {
+    if (card.cardType !== "ChartCard") {
+      // The newest card must be a chart; other cards further back are skipped.
+      if (!newest) return null;
+      continue;
+    }
+    if (++seen > 6) return null;
+    const symbol = isRecord(card.props) ? card.props.symbol : null;
+    const coin = typeof symbol === "string" && symbol.length <= 16 ? knownChartCoin(symbol) : null;
+    if (!coin) {
+      if (!newest) return null;
+      continue;
+    }
+    if (!newest) {
+      newest = coin;
+      const shown = isRecord(card.props) ? card.props.timeframe : null;
+      timeframe = SUPPORTED_CHART_TIMEFRAMES.find((tf) => tf === shown) ?? null;
+    } else if (coin.coinId !== newest.coinId) {
+      return { coins: [coin, newest], timeframe };
+    }
   }
   return null;
 }
@@ -597,6 +654,8 @@ const SORT_WORDS: ReadonlyArray<readonly [ScanSortMetric, string]> = [
   ["oldest", String.raw`oldest|earliest|longest[- ]running`],
   ["most_liquid", String.raw`most\s+liquid|deepest|(?:the\s+)?(?:most|highest|biggest|largest|deepest)\s+liquidity`],
   ["least_liquid", String.raw`least\s+liquid|thinnest|shallowest|(?:the\s+)?(?:least|lowest|smallest|thinnest)\s+liquidity`],
+  ["most_holders", String.raw`(?:the\s+)?(?:most|highest|biggest|largest)\s+(?:number\s+of\s+)?holders?(?:\s+count)?|most\s+(?:widely\s+)?held`],
+  ["fewest_holders", String.raw`(?:the\s+)?(?:fewest|least|lowest|smallest)\s+(?:number\s+of\s+)?holders?(?:\s+count)?|least\s+(?:widely\s+)?held`],
   ["most_volume", String.raw`most\s+(?:traded|active)|busiest|(?:the\s+)?(?:most|highest|biggest|largest)\s+${VOLUME_WINDOW}volume`],
   ["least_volume", String.raw`least\s+(?:traded|active)|quietest|(?:the\s+)?(?:least|lowest|smallest)\s+${VOLUME_WINDOW}volume`],
 ];
@@ -929,7 +988,21 @@ export function resolveChatFollowUp(
     if (pronounOrder) return { type: "unresolved", missing: "token" };
   }
 
+  // "what is the nyse session split?" with an RWA card in view: that card's asset, not the default one.
+  if ((intent.kind === "rwa" || isFollowup || isPlainUnknown) && isNyseSplitAsk(text) && namedRwaAssetId(text) === null) {
+    const assetId = latestHistoryRwaAssetId(messages);
+    if (assetId) return { type: "rwa_nyse_split", assetId };
+  }
+
   if (!isFollowup && !isPlainUnknown && !isNameSearch) return null;
+
+  // "24h volume?", "price?", "what is the market cap?": one figure of the dossier that is the newest card.
+  // "what's the price?" keeps its chart (see TOKEN_CHART_ASK); a bare "price?" is the dossier's own figure.
+  const dossierField = isNameSearch || parseTokenPronounAsk(text)?.aspect === "chart" ? null : parseDossierFieldAsk(text);
+  if (dossierField) {
+    const mint = latestHistoryDossierMint(messages);
+    if (mint) return { type: "dossier_field", field: dossierField, mint };
+  }
 
   if (isTimeframeOnlyAsk(text)) {
     const subject = latestChartSubject(messages);
@@ -976,6 +1049,30 @@ export function resolveChatFollowUp(
     const scan = latestHistoryScan(messages);
     // With no scan in the chat the ask keeps its usual reply, like "which one looks worst?".
     if (scan) return { type: "scan_sort", metric: sortMetric, mode: scan.mode, shownMints: scan.mints };
+  }
+
+  // "which ones have mint authority?", "only the ones above 50k liquidity": the same scan, filtered.
+  const scanFilter = parseScanFilterAsk(text);
+  if (scanFilter) {
+    const scan = latestHistoryScan(messages);
+    if (scan) return { type: "scan_filter", filter: scanFilter, mode: scan.mode, shownMints: scan.mints };
+  }
+  // "compare the first two": two rows of the same scan. A later list makes "the first" ambiguous.
+  const compareRows = parseScanCompareAsk(text);
+  if (compareRows) {
+    const scan = latestHistoryScan(messages);
+    if (scan && !scan.laterList) return { type: "scan_compare", rows: compareRows, mode: scan.mode, shownMints: scan.mints };
+  }
+  // "what about new ones?" straight after a scan: the scan in that mode.
+  const scanMode = parseScanModeAsk(text);
+  if (scanMode && newestCard(messages)?.cardType === "PoolScanCard") {
+    const scan = latestHistoryScan(messages);
+    if (scan) return { type: "scan_mode", mode: scanMode, previous: scan.mode };
+  }
+  // "compare them", "which did better?" with two charts in view.
+  if (isChartCompareAsk(text)) {
+    const pair = latestHistoryChartPair(messages);
+    if (pair) return { type: "chart_compare", ...pair };
   }
 
   const chartRow = parseScanRowChartAsk(text);
