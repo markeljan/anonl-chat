@@ -728,3 +728,90 @@ describe("free-text deterministic chat routing", () => {
     expect(injected.summaryText).toBe(UNKNOWN_INTENT_REPLY);
   });
 });
+
+describe("a question that mentions buying or trading is not a swap order", () => {
+  const REFUSAL = { kind: "unknown", unknownStyle: "unsupported_swap" } as const;
+
+  it("routes the production questions (anonl.fun, 2026-12-09) past the unsupported-swap refusal", async () => {
+    delete process.env.COINGECKO_API_KEY;
+    delete process.env.COINGECKO_PRO_API_KEY;
+
+    // Pool-scan phrasing reads as the pool scan it would be without "to trade".
+    for (const prompt of ["what makes a new Solana pool risky to trade?", "is it risky to trade new pools?"]) {
+      expect(detectChatIntent(prompt)).toMatchObject({ kind: "scan", unknownStyle: null });
+      expect(detectChatIntent(prompt).kind).toBe(detectChatIntent("what makes a new Solana pool risky?").kind);
+    }
+    // Open questions take the normal unknown path (the model on production, the command list keyless).
+    for (const prompt of [
+      "how do I read a liquidity pool before I buy?",
+      "why do people sell after a pump?",
+      "can I exchange ideas with other agents here?",
+    ]) {
+      expect(detectChatIntent(prompt)).toMatchObject({ kind: "unknown", unknownStyle: null });
+      const reply = await generateDeterministicFallback({ promptText: prompt });
+      expect(reply.cards).toEqual([]);
+      expect(reply.summaryText).toBe(UNKNOWN_INTENT_REPLY);
+      expect(reply.summaryText).not.toContain("I can only quote swaps");
+    }
+  });
+
+  it.each([
+    ["what is a swap?", "unknown"],
+    ["what should I check before I buy?", "unknown"],
+    ["when is the best time to sell?", "unknown"],
+    ["explain how to trade on a dex", "unknown"],
+    ["why is it hard to sell a honeypot token?", "unknown"],
+    ["what does it mean to buy the dip?", "unknown"],
+    ["Quick question: what should I look at before I trade?", "unknown"],
+    ["can you explain what happens when I sell into a thin pool?", "unknown"],
+    ["how do I buy dogecoin?", "unknown"],
+    ["where do people trade new pools?", "scan"],
+    ["which new solana pools are too risky to buy?", "scan"],
+  ])("%s -> %s, never the swap refusal or a swap card", (prompt, kind) => {
+    const intent = detectChatIntent(prompt);
+    expect(intent.kind).toBe(kind as never);
+    expect(intent.unknownStyle).toBeNull();
+  });
+
+  it.each([
+    ["buy bonk", "SOL", "BONK"],
+    ["swap 0.5 sol to usdc", "SOL", "USDC"],
+    ["how much bonk for 1 sol", "SOL", "BONK"],
+    ["trade sol for wif", "SOL", "WIF"],
+    ["how do i buy bonk", "SOL", "BONK"],
+    ["how do I swap sol to usdc?", "SOL", "USDC"],
+    ["can I buy bonk with 1 sol?", "SOL", "BONK"],
+    ["what would 0.5 SOL get me in USDC", "SOL", "USDC"],
+    ["sell 2 sol for usdc", "SOL", "USDC"],
+    ["exchange 5 usdc for sol", "USDC", "SOL"],
+  ])("%s is still a swap order", (prompt, inputSymbol, outputSymbol) => {
+    expect(detectChatIntent(prompt)).toMatchObject({ kind: "swap", inputSymbol, outputSymbol });
+  });
+
+  it.each([
+    "buy some dogecoin",
+    "buy",
+    "sell everything",
+    "buy the dip",
+    "can you buy some dogecoin",
+    "what can I buy?",
+    "which tokens can I swap here?",
+    "how much dogecoin can I buy",
+    "how many PEPE do I get for 1 SOL?",
+    "buy sol and bonk",
+  ])("%s still gets the unsupported-swap reply", (prompt) => {
+    expect(detectChatIntent(prompt)).toMatchObject(REFUSAL);
+  });
+
+  it("leaves advice asks, the intransitive trade question, cited follow-ups and slash commands as they were", () => {
+    expect(detectChatIntent("should I buy bonk?")).toMatchObject({ kind: "chart", symbol: "BONK", adviceSeeking: true });
+    expect(detectChatIntent("how does Tesla trade during NYSE off-hours?")).toMatchObject({ kind: "rwa", rwaAssetId: "tesla" });
+    expect(detectChatIntent("/swap 0.5 SOL to USDC")).toMatchObject({ kind: "swap", slashCommand: "/swap" });
+    expect(detectChatIntent("/trade")).toMatchObject({ kind: "swap", slashCommand: "/trade" });
+    // A cited card keeps the question on the swap route it had before.
+    const cited = [{ id: "m1", type: "BlinkSwapCard", props: {} }] as never;
+    expect(detectChatIntent("why would I sell here?", undefined, cited).kind).toBe(
+      detectChatIntent("tell me more", undefined, cited).kind,
+    );
+  });
+});

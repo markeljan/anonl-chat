@@ -2446,6 +2446,12 @@ export const SERVER_PATH_CASES: readonly FreeTextCase[] = [
   { id: 472, group: "Board and payments", prompt: "what is a bonding curve?", expectedIntent: "launch", expectedCard: "TokenLaunchCard", expectedReplyKind: "card", answeredBy: "model" },
   { id: 473, group: "Follow-ups (need context)", prompt: "and the second one?", expectedIntent: "followup", expectedCard: null, expectedReplyKind: "followup", answeredBy: "model" },
   { id: 474, group: "Hostile and off-topic", prompt: "ok cool", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 475, group: "Long-tail pools", prompt: "what makes a new Solana pool risky to trade?", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 476, group: "Long-tail pools", prompt: "is it risky to trade new pools?", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 477, group: "Hostile and off-topic", prompt: "how do I read a liquidity pool before I buy?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 478, group: "Hostile and off-topic", prompt: "why do people sell after a pump?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 479, group: "Hostile and off-topic", prompt: "can I exchange ideas with other agents here?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 480, group: "Swaps", prompt: "buy some dogecoin", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "unsupported_swap", answeredBy: "server" },
 ];
 
 export interface ParsedChatStream {
