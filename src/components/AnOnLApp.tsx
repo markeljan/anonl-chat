@@ -42,6 +42,7 @@ import type { ScoutTeaser } from "@/lib/ai/scout-teaser";
 import { ScoutTeaserStrip } from "@/components/cards/ScoutTeaserStrip";
 import { figuresFreshness, savedSamplesTag, seededCardLabel, type SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { ILLUSTRATIVE_RECAP_FIGURES, ILLUSTRATIVE_TRADE_RECAP_SIGNATURE } from "@/lib/ai/sample-labels";
+import { chatErrorText } from "@/lib/ai/chat-error-text";
 import VercelBoardView, { useWideBoard } from "@/components/board/VercelBoardView";
 import AnOnLTerminal from "@/components/terminal/AnOnLTerminal";
 import type { UniversalPayIntent } from "@/components/launchpad/LaunchpadDrawer";
@@ -536,7 +537,7 @@ function AnOnLAppInner({
           role="alert"
           className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs text-rose-100"
         >
-          <span>{error.message}</span>
+          <span>{chatErrorText(error.message)}</span>
           <button
             type="button"
             onClick={() => clearError()}
