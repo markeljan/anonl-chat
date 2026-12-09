@@ -103,6 +103,7 @@
 
 /* "You've Got Alpha!" toast — replays whenever its React key changes */
 .aol-ping-toast {
+  --ping-y: -50%;
   position: absolute;
   top: 50%;
   right: 76px;
@@ -122,7 +123,7 @@
   text-shadow: none;
   white-space: nowrap;
   pointer-events: none;
-  transform: translateY(-50%);
+  transform: translateY(var(--ping-y));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -138,26 +139,80 @@
   }
 }
 
+@media (max-width: 47.99rem) {
+  .aol-ping-toast {
+    --ping-y: 0%;
+    position: static;
+    flex: none;
+    overflow: hidden;
+    margin-left: auto;
+  }
+
+  .aol-ping-toast + .aol-winctls {
+    margin-left: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .aol-ping-toast {
+      animation: aol-ping-compact 2.8s var(--ease-snap) both;
+    }
+  }
+}
+
 @keyframes aol-ping {
   0% {
     opacity: 0;
-    transform: translateY(-160%);
+    transform: translateY(calc(var(--ping-y) - 22px));
   }
   9%,
   20%,
   32%,
   82% {
     opacity: 1;
-    transform: translateY(-50%);
+    transform: translateY(var(--ping-y));
   }
   14%,
   26% {
     opacity: 0.25;
-    transform: translateY(-50%);
+    transform: translateY(var(--ping-y));
   }
   100% {
     opacity: 0;
-    transform: translateY(-50%);
+    transform: translateY(var(--ping-y));
+  }
+}
+
+@keyframes aol-ping-compact {
+  0% {
+    opacity: 0;
+    max-width: 180px;
+    transform: translateY(-14px);
+  }
+  9%,
+  20%,
+  32%,
+  82% {
+    opacity: 1;
+    max-width: 180px;
+    transform: translateY(0);
+  }
+  14%,
+  26% {
+    opacity: 0.25;
+    max-width: 180px;
+    transform: translateY(0);
+  }
+  99% {
+    opacity: 0;
+    max-width: 180px;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    max-width: 0;
+    padding-inline: 0;
+    border-width: 0;
+    transform: translateY(0);
   }
 }
 
