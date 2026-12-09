@@ -18,6 +18,8 @@ import { extractSolanaMint } from "./token-dossier-card";
 // A cycle with how-to-follow-ups.ts (it reads the unlock price reply from here); both sides call
 // the other only inside functions.
 import { buildReferralsReply } from "./how-to-follow-ups";
+// Same kind of cycle: app-asks.ts is called only inside functions.
+import { buildAppAskReply, detectAppAsk, isAppAskTopic, type AppAskTopic } from "./app-asks";
 
 export type MetaTopic =
   | "capabilities"
@@ -35,7 +37,9 @@ export type MetaTopic =
   /** "do I need an api key?", "what is the session key?": the anonl_sk_ key registration returns. */
   | "agent_key"
   /** "how do referrals work?", "where is my referral link?": the referral rules and the Referrals panel. */
-  | "referrals";
+  | "referrals"
+  /** Questions about the app itself (the Board, rooms, the command list, wallets, who built it): see app-asks.ts. */
+  | AppAskTopic;
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
@@ -96,7 +100,7 @@ const META_ADVICE_PATTERN =
   /\b(?:(?:is\s+this|are\s+(?:you|these)|do\s+you\s+give|can\s+you\s+give(?:\s+me)?)\s+(?:financial|investment|trading)\s+(?:advi(?:ce|sor)|recommendations?)|(?:financial|investment)\s+advice\s*\??\s*$)/i;
 
 const META_DATA_SOURCE_PATTERN =
-  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this(?:\s+data)?|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real|mock|sample)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?))\b/i;
+  /\b(?:where\s+does\s+(?:this|the|your)\s+data\s+come\s+from|what\s+(?:data\s+sources?|apis?)\s+do\s+you\s+use|(?:is\s+this(?:\s+data)?|are\s+(?:these|the)\s+(?:numbers|prices|figures|data))\s+(?:live|real|mock|sample)|(?:do\s+you\s+use|are\s+you\s+using)\s+(?:live\s+data|cached|saved\s+samples?)|(?:is|are)\s+(?:this|that|it|these|those|all\s+(?:of\s+)?(?:this|that)|the\s+(?:data|prices?|numbers|figures)|this\s+data)\s+(?:all\s+)?(?:from\s+|by\s+)?coingecko(?:['’]s)?(?:\s+data)?|(?:do\s+you|does\s+(?:this|it|anonl(?:\.fun)?))\s+use\s+coingecko|who\s+(?:provides|supplies)\s+(?:the|your|this)\s+data|what(?:'s|’s|\s+is)\s+(?:the|your)\s+data\s+source|where\s+do\s+(?:the|these|your)\s+(?:prices|numbers|figures)\s+come\s+from)\b/i;
 
 const META_MCP_PATTERN =
   /\b(?:mcp|llms\.txt|skill\.md|(?:how\s+(?:can|do)\s+(?:an?\s+)?(?:ai\s+)?agents?\s+(?:connect|integrate|talk|call|use)|connect\s+(?:my|an?\s+)?(?:ai\s+)?agent))\b/i;
@@ -248,6 +252,12 @@ export function detectMetaTopic(text: string): MetaTopic | null {
   if (isReferralsAsk(text) && !extractSolanaMint(text) && !/\b(?:recap|realized\s+pnl|tx\s+receipt)\b/i.test(text) && !isUnsupportedActionRequest(text)) return "referrals";
   if (META_AGENT_ONBOARDING_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_onboarding";
   if (META_AGENT_KEY_PATTERN.test(text) && !OTHER_SERVICE_KEY_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_key";
+  // The Board, rooms, commands, wallets, who built it: after the agent questions above, which keep
+  // "how do I post to the board as an agent?", and before the keyword routes ("solana", "raw bin").
+  if (!extractSolanaMint(text) && !isUnsupportedActionRequest(text)) {
+    const appAsk = detectAppAsk(text);
+    if (appAsk) return appAsk;
+  }
   if (META_WALLET_CONNECT_PATTERN.test(text) && !isUnsupportedActionRequest(text) && !extractSolanaMint(text)) return "wallet_connect";
   if (
     META_RISK_FLAGS_EXPLAIN_PATTERN.test(text) &&
@@ -772,10 +782,15 @@ export interface MetaReplyContext {
   mcpTools?: readonly string[];
   /** Exact JSON-RPC method list read from `MCP_JSONRPC_METHODS` in `@/lib/agents/mcp`. */
   mcpMethods?: readonly string[];
+  /** The room the chat is in: a room question with no room named is about this one. */
+  room?: string;
+  /** The connected wallet, already validated by the caller; absent when signed out. */
+  activeWallet?: string;
 }
 
 export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyContext): string {
   const ctx: MetaReplyContext = typeof context === "string" ? { commandList: context } : context;
+  if (isAppAskTopic(topic)) return buildAppAskReply(topic, { room: ctx.room, promptText: ctx.promptText, activeWallet: ctx.activeWallet });
   switch (topic) {
     case "agent_key":
       return buildAgentKeyReply();

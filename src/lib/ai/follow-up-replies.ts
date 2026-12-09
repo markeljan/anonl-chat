@@ -13,7 +13,15 @@ import type { AlphaItemAspect, ScoutMoveDirection, ScoutMoveMetric, SymbolSwapSo
 import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
 import { isLiveRwaAttribution } from "./rwa-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
-import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow } from "./scout-outcomes";
+import {
+  SCOUT_IMPLAUSIBLE_PRICE_GAIN_PCT,
+  SCOUT_INCONSISTENT_LIQUIDITY_MAX_PCT,
+  SCOUT_INCONSISTENT_PRICE_GAIN_PCT,
+  formatPctChange,
+  formatTokenPriceUsd,
+  hasBadFirstPriceReading,
+  type ScoutOutcomeRow,
+} from "./scout-outcomes";
 import type { TokenDossierCardProps } from "./token-dossier-card";
 
 const NOT_ADVICE = "Data only — not investment advice.";
@@ -150,11 +158,28 @@ export function isDrainedScoutRow(row: ScoutOutcomeRow): boolean {
 function measuredMoves(rows: ReadonlyArray<ScoutOutcomeRow>): MeasuredMove[] {
   const moves: MeasuredMove[] = [];
   for (const row of rows) {
-    // A drained pool is ranked by its liquidity drop only, never by its price change.
-    if (row.priceChangePct !== null && !isDrainedScoutRow(row)) moves.push({ row, metric: "price", pct: row.priceChangePct });
+    // A drained pool is ranked by its liquidity drop only, never by its price change; a price
+    // measured from a bad first-sight reading is not a change at all.
+    if (row.priceChangePct !== null && !isDrainedScoutRow(row) && !hasBadFirstPriceReading(row)) moves.push({ row, metric: "price", pct: row.priceChangePct });
     if (row.liquidityChangePct !== null) moves.push({ row, metric: "liquidity", pct: row.liquidityChangePct });
   }
   return moves;
+}
+
+const wholePct = (value: number): string => `+${value.toLocaleString("en-US")}%`;
+
+/**
+ * One sentence naming the followed pools whose price change is left out because the first-sight
+ * price looks like a bad reading (see isImplausibleScoutPriceChange); empty when there are none.
+ */
+export function scoutBadPriceNote(rows: ReadonlyArray<ScoutOutcomeRow>): string {
+  // A drained pool has its own sentence (its price means little); it is not also called a bad reading.
+  const bad = rows.filter((row) => hasBadFirstPriceReading(row) && !isDrainedScoutRow(row));
+  if (bad.length === 0) return "";
+  const named = bad.slice(0, 2).map((row) => `${scoutPoolLabel(row.pool)} (${row.mint})`).join(" and ");
+  const more = bad.length > 2 ? ` and ${bad.length - 2} more` : "";
+  const its = bad.length === 1 ? "its first-sight price looks" : "their first-sight prices look";
+  return ` Left out of price rankings: ${named}${more}. ${its[0].toUpperCase()}${its.slice(1)} like a bad reading, not a gain (a price change above ${wholePct(SCOUT_IMPLAUSIBLE_PRICE_GAIN_PCT)}, or above ${wholePct(SCOUT_INCONSISTENT_PRICE_GAIN_PCT)} while liquidity rose less than ${wholePct(SCOUT_INCONSISTENT_LIQUIDITY_MAX_PCT)}), so no price change is quoted or ranked for ${bad.length === 1 ? "it" : "them"}.`;
 }
 
 /** The largest then-vs-now change among followed pools, in the asked direction; null when none fits. */
@@ -177,12 +202,14 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
     return `I can't rank moves on the trending feed: the scout measures then-vs-now changes on the newest-pools feed only. Send /scout for that log. ${tail}`;
   }
   const move = largestScoutMove(props, direction, metricAsked);
+  // Said whenever a price ranking was asked for (or any ranking) and a row was left out of it.
+  const badPrice = metricAsked !== "liquidity" ? scoutBadPriceNote(props.outcomes?.rows ?? []) : "";
   if (!move) {
     const asked = `${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
     const drained = metricAsked !== "liquidity" && (props.outcomes?.rows ?? []).some((row) => row.priceChangePct !== null && isDrainedScoutRow(row))
       ? " A pool whose liquidity is gone is left out of price rankings: a price on a drained pool means little."
       : "";
-    return `The scout has no measured ${asked} to rank yet: a pool it logs as new is re-checked later, and then-vs-now changes appear on the log after that.${drained} Send /scout to see what it is following. ${tail}`;
+    return `The scout has no measured ${asked} to rank yet: a pool it logs as new is re-checked later, and then-vs-now changes appear on the log after that.${drained}${badPrice} Send /scout to see what it is following. ${tail}`;
   }
   const { row, metric, pct } = move;
   const thenNow =
@@ -194,10 +221,12 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
       ? row.liquidityChangePct !== null ? `; its liquidity ${formatPctChange(row.liquidityChangePct)}` : ""
       : isDrainedScoutRow(row)
         ? "; the price of a drained pool means little, so no price change is quoted"
-        : row.priceChangePct !== null ? `; its price ${formatPctChange(row.priceChangePct)}` : "";
+        : hasBadFirstPriceReading(row)
+          ? "; its first-sight price looks like a bad reading, so no price change is quoted"
+          : row.priceChangePct !== null ? `; its price ${formatPctChange(row.priceChangePct)}` : "";
   const followed = props.outcomes?.rows.length ?? 0;
   const lead = `Largest ${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
-  return `${lead} among the ${countNoun(followed, "pool")} the scout is following: ${scoutPoolLabel(row.pool)} (${row.mint}), ${metric} ${formatPctChange(pct)} since first sight ${row.age} ago (${thenNow})${other}. Then = first sight, now = last re-check. ${tail} The full list is on /scout.`;
+  return `${lead} among the ${countNoun(followed, "pool")} the scout is following: ${scoutPoolLabel(row.pool)} (${row.mint}), ${metric} ${formatPctChange(pct)} since first sight ${row.age} ago (${thenNow})${other}. Then = first sight, now = last re-check.${badPrice} ${tail} The full list is on /scout.`;
 }
 
 /** "which issuer is biggest?" after an RWA card: the issuer tokens ordered by market cap. */

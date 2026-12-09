@@ -31,6 +31,7 @@ import {
   type FeatureHelpTopic,
   type RwaCardAsk,
 } from "./how-to-follow-ups";
+import { isBecomeOneAsk, type AppAskTopic } from "./app-asks";
 
 export type ScanRankDirection = "fewest_flags" | "most_flags";
 /** A CoinGecko row field the scan can be ordered by: pool age, liquidity or 24h volume. */
@@ -106,6 +107,8 @@ export type ChatFollowUp =
   | { type: "recap_explain" }
   /** "how much does it cost?" after an agent sign-up or session-key question: the Board posting rules. */
   | { type: "post_cost" }
+  /** "how do I become one?" after a moderator question: what a person can do today. */
+  | { type: "app_ask"; topic: AppAskTopic }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -1036,6 +1039,13 @@ export function resolveChatFollowUp(
     const before = previousUserText(messages, text);
     const topic = before ? detectChatIntent(before).metaTopic : null;
     if (topic === "agent_onboarding" || topic === "agent_key") return { type: "post_cost" };
+  }
+
+  // "how do I become one?": "one" is a moderator when the question before was about moderators.
+  if (isBecomeOneAsk(text)) {
+    const before = previousUserText(messages, text);
+    const topic = before ? detectChatIntent(before).metaTopic : null;
+    if (topic === "moderators" || topic === "moderator_join") return { type: "app_ask", topic: "moderator_join" };
   }
 
   // "inspect that", "is it safe": with nothing said before there is nothing it can refer to.

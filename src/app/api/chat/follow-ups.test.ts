@@ -305,9 +305,10 @@ describe("wallet help and agent sign-up", () => {
     expect(text(reply)).toBe(buildMetaReply("wallet_connect", ""));
   });
 
-  test("'do I need a wallet to use this?' still goes to the model", async () => {
-    expect(text(await chat("do I need a wallet to use this?"))).toBe(MODEL_TEXT);
-    expect(modelCalls).toBe(1);
+  // Until 2026-12-09 this ask went to the model (5 s on production); it now has a written reply of its own.
+  test("'do I need a wallet to use this?' is answered by the server, no model call", async () => {
+    expect(text(await chat("do I need a wallet to use this?"))).toBe(buildMetaReply("wallet_needed", ""));
+    expect(modelCalls).toBe(0);
   });
 
   test.each(["how do agents join the board?", "how can my agent post here", "can an AI agent use this", "how do I register an agent"])(

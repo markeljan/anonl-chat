@@ -5,7 +5,14 @@ import { BarChart3, ExternalLink, Eye, History, Radar, Search } from "lucide-rea
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
 import { countNoun } from "@/lib/ai/count-noun";
-import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
+import {
+  SCOUT_BAD_FIRST_PRICE_TEXT,
+  formatPctChange,
+  formatTokenPriceUsd,
+  hasBadFirstPriceReading,
+  type ScoutOutcomeRow,
+  type ScoutOutcomes,
+} from "@/lib/ai/scout-outcomes";
 import {
   SCORECARD_NO_POOLS,
   formatScorecardTime,
@@ -118,6 +125,8 @@ function changeTone(pct: number | null): string {
 
 function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: string | null }) {
   const awaiting = row.status === "awaiting_check";
+  // A price "gain" no pool makes (see isImplausibleScoutPriceChange): the figure is never printed.
+  const badFirstPrice = hasBadFirstPriceReading(row);
   return (
     <li data-testid="scout-outcome-row" data-status={row.status} className="border-b border-slate-800/70 py-1.5 last:border-b-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -135,8 +144,17 @@ function OutcomeRow({ row, reference }: { row: ScoutOutcomeRow; reference: strin
       ) : (
         <p className="font-mono text-[11px] text-slate-300">
           liq {money(row.liquidityThenUsd)} → {money(row.liquidityNowUsd)}{" "}
-          <span className={changeTone(row.liquidityChangePct)}>({formatPctChange(row.liquidityChangePct)}*)</span> · price {price(row.priceThenUsd)} →{" "}
-          {price(row.priceNowUsd)} <span className={changeTone(row.priceChangePct)}>({formatPctChange(row.priceChangePct)}*)</span>
+          <span className={changeTone(row.liquidityChangePct)}>({formatPctChange(row.liquidityChangePct)}*)</span> ·{" "}
+          {badFirstPrice ? (
+            <span data-testid="scout-outcome-bad-price">
+              price now {price(row.priceNowUsd)} <span className="text-amber-200">({SCOUT_BAD_FIRST_PRICE_TEXT}*)</span>
+            </span>
+          ) : (
+            <>
+              price {price(row.priceThenUsd)} → {price(row.priceNowUsd)}{" "}
+              <span className={changeTone(row.priceChangePct)}>({formatPctChange(row.priceChangePct)}*)</span>
+            </>
+          )}
         </p>
       )}
       {!awaiting && row.status !== "tracked" ? <p className="text-[11px] leading-snug text-amber-200">{row.statusText}</p> : null}

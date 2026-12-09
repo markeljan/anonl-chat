@@ -7,6 +7,7 @@ import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint, isValidSolanaMint } from "./token-dossier-card";
 import { isExplanatoryAsk } from "./free-text-path";
 import { normalizeTokenSearchQuery } from "./token-search-card";
+import { isAppAskTopic } from "./app-asks";
 import {
   detectMetaTopic,
   extractTokenSearchName,
@@ -770,6 +771,15 @@ export function detectChatIntent(
       case "/scout":
         kind = "scout";
         break;
+      case "/board":
+        // The Board how-to in words: reading, tags, filters, posting and review.
+        kind = "meta";
+        metaTopic = "board_how_to";
+        break;
+      case "/commands":
+        kind = "meta";
+        metaTopic = "commands";
+        break;
       default:
         break;
     }
@@ -931,6 +941,7 @@ export function detectChatIntent(
     metaTopic,
     unknownStyle,
     compareOtherSymbol: kind === "chart" ? compareOtherSymbol : null,
-    adviceSeeking: kind === "unknown" && isHostileOrOffTopic(text) ? false : adviceSeeking,
+    // "is my wallet safe?" is a question about the app, not a buy or sell ask: no advice line is added.
+    adviceSeeking: (kind === "unknown" && isHostileOrOffTopic(text)) || (kind === "meta" && isAppAskTopic(metaTopic)) ? false : adviceSeeking,
   };
 }

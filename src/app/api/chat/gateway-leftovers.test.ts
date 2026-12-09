@@ -334,6 +334,24 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
     expect(html.match(/not investment advice/gi)).toHaveLength(1);
   });
 
+  // Seen on anonl.fun on 2026-12-09: "...long-tail Solana pools.AnOnL.fun shows market and onchain data, not investment advice."
+  test.each([
+    "Circle tokenized shares trade on Solana through several issuers.",
+    "Circle tokenized shares trade on Solana through several issuers",
+    "Several issuers list them:\n- one\n- two",
+  ])("the appended line is separated from the model's prose by a space: %j", async (prose) => {
+    steps = [textStep(prose)];
+    const message = await chat("why should I buy CRCL?");
+    expect(source(message)).toBe("gateway");
+    const line = "AnOnL.fun shows market and onchain data, not investment advice.";
+    expect(rawText(message)).toBe(`${prose} ${line}`);
+    expect(rawText(message)).not.toMatch(/\SAnOnL\.fun shows/);
+    // The page trims each text part and puts a blank line between them; the raw stream is what was glued.
+    const html = render(message);
+    expect(html).toContain(line);
+    expect(html).not.toMatch(/\SAnOnL\.fun shows/);
+  });
+
   test("model prose that already says it is not repeated", async () => {
     steps = [textStep("Circle tokenized shares trade on Solana. This is not investment advice.")];
     const html = render(await chat("why should I buy CRCL?"));
