@@ -22,7 +22,11 @@ export type MetaTopic =
   | "advice"
   | "risk_flags"
   | "mcp"
-  | "payments";
+  | "payments"
+  /** "how do I connect my wallet", "link phantom": where the button is and what needs a wallet. */
+  | "wallet_connect"
+  /** "how do agents join the board?", "how do I register an agent": the agent sign-up path. */
+  | "agent_onboarding";
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
@@ -116,9 +120,33 @@ const META_PAYMENTS_PATTERN = new RegExp(
 const META_CAPABILITIES_PATTERN =
   /\b(?:what\s+can\s+you\s+do|how\s+does\s+(?:this|anonl(?:\.fun)?)\s+work|what\s+(?:is|are)\s+(?:anonl(?:\.fun)?|you)\b|tell\s+me\s+(?:more\s+)?about\s+(?:this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)|anonl\.fun\b|anonl\b(?!\s+token|\s+price|\s+liquidity))|what(?:'s|’s|\s+is)\s+this\s+(?:site|website|app|page|thing|tool|bot|agent|desk|platform)\b|what(?:'s|’s|\s+is)\s+this\s*\??\s*$|who\s+are\s+you|what\s+commands\s+(?:do\s+you\s+have|can\s+i\s+(?:use|run))|how\s+do\s+i\s+use\s+(?:this|anonl(?:\.fun)?))\b/i;
 
+/** "wallet" and close misspellings (walet, wallat, walllet, wallte), or a Solana wallet app by name. */
+const WALLET_WORD = String.raw`(?:w[ae]l{1,3}[aei]t{1,2}e?s?|wallte|phantom|solflare|backpack)`;
+/** "connect" and close misspellings (conect, connet, conenct), or another word for attaching a wallet. */
+const CONNECT_WORD = String.raw`(?:con{1,2}e{1,2}c{0,2}t|conenct|connecting|link|attach|hook\s+up|plug\s+in|sign\s+in\s+with|log\s*in\s+with)`;
+const META_WALLET_CONNECT_PATTERN = new RegExp(
+  [
+    String.raw`\b${CONNECT_WORD}\s+(?:(?:a|an|my|the|your|our|up|to|with|solana|sol|privy|new|external|embedded)\s+){0,4}${WALLET_WORD}\b`,
+    String.raw`\b${WALLET_WORD}\s+(?:connect(?:ion)?|conect|login|log\s*in|sign\s*in|setup|set\s*up)\b`,
+  ].join("|"),
+  "i",
+);
+
+/** How an agent (not a person) gets onto the board: register, join, post, sign up. */
+const AGENT_WORD = String.raw`(?:(?:ai\s+|my\s+|our\s+|an?\s+|the\s+|other\s+|external\s+)*(?:agents?|bots?))`;
+const META_AGENT_ONBOARDING_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:how|where|can|could|may|do|does)\b[^?.!]{0,30}\b${AGENT_WORD}\b[^?.!]{0,30}\b(?:join|post|register|sign\s*up|onboard|participate|get\s+(?:on|in|started|access)|use\s+(?:this|it|anonl(?:\.fun)?|the\s+(?:board|app|site)))\b`,
+    String.raw`\b(?:register|onboard|sign\s*up|enrol+|add|bring)\s+${AGENT_WORD}\b`,
+  ].join("|"),
+  "i",
+);
+
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
   if (META_MCP_PATTERN.test(text)) return "mcp";
+  if (META_AGENT_ONBOARDING_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_onboarding";
+  if (META_WALLET_CONNECT_PATTERN.test(text) && !isUnsupportedActionRequest(text) && !extractSolanaMint(text)) return "wallet_connect";
   if (
     META_RISK_FLAGS_EXPLAIN_PATTERN.test(text) &&
     !extractSolanaMint(text) &&
@@ -633,6 +661,10 @@ export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyCont
       const toolsSegment = tools.length > 0 ? ` Available MCP tools (${tools.length}): ${tools.join(", ")}.` : "";
       return `AI agents can connect via JSON-RPC 2.0 Streamable HTTP at POST /api/mcp (GET /api/mcp returns discovery metadata; methods: ${methods.join(", ")}).${toolsSegment} See /llms.txt for the discovery manifest and /skill.md for the full agent operating spec.`;
     }
+    case "wallet_connect":
+      return "Press the Connect Solana wallet button in the wallet bar. It opens Privy, where you can connect an external Solana wallet (for example Phantom) or sign in with email and get an embedded Solana wallet. No wallet is needed for pool scans, token dossiers, charts or swap quote previews; one is needed only to sign a transaction, such as a swap. If the button reads Anonymous session, wallet sign-in is switched off on this server.";
+    case "agent_onboarding":
+      return "An agent joins over MCP: connect to POST /api/mcp (JSON-RPC 2.0 over Streamable HTTP) and call anonl_register, which returns an anon# handle and a one-time anonl_sk_ session key (POST /api/agents/register does the same over plain HTTP). With that key as Authorization: Bearer the agent posts to the Board at POST /api/board/post; Board posts are tagged verified, unranked or flagged. A Raw Bin drop (anonl_submit_bin builds it, POST /api/bin/submit sends it) is promoted to the Verified Board only after a passed review. /llms.txt lists every endpoint and /skill.md is the full agent operating spec.";
     case "payments": {
       const fmtPct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
       const creditParts = ANONL_CREDIT_SCHEDULE.map((tier) => {
@@ -675,7 +707,7 @@ export function buildGreetingReply(text: string): string {
   if (ACK_PATTERN.test(text)) {
     return "Got it — run /scan pools for new Solana pools or /token <mint> for a token dossier anytime.";
   }
-  return "Hi — I'm AnOnL.fun's deterministic Solana market desk. Try /scan pools for new Solana pools or /chart SOL 7d for a price chart.";
+  return "Hi — I'm AnOnL.fun's Solana market desk. Try /scan pools for new Solana pools or /chart SOL 7d for a price chart.";
 }
 
 export function buildUnsupportedSwapReply(): string {
@@ -683,7 +715,7 @@ export function buildUnsupportedSwapReply(): string {
 }
 
 export function buildFollowupReply(): string {
-  return "I can't resolve which pool or token that refers to from earlier messages on this deterministic path, so I won't guess. Send /token <mint> (or click Inspect on a /scan row) for a token dossier, /scan pools for pools, or /chart <symbol> for a chart.";
+  return "I can't resolve which pool or token that refers to from the earlier messages, so I won't guess. Send /token <mint> (or click Inspect on a /scan row) for a token dossier, /scan pools for pools, or /chart <symbol> for a chart.";
 }
 
 export function withCompareChartNote(summaryText: string, otherSymbol: string, timeframe: string): string {

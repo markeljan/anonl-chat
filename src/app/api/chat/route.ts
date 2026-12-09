@@ -34,6 +34,7 @@ import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { gatewayReplyDeadlineMs } from "@/lib/ai/gateway-deadline";
 import { isServerAnsweredFreeText } from "@/lib/ai/free-text-path";
+import { resolveChatFollowUp } from "@/lib/ai/follow-up";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
@@ -466,6 +467,10 @@ export async function POST(request: Request) {
   const activeWallet = sanitizeChatWallet(body.activeWallet);
   const referralCode = sanitizeChatReferralCode(body.referralCode);
   const intent = detectChatIntent(promptText, body.room, body.citedMessages);
+  // "the second one", "which of those is the safest?", "and over 30 days?": resolved against the
+  // conversation. The history is client-sent, so only a mint, a scan mode or a chart symbol is
+  // taken from it (see follow-up.ts); the reply's figures come from the server's own lookup.
+  const followUp = resolveChatFollowUp(promptText, intent, uiMessages);
   // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
   const callerKey = clientAddress(request);
 
@@ -482,6 +487,7 @@ export async function POST(request: Request) {
       citedMessages: body.citedMessages,
       origin,
       callerKey,
+      followUp,
     });
     fallbackLoad = load;
     load.catch(() => {
@@ -532,13 +538,14 @@ export async function POST(request: Request) {
       // Any slash command (`/scan`, `/token <mint>`, `/swap`, `/chart`, `/rwa`, …): the server builds
       // the card with the same single data load the model's tool would make (see isSlashCommand).
       // Free text the server can answer with its own grounded card or read: at once, with no model
-      // call and none of the model-path budget (see isServerAnsweredFreeText).
+      // call and none of the model-path budget (see isServerAnsweredFreeText). A follow-up the
+      // conversation resolves, or one with nothing earlier to point to, is one of them.
       if (
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         isSlashCommand(intent) ||
-        isServerAnsweredFreeText(intent, promptText) ||
+        isServerAnsweredFreeText(intent, promptText, followUp) ||
         !hasGatewayCredentials(request.headers) ||
         // The model path has its own tighter per-client limit. Over it the visitor is still
         // answered, on the deterministic path, and no model budget is spent. Counted last, so only

@@ -5,6 +5,7 @@
  * QA scripts all read the same rule.
  */
 import type { ParsedChatIntent } from "./intent";
+import type { ChatFollowUp } from "./follow-up";
 
 /** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
 export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
@@ -41,6 +42,19 @@ export function isExplanatoryAsk(text: string): boolean {
   return EXPLANATORY_ASK_PATTERN.test(text);
 }
 
+/**
+ * "how is tokenized nvidia doing?", "how's CRCL performing": a status ask. It reads like an
+ * explanation ask ("how is ...") but wants the card's own figures. On anonl.fun on 2026-12-09
+ * both the nvidia and the tesla form waited 6.1 s for the model deadline and then got the
+ * server's card anyway.
+ */
+const STATUS_ASK_PATTERN =
+  /\bhow(?:'s|’s|\s+(?:is|are|has|have|was|were))\b[^?.!]{1,60}\b(?:doing|performing|trading|looking|moving|faring|holding\s+up|been\s+(?:doing|performing|trading))\b/i;
+
+export function isStatusAsk(text: string): boolean {
+  return STATUS_ASK_PATTERN.test(text);
+}
+
 /** One pattern per card topic; an ask that joins two of them wants more than one card. */
 const CARD_TOPIC_PATTERNS: readonly RegExp[] = [
   /\b(?:charts?|prices?|graph|sparkline)\b/i,
@@ -72,7 +86,8 @@ export function isMixedCardAsk(text: string): boolean {
  *   can only delay the reply. A chart ask naming a coin the app cannot look up ends in the
  *   "not a coin this app can chart" reply on either path.
  * - rwa, alpha, bin, vault, launch, recap: an ask for the card ("any alpha on CRCL right now?")
- *   is answered with that grounded card. A question that asks for an explanation keeps the model.
+ *   is answered with that grounded card, and so is a status ask ("how is tokenized nvidia
+ *   doing?"). Any other question that asks for an explanation keeps the model.
  * - A chart-and-swap ask and any other ask that joins two card topics keep the model path.
  * - meta: a question about the app itself ("what can you do", "explain how the six red flags
  *   work", "where does the data come from", "what are the fees") has its own written reply built
@@ -80,14 +95,18 @@ export function isMixedCardAsk(text: string): boolean {
  *   that same reply after 6.7 s, once the model deadline had passed.
  * - unknown with a reply of its own (a greeting or thanks, a buy/sell ask naming no supported
  *   coin): that reply, at once.
- * - Any other unknown ask and a follow-up keep the model path: the server has only the generic
- *   "didn't understand" command list or "can't resolve which one" for them, and only the model
- *   can say more.
+ * - A follow-up the conversation resolves (`followUp`, from `resolveChatFollowUp`): a scan row's
+ *   dossier, a ranking of the scan, the same chart at another window. One with nothing earlier in
+ *   the chat to point to is told so at once: the model has no more to go on than the server.
+ * - Any other unknown ask, and a follow-up such as "inspect that" after earlier replies, keep the
+ *   model path: the server has only the generic command list or "can't tell which one" for them,
+ *   and only the model can say more.
  *
  * A single-coin chart ask was already answered this way (#156); `/scout` and a name search always were.
  */
-export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: string): boolean {
+export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: string, followUp: ChatFollowUp | null = null): boolean {
   if (intent.slashCommand) return false;
+  if (followUp) return true;
   if (isChartAndSwapAsk(intent, promptText)) return false;
   switch (intent.kind) {
     case "chart":
@@ -104,7 +123,7 @@ export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: s
     case "vault":
     case "launch":
     case "recap":
-      return !isMixedCardAsk(promptText) && !isExplanatoryAsk(promptText);
+      return !isMixedCardAsk(promptText) && (!isExplanatoryAsk(promptText) || isStatusAsk(promptText));
     case "meta":
       return true;
     case "unknown":

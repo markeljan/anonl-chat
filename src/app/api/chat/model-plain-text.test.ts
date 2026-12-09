@@ -73,11 +73,12 @@ afterEach(() => {
 });
 
 let ip = 0;
-async function chat(text: string): Promise<UIMessage> {
+type HistoryTurn = { role: "user" | "assistant"; parts: Array<{ type: "text"; text: string }> };
+async function chat(text: string, history: HistoryTurn[] = []): Promise<UIMessage> {
   const res = await POST(new Request("http://localhost/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": `10.79.0.${++ip}` },
-    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text }] }] }),
+    body: JSON.stringify({ messages: [...history, { role: "user", parts: [{ type: "text", text }] }] }),
   }));
   expect(res.status).toBe(200);
   const chunks = (await res.text())
@@ -195,6 +196,11 @@ describe("server-written replies are shown byte for byte", () => {
   });
 });
 
+const EARLIER_TURNS: HistoryTurn[] = [
+  { role: "user", parts: [{ type: "text", text: "what is a liquidity pool?" }] },
+  { role: "assistant", parts: [{ type: "text", text: "A pool of two tokens that traders swap against." }] },
+];
+
 describe("free text with a specific server reply never waits for the model", () => {
   test.each([
     "explain how the six red flags work",
@@ -206,6 +212,9 @@ describe("free text with a specific server reply never waits for the model", () 
     "hello there",
     "thanks!",
     "buy some stuff",
+    "and the second one?",
+    "how do I connect my wallet",
+    "how do agents join the board?",
   ])("%s: the deterministic reply, no model call, the same text as without credentials", async (ask) => {
     modelText = "The model should never be asked this.";
     const keyed = await chat(ask);
@@ -217,18 +226,20 @@ describe("free text with a specific server reply never waits for the model", () 
   });
 
   test.each([
-    ["what is a liquidity pool?", realAgent.UNKNOWN_INTENT_REPLY],
-    ["how is everyone doing", realAgent.UNKNOWN_INTENT_REPLY],
-    ["ok cool", realAgent.UNKNOWN_INTENT_REPLY],
-    ["and the second one?", buildFollowupReply()],
-  ])("%s: only the generic reply exists, so the model is asked", async (ask, generic) => {
+    ["what is a liquidity pool?", realAgent.UNKNOWN_INTENT_REPLY, []],
+    ["how is everyone doing", realAgent.UNKNOWN_INTENT_REPLY, []],
+    ["ok cool", realAgent.UNKNOWN_INTENT_REPLY, []],
+    // A follow-up after earlier replies. As a first message, or about a scan row with no scan in
+    // the chat, it is answered at once instead (follow-ups.test.ts).
+    ["inspect that", buildFollowupReply(), EARLIER_TURNS],
+  ] as Array<[string, string, HistoryTurn[]]>)("%s: only the generic reply exists, so the model is asked", async (ask, generic, history) => {
     modelText = "A short plain answer from the model.";
-    const message = await chat(ask);
+    const message = await chat(ask, history);
     expect(modelCalls).toBe(1);
     expect(source(message)).toBe("gateway");
     expect(rawText(message)).toBe(modelText);
     gatewayOn = false;
-    expect(rawText(await chat(ask))).toBe(generic);
+    expect(rawText(await chat(ask, history))).toBe(generic);
   });
 });
 
