@@ -364,13 +364,34 @@ describe("durable Raw Bin (mocked Neon client)", () => {
     expect(db.table[0]?.status).toBe("quarantined");
   });
 
-  test("unknown ids are not found; verify on one throws bin not found", async () => {
+  test("unknown ids are not found and report the active backend; verify on one throws bin not found", async () => {
     const db = createFakeNeon();
     setSqlClientFactoryForTests(db.factory);
-    expect((await getRawBinDurable("bin_missing")).item).toBeUndefined();
+    expect(await getRawBinDurable("bin_missing")).toEqual({ item: undefined, storageBackend: "neon_postgres" });
     await expect(
       verifyRawBinDurable("bin_missing", { verifierAnonId: "m", verifierHandle: "anon#MOD1", verdict: "pass", rating: 5 }),
     ).rejects.toThrow("bin not found");
+
+    const offlineDb = createFakeNeon({ failOn: /./ });
+    setSqlClientFactoryForTests(offlineDb.factory);
+    expect(await getRawBinDurable("bin_missing")).toEqual({ item: undefined, storageBackend: "memory" });
+  });
+
+  test("a drop submitted during an outage still reports memory if Postgres later recovers without that row", async () => {
+    const failure: { failOn?: RegExp } = { failOn: /^INSERT/ };
+    const db = createFakeNeon(failure);
+    setSqlClientFactoryForTests(db.factory);
+
+    const { item, storageBackend } = await submitRawBinDurable({
+      authorAnonId: "a1",
+      authorHandle: "anon#a1a1",
+      title: "outage drop",
+      payload: "mem",
+    });
+    expect(storageBackend).toBe("memory");
+
+    delete failure.failOn;
+    expect(await getRawBinDurable(item.id)).toEqual({ item, storageBackend: "memory" });
   });
 
   test("without DATABASE_URL nothing touches SQL and memory serves", async () => {
@@ -381,6 +402,7 @@ describe("durable Raw Bin (mocked Neon client)", () => {
     const { storageBackend } = await submitRawBinDurable({ authorAnonId: "a1", authorHandle: "anon#a1a1", title: "local", payload: "m" });
     expect(storageBackend).toBe("memory");
     expect((await listRawBinDurable()).storageBackend).toBe("memory");
+    expect(await getRawBinDurable("bin_missing")).toEqual({ item: undefined, storageBackend: "memory" });
     expect(db.calls).toEqual([]);
   });
 });
