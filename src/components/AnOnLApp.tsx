@@ -322,7 +322,7 @@ function AnOnLAppInner({
       },
     })])),
   );
-  const { messages, sendMessage, status, error, clearError } = useChat({ chat: roomChats.get(activeRoom)! });
+  const { messages, sendMessage, regenerate, status, error, clearError } = useChat({ chat: roomChats.get(activeRoom)! });
   useEffect(() => () => {
     for (const chat of roomChats.values()) void chat.stop();
   }, [roomChats]);
@@ -349,6 +349,21 @@ function AnOnLAppInner({
     },
     [activeRoom, citedMessages, isBusy, referralCode, sendMessage, wallet.address],
   );
+
+  // After a failed send the visitor's message is still in the feed: send it again as it stands
+  // instead of making them retype it.
+  const retryLastPrompt = useCallback(async () => {
+    if (isBusy) return;
+    setChatSendKey((k) => k + 1);
+    await regenerate({
+      body: {
+        room: activeRoom,
+        activeWallet: wallet.address ?? undefined,
+        referralCode: referralCode ?? undefined,
+        citedMessages,
+      },
+    });
+  }, [activeRoom, citedMessages, isBusy, referralCode, regenerate, wallet.address]);
 
   const openUniversalPay = useCallback(
     (intent: UniversalPayIntent & { cardId?: string; initialRail?: PaymentRail; onGrant?: (grant: string) => void }) => {
@@ -538,13 +553,24 @@ function AnOnLAppInner({
           className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/70 px-3 py-2 text-xs text-rose-100"
         >
           <span>{chatErrorText(error.message)}</span>
-          <button
-            type="button"
-            onClick={() => clearError()}
-            className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
-          >
-            Dismiss
-          </button>
+          <span className="flex shrink-0 items-center gap-2">
+            {messages.some((message) => message.role === "user") ? (
+              <button
+                type="button"
+                onClick={() => void retryLastPrompt()}
+                className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
+              >
+                Try again
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => clearError()}
+              className="underline max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center max-lg:px-2"
+            >
+              Dismiss
+            </button>
+          </span>
         </div>
       ) : null}
     </div>
