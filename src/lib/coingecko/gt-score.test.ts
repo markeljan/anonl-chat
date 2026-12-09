@@ -275,7 +275,7 @@ describe("GT Score when token info failed vs. returned no score", () => {
     expect(props.note).toContain("Safety facts unavailable for 1 row: token info unavailable, so its own GT Score is unknown too.");
     expect(props.note).toContain("1 row has its own GT Score below 75 or missing from token info");
     const summary = poolScanSummary(props);
-    expect(summary).toContain("1 of them have their own GT Score below 75 or missing from token info");
+    expect(summary).toContain("1 of them has its own GT Score below 75 or missing from token info");
     expect(summary).toContain("Token info unavailable for 1 of them, so their own GT Score is unknown.");
     const html = renderToStaticMarkup(createElement(PoolScanCard, props));
     expect(html).toContain("Info unavailable");

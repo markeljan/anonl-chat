@@ -86,7 +86,7 @@ export function poolScanSummary(props: PoolScanCardProps): string {
   const unbacked = rowsWithoutGtBacking(props.rows);
   const noInfo = rowsWithoutTokenInfo(props.rows);
   const gt =
-    (unbacked > 0 ? ` ${unbacked} of them have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, marked on the card.` : "") +
+    (unbacked > 0 ? ` ${unbacked} of them ${unbacked === 1 ? "has its" : "have their"} own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, marked on the card.` : "") +
     (noInfo > 0 ? ` Token info unavailable for ${noInfo} of them, so their own GT Score is unknown.` : "");
   return `Scanned ${what} from CoinGecko onchain data with mint, freeze and holder checks.${gt} Risk tags are app-computed, not advice.`;
 }

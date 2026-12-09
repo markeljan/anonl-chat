@@ -258,6 +258,18 @@ export function resolveCoinGeckoId(raw: string): { coinId: string; symbol: strin
   return { coinId: "solana", symbol: "SOL" };
 }
 
+/**
+ * The coin for a symbol the server's own tables know (chart symbols, aliases, tracked RWA
+ * tickers), or null. Unlike resolveCoinGeckoId it never falls back to Solana.
+ */
+export function knownChartCoin(raw: string): { coinId: string; symbol: string } | null {
+  const known = lookupKnownSymbol(raw);
+  if (known) return known;
+  const lower = raw.trim().toLowerCase().replace(/^\$/, "");
+  const rwa = RWA_TRACKED_ASSETS.find((item) => item.id === lower || item.ticker.toLowerCase() === lower);
+  return rwa ? { coinId: rwa.id, symbol: rwa.ticker } : null;
+}
+
 export function resolveRwaAssetId(text: string): string {
   const lower = text.toLowerCase();
   for (const [alias, assetId] of Object.entries(RWA_ALIAS_MAP)) {

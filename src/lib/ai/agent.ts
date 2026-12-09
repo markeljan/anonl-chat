@@ -53,6 +53,8 @@ import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
+import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
+import { poolScanRankingReply } from "./scan-ranking";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -253,6 +255,8 @@ export async function generateDeterministicFallback(params: {
   origin?: string;
   /** Per-IP key for the token dossier's per-caller lookup budget. */
   callerKey?: string;
+  /** A follow-up resolved against the conversation (see resolveChatFollowUp); answered first. */
+  followUp?: ChatFollowUp | null;
 }): Promise<{
   summaryText: string;
   /** A spec with an empty root means a text-only reply (an unrecognised request). */
@@ -284,10 +288,13 @@ async function resolveDeterministicFallback(
     citedMessages?: CitedMessageInput[];
     origin?: string;
     callerKey?: string;
+    followUp?: ChatFollowUp | null;
   },
   intent: ParsedChatIntent,
 ): Promise<AnswerParts> {
   const room = normalizeRoomSlug(params.room);
+
+  if (params.followUp) return followUpAnswer(params, intent, params.followUp);
 
   // $ANONL has no pool and no CoinGecko price: answer honestly instead of charting or quoting it.
   if (isAnonlNoLiquidityIntent(intent)) {
@@ -586,6 +593,53 @@ async function resolveDeterministicFallback(
 }
 
 type AnswerParts = { summaryText: string; spec: Spec; cards: AnyCardPayload[] };
+
+/** One sentence before a row's dossier: which row was read, and the mint it resolved to. */
+export function scanRowNote(row: number, mint: string): string {
+  return `Row ${row} of the most recent scan in this chat is mint ${shortCatalogMint(mint)}.`;
+}
+
+/** True when the server's scan lists the same mints, in the same order, as the one in the chat. */
+function sameScanList(rows: ReadonlyArray<{ tokenMint: string | null }>, shownMints: ReadonlyArray<string | null>): boolean {
+  return rows.length === shownMints.length && rows.every((row, index) => row.tokenMint !== null && row.tokenMint === shownMints[index]);
+}
+
+/**
+ * The answer to a follow-up. The conversation gave only a row's mint, a scan mode or a chart's
+ * coin (see follow-up.ts); every figure here comes from the server's own lookup.
+ */
+async function followUpAnswer(
+  params: Parameters<typeof resolveDeterministicFallback>[0],
+  intent: ParsedChatIntent,
+  followUp: ChatFollowUp,
+): Promise<AnswerParts> {
+  switch (followUp.type) {
+    case "scan_row": {
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      return { ...dossier, summaryText: `${scanRowNote(followUp.row, followUp.mint)} ${dossier.summaryText}` };
+    }
+    case "scan_row_missing":
+      return { summaryText: scanRowMissingReply(followUp), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "scan_rank": {
+      // The same cached scan `/scan` reads: one pool list plus token info, nothing new upstream.
+      const props = await fetchPoolScanProps({ mode: followUp.mode });
+      const sameList = sameScanList(props.rows, followUp.shownMints);
+      const summaryText = poolScanRankingReply(props, followUp.direction, sameList);
+      // Row numbers refer to the scan above only when it is the same list; otherwise show the list ranked.
+      return sameList
+        ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
+        : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
+    }
+    case "chart_timeframe":
+      // The usual chart answer for that coin: same supported-window handling, same note.
+      return resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "chart", coinId: followUp.coinId, symbol: followUp.symbol, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+    case "unresolved":
+      return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
+  }
+}
 
 /** "EKpQ…zcjm": first and last four characters of a mint. */
 function shortCatalogMint(mint: string): string {
