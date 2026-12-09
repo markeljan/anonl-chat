@@ -88,6 +88,12 @@ afterAll(() => {
 });
 
 const { POST } = await import("./route");
+// Off Vercel every caller shares the "direct" rate-limit bucket (the forwarding header is ignored),
+// so without a reset this file's sends count against the chat limit of the other route tests.
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+beforeEach(() => resetRateLimitsForTests());
+afterEach(() => resetRateLimitsForTests());
+afterAll(() => resetRateLimitsForTests());
 const { GATEWAY_REPLY_DEADLINE_MS, gatewayReplyDeadlineMs } = await import("@/lib/ai/gateway-deadline");
 
 let ip = 0;
