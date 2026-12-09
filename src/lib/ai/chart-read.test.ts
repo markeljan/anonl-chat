@@ -1,8 +1,7 @@
 /**
  * The market read: the words a chart reply carries, computed only from the ChartCard's own props.
  * Covers a rising, a falling and a flat series, the saved-sample wording, that every number in the
- * text is derived from the card's props, the "why" phrasing, and the check that decides which of a
- * model's own sentences may be shown.
+ * text is derived from the card's props, and the "why" phrasing and layout.
  */
 import { describe, expect, test } from "bun:test";
 import type { ChartCardProps } from "@/contracts/cards";
@@ -11,9 +10,7 @@ import { CHART_LIVE_ATTRIBUTION, CHART_SAMPLE_ATTRIBUTION } from "./sample-label
 import {
   APP_COMPUTED_DISCLAIMER,
   chartMarketRead,
-  chartReadBrief,
   formatReadUsd,
-  groundedModelRead,
   isWhyAsk,
 } from "./chart-read";
 
@@ -273,72 +270,5 @@ describe("the shape of a why read", () => {
       // The headline's own digits never leak into the prose paragraphs.
       expect(`${read.facts} ${read.why} ${read.disclaimer}`).not.toMatch(/77\.7|9,999/);
     }
-  });
-});
-
-describe("the model's own sentences are shown only when every figure is the card's", () => {
-  const read = chartMarketRead(REBOUND);
-  const keep = (prose: string) => groundedModelRead(prose, REBOUND, read);
-
-  test("sentences that use the read's figures, in any wording, are kept", () => {
-    // "after" can introduce a cause, so a sentence with it is refused.
-    expect(keep("SOL sits at $97.00 after a soft day, off 3.00% on the window.")).toBeNull();
-    const noLive = "SOL is at $97.00, a 3.00% slide on the 24h window. It bottomed at $85.00 about 16 hours before the end of the window and sits 80% of the way up the range.";
-    expect(keep(noLive)).toBe(noLive);
-  });
-
-  test.each([
-    ["an invented price", "SOL is at $97.00 and was $142.50 last month."],
-    ["a rounded price", "SOL is at $96, down 3.00%."],
-    ["an invented percentage", "SOL is at $97.00, down 12.4% on the window."],
-    ["a figure with a scale word", "SOL is at $97.00 million in volume."],
-    ["a multiple", "SOL is at $97.00 and could 10x."],
-    ["a bare count the facts do not hold", "SOL is at $97.00, the low came 5 hours before the end."],
-    ["another currency", "SOL is at €97.00, down 3.00%."],
-    ["a figure in a word or path", "SOL is at $97.00 on Token-2022 rails."],
-    ["a stated cause", "SOL is down 3.00% because whales sold."],
-    ["a soft cause", "SOL is down 3.00% amid ETF outflows."],
-    ["a forecast", "SOL is at $97.00 and will recover."],
-    ["advice", "SOL is at $97.00, a good level to buy."],
-    ["a live claim", "SOL is trading live at $97.00."],
-    ["the wrong direction", "SOL is up 3.00% on the window."],
-    ["a card percentage used for something else", "SOL is down 80% on the window."],
-    ["a superlative", "SOL is at $97.00, near its all-time high."],
-    ["markup", "SOL is at **$97.00**, down 3.00%."],
-  ])("%s is not shown", (_name, prose) => {
-    expect(keep(prose)).toBeNull();
-  });
-
-  test("a bad sentence is dropped and a good one beside it is kept", () => {
-    expect(keep("SOL is at $97.00, down 3.00% on the window. It fell because whales sold $5,000,000.")).toBe(
-      "SOL is at $97.00, down 3.00% on the window.",
-    );
-  });
-
-  test("prose with no price or percentage from the card is not a read", () => {
-    expect(keep("Here is the SOL chart you asked for.")).toBeNull();
-    expect(keep("")).toBeNull();
-  });
-
-  test("the same value written with fewer decimals is the same figure", () => {
-    expect(keep("SOL is at $97, down 3% on the window.")).toBe("SOL is at $97, down 3% on the window.");
-  });
-
-  test("at most three sentences are kept", () => {
-    const four = "SOL is at $97.00. The low is $85.00. The high is $100.00. It is down 3.00%.";
-    expect(keep(four)).toBe("SOL is at $97.00. The low is $85.00. The high is $100.00.");
-  });
-
-  test("a saved sample never takes model sentences: its read is the server's, which says it is a sample", () => {
-    const sample = chart([62, 61.5, 60, 59.99, 60.79], { attribution: CHART_SAMPLE_ATTRIBUTION });
-    expect(groundedModelRead("SOL ends at $60.79, down 1.95%.", sample, chartMarketRead(sample))).toBeNull();
-  });
-
-  test("the brief hands the model the read's facts and the rules its sentences are checked by", () => {
-    const brief = chartReadBrief(REBOUND, read);
-    expect(brief).toContain(read.facts);
-    expect(brief).toContain('symbolOrCoinId "SOL" and timeframe "24h"');
-    expect(brief).toContain("use no other number");
-    expect(brief).toContain("no cause, no forecast and no advice");
   });
 });

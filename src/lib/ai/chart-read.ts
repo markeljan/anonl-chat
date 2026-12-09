@@ -1,12 +1,11 @@
 import type { ChartCardProps } from "@/contracts/cards";
-import { containsLiveClaim } from "./ground-gateway-text";
 import { isSampleChart } from "./sample-labels";
 
 /**
  * The "market read": two to four short sentences about a chart, computed only from the ChartCard's
  * own props (`currentPriceUsd`, `changePct`, `timeframe`, `points`). Client- and server-safe, no
- * I/O. Every figure the prose holds is listed in `figures`, so a test (and the model-prose check
- * below) can tie each number on screen back to the card. A "why" read is laid out in short
+ * I/O. Every figure the prose holds is listed in `figures`, so a test can tie each number on
+ * screen back to the card. A "why" read is laid out in short
  * paragraphs, and any headlines sit on their own lines (title, source, age): those lines are
  * CoinGecko news rows, not chart figures.
  */
@@ -35,7 +34,7 @@ export type ChartReadFigure =
   | { kind: "pct"; value: number; text: string; role: PctRole }
   | { kind: "count"; value: number; text: string };
 
-/** What a percentage in the read measures; a model sentence may not reuse one for something else. */
+/** What a percentage in the read measures. */
 export type PctRole = "change" | "position" | "range" | "distance" | "threshold";
 
 export interface ChartRead {
@@ -251,111 +250,4 @@ export function isWhyAsk(text: string): boolean {
   return /\bwhy\b|\bhow come\b|\bwhat(?:'s|’s| is| was)? (?:driving|moving|behind|causing|happening|going on)\b|\bwhat happened\b|\breason\b/i.test(
     text,
   );
-}
-
-/**
- * What a model is told before it writes about a live chart: the same facts the deterministic read
- * uses, as the only figures it may write. Its sentences are then checked by `groundedModelRead`.
- *
- * The chat route no longer calls either: a chart question is answered by the server's own read at
- * once (`isChartReadAsk` in the chat route), because sentences held to these rules can only
- * restate the read. Both stay, with their tests, as the guard any model-written chart text must
- * pass before it is shown.
- */
-export function chartReadBrief(chart: ChartCardProps, read: ChartRead): string {
-  return [
-    `Server facts for this reply, from getChartData for ${chart.symbol} (${chart.timeframe}): ${read.facts}`,
-    `Before you call getChartData with symbolOrCoinId "${chart.symbol}" and timeframe "${chart.timeframe}", write 2 or 3 short plain sentences that answer the user's question from these facts.`,
-    "Copy every figure exactly as written above and use no other number. State no cause, no forecast and no advice, and do not call the data live or real-time.",
-    "A sentence that breaks these rules is removed by the server.",
-  ].join(" ");
-}
-
-const NUMBER_TOKEN = /([$€£¥]\s?)?(\d[\d,]*(?:\.\d+)?)(\s?%|[\p{L}]+)?/gu;
-const SCALE_WORD = /^\s?(?:thousand|million|billion|trillion|bps|basis points|percent|pct|x|k|m|b)\b/i;
-/** A stated cause: the data holds prices, never reasons. */
-const CAUSE_CLAIM =
-  /\b(?:because|due to|driven by|thanks to|caus\w+|as a result|result of|on the back of|amid|after|following|fuell?ed|sparked|triggered|owing to|on news|reasons?|in response)\b/i;
-/** Advice, forecasts and superlatives the points cannot support. */
-const ADVICE_OR_FORECAST =
-  /\b(?:will|won't|going to|gonna|expect\w*|should|could|might|may|likely|predict\w*|forecast\w*|target\w*|buy\w*|sell\w*|hold\w*|bullish|bearish|recommend\w*|opportunit\w+|undervalued|overvalued|moon\w*|pump\w*|dump\w*|soon|tomorrow|next (?:hour|day|week|month|year)|upside|downside|breakout|support|resistance|all[- ]time|record|ath|ever)\b/i;
-const UP_WORDS = /\b(?:up|rose|risen|rising|gain\w*|climb\w*|higher|rall\w+|surg\w+|jump\w*|increase\w*|green)\b/i;
-const DOWN_WORDS = /\b(?:down|fell|fall\w*|drop\w*|declin\w+|lost|loss\w*|lower|slid\w*|slump\w*|decrease\w*|red)\b/i;
-
-function sentenceIsGrounded(sentence: string, chart: ChartCardProps, read: ChartRead): { ok: boolean; marketFigure: boolean } {
-  const fail = { ok: false, marketFigure: false };
-  if (containsLiveClaim(sentence) || CAUSE_CLAIM.test(sentence) || ADVICE_OR_FORECAST.test(sentence)) return fail;
-  // A direction word against the window's own change is a false statement around a true figure.
-  // ("of the way up the range" is the read's own position phrase, not a direction.)
-  const moves = sentence.replace(/\bof the way up\b/gi, " ");
-  if (read.direction !== "down" && DOWN_WORDS.test(moves) && !UP_WORDS.test(moves)) return fail;
-  if (read.direction !== "up" && UP_WORDS.test(moves) && !DOWN_WORDS.test(moves)) return fail;
-
-  const moveWord = UP_WORDS.test(moves) || DOWN_WORDS.test(moves);
-  let marketFigure = false;
-  const timeframeCount = Number.parseInt(chart.timeframe, 10);
-  for (const match of sentence.matchAll(NUMBER_TOKEN)) {
-    const [whole, currency, digits, suffix] = match;
-    const value = Number(digits.replace(/,/g, ""));
-    const after = sentence.slice((match.index ?? 0) + whole.length);
-    if (SCALE_WORD.test(after)) return fail;
-    const before = sentence.slice(0, match.index ?? 0);
-    // A digit inside a word, mint or path (`v2`, `Token-2022`) is not a figure the facts hold.
-    if (/[\p{L}\p{N}_./]$/u.test(before)) return fail;
-    if (currency) {
-      if (currency.trim() !== "$" || suffix) return fail;
-      if (!read.figures.some((f) => f.kind === "usd" && f.value === value)) return fail;
-      marketFigure = true;
-    } else if (suffix?.trim() === "%") {
-      // A percentage keeps its meaning: beside a move word only the change or a distance from the
-      // high or low; the position in the range only in a sentence about the range.
-      const roles = read.figures.flatMap((f) => (f.kind === "pct" && f.value === value ? [f.role] : []));
-      const fits = roles.some((role) =>
-        role === "position"
-          ? !moveWord && /\b(?:range|way|between|low|high)\b/i.test(sentence)
-          : role === "change" || role === "distance" || !moveWord,
-      );
-      if (!fits) return fail;
-      marketFigure = true;
-    } else if (suffix) {
-      // Letters glued to a number: only the chart's own timeframe ("24h", "7d").
-      if (`${digits}${suffix}`.toLowerCase() !== chart.timeframe) return fail;
-    } else if (value !== timeframeCount && !read.figures.some((f) => f.kind === "count" && f.value === value)) {
-      return fail;
-    }
-  }
-  return { ok: true, marketFigure };
-}
-
-const MAX_MODEL_SENTENCES = 3;
-const MAX_MODEL_SENTENCE_CHARS = 280;
-
-/**
- * The model's own sentences about a live chart, kept only when every number in them is one of the
- * read's figures (same value, same unit) and they state no cause, forecast, advice or "live"
- * claim. Null when nothing usable is left: the caller then shows the deterministic read. A saved
- * sample always gets the deterministic read, which says it is a sample.
- */
-export function groundedModelRead(prose: string, chart: ChartCardProps, read: ChartRead): string | null {
-  if (read.sample) return null;
-  const sentences = prose
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(/(?<=[.!?])\s+(?=[\p{Lu}“"'(])/u)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const kept: string[] = [];
-  let marketFigure = false;
-  for (const sentence of sentences) {
-    if (sentence.length > MAX_MODEL_SENTENCE_CHARS || !/[.!?]$/.test(sentence)) continue;
-    // Only plain prose: no markup, links or code a sentence check cannot read.
-    if (/[<>`*_#[\]{}|\\]|https?:/i.test(sentence)) continue;
-    const verdict = sentenceIsGrounded(sentence, chart, read);
-    if (!verdict.ok) continue;
-    kept.push(sentence);
-    marketFigure ||= verdict.marketFigure;
-    if (kept.length === MAX_MODEL_SENTENCES) break;
-  }
-  // A read has to read the data: at least one price or percentage from the card.
-  return marketFigure ? kept.join(" ") : null;
 }

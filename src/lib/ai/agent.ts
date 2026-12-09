@@ -76,7 +76,7 @@ export function buildAnOnLInstructions(params: {
   activeWallet?: string;
   referralCode?: string;
   citedMessages?: CitedMessageInput[];
-  /** Server facts for a chart question (see `chartReadBrief`): the only figures the model may write. */
+  /** Server facts for the reply: the only figures the model may write. Unset by the chat route today. */
   marketBrief?: string;
 }): string {
   const room = normalizeRoomSlug(params.room);
@@ -129,7 +129,7 @@ export function createAnOnLAgent(
     room?: string;
     /** End the tool loop as soon as a tool has returned a card (see `toolReturnedCard`). */
     stopAfterToolCard?: boolean;
-    /** Server facts for a chart question, added to the instructions (see `chartReadBrief`). */
+    /** Server facts for the reply, added to the instructions. */
     marketBrief?: string;
     /** Tests only: a mock model in place of the AI Gateway string. */
     model?: LanguageModel;
