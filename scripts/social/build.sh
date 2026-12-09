@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Builds the X launch-thread media kit in docs/submission/media/social/ from:
-#   - raw 2x card captures (scripts/social/capture.mjs) and a rendered scout dry run
-#     (scripts/social/render-terminal.mjs) in $RAW, and
-#   - the existing captioned film docs/submission/media/anonl-fun-demo.mp4 (read only).
-# Usage: RAW=<capture dir> scripts/social/build.sh
+#   - the existing captioned production film docs/submission/media/anonl-fun-demo.mp4 (read only), and
+#   - optionally, raw 2x card captures (scripts/social/capture.mjs) in $RAW to also rebuild post1..post4, post6.
+# Usage:
+#   scripts/social/build.sh                  # recuts teaser, GIF, film still (post5), and contact sheet
+#   RAW=<capture dir> scripts/social/build.sh # also rebuilds raw-capture stills post1..post4, post6
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-RAW=${RAW:?set RAW to the capture directory}
+RAW=${RAW:-}
 OUT=docs/submission/media/social
 FILM=docs/submission/media/anonl-fun-demo.mp4
 BG=0x0a0f24
@@ -34,16 +35,21 @@ stack() {
   ffmpeg -v error -y -i "$in" -filter_complex "$f" -frames:v 1 -q:v 3 "$out"
 }
 
-ffmpeg -v error -y -i "$RAW/first-screen.png" -vf "crop=2000:1125:0:0,scale=1600:900:flags=lanczos,format=yuvj420p" -frames:v 1 -q:v 3 "$OUT/post1-first-screen.jpg"
-stack "$RAW/scan.png"          "$OUT/post2-scan-pools.jpg"   0:580 2705:2752 2843:2938 3085:3180
-stack "$RAW/dossier.png"       "$OUT/post3-dossier.jpg"      0:135 655:1099 1599:1829 2643:2800
-stack "$RAW/token-search.png"  "$OUT/post4-token-search.jpg" 0:609 2030:2098 2405:2475
-ffmpeg -v error -y -i "$RAW/scout-dry-run.png" -vf "format=yuvj420p" -frames:v 1 -q:v 3 "$OUT/post5-scout-dry-run.jpg"
-stack "$RAW/blink.png"         "$OUT/post6-blink-preview.jpg" 0:732
+if [ -n "$RAW" ]; then
+  ffmpeg -v error -y -i "$RAW/first-screen.png" -vf "crop=2000:1125:0:0,scale=1600:900:flags=lanczos,format=yuvj420p" -frames:v 1 -q:v 3 "$OUT/post1-first-screen.jpg"
+  stack "$RAW/scan.png"          "$OUT/post2-scan-pools.jpg"   0:580 2705:2752 2843:2938 3085:3180
+  stack "$RAW/dossier.png"       "$OUT/post3-dossier.jpg"      0:135 655:1099 1599:1829 2643:2800
+  stack "$RAW/token-search.png"  "$OUT/post4-token-search.jpg" 0:609 2030:2098 2405:2475
+  stack "$RAW/blink.png"         "$OUT/post6-blink-preview.jpg" 0:732
+fi
 
-# Teaser: four whole-caption windows of the film (scan, Inspect, scout log, scout dry run),
-# trimmed inside each shot so every visible caption matches its frame.
-SEGS=("8.5 15.0" "34.5 42.0" "54.5 61.0" "154.5 162.5")
+# Post 5 still: scout agent dry run on anonl.fun (9 tools, live CoinGecko data) from the 2:52 film (171.5 s),
+# cropped above the 72 px caption strip and scaled cleanly to 1600x900.
+ffmpeg -v error -y -ss 171.5 -i "$FILM" -vf "crop=1120:630:80:9,scale=1600:900:flags=lanczos,format=yuvj420p" -frames:v 1 -q:v 3 "$OUT/post5-scout-dry-run.jpg"
+
+# Teaser (26.0 s): four whole-caption windows of the 2:52 production film
+# (scan, Inspect, Preview a quote, scout log), cut inside each caption boundary once the card/quote settles.
+SEGS=("8.0 14.0" "21.0 27.0" "34.5 42.0" "48.5 55.0")
 fc=""; cat=""; i=0
 for s in "${SEGS[@]}"; do
   set -- $s; d=$(echo "$2 - $1" | bc)
@@ -53,8 +59,8 @@ done
 fc+="${cat}concat=n=$i:v=1:a=0,format=yuv420p[out]"
 ffmpeg -v error -y -i "$FILM" -filter_complex "$fc" -map "[out]" -an -c:v libx264 -preset slow -crf 22 -profile:v high -pix_fmt yuv420p -movflags +faststart -r 30 "$OUT/anonl-fun-teaser.mp4"
 
-# GIF: the /scan pools shot (film 8.5-15.0 s), 12 fps.
-ffmpeg -v error -y -ss 8.5 -t 6.5 -i "$FILM" -vf "fps=12,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$OUT/anonl-fun-scan.gif"
+# GIF: the /scan pools shot (film 8.0-14.0 s), 12 fps.
+ffmpeg -v error -y -ss 8.0 -t 6.0 -i "$FILM" -vf "fps=12,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$OUT/anonl-fun-scan.gif"
 
 # Contact sheet: every still at 600 px wide (the X timeline check), two per row.
 ls "$OUT"/post*.jpg | sort > /dev/null

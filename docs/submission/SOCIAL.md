@@ -8,7 +8,7 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Nine MCP tools: `src/lib/agents/mcp.ts`; `tools/list` on anonl.fun, 2026-12-09.
-- 1,356 passing tests: `bun test` as of 2026-12-09 (1,366 run across 134 files: 1,356 pass, 10 skip, 0 fail, 31,138 expect() calls). Recount before sending.
+- 1,357 passing tests: `bun --no-env-file test` as of 2026-12-09 UTC (1,367 run across 134 files: 1,357 pass, 10 skip, 0 fail, 31,147 expect() calls). Recount before sending.
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of 25becab>`, 2026-12-08 ("Audit summary: 77 ok, 0 FAIL"). Field trial 2: [AGENT_FIELD_TRIAL_2.md](../AGENT_FIELD_TRIAL_2.md).
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs: `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
@@ -47,7 +47,7 @@ Each row gets "N of 6 flags": a checklist, not a safety rating. Not investment a
 
 Media: [post2-scan-pools.jpg](media/social/post2-scan-pools.jpg) · Alt text: The /scan pools card from a local AnOnL.fun build, live CoinGecko onchain data as of 2026-12-08 16:07 UTC, labelled LIVE. Title "Newest Solana pools", CoinGecko onchain, checks=good_gt_score. The first row, UBF / SOL on PumpSwap, age 1h, shows liquidity, 24h volume, mint and freeze authority both Revoked, top-10 holder share, holders, the token's GT Score and a "1 of 6 flags" badge for "Top 10 holders own 93.9%". The card's footer is kept: "Not investment advice", the note listing the six counted flags ("Zero flags is not a safety rating"), "Data by CoinGecko API" and "App-computed — not a CoinGecko field." The other five rows are cut out, marked by thin divider lines.
 
-Or, instead of the still (X takes one GIF or up to four images per post): [anonl-fun-scan.gif](media/social/anonl-fun-scan.gif) · Alt text: A 6.5-second looping clip from the AnOnL.fun demo film (local build, card as of 2026-12-08 07:38 UTC, live CoinGecko data): the /scan pools chip opens the "Newest Solana pools" card marked Live, with liquidity, authorities, holders, GT Score and "N of 6 flags" per row. Burned-in caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data."
+Or, instead of the still (X takes one GIF or up to four images per post): [anonl-fun-scan.gif](media/social/anonl-fun-scan.gif) · Alt text: A 6.0-second looping clip from the AnOnL.fun demo film (https://anonl.fun, recorded 2026-12-09 00:14 UTC, live CoinGecko data): the /scan pools chip opens the "Newest Solana pools" card marked LIVE (ACR / SOL), with liquidity, 24h volume, authorities, top-10 share, holders, GT Score and "1 of 6 flags". Burned-in badge "ANONL.FUN · LIVE COINGECKO DATA" and caption: "/scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data."
 
 **3/** (225 characters)
 
@@ -79,7 +79,7 @@ The scout agent runs on its own: scan every 15 min, compare with the last cycle,
 In a 46-min dry run on live CoinGecko data it made 8 scans and found 2 new pools. Every figure matched CoinGecko directly. Nothing was posted.
 ```
 
-Media: [post5-scout-dry-run.jpg](media/social/post5-scout-dry-run.jpg) · Alt text: Terminal output of the AnOnL.fun scout agent run once in dry-run mode (bun scripts/agent-scout.ts --once --no-state) against a local build on 2026-12-08 at 16:08 UTC, with live CoinGecko data. It finds 8 MCP tools, calls anonl_scan_pools (6 rows, live), compares with its in-memory state (app-computed — not a CoinGecko field) and prints a "dry-run post (not sent)" listing six new Solana pools by name and shortened mint, with age, liquidity and "N of 6 flags". It ends "Data by CoinGecko API … Flag counts: App-computed — not a CoinGecko field. Not investment advice." This is one cycle, not the 46-minute dry run the post describes. Nothing was posted.
+Media: [post5-scout-dry-run.jpg](media/social/post5-scout-dry-run.jpg) · Alt text: Terminal output of the AnOnL.fun scout agent run once in dry-run mode (bun run agent:scout --base https://anonl.fun --once --no-state) against https://anonl.fun on 2026-12-09 at 00:17 UTC, with live CoinGecko data (cropped from the demo film). It finds 9 tools, calls anonl_scan_pools (6 rows, live), compares with its in-memory state (app-computed — not a CoinGecko field) and prints a "dry-run post (not sent; use --post to send)" listing six new Solana pools by name and shortened mint, with age, liquidity and "N of 6 flags". It ends "Data by CoinGecko API … Flag counts: App-computed — not a CoinGecko field. Not investment advice." This is one cycle, not the 46-minute dry run the post describes. Nothing was posted.
 
 **6/** (246 characters)
 
@@ -94,7 +94,7 @@ Media: [post6-blink-preview.jpg](media/social/post6-blink-preview.jpg) · Alt te
 **7/** (240 characters)
 
 ```
-On main: ten command chips, six rooms, 1,356 passing tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 1,357 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:52): <DEMO_LINK>
@@ -102,7 +102,7 @@ Demo (2:52): <DEMO_LINK>
 Data by CoinGecko API. Not investment advice.
 ```
 
-Media: [anonl-fun-teaser.mp4](media/social/anonl-fun-teaser.mp4) · Alt text: A 28-second silent clip cut from an earlier take of the AnOnL.fun demo film, recorded on a local build on 2026-12-08 between 07:38 and 07:42 UTC with live CoinGecko data, captions burned in. 1: /scan pools lists the newest Solana pools from live CoinGecko data. 2: Inspect opens the live token dossier for POPCAT, starting with its price candles. 3: The /scout link opens the scout log, what changed across 8 live scans, with app-computed flags. 4: The scout agent's dry run turns a live scan into a draft Board note that is not sent. Every caption strip reads "Local build · live CoinGecko data".
+Media: [anonl-fun-teaser.mp4](media/social/anonl-fun-teaser.mp4) · Alt text: A 26.0-second silent clip cut from the AnOnL.fun demo film (recorded on https://anonl.fun on 2026-12-09 between 00:14 and 00:17 UTC, live CoinGecko data and Jupiter quote preview), captions burned in. 1: /scan pools lists the newest Solana pools from live CoinGecko data (ACR / SOL). 2: Inspect opens the live CoinGecko dossier for that exact mint, starting with price candles. 3: Preview a quote shows a 0.1 SOL live Jupiter quote preview for that unlisted mint (expected and minimum output, price impact and venue; no transaction or fee). 4: The /scout log chip opens the scout log across 31 live scans, with app-computed flags. Caption strips read "ANONL.FUN · LIVE COINGECKO DATA" and "ANONL.FUN · LIVE JUPITER QUOTE, NOT COINGECKO".
 
 ### Posting order
 
