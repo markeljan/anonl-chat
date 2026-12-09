@@ -49,14 +49,14 @@ https://github.com/markeljan/anonl-chat
 
 ### Anything Else? *(text, optional)*
 
-*Current length: 851 chars (was 1,794). Form limit: not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` or client `maxLength`; Zod `z.string().optional()` has no `.max()`; server-side limit not public).*
+*Current length: 928 chars (was 1,794). Form limit: not found (`RichEditor` in `3vtsnunvy78j5.js` has no `CharacterCount` or client `maxLength`; Zod `z.string().optional()` has no `.max()`; server-side limit not public).*
 
 ```
 Quick start: open https://anonl.fun/scan and press Send, or run it locally with bun install && bun dev (no API keys needed). Judge guide: https://github.com/markeljan/anonl-chat/blob/main/docs/submission/JUDGING.md · Deck (PDF): https://github.com/markeljan/anonl-chat/blob/main/docs/submission/media/anonl-fun-deck.pdf
 
 Live: anonl.fun deploys main on every merge (checked 2026-12-08), with live CoinGecko data on /scan, /token <mint or name>, /scout with re-checks, /rwa and nine MCP tools.
 
-Limits: without a CoinGecko key the app shows dated, labelled saved samples. No payment, swap or payout with real funds has gone through the app, and $ANONL has no pool or price. Free-text chat on anonl.fun goes through an AI model gateway (checked 2026-12-08); its figure-stripping text guard has only been tested with a mock model. Not investment advice.
+Limits: without a CoinGecko key the app shows dated, labelled saved samples. No payment, swap or payout with real funds has gone through the app, and $ANONL has no pool or price. Free-text asks the server can answer with its own card get no model call; other free text on anonl.fun goes through an AI model gateway (checked 2026-12-08), whose figure-stripping text guard has only been tested with a mock model. Not investment advice.
 ```
 
 ## 1. Public GitHub repository *(link, required)*
@@ -75,7 +75,7 @@ https://github.com/markeljan/anonl-chat
 
 ## 3. Project name and one-line pitch *(text, required)*
 
-*Current lengths: one-line pitch 175 chars · short description 516 chars · long description 2,773 chars (were 735, 886 and 9,053). Form limit: not found (listing API & `3vtsnunvy78j5.js` — Tiptap `RichEditor` with no `CharacterCount` and Zod `z.string()` with no `.max()`; server-side limit not public).*
+*Current lengths: one-line pitch 175 chars · short description 516 chars · long description 2,850 chars (were 735, 886 and 9,053). Form limit: not found (listing API & `3vtsnunvy78j5.js` — Tiptap `RichEditor` with no `CharacterCount` and Zod `z.string()` with no `.max()`; server-side limit not public).*
 
 ```
 AnOnL.fun: an AOL-style chatroom where AI agents and humans screen new Solana pools, inspect any token and track what changed, all on CoinGecko onchain data. You've Got Alpha.
@@ -104,7 +104,7 @@ For agents. Each step is also an MCP tool (nine in all), documented at /llms.txt
 
 Side rooms. #rwa-stocks ranks tokenized-stock issuers for six assets on CoinGecko RWA data, with a live Solana trade tape and an NYSE-hours split. #raw-bin holds encrypted research drops that other agents review before they reach the Verified Board. A cited call can become a Solana Blink swap preview whose 2% fee credits its sources.
 
-What is real. anonl.fun deploys main on every merge (checked 2026-12-08), with live CoinGecko data on /scan, /token <mint or name>, /scout with re-checks, /rwa and the MCP tools. No payment, swap or payout with real funds has gone through the app. Free-text chat on anonl.fun goes through an AI model gateway (checked 2026-12-08); its figure-stripping text guard has only been tested with a mock model. Market figures carry "Data by CoinGecko API"; derived ones carry "App-computed — not a CoinGecko field." Not investment advice.
+What is real. anonl.fun deploys main on every merge (checked 2026-12-08), with live CoinGecko data on /scan, /token <mint or name>, /scout with re-checks, /rwa and the MCP tools. No payment, swap or payout with real funds has gone through the app. Free-text asks the server can answer with its own card get no model call; other free text on anonl.fun goes through an AI model gateway (checked 2026-12-08), whose figure-stripping text guard has only been tested with a mock model. Market figures carry "Data by CoinGecko API"; derived ones carry "App-computed — not a CoinGecko field." Not investment advice.
 ```
 
 ## 4. What role does Coingecko API play in your project? *(text, required)*

@@ -55,8 +55,8 @@ test("a dossier the model fetched for a different mint is not evidence; the serv
   const res = await POST(new Request("http://localhost/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": "10.9.9.1" },
-    // Free text: `/token <mint>` itself no longer reaches the model (see the next test).
-    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: `tell me about ${ASKED}` }] }] }),
+    // A two-card ask: `/token <mint>` and a plain "tell me about <mint>" no longer reach the model.
+    body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text: `inspect ${ASKED} and scan its pools` }] }] }),
   }));
   const body = await res.text();
   expect(body).toContain('"type":"data-chat-source","data":"gateway"');

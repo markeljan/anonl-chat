@@ -289,9 +289,9 @@ describe("2. a free-text chart question is answered by the server at once, never
       expect(source(await chat(ASK))).toBe("deterministic");
     }
     expect(modelCalls).toBe(0);
-    // The budget is intact: a non-chart ask still reaches the model.
+    // The budget is intact: an open question still reaches the model.
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
-    const message = await chat("any alpha on CRCL?");
+    const message = await chat("how does CRCL trade off-hours?");
     expect(source(message)).toBe("gateway");
     expect(modelCalls).toBe(1);
   });
@@ -345,10 +345,10 @@ describe("2. a free-text chart question is answered by the server at once, never
     expect(rawText(message)).toContain("uses a saved sample, not live data");
   });
 
-  test("a non-chart ask keeps the model path, and gets no brief", async () => {
+  test("an open question keeps the model path, and gets no brief", async () => {
     liveCoinGecko();
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
-    const message = await chat("any alpha on CRCL?");
+    const message = await chat("how does CRCL trade off-hours?");
     expect(source(message)).toBe("gateway");
     expect(modelCalls).toBe(1);
     expect(agentContext).toBeDefined();
@@ -356,14 +356,28 @@ describe("2. a free-text chart question is answered by the server at once, never
     expect(cgCalls.chart).toBe(0);
   });
 
-  test("a chart-and-swap ask and an unknown ticker keep the model path", async () => {
+  test("a chart-and-swap ask keeps the model path", async () => {
     liveCoinGecko();
-    for (const ask of ["chart and swap SOL", "how is ZZZQQQ doing today"]) {
+    agentContext = undefined;
+    steps = [textStep("ok")];
+    modelCalls = 0;
+    await chat("chart and swap SOL");
+    expect(agentContext).toBeDefined();
+  });
+
+  test("an unknown ticker is answered at once: no model call, no figure, no stand-in coin", async () => {
+    liveCoinGecko();
+    for (const ask of ["how is ZZZQQQ doing today", "what's the price of ZZZQQQ?", "what's up with $ZZZQQQ"]) {
       agentContext = undefined;
-      steps = [textStep("ok")];
+      steps = [chartStep("ZZZQQQ is at $1.23.", "BTC")];
       modelCalls = 0;
-      await chat(ask);
-      expect(agentContext).toBeDefined();
+      const message = await chat(ask);
+      expect(agentContext).toBeUndefined();
+      expect(modelCalls).toBe(0);
+      expect(source(message)).toBe("deterministic");
+      expect(rawText(message)).toBe("ZZZQQQ is not a coin this app can chart, so no price is shown. For a Solana token, send /token with its mint address.");
+      expect(has(message, "data-card-evidence")).toBe(false);
+      expect(cgCalls.chart).toBe(0);
     }
   });
 });

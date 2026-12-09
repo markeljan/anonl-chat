@@ -52,10 +52,12 @@ import {
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { fetchChartHeadlines } from "./chart-headlines";
+import { isChartAndSwapAsk } from "./free-text-path";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
 export { hasGatewayCredentials } from "./gateway-credentials";
+export { isChartAndSwapAsk } from "./free-text-path";
 
 const REFERRAL_CODE_RE = /^[A-Za-z0-9_-]{3,32}$/;
 
@@ -263,20 +265,6 @@ export async function generateDeterministicFallback(params: {
     summaryText = withAdviceDisclaimerText(summaryText, result.cards.length > 0);
   }
   return summaryText === result.summaryText ? result : { ...result, summaryText };
-}
-
-/** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
-export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
-  const lower = promptText.toLowerCase();
-  return (
-    intent.kind !== "unknown" &&
-    intent.kind !== "meta" &&
-    intent.kind !== "followup" &&
-    !intent.unknownSymbol &&
-    !intent.adviceSeeking &&
-    /\bchart\b/.test(lower) &&
-    /\b(swap|blink)\b/.test(lower)
-  );
 }
 
 async function resolveDeterministicFallback(

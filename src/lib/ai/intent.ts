@@ -544,9 +544,24 @@ const NOT_A_COIN = new Set([
 const TIMEFRAME_WORD = /^(?:24h|1d|7d|14d|30d|90d|1w|2w|1mo|3mo|6mo|1y|1yr|2y|5y|1h|4h|6h|12h)$/i;
 
 /**
+ * The subject of "how is ZZZQQQ doing today" or "what's up with $FOO" when it is typed as a ticker:
+ * a leading `$`, or three or more characters all in capitals. A plain word ("how is everyone
+ * doing") is not a ticker, so those asks keep their route.
+ */
+function statusAskTicker(text: string): string | undefined {
+  const raw =
+    text.match(/\bhow(?:'s|’s|\s+is|\s+has|\s+was)\s+(\$?[A-Za-z][A-Za-z0-9]{1,15})\s+(?:doing|performing|trading|looking|moving|holding\s+up|been\s+(?:doing|performing|trading))\b/i)?.[1] ??
+    text.match(/\bwhat(?:'s|’s|\s+is)\s+(?:up|happening|going\s+on)\s+with\s+(\$?[A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1];
+  if (!raw) return undefined;
+  const name = raw.replace(/^\$/, "");
+  const typedAsTicker = raw.startsWith("$") || (name.length >= 3 && /[A-Z]/.test(name) && name === name.toUpperCase());
+  return typedAsTicker ? name : undefined;
+}
+
+/**
  * The coin a chart or price ask names when the app does not know it: "/chart FOO", "/price FOO",
- * "price of FOO", "chart for $FOO", "how much is FOO", "FOO price", "FOO chart", or a bare "$FOO".
- * null when no coin is named or it is known.
+ * "price of FOO", "chart for $FOO", "how much is FOO", "FOO price", "FOO chart", a bare "$FOO", or
+ * a status ask typed as a ticker ("how is FOO doing today"). null when no coin is named or it is known.
  */
 export function unknownChartSymbol(text: string): string | null {
   const named =
@@ -556,7 +571,8 @@ export function unknownChartSymbol(text: string): string | null {
     text.match(/\bwhat(?:'s|’s|\s+is)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})(?:['’]s)?\s+(?:price|prcie|chart|chrat|trading\s+at)\b/i)?.[1] ??
     text.match(/^\s*\$?([A-Za-z][A-Za-z0-9]{1,15})(?:['’]s)?\s+(?:price|prcie|chart|chrat|graph|sparkline|24h|7d|30d|90d)\b/i)?.[1] ??
     text.match(/\b(?:show|see|open|view|get|check)\s+(?:me\s+)?(?:the\s+|a\s+)?\$?([A-Za-z][A-Za-z0-9]{1,15})\s+(?:price|prcie|chart|chrat|graph)\b/i)?.[1] ??
-    text.match(/(?:^|\s)\$([A-Za-z][A-Za-z0-9]{1,15})\b/)?.[1];
+    text.match(/(?:^|\s)\$([A-Za-z][A-Za-z0-9]{1,15})\b/)?.[1] ??
+    statusAskTicker(text);
   if (!named || NOT_A_COIN.has(named.toLowerCase()) || TIMEFRAME_WORD.test(named)) return null;
   if (lookupKnownSymbol(named) !== null) return null;
   const resolved = resolveCoinGeckoId(named);

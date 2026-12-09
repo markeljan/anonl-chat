@@ -12,6 +12,7 @@
  * and exits non-zero on any mismatch.
  */
 import { writeFile } from "node:fs/promises";
+import { isServerAnsweredFreeText } from "../src/lib/ai/free-text-path";
 import { detectChatIntent } from "../src/lib/ai/intent";
 import { allocateLoopbackPort, startKeylessProductionServer } from "./keyless-server";
 import {
@@ -20,11 +21,12 @@ import {
   parseChatSseStream,
   ROUND_2_REGRESSION_CASES,
   ROUND_3_HUNT_CASES,
+  SERVER_PATH_CASES,
   TOKEN_SEARCH_CASES,
   type FreeTextCase,
 } from "./freetext-cases";
 
-type CaseSet = "tuned" | "round-2" | "round-3" | "token-search";
+type CaseSet = "tuned" | "round-2" | "round-3" | "token-search" | "server-path";
 
 interface SweepRow {
   set: CaseSet;
@@ -52,7 +54,7 @@ function parseArgs(argv: string[]): { base: string | null; jsonOut: string | nul
       base = argv[++i];
     } else if (arg === "--json" && argv[i + 1]) {
       jsonOut = argv[++i];
-    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2" || argv[i + 1] === "round-3" || argv[i + 1] === "token-search")) {
+    } else if (arg === "--only" && (argv[i + 1] === "tuned" || argv[i + 1] === "round-2" || argv[i + 1] === "round-3" || argv[i + 1] === "token-search" || argv[i + 1] === "server-path")) {
       only = argv[++i] as CaseSet;
     }
   }
@@ -143,6 +145,11 @@ async function runCase(base: string, set: CaseSet, tc: FreeTextCase): Promise<Sw
 
   const stream = parseChatSseStream(await res.text());
   const failures = evaluateCaseOutcome(tc, { intentKind: intent.kind, stream });
+  if (tc.answeredBy) {
+    // The routing rule the chat route applies when model credentials are on.
+    const answeredBy = isServerAnsweredFreeText(intent, tc.prompt) ? "server" : "model";
+    if (answeredBy !== tc.answeredBy) failures.push(`answered by ${answeredBy} (expected ${tc.answeredBy})`);
+  }
   return {
     set,
     id: tc.id,
@@ -188,6 +195,9 @@ try {
     ...(args.only === "all" || args.only === "token-search"
       ? TOKEN_SEARCH_CASES.map((tc) => ({ set: "token-search" as const, tc }))
       : []),
+    ...(args.only === "all" || args.only === "server-path"
+      ? SERVER_PATH_CASES.map((tc) => ({ set: "server-path" as const, tc }))
+      : []),
   ];
 
   console.log(`AnOnL.fun free-text chat sweep — ${modeLabel} — ${selected.length} questions\n`);
@@ -228,6 +238,8 @@ try {
   const round3Passed = round3Rows.filter((r) => r.pass).length;
   const searchRows = rows.filter((r) => r.set === "token-search");
   const searchPassed = searchRows.filter((r) => r.pass).length;
+  const pathRows = rows.filter((r) => r.set === "server-path");
+  const pathPassed = pathRows.filter((r) => r.pass).length;
 
   const byGroup = new Map<string, { pass: number; total: number }>();
   for (const row of rows) {
@@ -245,6 +257,7 @@ try {
   if (round2Rows.length > 0) console.log(`Round-2 regression set: ${round2Passed}/${round2Rows.length} passed.`);
   if (round3Rows.length > 0) console.log(`Round-3 (Q6–Q9 + hunt) set: ${round3Passed}/${round3Rows.length} passed.`);
   if (searchRows.length > 0) console.log(`Token name/ticker search set: ${searchPassed}/${searchRows.length} passed.`);
+  if (pathRows.length > 0) console.log(`Server-answered vs model-path set: ${pathPassed}/${pathRows.length} passed.`);
   console.log(`Regression suite total: ${passed}/${rows.length} passed, ${failed} failed (post-fix regression check, not unseen accuracy).`);
 
   if (args.jsonOut) {
@@ -261,6 +274,7 @@ try {
           round2: { passed: round2Passed, total: round2Rows.length },
           round3: { passed: round3Passed, total: round3Rows.length },
           tokenSearch: { passed: searchPassed, total: searchRows.length },
+          serverPath: { passed: pathPassed, total: pathRows.length },
           byGroup: Object.fromEntries(byGroup),
           rows,
         },
