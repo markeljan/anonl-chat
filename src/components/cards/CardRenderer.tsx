@@ -624,7 +624,7 @@ export function AnOnLChatFeed({
       {citedMessages.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs text-violet-100">
           <span>
-            Citing {citedMessages.length} alpha source(s) for 0.5% pro-rata Blink attribution
+            Citing {citedMessages.length} alpha {citedMessages.length === 1 ? "source" : "sources"} for 0.5% pro-rata Blink attribution
           </span>
           <button
             type="button"

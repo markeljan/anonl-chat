@@ -12,6 +12,7 @@ import {
   type PoolScanRow,
 } from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
+import { countNoun } from "./count-noun";
 
 /** A row offers a swap only when the existing verified Blink path lists this exact mint. */
 export function verifiedSwapSymbol(tokenSymbol: string, tokenMint: string | null): string | null {
@@ -38,7 +39,7 @@ export function rowsWithoutTokenInfo(rows: ReadonlyArray<GtRow>): number {
 
 function gtBackingSentence(count: number): string {
   if (count === 0) return "";
-  return ` ${count} row(s) have their own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, so CoinGecko's good_gt_score pool-list filter is not backed by their own score (marked on the row).`;
+  return ` ${countNoun(count, "row")} ${count === 1 ? "has its" : "have their"} own GT Score below ${GOOD_GT_SCORE_FLOOR} or missing from token info, so CoinGecko's good_gt_score pool-list filter is not backed by ${count === 1 ? "its" : "their"} own score (marked on the row).`;
 }
 
 export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCardProps {
@@ -51,7 +52,7 @@ export function buildPoolScanCardProps(result: SolanaPoolScanResult): PoolScanCa
     result.dataFreshness === "saved_sample"
       ? `Saved sample, not live: live CoinGecko data is unavailable. Rows are a recorded scan from ${poolScanSampleCaptureLabel(result.asOf ?? undefined)}. Not investment advice.`
       : result.missingSafetyFacts > 0
-        ? `Live CoinGecko onchain data. Safety facts unavailable for ${result.missingSafetyFacts} row(s): token info unavailable, so their own GT Score is unknown too.${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`
+        ? `Live CoinGecko onchain data. Safety facts unavailable for ${countNoun(result.missingSafetyFacts, "row")}: token info unavailable, so ${result.missingSafetyFacts === 1 ? "its" : "their"} own GT Score is unknown too.${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`
         : `Live CoinGecko onchain data, filtered with checks=good_gt_score.${gtBackingSentence(rowsWithoutGtBacking(rows))} Not investment advice.`;
   return PoolScanCardPropsSchema.parse({
     // The sample is a dated capture, so it never claims to be the newest live pools.
@@ -81,7 +82,7 @@ export function poolScanSummary(props: PoolScanCardProps): string {
   if (props.dataFreshness === "saved_sample") {
     return `Live CoinGecko pool data is unavailable, so this is a saved sample of a recorded scan from ${poolScanSampleCaptureLabel(props.asOf ?? undefined)}, not live pools.`;
   }
-  const what = `${props.rows.length} ${props.mode === "new" ? "newest" : "trending"} Solana pool(s)`;
+  const what = `${props.rows.length} ${props.mode === "new" ? "newest" : "trending"} Solana ${props.rows.length === 1 ? "pool" : "pools"}`;
   const unbacked = rowsWithoutGtBacking(props.rows);
   const noInfo = rowsWithoutTokenInfo(props.rows);
   const gt =

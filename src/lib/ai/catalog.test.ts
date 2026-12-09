@@ -220,7 +220,7 @@ const SAMPLE_CARDS: { [K in keyof CardPropsMap]: CardPropsMap[K] } = {
       },
     ],
     watched: [],
-    note: "This scan added 1 finding(s) since the previous scan.",
+    note: "This scan added 1 finding since the previous scan.",
     readOnlyNote: "Read-only log: nothing here is posted to the Board or anywhere else.",
     attribution: "Data by CoinGecko API",
     computedDisclaimer: "App-computed — not a CoinGecko field.",

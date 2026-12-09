@@ -103,7 +103,7 @@ describe("GT Score on scan rows", () => {
     expect(result.rows.map((r) => r.gtScore)).toEqual([58.17, null, 80.5, 80.5, 80.5, 80.5]);
     const props = buildPoolScanCardProps(result);
     for (const r of props.rows) expect(PoolScanRowSchema.safeParse(r).success).toBe(true);
-    expect(props.note).toContain("2 row(s) have their own GT Score below 75 or missing");
+    expect(props.note).toContain("2 rows have their own GT Score below 75 or missing");
     expect(poolScanSummary(props)).toContain("2 of them have their own GT Score below 75 or missing");
   });
 
@@ -272,8 +272,8 @@ describe("GT Score when token info failed vs. returned no score", () => {
     const result = await scanSolanaLongTailPools({ client, mode: "new", bypassCache: true });
     expect(result.rows.map((r) => gtScoreStatus(r))).toEqual(["info_unavailable", "missing", "meets_floor"]);
     const props = buildPoolScanCardProps(result);
-    expect(props.note).toContain("Safety facts unavailable for 1 row(s): token info unavailable, so their own GT Score is unknown too.");
-    expect(props.note).toContain("1 row(s) have their own GT Score below 75 or missing from token info");
+    expect(props.note).toContain("Safety facts unavailable for 1 row: token info unavailable, so its own GT Score is unknown too.");
+    expect(props.note).toContain("1 row has its own GT Score below 75 or missing from token info");
     const summary = poolScanSummary(props);
     expect(summary).toContain("1 of them have their own GT Score below 75 or missing from token info");
     expect(summary).toContain("Token info unavailable for 1 of them, so their own GT Score is unknown.");

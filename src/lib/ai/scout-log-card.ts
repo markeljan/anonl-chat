@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { countNoun } from "./count-noun";
 import {
   baselineFrom,
   changeNotes,
@@ -275,12 +276,12 @@ export function buildScoutLogProps(
         ? "Saved sample, not live: live CoinGecko data is unavailable, so nothing was compared. Rows are a recorded scan, not a live look."
         : "Partly saved data: some CoinGecko calls failed, so this scan was not compared or used as the baseline."
       : status === "baseline"
-        ? `First live look ${where}: watching the ${scan.rows.length} ${label} pool(s) below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
+        ? `First live look ${where}: watching the ${scan.rows.length} ${label} ${scan.rows.length === 1 ? "pool" : "pools"} below. New pools, flag changes and liquidity or volume moves appear here as later scans differ.`
         : status === "from_store"
           ? `Showing the stored log: a scan at least this recent was already compared, so nothing new was compared now.`
           : status === "no_changes"
           ? `Compared with the previous scan: no new pools, flag changes or material liquidity/volume moves.`
-          : `This scan added ${added} finding(s) since the previous scan.`;
+          : `This scan added ${countNoun(added, "finding")} since the previous scan.`;
   return ScoutLogCardPropsSchema.parse({
     title: saved ? "Scout log · saved sample" : `Scout log · ${label} Solana pools`,
     mode: scan.mode,
@@ -335,9 +336,9 @@ function scoutLogSummaryBase(props: ScoutLogCardProps): string {
       ? "Live CoinGecko pool data is unavailable, so the scout log shows a saved sample and compares nothing."
       : "This scan was only partly live, so the scout did not compare it.";
   }
-  if (props.status === "baseline") return `The scout took its first live look and is watching ${props.watched.length} pool(s). Findings appear as later scans differ. Flags are app-computed, not advice.`;
+  if (props.status === "baseline") return `The scout took its first live look and is watching ${countNoun(props.watched.length, "pool")}. Findings appear as later scans differ. Flags are app-computed, not advice.`;
   const outcomes = props.outcomes?.summary ? ` ${props.outcomes.summary}` : "";
-  return `The scout has compared ${props.scansCompared} live scan(s) and logged ${props.events.length} finding(s).${outcomes} Flags, moves and outcome changes are app-computed, not advice. Nothing was posted.`;
+  return `The scout has compared ${props.scansCompared} live ${props.scansCompared === 1 ? "scan" : "scans"} and logged ${countNoun(props.events.length, "finding")}.${outcomes} Flags, moves and outcome changes are app-computed, not advice. Nothing was posted.`;
 }
 
 /** "/scout", "/scout trending", "scout log", "what did the scout find". */

@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { formatPoolRiskTag, type PoolScanRow } from "./pool-scan-card";
 import { quotedPoolName, shortMint } from "@/lib/agents/scout-text";
+import { countNoun } from "./count-noun";
 
 /** Pools followed at most (the most recent first sightings). Below the endpoint's 50-address cap. */
 export const SCOUT_FOLLOW_MAX = 30;
@@ -212,7 +213,7 @@ export function outcomesSummary(list: readonly ScoutFollowedPool[]): string | nu
   const half = checked.filter(lostHalf).length;
   const gone = checked.filter((p) => p.goneReason === "not_returned").length;
   const tail = gone > 0 ? `; ${gone} no longer returned by CoinGecko` : "";
-  return `Of ${checked.length} pool(s) first seen and re-checked, ${half} lost more than half their liquidity since first sight${tail}.`;
+  return `Of ${countNoun(checked.length, "pool")} first seen and re-checked, ${half} lost more than half ${checked.length === 1 ? "its" : "their"} liquidity since first sight${tail}.`;
 }
 
 export const SCOUT_OUTCOMES_NEWEST_ONLY_NOTE =

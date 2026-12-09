@@ -586,7 +586,7 @@ function AnOnLAppInner({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-violet-500/40 bg-violet-950/50 px-2.5 py-1 text-[11px] text-violet-100">
           <span className="flex items-center gap-1">
             <Sparkles className="h-3 w-3 text-violet-300" aria-hidden="true" />
-            Citing {citedMessages.length} alpha source(s) for 0.5% Blink rewards
+            Citing {citedMessages.length} alpha {citedMessages.length === 1 ? "source" : "sources"} for 0.5% Blink rewards
           </span>
           <button
             type="button"
