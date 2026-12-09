@@ -271,6 +271,8 @@ export async function getRawBinDurable(id: string): Promise<{
         const item = await cacheStoredItem(stored);
         return { item, storageBackend: "neon_postgres" };
       }
+      const local = getRawBin(id);
+      return { item: local, storageBackend: local ? "memory" : "neon_postgres" };
     }
   } catch {
     // fall through to memory

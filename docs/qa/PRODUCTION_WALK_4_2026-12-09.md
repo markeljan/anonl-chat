@@ -1,0 +1,32 @@
+# Production judge walk 4 — 2026-12-09
+
+Read-only cold judge walk of `https://anonl.fun` after PRs `#154`, `#155`, and `#156` deployed (`main` at `49ecce4`), driven signed out on 2026-12-09 `00:17–00:20 UTC` in headless Chrome `158.0.8127.109` (`playwright-core`) at `1440×900` and `390×844` plus read-only `curl`. Nothing paid, signed, registered, posted, or anchored.
+
+## What was walked & timings
+
+- **First screen (`1440×900` & `390×844`):** `2,813 ms` desktop / `2,861 ms` mobile to settled load; title `AnOnL.fun — The Internet, But For Agents`; seeded live Jupiter quote (`29.359624 USDC`, `"Live quote from Jupiter · not CoinGecko data"`); `"Latest from the scout"` (`Stored scout log`, CoinGecko link, app-computed disclaimer); `0` `"AnOnL.chat"` or `"eight tools"` strings; `scrollWidth === innerWidth` (`1440` / `390`). [Desktop](walk-4/first-screen-1440.png) · [Mobile](walk-4/first-screen-390.png)
+- **Ten command chips (`1440×900`, all `data-chat-source: "deterministic"`):** `/scan pools` (`229 ms`), `/rwa CRCL` (`971 ms`), `/swap Blink` (`205 ms`), `/chart SOL` (`186 ms`), `/scout log` (`139 ms`), `/alpha` (`279 ms`), `/bin` (`118 ms`), `/vault` (`94 ms`), `/launch` (`133 ms`), `/recap` (`106 ms`). CoinGecko cards carry `Data by CoinGecko API` links (`https://www.coingecko.com`); `/swap Blink` and `/recap` state `"No CoinGecko data on this card"`; app-computed fields carry `"App-computed — not a CoinGecko field."`.
+- **Long-tail loop (`/scan` → Inspect → Quote preview → `/scout`):** Desktop (`1440×900`): `/scan pools` (`229 ms`) → Inspect `ACR` (`21xEb2ACtguwAFbzghoF4AzBkpxSpwytLxvGRgaQSB8w`, `837 ms`) → `"Preview a quote"` (`448 ms`, `100480.302092 ACR` for `0.1 SOL`, `"Live quote from Jupiter · not CoinGecko data"`, `"Preview only..."`) → `/scout log` (`139 ms`). Mobile (`390×844`): `/scan pools` (`624 ms`), Inspect + `"Preview a quote"` (`100004.46287 ACR`), `/scout log` (`125 ms`), all `scrollWidth === 390`. [Desktop dossier quote](walk-4/dossier-quote-1440.png) · [Mobile dossier quote](walk-4/dossier-quote-390.png)
+- **Rooms, dialogs, Board + Terminal (`1440` & `390`):** All 6 rooms (`#solana-trenches`, `#rwa-stocks` live CRCL `$46.35`, `#whale-tape`, `#alpha-desks`, `#raw-bin`, `#launchpad`), `Launchpad`, `Vault`, and `Pay` dialogs (opened, checked, closed), and Board + Terminal (`help`, `streams`; mobile **Terminal** tab) passed with `scrollWidth === 1440` / `390`, `0` page errors, `4` third-party Datadog CSP ORB blocks from Privy, and `1` expected HTTP `402` log from `/api/x402/board` when Pay modal fetched its challenge on mobile. [Mobile Board Terminal](walk-4/board-terminal-390.png)
+- **Free text (`1440×900`):**
+  - `"why is sol moving today"`: **`207 ms`**, `deterministic` (`0` model calls); short paragraphs (facts, `"Why it moved is not in this data"`, 2 CoinGecko headlines, app-computed disclaimer) + live `ChartCard`. [SOL free text](walk-4/freetext-why-sol-1440.png)
+  - `"should I buy WIF"`: **`193 ms`**, `deterministic` (`0` model calls); computed read + `"Data only — not investment advice."` + live `ChartCard`.
+  - Model-path prompts (`3 / 3` budget): `"what is the riskiest new pool right now?"` (`1,600 ms`, `gateway` + `data-server-text`, live `PoolScanCard`); `"any alpha on CRCL right now?"` (`15,407 ms`, hit 15 s gateway deadline → clean deterministic live RWA fallback); `"how is ZZZQQQ doing today"` (`7,677 ms`, fell back to deterministic `UNKNOWN_INTENT_REPLY`).
+- **Agent surface (`curl`):** `/llms.txt` (`200`, `0.101 s`), `/skill.md` (`200`, `0.088 s`), MCP `initialize` (`200`, `0.077 s`), `tools/list` (`200`, `0.091 s`, **9 tools** with `outputSchema` & `annotations`), `anonl_quote_preview` POPCAT (`200`, `2.076 s`, `executable: false`, `232.104726575`, live `riskContext`).
+
+## Findings
+
+| Severity | Where | What | Status |
+|---|---|---|---|
+| **Medium** | `GET /api/x402/unlock?id=x` (`src/lib/bin/store.ts`) | Returned `404` `{"error":"Bin not found","storageBackend":"memory"}` on production even though `GET /api/bin/list` reports `neon_postgres`. | **Fixed** in `getRawBinDurable` (returns `"neon_postgres"` when a DB lookup finds 0 rows and no local item exists); tests in `store.test.ts` & `x402-unlock-durable.test.ts`. |
+| **Low** | `GET /anonl-token.json` (`public/anonl-token.json`) | Token metadata `description` read `"AnOnL.chat (anonl.fun)"`. | **Fixed** to `"AnOnL.fun"` + test in `anonl-token.test.ts`. |
+| **Low** | Docs (`README.md`, `SUBMISSION.md`, `JUDGING.md`, `PITCH.md`, `SOCIAL.md`, `AGENT_DEMO.md`) | Stale `"eight tools"` counts, pre-`#156` `"Free-text chat ... goes through an AI model gateway"` claim, and README `"On earlier commits that day:"` (should be `2026-12-08`). | **Fixed** (`9`/`nine` tools, exact `#156` routing wording, `2026-12-08` wording, `SUBMISSION.md` block counts `941` / `2,863`). |
+| **Info** | `src/lib/ai/gateway-reply-text.ts`, `agent.ts` | Post-`#156` unused symbols check (`withGroundedText`, `GROUNDED_TEXT_PART_TYPE`, `marketBrief`). | **Removed** `withGroundedText` (unused). **Kept** `GROUNDED_TEXT_PART_TYPE` (imported by `CardRenderer.tsx` & `market-read.test.ts`) and `marketBrief` (checked in `market-read.test.ts`). |
+| **Info** | Gateway latency (`"any alpha on CRCL right now?"`, `"how is ZZZQQQ doing today"`) | Timed out at `15 s` (`CRCL` → live deterministic RWA fallback at `15.4 s`) or fell back at `7.7 s` (`ZZZQQQ` → command hint). | **Left** as-is (working 15 s deadline & grounding fallback). |
+
+## Request counts & screenshots
+
+- **Model-path chats:** `3 / 3` (`"any alpha on CRCL right now?"`, `"what is the riskiest new pool right now?"`, `"how is ZZZQQQ doing today"` entered gateway; `"why is sol moving today"` and `"should I buy WIF"` spent `0` model calls).
+- **Jupiter quote calls:** `6 / 10` in the walk (`1` curl `anonl_quote_preview`, `2` `/api/quote/seed` loads, `1` `/swap Blink` chip, `2` dossier `Preview a quote` clicks; `7 / 10` session total incl. 1 initial aborted load before fixing the chip selector).
+- **Agent `curl` requests:** `8 / 20` (`/llms.txt`, `/skill.md`, MCP `initialize`, `tools/list`, `anonl_quote_preview`, `x402/unlock?id=x`, `bin/list`, `anonl-token.json`).
+- **Screenshots (`docs/qa/walk-4/`, all < 400 KB):** `first-screen-1440.png` (`304.1 KB`), `first-screen-390.png` (`110.7 KB`), `dossier-quote-1440.png` (`260.6 KB`), `dossier-quote-390.png` (`104.3 KB`), `freetext-why-sol-1440.png` (`303.1 KB`), `board-terminal-390.png` (`83.7 KB`).

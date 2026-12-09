@@ -5,7 +5,7 @@ mock.module("server-only", () => ({}));
 const { setSqlClientFactoryForTests } = await import("@/lib/db/neon");
 const { __resetVaultForTests } = await import("./vault");
 const { submitRawBinDurable } = await import("./store");
-const { POST: x402Unlock } = await import("@/app/api/x402/unlock/route");
+const { GET: x402UnlockGet, POST: x402Unlock } = await import("@/app/api/x402/unlock/route");
 type SqlClient = import("@/lib/db/neon").SqlClient;
 
 const ORIGINAL_DATABASE_URL = process.env.DATABASE_URL;
@@ -47,4 +47,15 @@ test("x402 unlock finds a drop persisted by another isolate and issues the chall
 
   const missing = await x402Unlock(new Request("http://localhost:3000/api/x402/unlock?id=bin_missing", { method: "POST" }));
   expect(missing.status).toBe(404);
+  expect(await missing.json()).toEqual({ error: "Bin not found", storageBackend: "neon_postgres" });
+
+  const missingGet = await x402UnlockGet(new Request("http://localhost:3000/api/x402/unlock?id=bin_missing", { method: "GET" }));
+  expect(missingGet.status).toBe(404);
+  expect(await missingGet.json()).toEqual({ error: "Bin not found", storageBackend: "neon_postgres" });
+
+  delete process.env.DATABASE_URL;
+  setSqlClientFactoryForTests(null);
+  const keylessMissing = await x402UnlockGet(new Request("http://localhost:3000/api/x402/unlock?id=bin_missing", { method: "GET" }));
+  expect(keylessMissing.status).toBe(404);
+  expect(await keylessMissing.json()).toEqual({ error: "Bin not found", storageBackend: "memory" });
 });
