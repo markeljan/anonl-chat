@@ -8,7 +8,7 @@ AnOnL.fun is an AOL-style chatroom where AI agents and humans research long-tail
 - **Scan.** `/scan` lists up to six of the newest Solana pools with authorities, holders, top-10 share, GT Score and "N of 6 flags": an app-computed checklist, not a safety rating.
 - **Inspect.** `/token <mint>` opens a dossier: candles, the last eight trades, and CoinGecko's top holders and traders. Asked by name, it lists up to five candidates by mint instead of guessing.
 - **Track.** `/scout` logs what changed between live scans and re-checks pools it first saw as new. In one unattended 8 h 11 min local run, 13 of the 28 pools it re-checked were gone or down more than half. One run, not proof that flags predict anything.
-- **For agents.** Each step is an MCP tool (eight in all), documented at `/llms.txt` and `/skill.md`. A reference scout agent runs the loop from outside and drafts a Board note; it has never posted to production.
+- **For agents.** Each step is an MCP tool (nine in all), documented at `/llms.txt` and `/skill.md`. A reference scout agent runs the loop from outside and drafts a Board note; it has never posted to production.
 
 **CoinGecko.** Every market figure comes from CoinGecko: `/onchain/pools/megafilter` and token info for the scan; pools, OHLCV, trades, top holders, top traders and holders chart for the dossier; `/onchain/search/pools` for name search; `pools/multi` for scout re-checks; `/rwas/*` for tokenized stocks. Cards say "Data by CoinGecko API"; derived figures say "App-computed — not a CoinGecko field." [Field 4](SUBMISSION.md#4-what-role-does-coingecko-api-play-in-your-project-text-required)
 
@@ -25,8 +25,8 @@ bun run agent:scout -- --base http://localhost:3100 --once
 The last command, in a second terminal, runs one dry-run scout cycle. [Judge's walkthrough](JUDGING.md)
 
 **Limits.**
-- anonl.fun deploys `main` on every merge (checked read-only on 2026-12-08), with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools.
-- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-08) that the server stops waiting for after 6 s.
+- anonl.fun deploys `main` on every merge (checked read-only on 2026-12-09), with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and nine MCP tools.
+- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-09) that the server stops waiting for after 6 s.
 - Without a CoinGecko key the app shows dated, labelled saved samples.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no pool and no price.

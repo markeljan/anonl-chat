@@ -10,25 +10,16 @@ async function mcp(base, name, args) {
 
 // The film asks for a token by name. The card and this MCP call share the same search,
 // so the captions can say what the card shows: how many mints share the name, and
-// whether one is marked for huge stated liquidity with little trading. The first
-// candidate (the one the film inspects) must have a live dossier with candles, holders
-// and traders, and deployer links, because the next three captions describe them.
+// whether one is marked for huge stated liquidity with little trading.
 export const SEARCH_QUESTION = "who holds popcat";
+// A free-text chart question: the server answers it itself, without the model.
+export const CHART_QUESTION = "why is sol moving today";
 async function pickSearchCandidate(base) {
   const search = await mcp(base, "anonl_token_dossier", { query: "popcat" });
   if (search.dataFreshness !== "live" || search.found !== false || !(search.candidates?.length > 1)) {
     throw new Error("The popcat name search is not a live list of several candidates");
   }
-  const first = search.candidates[0];
-  const dossier = await mcp(base, "anonl_token_dossier", { mint: first.mint });
-  const socials = dossier.socials ?? {};
-  const hasLinks = Boolean(socials.websites?.length || socials.twitterHandle || socials.telegramHandle || socials.discordUrl);
-  const ht = dossier.holdersTraders;
-  const hasHoldersTraders = Boolean(ht?.holders?.length && ht?.traders?.length && (ht?.holdersTrend?.length ?? 0) >= 2);
-  if (dossier.dataFreshness !== "live" || !hasLinks || !hasHoldersTraders || (dossier.candles?.length ?? 0) < 6) {
-    throw new Error("The first popcat candidate has no live dossier with candles, holders, traders and links");
-  }
-  return { mint: first.mint, count: search.candidates.length, unbacked: search.candidates.some(c => c.liquidityUnbacked) };
+  return { mint: search.candidates[0].mint, count: search.candidates.length, unbacked: search.candidates.some(c => c.liquidityUnbacked) };
 }
 
 // The log exactly as the chat route sends it to the /scout card (a slash command, never a
@@ -64,7 +55,7 @@ async function scoutCaption(base) {
     return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), caption: `/scout log: ${log.scansCompared} live scans compared, no new pools, flag changes or big moves yet.` };
   }
   return { status: log.status, outcomes, checked, scorecard: scorecardCaption(log), scansCompared: log.scansCompared,
-    caption: `The /scout link opens the scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
+    caption: `The /scout log chip opens the scout log: what changed across ${log.scansCompared} live scans, with app-computed flags.` };
 }
 
 // The scorecard caption follows the same cached log the card shows, and names the
@@ -125,7 +116,7 @@ export async function playStory(page, base, shot) {
   let auditHighlight;
 
   await shot({
-    id: "first-screen", seconds: 8, data: "firstScreen",
+    id: "first-screen", seconds: 7, data: "firstScreen",
     caption: "The first screen: a sample swap card with a live Jupiter quote, and the scout's last stored scan above the input.",
   }, async () => {
     await page.goto(base, { waitUntil: "domcontentloaded" });
@@ -158,8 +149,157 @@ export async function playStory(page, base, shot) {
     await frame(scan.getByText(/Not investment advice\./));
   });
 
+  // The long tail: Inspect on a scan row opens that mint's dossier. A mint outside the app's
+  // swap catalog gets the "Preview a quote" control, so the film takes the first row that has it.
+  let dossier;
+  let preview;
+  await shot({
+    id: "dossier", seconds: 8, data: "live",
+    caption: "Inspect on a scan row opens the live CoinGecko dossier for that exact mint.",
+  }, async () => {
+    const inspects = scan.getByRole("button", { name: /^Inspect .* token dossier$/ });
+    const rows = Math.min(await inspects.count(), 3);
+    for (let row = 0; row < rows && !preview; row += 1) {
+      const card = await newCard(() => inspects.nth(row).click());
+      const section = card.getByRole("region", { name: "Jupiter quote preview" });
+      const live = await card.getByText("Live", { exact: true }).count() > 0 && !await card.getByText(/Saved sample|Partly live/).count();
+      if (live && await section.count()) { dossier = card; preview = section; }
+    }
+    if (!preview) throw new Error("No scan row opened a live dossier with the quote preview control");
+    await dossier.getByRole("region", { name: "Red flags" }).waitFor();
+    // Keep the card's header (symbol, mint, Live) in frame.
+    await frame(dossier, "start");
+  });
+
+  await shot({
+    id: "dossier-flags", seconds: 6, data: "live",
+    caption: "The dossier's red-flag count is app-computed from CoinGecko onchain fields, then its recent trades.",
+  }, async () => {
+    const flags = dossier.getByRole("region", { name: "Red flags" });
+    await flags.getByText("App-computed — not a CoinGecko field.", { exact: true }).waitFor();
+    await dossier.getByRole("region", { name: "Recent trades" }).waitFor();
+    await frame(flags, "start");
+  });
+
+  // One Jupiter quote call. The control is a preview: the card has nothing to buy or sign.
+  await shot({
+    id: "quote-preview", seconds: 9, data: "jupiter",
+    caption: "Preview a quote: for 0.1 SOL of this unlisted mint, Jupiter's expected and minimum output, price impact and venue.",
+  }, async () => {
+    await frame(preview);
+    await page.waitForTimeout(1200);
+    await preview.getByRole("button", { name: "Preview a quote", exact: true }).click();
+    await preview.getByText("Expected output for 0.1 SOL", { exact: true }).waitFor();
+    await preview.getByText(/^Minimum after .*% slippage$/).waitFor();
+    await preview.getByText("Price impact", { exact: true }).waitFor();
+    await preview.getByText("Route venues", { exact: true }).waitFor();
+    if (await preview.getByText("Unavailable", { exact: true }).count()) throw new Error("The quote is missing a figure the caption names");
+    await preview.getByText("Live quote from Jupiter · not CoinGecko data", { exact: true }).waitFor();
+    await frame(preview);
+  });
+
+  await shot({
+    id: "quote-preview-only", seconds: 6, data: "jupiter",
+    caption: "Preview only: no transaction is built and no fee is charged. The quote is Jupiter's, not CoinGecko data.",
+  }, async () => {
+    await preview.getByText(/^Preview only\. AnOnL\.fun builds no transaction for unlisted mints/).waitFor();
+    if (await dossier.getByRole("button", { name: /buy|sign|swap|blink/i }).count()) throw new Error("The dossier shows a buy, sign or swap control");
+    await frame(preview);
+  });
+
+  const scout = await scoutCaption(base);
+  let log;
+  await shot({
+    id: "scout", seconds: 7, data: "live", caption: scout.caption,
+  }, async () => {
+    log = await chip("/scout log");
+    await log.getByText("Live", { exact: true }).first().waitFor();
+    // When the caption states a scan count, the card must state the same one.
+    if (scout.scansCompared !== undefined && !await log.getByText(`${scout.scansCompared} scan(s) compared`, { exact: false }).count()) {
+      throw new Error("The scan count on the card differs from the caption");
+    }
+    await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
+  });
+
+  await shot({
+    id: "scout-outcomes", seconds: 9, data: "live", caption: scout.outcomes,
+  }, async () => {
+    const outcomes = log.getByTestId("scout-outcomes");
+    await outcomes.waitFor();
+    // The caption follows the MCP log; the card must show the same checked rows.
+    const checked = await outcomes.locator('[data-testid="scout-outcome-row"]:not([data-status="awaiting_check"])').count();
+    if ((checked > 0) !== (scout.checked > 0)) throw new Error("Then vs now on the card differs from the scout log");
+    await frame(outcomes, "start");
+    // Pools logged during this session wait for the next tick ("Not re-checked yet") and sort
+    // first, so after the heading and summary, scroll to the first then → now row.
+    const rows = outcomes.getByTestId("scout-outcome-row");
+    const statuses = await rows.evaluateAll(nodes => nodes.map(node => node.dataset.status));
+    const firstChecked = statuses.findIndex(status => status !== "awaiting_check");
+    if (firstChecked > 1) {
+      await page.waitForTimeout(4000);
+      await frame(rows.nth(firstChecked), "start");
+    }
+  });
+
+  await shot({
+    id: "scout-scorecard", seconds: 9, data: "live", caption: scout.scorecard.caption,
+  }, async () => {
+    const card = log.getByTestId("scout-scorecard");
+    await card.waitFor();
+    const state = await card.getAttribute("data-state");
+    if ((state === "observed") !== scout.scorecard.observed) {
+      throw new Error("The scorecard on the card differs from the scout log: " + state);
+    }
+    if (state === "observed") {
+      const counts = new RegExp(`^${scout.scorecard.followed} followed · ${scout.scorecard.rechecked} re-checked · window`);
+      if (!await card.getByText(counts).count()) throw new Error("The scorecard's counts differ from the caption");
+      const small = await card.getByText("small sample: counts only", { exact: true }).count();
+      if ((small > 0) !== Boolean(scout.scorecard.small)) throw new Error("Counts-only wording differs from the caption");
+    }
+    await frame(card, "start");
+  });
+
+
+  // A free-text chart question. The server answers it at once from the chart's own data (the
+  // recorder checks the reply's source is "deterministic", so no model wrote it).
+  let read;
+  let chart;
+  await shot({
+    id: "chart-question", seconds: 8, data: "live",
+    caption: `Ask in plain words: “${CHART_QUESTION}” gets a short read computed from the CoinGecko chart, at once.`,
+  }, async () => {
+    await composer.click();
+    await composer.pressSequentially(CHART_QUESTION, { delay: 70 });
+    const before = await feed.locator("article").count();
+    const sent = performance.now();
+    chart = await newCard(() => composer.press("Enter"));
+    const waited = performance.now() - sent;
+    if (waited > 4000) throw new Error("The chart question took " + (waited / 1000).toFixed(1) + " s");
+    await feed.locator("article").nth(before).getByText(CHART_QUESTION, { exact: false }).waitFor();
+    read = feed.locator("article").nth(before + 1);
+    await read.getByText(/Why it moved is not in this data/).waitFor();
+    await read.getByText(/App-computed — not a CoinGecko field\./).first().waitFor();
+    await chart.getByText("Live", { exact: true }).first().waitFor();
+    // The typed question stays in frame above the reply.
+    await frame(feed.locator("article").nth(before), "start");
+  });
+
+  await shot({
+    id: "chart-headlines", seconds: 7, data: "live",
+    caption: "It names no cause the data cannot show: CoinGecko headlines on their own lines as context, then the live chart.",
+  }, async () => {
+    await read.getByText(/Recent CoinGecko headlines for this coin \(context, not the cause\)/).waitFor();
+    await chart.getByText(/Data by CoinGecko API|Powered by CoinGecko API/).first().waitFor();
+    // End with the headlines and the app-computed line above the top of the chart card.
+    await chart.evaluate(node => {
+      const transcript = node.closest('[role="region"][aria-label="Chat messages"]');
+      const viewport = transcript.getBoundingClientRect();
+      transcript.scrollBy({ top: node.getBoundingClientRect().top - viewport.bottom + 110, behavior: "instant" });
+    });
+  });
+
   // Ask for a token by name. Names are not identities, so the reply is a list of
-  // candidates by mint, never a guessed dossier; Inspect then opens one mint's dossier.
+  // candidates by mint, never a guessed dossier.
   const candidate = await pickSearchCandidate(base);
   let search;
   await shot({
@@ -193,103 +333,8 @@ export async function playStory(page, base, shot) {
     await frame(candidate.unbacked ? unbacked.first() : search.getByText(/Data by CoinGecko API|Powered by CoinGecko API/).first());
   });
 
-  let dossier;
   await shot({
-    id: "dossier", seconds: 8, data: "live",
-    caption: "Inspect on the first candidate opens the live dossier for that exact mint, starting with its price candles.",
-  }, async () => {
-    dossier = await newCard(() => search.getByRole("button", { name: /^Inspect .* token dossier$/ }).first().click());
-    await dossier.getByText("Live", { exact: true }).first().waitFor();
-    if (await dossier.getByText(/Saved sample|Partly live/).count()) throw new Error("The dossier is not fully live");
-    if (!(await dossier.innerText()).includes(candidate.mint.slice(0, 6))) throw new Error("The dossier is not the inspected mint");
-    await dossier.getByText("Mint auth", { exact: false }).first().waitFor();
-    await dossier.getByRole("region", { name: "Red flags" }).waitFor();
-    await dossier.getByRole("region", { name: "Recent trades" }).waitFor();
-    // Keep the card's header (symbol, mint, Live) in frame above the candles.
-    await frame(dossier, "start");
-  });
-
-  await shot({
-    id: "dossier-holders", seconds: 6, data: "live",
-    caption: "Holders and traders: the holder trend and top holders' share of supply.",
-  }, async () => {
-    const holders = dossier.getByRole("region", { name: "Holders and traders" });
-    await holders.getByRole("list", { name: "Top holders" }).waitFor();
-    await frame(holders, "start");
-  });
-
-  await shot({
-    id: "dossier-traders", seconds: 6, data: "live",
-    // The deployer's links sit below the traders and can be out of frame, so the caption
-    // names only what the framed list shows.
-    caption: "Top traders in CoinGecko's order, with realized (R) and unrealized (U) PnL as CoinGecko gives it.",
-  }, async () => {
-    await dossier.getByRole("list", { name: "Top traders" }).waitFor();
-    const links = dossier.getByRole("region", { name: "Deployer links" });
-    await links.getByText("Links supplied by the token deployer · unverified", { exact: true }).waitFor();
-    await frame(dossier.getByRole("list", { name: "Top traders" }), "start");
-  });
-
-  const scout = await scoutCaption(base);
-  let log;
-  await shot({
-    id: "scout", seconds: 7, data: "live", caption: scout.caption,
-  }, async () => {
-    // The /scout path lands on the app with /scout in the composer.
-    await page.goto(base + "/scout", { waitUntil: "load" });
-    await page.waitForFunction(() => [...document.querySelectorAll("textarea, input")].some(input => input.value === "/scout"));
-    await page.getByTestId("scout-teaser").waitFor();
-    const send = page.getByRole("button", { name: "Send", exact: true });
-    await send.waitFor();
-    log = await newCard(() => send.click());
-    await log.getByText("Live", { exact: true }).first().waitFor();
-    // When the caption states a scan count, the card must state the same one.
-    if (scout.scansCompared !== undefined && !await log.getByText(`${scout.scansCompared} scan(s) compared`, { exact: false }).count()) {
-      throw new Error("The scan count on the card differs from the caption");
-    }
-    await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
-  });
-
-  await shot({
-    id: "scout-outcomes", seconds: 9, data: "live", caption: scout.outcomes,
-  }, async () => {
-    const outcomes = log.getByTestId("scout-outcomes");
-    await outcomes.waitFor();
-    // The caption follows the MCP log; the card must show the same checked rows.
-    const checked = await outcomes.locator('[data-testid="scout-outcome-row"]:not([data-status="awaiting_check"])').count();
-    if ((checked > 0) !== (scout.checked > 0)) throw new Error("Then vs now on the card differs from the scout log");
-    await frame(outcomes, "start");
-    // Pools logged during this session wait for the next tick ("Not re-checked yet") and sort
-    // first, so after the heading and summary, scroll to the first then → now row.
-    const rows = outcomes.getByTestId("scout-outcome-row");
-    const statuses = await rows.evaluateAll(nodes => nodes.map(node => node.dataset.status));
-    const firstChecked = statuses.findIndex(status => status !== "awaiting_check");
-    if (firstChecked > 1) {
-      await page.waitForTimeout(4000);
-      await frame(rows.nth(firstChecked), "start");
-    }
-  });
-
-  await shot({
-    id: "scout-scorecard", seconds: 10, data: "live", caption: scout.scorecard.caption,
-  }, async () => {
-    const card = log.getByTestId("scout-scorecard");
-    await card.waitFor();
-    const state = await card.getAttribute("data-state");
-    if ((state === "observed") !== scout.scorecard.observed) {
-      throw new Error("The scorecard on the card differs from the scout log: " + state);
-    }
-    if (state === "observed") {
-      const counts = new RegExp(`^${scout.scorecard.followed} followed · ${scout.scorecard.rechecked} re-checked · window`);
-      if (!await card.getByText(counts).count()) throw new Error("The scorecard's counts differ from the caption");
-      const small = await card.getByText("small sample: counts only", { exact: true }).count();
-      if ((small > 0) !== Boolean(scout.scorecard.small)) throw new Error("Counts-only wording differs from the caption");
-    }
-    await frame(card, "start");
-  });
-
-  await shot({
-    id: "rwa-live", seconds: 7, data: "live",
+    id: "rwa-live", seconds: 6, data: "live",
     caption: "#rwa-stocks opens on Circle (CRCL) with live CoinGecko figures, not the saved sample.",
   }, async () => {
     await enterRoom("rwa-stocks");
@@ -302,7 +347,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "rwa-issuers", seconds: 6, data: "live",
+    id: "rwa-issuers", seconds: 5, data: "live",
     caption: "Circle’s issuer breakdown flags the versions available on Solana.",
   }, async () => {
     const issuers = rwa.getByRole("region", { name: /Top tokenized CRCL issuers/ });
@@ -332,35 +377,6 @@ export async function playStory(page, base, shot) {
       { timeout: 8000 });
   });
 
-  let swap;
-  await shot({
-    id: "ask-swap", seconds: 6, data: "jupiter",
-    caption: "Plain English works too: “buy 2 sol of bonk” needs no slash command.",
-  }, async () => {
-    await enterRoom("solana-trenches");
-    await composer.click();
-    await composer.pressSequentially("buy 2 sol of bonk", { delay: 70 });
-    const question = feed.locator("article").nth(await feed.locator("article").count());
-    swap = await newCard(() => composer.press("Enter"));
-    await question.getByText("buy 2 sol of bonk", { exact: false }).waitFor();
-    const source = swap.getByTestId("blink-quote-source");
-    await source.waitFor();
-    if (!/^Live Jupiter quote/.test(await source.innerText())) throw new Error("The BONK quote is not live");
-    const origin = await swap.getByTestId("blink-quote-origin").innerText();
-    if (origin !== "Live quote from Jupiter · not CoinGecko data") throw new Error("The BONK quote has no Jupiter source label");
-    if (await swap.getByLabel("Pay (SOL)").inputValue() !== "2") throw new Error("The router did not carry the 2 SOL amount");
-    await swap.getByText(/BONK/).first().waitFor();
-    // The typed question stays in frame above the reply and the card it produced.
-    await frame(question, "start");
-  });
-
-  await shot({
-    id: "ask-swap-quote", seconds: 6, data: "jupiter",
-    caption: "It becomes a 2 SOL to BONK Blink with a live Jupiter quote and a 2% fee split. Nothing is signed.",
-  }, async () => {
-    await frame(swap.getByTestId("blink-quote-origin"));
-  });
-
   await shot({
     id: "board", seconds: 6, data: "sample",
     caption: "The free guest Board opens to sample threads and their review status.",
@@ -373,7 +389,7 @@ export async function playStory(page, base, shot) {
   });
 
   await shot({
-    id: "board-audit", seconds: 6, data: "sample",
+    id: "board-audit", seconds: 5, data: "sample",
     caption: "The sample review queue flags a comparison with mismatched time windows.",
   }, async () => {
     const queue = boardPanel("Raw Bin Queue");

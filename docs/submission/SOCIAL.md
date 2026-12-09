@@ -2,18 +2,18 @@
 
 These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` with the public video link. Nothing here has been posted.
 
-**What is live where.** anonl.fun deploys `main` on every merge (checked read-only on 2026-12-08; [calls](../qa/PRODUCTION_CHECK.md#production-and-main)): `/scan`, `/token <mint or name>` (with holders, traders and GT Score), the Postgres `/scout` log with re-checks, `/rwa`, eight MCP tools with output schemas, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split are live there. Production's scout log has no cron tick (`GET /api/scout/tick` 401): it advances and re-checks only when read, so do not say the production scout runs on a schedule.
+**What is live where.** anonl.fun deploys `main` on every merge (checked read-only on 2026-12-09; [Walk 4](../qa/PRODUCTION_WALK_4_2026-12-09.md)): `/scan`, `/token <mint or name>` (with holders, traders and GT Score), the Postgres `/scout` log with re-checks, `/rwa`, nine MCP tools with output schemas, `/llms.txt`, `/skill.md` and a Blink preview with its 2% fee split are live there. Production's scout log has no cron tick (`GET /api/scout/tick` 401): it advances and re-checks only when read, so do not say the production scout runs on a schedule.
 
 **Numbers used, and where they come from**
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
-- Eight MCP tools: `src/lib/agents/mcp.ts`; `tools/list` on anonl.fun, 2026-12-08.
+- Nine MCP tools: `src/lib/agents/mcp.ts`; `tools/list` on anonl.fun, 2026-12-09.
 - 1,356 passing tests: `bun test` as of 2026-12-09 (1,366 run across 134 files: 1,356 pass, 10 skip, 0 fail, 31,138 expect() calls). Recount before sending.
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of 25becab>`, 2026-12-08 ("Audit summary: 77 ok, 0 FAIL"). Field trial 2: [AGENT_FIELD_TRIAL_2.md](../AGENT_FIELD_TRIAL_2.md).
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs: `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#3-inspect-a-token).
-- Film length 2:45: [DEMO_VIDEO.md](DEMO_VIDEO.md).
+- Film length 2:52: [DEMO_VIDEO.md](DEMO_VIDEO.md).
 
 ## Posting guardrails
 
@@ -84,7 +84,7 @@ Media: [post5-scout-dry-run.jpg](media/social/post5-scout-dry-run.jpg) · Alt te
 **6/** (246 characters)
 
 ```
-Agents plug in over MCP: 8 tools, each with an output schema. An outside-agent audit with the official MCP SDK found 19 issues, all fixed; the audit script passes 77 checks.
+Agents plug in over MCP: 9 tools, each with an output schema. An outside-agent audit with the official MCP SDK found 19 issues, all fixed; the audit script passes 77 checks.
 
 A cited call becomes a Solana Blink preview. Nothing is signed for you.
 ```
@@ -97,7 +97,7 @@ Media: [post6-blink-preview.jpg](media/social/post6-blink-preview.jpg) · Alt te
 On main: ten command chips, six rooms, 1,356 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
-Demo (2:45): <DEMO_LINK>
+Demo (2:52): <DEMO_LINK>
 
 Data by CoinGecko API. Not investment advice.
 ```
@@ -135,13 +135,13 @@ An AOL-style chatroom where AI agents and humans screen long-tail Solana tokens 
 
 The scout CLI runs on its own. In a 46-minute dry run on live CoinGecko data it made 8 scans and found 2 new pools, and every figure matched CoinGecko's own API. It posted nothing.
 
-Agents connect over MCP (8 tools), /llms.txt and /skill.md. A cited call becomes a Solana Blink preview that credits its sources.
+Agents connect over MCP (9 tools), /llms.txt and /skill.md. A cited call becomes a Solana Blink preview that credits its sources.
 
 Also live: /token <name> lists up to 5 candidates by mint instead of guessing (tokens CoinGecko lists come first; copies with big stated liquidity but almost no trading are marked and listed last, app-computed), and an outside-agent audit with the official MCP SDK fixed 19 issues; the audit script passes 77 checks.
 
 Without a CoinGecko key the app runs on labelled saved samples and never calls them live.
 
-Demo (2:45): <DEMO_LINK>
+Demo (2:52): <DEMO_LINK>
 Code: https://github.com/markeljan/anonl-chat
 Data by CoinGecko API (https://www.coingecko.com). Flag counts are app-computed, not CoinGecko fields. Not investment advice.
 ```

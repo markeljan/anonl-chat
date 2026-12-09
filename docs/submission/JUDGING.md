@@ -5,8 +5,8 @@ Open [anonl.fun/scan](https://anonl.fun/scan) in one tab and this page in anothe
 ## Before you start
 
 **What is live and what is not.**
-- anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and eight MCP tools ([checked read-only on 2026-12-08](../qa/PRODUCTION_CHECK.md#production-and-main)).
-- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-08) that the server stops waiting for after 6 s.
+- anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and nine MCP tools ([checked read-only on 2026-12-09](../qa/PRODUCTION_WALK_4_2026-12-09.md)).
+- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-09) that the server stops waiting for after 6 s.
 - Without a CoinGecko key the app shows dated, labelled saved samples ("Saved sample · not live") and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no liquidity pool and no price.
@@ -58,7 +58,7 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0",
 curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"anonl_scout_log","arguments":{"mode":"new"}}}' | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d["title"], d["status"], d["scansCompared"], "scans compared,", d["storageBackend"])'
 ```
 
-- **See:** eight tool names; six scan rows marked `live` with a scan time; a WIF dossier marked `live`; the scout log stored in `postgres`. Keyless, the scan and dossier read `saved_sample` (as of 2026-12-05) and the scout log reads `not_live` from `memory`. Agents find the same tools documented at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). `anonl_token_dossier` also takes `query` for name search. MCP client setup and outside-agent trials: [Agent demo](../AGENT_DEMO.md#connect-an-mcp-client) · [Field trial 2](../AGENT_FIELD_TRIAL_2.md).
+- **See:** nine tool names; six scan rows marked `live` with a scan time; a WIF dossier marked `live`; the scout log stored in `postgres`. Keyless, the scan and dossier read `saved_sample` (as of 2026-12-05) and the scout log reads `not_live` from `memory`. Agents find the same tools documented at [/llms.txt](https://anonl.fun/llms.txt) and [/skill.md](https://anonl.fun/skill.md). `anonl_token_dossier` also takes `query` for name search. MCP client setup and outside-agent trials: [Agent demo](../AGENT_DEMO.md#connect-an-mcp-client) · [Field trial 2](../AGENT_FIELD_TRIAL_2.md).
 - **Data:** the same CoinGecko calls as steps 2, 3 and 5.
 
 ### 7. Run the scout agent
@@ -69,7 +69,7 @@ curl -fsS "$B/api/mcp" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0",
 bun run agent:scout -- --base https://anonl.fun --once --no-state
 ```
 
-- **See:** MCP discovery with eight tools, `anonl_scan_pools` with six `live` rows, and a "dry-run post (not sent …)" note with quoted pool names, shortened mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice". Against a keyless server it prints `nothing to post`, because it never posts sample data. The scout has never posted to production; with `--post` it stops at the Board's 402 instead of paying. [Scout guide](../AGENT_SCOUT.md)
+- **See:** MCP discovery with nine tools, `anonl_scan_pools` with six `live` rows, and a "dry-run post (not sent …)" note with quoted pool names, shortened mints, "N of 6 flags", "Data by CoinGecko API" and "Not investment advice". Against a keyless server it prints `nothing to post`, because it never posts sample data. The scout has never posted to production; with `--post` it stops at the Board's 402 instead of paying. [Scout guide](../AGENT_SCOUT.md)
 - **Data:** one megafilter call plus up to six token-info calls per cycle, through MCP.
 
 ### 8. Tokenized stocks
