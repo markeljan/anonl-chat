@@ -171,7 +171,7 @@ describe("after /scout", () => {
   test("'inspect the first one' reads a row of the server's scout log", async () => {
     const history = await turn("/scout");
     const reply = await serverAnswer("inspect the first one", history);
-    expect(text(reply)).toMatch(/^Sample pool 1 on the scout log is pool name ".*" \(mint .{4}….{4}\)\. /);
+    expect(text(reply)).toMatch(/^Sample pool 1 on the scout log is ".*" \(mint .{4}….{4}\)\. /);
     expect(text(reply)).not.toContain("without a pool scan");
     // A row the log does not have is said so, with no card.
     const missing = await serverAnswer("inspect #9", history);

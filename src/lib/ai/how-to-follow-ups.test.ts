@@ -261,7 +261,7 @@ describe("the scout log: rows, rankings and 'it'", () => {
     expect(largestScoutMove(props, "down")?.row.tokenMint).toBe(WIF);
     expect(largestScoutMove(props, "down", "liquidity")?.row.tokenMint).toBe(BONK);
     const text = scoutMoveReply(props, "down", "liquidity");
-    expect(text).toContain('Largest liquidity drop among the 2 pools the scout is following: pool name "BBB / SOL" (mint DezX…B263), liquidity −60.0%');
+    expect(text).toContain('Largest liquidity drop among the 2 pools the scout is following: "BBB / SOL" (mint DezX…B263), liquidity −60.0%');
     expect(text).toContain("$100.0K → $40.0K");
     expect(text).toContain(POOL_SCAN_COMPUTED_DISCLAIMER);
     expect(text).toContain("Data by CoinGecko API");
@@ -289,7 +289,7 @@ describe("the scout log: rows, rankings and 'it'", () => {
 
   test("the newest finding is the first entry of the server's log, or said to be missing", () => {
     const text = scoutNewestFindingReply(scoutProps());
-    expect(text).toContain('Newest of the 2 findings on the scout log: a new pool, pool name "AAA / SOL" (mint EKpQ…zcjm), logged 20:30 UTC.');
+    expect(text).toContain('Newest of the 2 findings on the scout log: a new pool, "AAA / SOL" (mint EKpQ…zcjm), logged 20:30 UTC.');
     expect(text).toContain("first seen · age 4 min");
     expect(text).toContain(POOL_SCAN_COMPUTED_DISCLAIMER);
     expect(scoutNewestFindingReply(scoutProps({ events: [] }))).toContain("has no findings yet");

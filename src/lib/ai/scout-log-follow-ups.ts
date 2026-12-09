@@ -6,7 +6,7 @@
  * a row number and, to keep pointing at the row the page showed, one validated mint.
  */
 import type { ScoutPick } from "./follow-up";
-import { largestScoutMove } from "./follow-up-replies";
+import { largestScoutMove, scoutPoolLabel } from "./follow-up-replies";
 import { POOL_SCAN_COMPUTED_DISCLAIMER } from "./pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps } from "./scout-log-card";
 
@@ -79,5 +79,5 @@ export function scoutNewestFindingReply(props: ScoutLogCardProps): string {
   const kind = event.kind === "new_pool" ? "a new pool" : event.kind === "flag_change" ? "a flag change" : "a liquidity or volume move";
   const notes = event.notes.length > 0 ? ` Logged: ${event.notes.join("; ")}.` : "";
   const stale = props.staleNote ? ` ${props.staleNote}` : "";
-  return `Newest of the ${props.events.length} ${props.events.length === 1 ? "finding" : "findings"} on the scout log: ${kind}, ${event.pool} (${event.mint}), logged ${formatScoutEventTime(event.at, props.asOf)}.${notes}${stale} ${tail} Ask "inspect it" for its dossier; the full list is on /scout.`;
+  return `Newest of the ${props.events.length} ${props.events.length === 1 ? "finding" : "findings"} on the scout log: ${kind}, ${scoutPoolLabel(event.pool)} (${event.mint}), logged ${formatScoutEventTime(event.at, props.asOf)}.${notes}${stale} ${tail} Ask "inspect it" for its dossier; the full list is on /scout.`;
 }

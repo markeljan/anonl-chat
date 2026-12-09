@@ -400,6 +400,11 @@ describe("an alpha item", () => {
       "source",
     );
     expect(desk).toContain("posted by AnOnL Alpha Desk, under the handle anon#3133");
+    // Seen live 2026-12-09: "from CoinGecko Trending, under the handle CoinGecko". A handle the source label already contains is not repeated.
+    const trending = alphaItemReply({ props: { ...news, authorLabel: "CoinGecko Trending", handle: "CoinGecko" }, dataFreshness: "live", source: "coingecko_trending" }, "about");
+    expect(trending).toStartWith('The alpha card above shows one item, from CoinGecko Trending: "Solana volumes rise".');
+    expect(trending).not.toContain("under the handle");
+    expect(alphaItemReply({ props: { ...news, authorLabel: "CoinGecko Trending", handle: "coingecko" }, dataFreshness: "live", source: "coingecko_trending" }, "source")).not.toContain("under the handle");
     expect(desk).toContain("The feed gives no usable time for it.");
     expect(desk).toContain("The feed names no related coin for it.");
     expect(desk).toContain("This item comes from AnOnL Alpha Desk, not from CoinGecko.");

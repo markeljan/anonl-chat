@@ -31,7 +31,7 @@ import {
   unresolvedFollowUpReply,
   type FollowUpHistoryMessage,
 } from "./follow-up";
-import { dossierHoldersReply, dossierSafetyReply, largestScoutMove, quotePreviewReply, rwaTopIssuerReply, scoutMoveReply } from "./follow-up-replies";
+import { dossierHoldersReply, dossierSafetyReply, isDrainedScoutRow, largestScoutMove, quotePreviewReply, rwaTopIssuerReply, scoutMoveReply, scoutPoolLabel } from "./follow-up-replies";
 import { POOL_SCAN_COMPUTED_DISCLAIMER } from "./pool-scan-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
 import type { ScoutOutcomeRow } from "./scout-outcomes";
@@ -214,11 +214,47 @@ describe("the scout's largest move", () => {
     expect(largestScoutMove(log(rows), "down")).toMatchObject({ metric: "liquidity", pct: -92 });
     expect(largestScoutMove(log(rows), "up")).toMatchObject({ metric: "price", pct: 310 });
     const any = scoutMoveReply(log(rows), "any");
-    expect(any).toStartWith('Largest move among the 3 pools the scout is following: pool name "BBB / SOL" (mint BBBB…BBBB), price +310.0% since first sight 2h 5m ago ($0.00100 → $0.00410); its liquidity +12.0%.');
+    expect(any).toStartWith('Largest move among the 3 pools the scout is following: "BBB / SOL" (mint BBBB…BBBB), price +310.0% since first sight 2h 5m ago ($0.00100 → $0.00410); its liquidity +12.0%.');
     expect(any).toContain("App-computed — not a CoinGecko field.");
     expect(any).toContain("Data by CoinGecko API");
     expect(any).toContain("not investment advice");
-    expect(scoutMoveReply(log(rows), "down")).toStartWith('Largest drop among the 3 pools the scout is following: pool name "CCC / SOL" (mint CCCC…CCCC), liquidity −92.0% since first sight 2h 5m ago ($80.0K → $6.4K).');
+    expect(scoutMoveReply(log(rows), "down")).toStartWith('Largest drop among the 3 pools the scout is following: "CCC / SOL" (mint CCCC…CCCC), liquidity −92.0% since first sight 2h 5m ago ($80.0K → $6.4K).');
+  });
+
+  // Seen live 2026-12-09: a drained pool ("liquidity −100.0% ($105.0K → $0)") was quoted with "its price +209720421.4%".
+  test("a drained pool is ranked by its liquidity drop only, and its price change is never quoted", () => {
+    const drained = row({ pool: 'pool name "TWO / SOL"', mint: "mint 8yna…8JKD", liquidityThenUsd: 105_000, liquidityNowUsd: 0, liquidityChangePct: -100, priceChangePct: 209_720_421.4, priceNowUsd: 2_097.2 });
+    const rows = [row({}), drained];
+    expect(isDrainedScoutRow(drained)).toBe(true);
+    expect(isDrainedScoutRow(row({ liquidityNowUsd: 12, liquidityChangePct: -99.96 }))).toBe(true);
+    expect(isDrainedScoutRow(row({}))).toBe(false);
+    expect(isDrainedScoutRow(row({ liquidityNowUsd: null, liquidityChangePct: null }))).toBe(false);
+    // Any-metric and gain asks: the drained pool's price is not a candidate; its liquidity drop is.
+    expect(largestScoutMove(log(rows), "any")).toMatchObject({ metric: "liquidity", pct: -100 });
+    expect(largestScoutMove(log(rows), "up")).toMatchObject({ metric: "price", pct: 20 });
+    expect(largestScoutMove(log(rows), "any", "price")).toMatchObject({ metric: "price", pct: 20 });
+    expect(largestScoutMove(log(rows), "up", "price")?.row.pool).toBe('pool name "AAA / SOL"');
+    const lost = scoutMoveReply(log(rows), "down", "liquidity");
+    expect(lost).toStartWith('Largest liquidity drop among the 2 pools the scout is following: "TWO / SOL" (mint 8yna…8JKD), liquidity −100.0% since first sight 2h 5m ago ($105.0K → $0); the price of a drained pool means little, so no price change is quoted.');
+    for (const text of [lost, scoutMoveReply(log(rows), "any"), scoutMoveReply(log(rows), "up"), scoutMoveReply(log(rows), "any", "price")]) {
+      expect(text).not.toContain("209720421");
+      expect(text).not.toContain("209,720,421");
+      expect(text).toContain("App-computed — not a CoinGecko field.");
+    }
+    // Only a drained pool has a price change: nothing to rank for price, and the reply says why.
+    const only = scoutMoveReply(log([drained]), "up", "price");
+    expect(only).toContain("The scout has no measured price gain to rank yet");
+    expect(only).toContain("A pool whose liquidity is gone is left out of price rankings: a price on a drained pool means little.");
+    expect(only).not.toMatch(/\d%/);
+    // A pool that is not drained keeps its price figure in the other clause.
+    expect(scoutMoveReply(log([row({})]), "down")).toContain("liquidity −50.0% since first sight 2h 5m ago ($80.0K → $40.0K); its price +20.0%.");
+  });
+
+  test("the words 'pool name' are dropped in a sentence that already says pool; the withheld marker is kept", () => {
+    expect(scoutPoolLabel('pool name "KOOP / SOL"')).toBe('"KOOP / SOL"');
+    expect(scoutPoolLabel('pool name ""')).toBe('""');
+    expect(scoutPoolLabel("[name withheld: reads like advice or instructions]")).toBe("[name withheld: reads like advice or instructions]");
+    expect(scoutMoveReply(log([row({})]), "any")).not.toContain("pool name");
   });
 
   test("nothing measured yet, a saved sample, or the trending feed: said so, with /scout, and no figure", () => {
