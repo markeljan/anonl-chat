@@ -113,14 +113,6 @@ export function withServerText<T extends UIMessageChunk>(chunks: readonly T[], t
   return withTextPart(withoutModelText, text, [{ type: SERVER_TEXT_PART_TYPE, data: true } as unknown as UIMessageChunk]);
 }
 
-/** The reply with the model's raw text taken out and its server-checked sentences, marked as such, in its place. */
-export function withGroundedText<T extends UIMessageChunk>(chunks: readonly T[], text: string): T[] {
-  const withoutModelText = chunks.filter(
-    (chunk) => chunk.type !== "text-start" && chunk.type !== "text-delta" && chunk.type !== "text-end",
-  );
-  return withTextPart(withoutModelText, text, [{ type: GROUNDED_TEXT_PART_TYPE, data: true } as unknown as UIMessageChunk]);
-}
-
 /** The reply with one more text part after the model's own prose. */
 export function withAppendedText<T extends UIMessageChunk>(chunks: readonly T[], text: string): T[] {
   return withTextPart(chunks, text);
