@@ -57,11 +57,18 @@ const {
   buildVaultCostReply,
 } = await import("@/lib/ai/how-to-follow-ups");
 const { resetQuotePreviewForTests } = await import("@/lib/agents/quote-preview");
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
 
 const savedFetch = globalThis.fetch;
 const savedKey = process.env.COINGECKO_API_KEY;
-afterAll(() => mock.module("@/lib/ai/agent", () => realAgent));
+afterAll(() => {
+  mock.module("@/lib/ai/agent", () => realAgent);
+  resetRateLimitsForTests();
+});
 beforeEach(() => {
+  // Off Vercel every caller shares the "direct" rate-limit bucket (the forwarding header is ignored),
+  // so this file's sends would otherwise spend the chat limit of the route tests that run after it.
+  resetRateLimitsForTests();
   getCoinGeckoCache().invalidate();
   resetQuotePreviewForTests();
   delete process.env.COINGECKO_API_KEY;
@@ -70,6 +77,7 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 afterEach(() => {
+  resetRateLimitsForTests();
   globalThis.fetch = savedFetch;
   if (savedKey === undefined) delete process.env.COINGECKO_API_KEY;
   else process.env.COINGECKO_API_KEY = savedKey;
