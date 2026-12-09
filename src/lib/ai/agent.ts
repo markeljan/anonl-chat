@@ -99,6 +99,7 @@ import {
   slashTypoReply,
 } from "./how-to-follow-ups";
 import { scoutNewestFindingReply, scoutPickedRow, scoutRowAt, type ScoutLogRow } from "./scout-log-follow-ups";
+import { buildAppAskReply, buildCommandsReply } from "./app-asks";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -270,7 +271,8 @@ export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
 /** Reply for text that matched no command, keyword or symbol. It carries no card. */
 const COMMAND_LIST = "/scan pools, /scout, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
 export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
-export const HELP_REPLY = `Commands you can run: ${COMMAND_LIST}.`;
+/** `/help`, and "what commands are there?": one line per command (see COMMAND_HELP). */
+export const HELP_REPLY = buildCommandsReply();
 
 export const TEXT_ONLY_SPEC: Spec = { root: "", elements: {} };
 
@@ -425,6 +427,8 @@ async function resolveDeterministicFallback(
           mcpTools: listMcpToolNames(),
           mcpMethods: MCP_JSONRPC_METHODS,
           promptText: params.promptText,
+          room,
+          activeWallet: sanitizeChatWallet(params.activeWallet),
           // Booleans only: whether a Base payee and the CDP facilitator are configured.
           x402: x402SetupFromEnv(process.env),
         }),
@@ -828,6 +832,12 @@ async function followUpAnswer(
     }
     case "post_cost":
       return { summaryText: buildPostCostReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "app_ask":
+      return {
+        summaryText: buildAppAskReply(followUp.topic, { room: params.room, promptText: params.promptText, activeWallet: sanitizeChatWallet(params.activeWallet) }),
+        spec: TEXT_ONLY_SPEC,
+        cards: [],
+      };
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }

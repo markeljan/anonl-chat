@@ -140,6 +140,35 @@ export function pctChange(then: number | null, now: number | null): number | nul
   return ((now - then) / then) * 100;
 }
 
+/**
+ * A price change the scout does not quote or rank, because the first-sight price it is measured
+ * from looks like a bad reading rather than a move (seen on anonl.fun on 2026-12-09: a pool logged
+ * at $0.000000674 and re-read at $1.30, "+193249951.0%", with liquidity +0.9%).
+ *
+ * Two rules, both on the gain since first sight:
+ * - above SCOUT_IMPLAUSIBLE_PRICE_GAIN_PCT (+100,000%, a 1,001-fold price) whatever liquidity did;
+ * - above SCOUT_INCONSISTENT_PRICE_GAIN_PCT (+10,000%, a 101-fold price) while the pool's measured
+ *   liquidity rose by less than SCOUT_INCONSISTENT_LIQUIDITY_MAX_PCT (+100%). A real 101-fold price
+ *   rise in a pool moves its reserves' dollar value far more than a doubling.
+ */
+export const SCOUT_IMPLAUSIBLE_PRICE_GAIN_PCT = 100_000;
+export const SCOUT_INCONSISTENT_PRICE_GAIN_PCT = 10_000;
+export const SCOUT_INCONSISTENT_LIQUIDITY_MAX_PCT = 100;
+
+/** The words every surface uses for such a row (the scout card and the chat replies). */
+export const SCOUT_BAD_FIRST_PRICE_TEXT = "first-sight price looks like a bad reading, so no price change is shown" as const;
+
+export function isImplausibleScoutPriceChange(pricePct: number | null, liquidityPct: number | null): boolean {
+  if (pricePct === null || !Number.isFinite(pricePct)) return false;
+  if (pricePct > SCOUT_IMPLAUSIBLE_PRICE_GAIN_PCT) return true;
+  return pricePct > SCOUT_INCONSISTENT_PRICE_GAIN_PCT && liquidityPct !== null && liquidityPct < SCOUT_INCONSISTENT_LIQUIDITY_MAX_PCT;
+}
+
+/** The price change to show for a pool: null when it is missing or fails the plausibility rules above. */
+export function plausiblePriceChangePct(pricePct: number | null, liquidityPct: number | null): number | null {
+  return isImplausibleScoutPriceChange(pricePct, liquidityPct) ? null : pricePct;
+}
+
 /** "45 min", "5h 10m", "1d 3h". */
 export function followAge(firstSeenAt: string, now: number): string {
   const ms = Math.max(0, now - time(firstSeenAt));
@@ -248,7 +277,10 @@ export function buildScoutOutcomes(
   }
   return {
     state: "tracked",
-    rows: list.map((p) => ({
+    rows: list.map((p) => {
+      const measured = p.status !== "awaiting_check" && p.goneReason !== "not_returned";
+      const liquidityChangePct = measured ? pctChange(p.firstLiquidityUsd, p.lastLiquidityUsd) : null;
+      return {
       pool: p.pool,
       mint: p.mint,
       tokenMint: p.tokenMint,
@@ -258,18 +290,32 @@ export function buildScoutOutcomes(
       firstTag: p.firstTag,
       liquidityThenUsd: p.firstLiquidityUsd,
       liquidityNowUsd: p.status === "awaiting_check" ? null : p.lastLiquidityUsd,
-      liquidityChangePct: p.status === "awaiting_check" || p.goneReason === "not_returned" ? null : pctChange(p.firstLiquidityUsd, p.lastLiquidityUsd),
+      liquidityChangePct,
       priceThenUsd: p.firstPriceUsd,
       priceNowUsd: p.status === "awaiting_check" ? null : p.lastPriceUsd,
-      priceChangePct: p.status === "awaiting_check" || p.goneReason === "not_returned" ? null : pctChange(p.firstPriceUsd, p.lastPriceUsd),
+      // An implausible change (a bad first-sight reading) is never stored as a figure: see hasBadFirstPriceReading.
+      priceChangePct: measured ? plausiblePriceChangePct(pctChange(p.firstPriceUsd, p.lastPriceUsd), liquidityChangePct) : null,
       lastCheckedAt: p.lastCheckedAt,
       status: p.status,
       statusText: statusText(p),
-    })),
+      };
+    }),
     summary: outcomesSummary(list),
     lastCheckedAt: followCheckedAt ?? null,
     note: `Then = first sight; now = last re-check. age = time since first sight; status is awaiting_check, tracked, or liquidity_gone (not returned or reserves < $${SCOUT_LIQUIDITY_GONE_FLOOR_USD.toLocaleString("en-US")}). ${SCOUT_OUTCOMES_NOT_ADVICE}`,
   };
+}
+
+/**
+ * True for a tracked row whose then-vs-now price fails the plausibility rules. Read from the row's
+ * own then and now prices, so it also holds for a row whose `priceChangePct` was already left null
+ * and for one recorded before the rule existed (which still carries the figure).
+ */
+export function hasBadFirstPriceReading(
+  row: Pick<ScoutOutcomeRow, "status" | "priceThenUsd" | "priceNowUsd" | "priceChangePct" | "liquidityChangePct">,
+): boolean {
+  if (row.status !== "tracked") return false;
+  return isImplausibleScoutPriceChange(row.priceChangePct ?? pctChange(row.priceThenUsd, row.priceNowUsd), row.liquidityChangePct);
 }
 
 const PRICE_FORMAT = new Intl.NumberFormat("en-US", { minimumSignificantDigits: 3, maximumSignificantDigits: 3 });

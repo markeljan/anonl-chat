@@ -113,7 +113,14 @@ export function withServerText<T extends UIMessageChunk>(chunks: readonly T[], t
   return withTextPart(withoutModelText, text, [{ type: SERVER_TEXT_PART_TYPE, data: true } as unknown as UIMessageChunk]);
 }
 
-/** The reply with one more text part after the model's own prose. */
+/**
+ * The reply with one more text part after the model's own prose. The page joins a message's text
+ * parts with nothing between them, so the added part starts with a space unless the prose before
+ * it already ends in white space (seen on anonl.fun on 2026-12-09: "...Solana pools.AnOnL.fun shows...").
+ */
 export function withAppendedText<T extends UIMessageChunk>(chunks: readonly T[], text: string): T[] {
-  return withTextPart(chunks, text);
+  let before = "";
+  for (const chunk of chunks) if (chunk.type === "text-delta") before += (chunk as { delta: string }).delta;
+  const separator = before.length > 0 && !/\s$/.test(before) && !/^\s/.test(text) ? " " : "";
+  return withTextPart(chunks, `${separator}${text}`);
 }

@@ -340,7 +340,7 @@ export function alphaCiteReply(row: number | "last" | null): string {
 
 /** The slash commands the router knows, most used first (see detectChatIntent). */
 export const KNOWN_SLASH_COMMANDS: readonly string[] = [
-  "scan", "token", "swap", "chart", "scout", "rwa", "alpha", "bin", "vault", "launch", "recap", "help",
+  "scan", "token", "swap", "chart", "scout", "rwa", "alpha", "bin", "vault", "launch", "recap", "help", "board", "commands",
   "price", "pools", "trenches", "dossier", "inspect", "blink", "trade", "stocks", "crcl", "news", "tweet", "drop", "verify",
   "shield", "confidential", "stonkfun", "pnl", "ct",
 ];

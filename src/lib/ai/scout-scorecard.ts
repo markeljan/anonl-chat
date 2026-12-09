@@ -10,7 +10,7 @@
 
 import { z } from "zod";
 import { GOOD_GT_SCORE_FLOOR, POOL_SCAN_COMPUTED_DISCLAIMER } from "./pool-scan-card";
-import { SCOUT_LIQUIDITY_HALF, pctChange, type ScoutFollowedPool } from "./scout-outcomes";
+import { SCOUT_LIQUIDITY_HALF, pctChange, plausiblePriceChangePct, type ScoutFollowedPool } from "./scout-outcomes";
 
 /** Below this many pools a bucket shows counts only: no share, no median. */
 export const SCORECARD_MIN_SAMPLE = 5;
@@ -131,7 +131,8 @@ function liquidityChange(pool: ScoutFollowedPool): number | null {
 
 function priceChange(pool: ScoutFollowedPool): number | null {
   if (pool.status === "awaiting_check" || pool.goneReason === "not_returned") return null;
-  return pctChange(pool.firstPriceUsd, pool.lastPriceUsd);
+  // A bad first-sight price reading is not a price change: it is left out of the medians.
+  return plausiblePriceChangePct(pctChange(pool.firstPriceUsd, pool.lastPriceUsd), liquidityChange(pool));
 }
 
 /** Stats for one group of followed pools. */
