@@ -1,70 +1,73 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:08.000
+00:00:00.000 --> 00:00:07.000
 The first screen: a sample swap card with a live Jupiter quote, and the scout's last stored scan above the input.
 
-00:00:08.000 --> 00:00:15.000
+00:00:07.000 --> 00:00:14.000
 /scan pools, the first of ten chips, lists the newest Solana pools from live CoinGecko data.
 
-00:00:15.000 --> 00:00:20.000
+00:00:14.000 --> 00:00:19.000
 Each row counts six app-computed red flags: a checklist, not advice.
 
-00:00:20.000 --> 00:00:28.000
-Ask by name: “who holds popcat” lists 5 Solana tokens that use the name, each by its mint.
+00:00:19.000 --> 00:00:27.000
+Inspect on a scan row opens the live CoinGecko dossier for that exact mint.
 
-00:00:28.000 --> 00:00:34.000
-Names are not identities: the agent never guesses a mint, and marks a copy with huge liquidity but little trading.
+00:00:27.000 --> 00:00:33.000
+The dossier's red-flag count is app-computed from CoinGecko onchain fields, then its recent trades.
 
-00:00:34.000 --> 00:00:42.000
-Inspect on the first candidate opens the live dossier for that exact mint, starting with its price candles.
+00:00:33.000 --> 00:00:42.000
+Preview a quote: for 0.1 SOL of this unlisted mint, Jupiter's expected and minimum output, price impact and venue.
 
 00:00:42.000 --> 00:00:48.000
-Holders and traders: the holder trend and top holders' share of supply.
+Preview only: no transaction is built and no fee is charged. The quote is Jupiter's, not CoinGecko data.
 
-00:00:48.000 --> 00:00:54.000
-Top traders in CoinGecko's order, with realized (R) and unrealized (U) PnL as CoinGecko gives it.
+00:00:48.000 --> 00:00:55.000
+The /scout log chip opens the scout log: what changed across 31 live scans, with app-computed flags.
 
-00:00:54.000 --> 00:01:01.000
-The /scout link opens the scout log: what changed across 26 live scans, with app-computed flags.
-
-00:01:01.000 --> 00:01:10.000
+00:00:55.000 --> 00:01:04.000
 Then vs now: pools the scout logged as new, their liquidity and price at first sight vs its last re-check.
 
-00:01:10.000 --> 00:01:20.000
-Scorecard: 30 pools followed, 30 re-checked, grouped by flags at first sight.
+00:01:04.000 --> 00:01:13.000
+Scorecard: 30 pools followed, 22 re-checked, grouped by flags at first sight; small groups show counts only.
 
-00:01:20.000 --> 00:01:27.000
+00:01:13.000 --> 00:01:21.000
+Ask in plain words: “why is sol moving today” gets a short read computed from the CoinGecko chart, at once.
+
+00:01:21.000 --> 00:01:28.000
+It names no cause the data cannot show: CoinGecko headlines on their own lines as context, then the live chart.
+
+00:01:28.000 --> 00:01:36.000
+Ask by name: “who holds popcat” lists 4 Solana tokens that use the name, each by its mint.
+
+00:01:36.000 --> 00:01:42.000
+Names are not identities: the agent never guesses a mint, and marks a copy with huge liquidity but little trading.
+
+00:01:42.000 --> 00:01:48.000
 #rwa-stocks opens on Circle (CRCL) with live CoinGecko figures, not the saved sample.
 
-00:01:27.000 --> 00:01:33.000
+00:01:48.000 --> 00:01:53.000
 Circle’s issuer breakdown flags the versions available on Solana.
 
-00:01:33.000 --> 00:01:39.000
+00:01:53.000 --> 00:01:59.000
 AnOnL computes the NYSE and off-hours split from CoinGecko history.
 
-00:01:39.000 --> 00:01:46.000
+00:01:59.000 --> 00:02:06.000
 A live tape of Solana trades in the top Circle issuer token, latest first, polled every 5 s.
 
-00:01:46.000 --> 00:01:52.000
-Plain English works too: “buy 2 sol of bonk” needs no slash command.
-
-00:01:52.000 --> 00:01:58.000
-It becomes a 2 SOL to BONK Blink with a live Jupiter quote and a 2% fee split. Nothing is signed.
-
-00:01:58.000 --> 00:02:04.000
+00:02:06.000 --> 00:02:12.000
 The free guest Board opens to sample threads and their review status.
 
-00:02:04.000 --> 00:02:10.000
+00:02:12.000 --> 00:02:17.000
 The sample review queue flags a comparison with mismatched time windows.
 
-00:02:10.000 --> 00:02:18.000
+00:02:17.000 --> 00:02:25.000
 The guest terminal: help, then streams prints sample telemetry, then Up arrow recalls the last command.
 
-00:02:18.000 --> 00:02:23.000
+00:02:25.000 --> 00:02:30.000
 The $ANONL Token-2022 mint has no liquidity pool or swap route.
 
-00:02:23.000 --> 00:02:33.000
+00:02:30.000 --> 00:02:40.000
 A read-only agent discovers the tools and checks the Circle snapshot.
 
-00:02:33.000 --> 00:02:45.000
+00:02:40.000 --> 00:02:52.000
 Scout agent dry run: the live scan becomes a draft Board note, not sent.

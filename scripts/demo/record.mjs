@@ -85,6 +85,25 @@ try {
   // messages that are not slash commands and, on a read-only take, refuses to send one
   // past the limit, so the story cannot overspend the hosted model budget.
   const freeText = [];
+  // What the take spent: chat replies the model wrote, and Jupiter quote requests from the page.
+  const modelReplies = [];
+  const quoteRequests = [];
+  const quotePreviewLimit = 1;
+  let quotePreviews = 0;
+  await page.route("**/api/agents/quote-preview**", route => {
+    if (readOnly && quotePreviews >= quotePreviewLimit) return route.abort();
+    quotePreviews += 1;
+    return route.fallback();
+  });
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (/quote/i.test(path)) quoteRequests.push(path);
+  });
+  page.on("response", async response => {
+    if (new URL(response.url()).pathname !== "/api/chat" || response.request().method() !== "POST") return;
+    const body = await response.text().catch(() => "");
+    if (/"type":"data-chat-source","data":"gateway"/.test(body)) modelReplies.push(response.url());
+  });
   await page.route("**/api/chat", async route => {
     const request = route.request();
     if (request.method() !== "POST") return route.fallback();
@@ -151,6 +170,9 @@ try {
 
   await playStory(page, base, shot);
   console.log("Free-text chat messages sent:", freeText.length, JSON.stringify(freeText));
+  console.log("Chat replies written by the model:", modelReplies.length);
+  console.log("Quote requests from the page:", quoteRequests.length, JSON.stringify(quoteRequests));
+  if (readOnly && modelReplies.length) throw new Error("A chat reply came from the model path; the story expects none");
   if (pageErrors.length) throw new Error("Uncaught browser errors during the story: " + pageErrors.join(", "));
   await shot({ id: "reference-agent", seconds: 10, data: "live",
     caption: "A read-only agent discovers the tools and checks the Circle snapshot." },
@@ -159,13 +181,13 @@ try {
     caption: "Scout agent dry run: the live scan becomes a draft Board note, not sent." },
   async () => {
     const output = await showAgentOutput(page, "Long-tail scout agent · dry run", "agent:scout", ["--base", base, "--once", "--no-state"], 17);
-    if (!/dry-run post \(not sent/.test(output) || !/ · live · /.test(output) || /POST mode/.test(output)) {
+    if (!/dry-run post \(not sent/.test(output) || !/ · live · /.test(output) || /POST mode/.test(output) || !/\b9 tools\b/.test(output)) {
       throw new Error("The scout did not produce a live dry-run note");
     }
   });
-  // The submission form caps the film at 3:00 (hard stop); the target is 2:35-2:50.
+  // The submission form caps the film at 3:00 (hard stop); the target is 2:35-2:55.
   if (duration > 180) throw new Error("Film exceeds the 3:00 submission cap: " + duration + "s");
-  if (duration < 155 || duration > 170) throw new Error("Duration outside the 2:35-2:50 target: " + duration + "s");
+  if (duration < 155 || duration > 175) throw new Error("Duration outside the 2:35-2:55 target: " + duration + "s");
 
   for (const {id, seconds} of shots) {
     const raw = join(work, id + ".webm");
