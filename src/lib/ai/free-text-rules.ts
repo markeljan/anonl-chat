@@ -163,6 +163,30 @@ export function isIntransitiveTradeQuestion(text: string): boolean {
 }
 
 /**
+ * A question or explanation ask that merely mentions buying, selling, trading, swapping or
+ * exchanging: "what makes a new Solana pool risky to trade?", "how do I read a liquidity pool
+ * before I buy?", "why do people sell after a pump?", "can I exchange ideas with other agents
+ * here?". Phrasing only: the caller still checks that no swap target or amount is named.
+ *
+ * Not a question here, so they keep the order path: a polite order ("can you buy ..."), an amount
+ * ask ("how much ...", "how many ...") and "what can I buy?" (the supported-symbol list answers it).
+ */
+const NON_ORDER_TRADE_QUESTION_PATTERN =
+  /(?:^|[.!?:;—]\s)\s*(?:(?:hey|hi|so|ok|okay|please|and|but)[,\s]+)*(?:what|why|how|when|where|which|who|is|are|does|do|did|can|could|would|will|explain|describe|define|tell\s+me)\b/i;
+const ORDER_PHRASED_AS_QUESTION_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?(?!explain\b|describe\b|tell\b|define\b|help\s+me\s+understand\b)`,
+    String.raw`\bhow\s+(?:much|many)\b`,
+    String.raw`\b(?:what|which)\b[^?.!]{0,40}\b(?:can|could|do|should)\s+(?:i|we|you)\s+(?:sw(?:ap|pa)|sawp|convert|exchange|buy|sell|trade)\b`,
+  ].join("|"),
+  "i",
+);
+
+export function isNonOrderTradeQuestion(text: string): boolean {
+  return NON_ORDER_TRADE_QUESTION_PATTERN.test(text) && !ORDER_PHRASED_AS_QUESTION_PATTERN.test(text);
+}
+
+/**
  * Questions asking whether to buy, sell, ape, avoid, whether a token is safe, or price predictions.
  * These get data plus the "not investment advice" wording rather than a swap order or recommendation.
  */

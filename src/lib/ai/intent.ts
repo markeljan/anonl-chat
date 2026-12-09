@@ -18,6 +18,7 @@ import {
   isGreetingOrThanks,
   isHostileOrOffTopic,
   isIntransitiveTradeQuestion,
+  isNonOrderTradeQuestion,
   isUnresolvableFollowup,
   isUnsupportedActionRequest,
   namedTokenDossierMint,
@@ -425,6 +426,16 @@ function hasExplicitFreeTextSwapTarget(text: string): boolean {
   return false;
 }
 
+/**
+ * A question that mentions buying or trading and names nothing to swap: no amount ask, and no
+ * swap target with a known symbol after the verb. It is routed as if the verb were not a swap cue.
+ */
+function isTradeQuestionWithoutOrder(text: string): boolean {
+  if (!isNonOrderTradeQuestion(text) || parseAmountQuoteRequest(text) !== null) return false;
+  const operands = text.replace(SWAP_VERB_PREFIX_RE, "");
+  return !(hasExplicitFreeTextSwapTarget(text) && tokenizeWords(operands).some(isQuotableOrKnownSymbol));
+}
+
 function extractCompareOtherSymbol(text: string): string | null {
   if (!/\b(?:compare|vs\.?|versus)\b/i.test(text)) return null;
   const seen = new Map<string, string>();
@@ -771,6 +782,7 @@ export function detectChatIntent(
     } else if (
       !adviceSeeking &&
       !isUnsupportedActionRequest(text) &&
+      !(isTradeQuestionWithoutOrder(text) && !hasCited) &&
       (parseAmountQuoteRequest(text) !== null ||
         /\b(sw(?:ap|pa)|sawp|convert|exchange|buy|sell)\b/i.test(lower) ||
         (/\btrade\b/i.test(lower) &&

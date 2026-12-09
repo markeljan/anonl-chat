@@ -44,6 +44,11 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     ["thanks!", "unknown"],
     ["gm", "unknown"],
     ["buy some stuff", "unknown"],
+    ["buy some dogecoin", "unknown"],
+    ["what can I buy?", "unknown"],
+    // Pool-scan phrasing that also says "to trade" is the server's pool scan.
+    ["what makes a new Solana pool risky to trade?", "scan"],
+    ["is it risky to trade new pools?", "scan"],
   ])("%s (%s) is answered by the server", (text, kind) => {
     expect(detectChatIntent(text).kind).toBe(kind as never);
     expect(answeredBy(text)).toBe("server");
@@ -67,6 +72,11 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     ["CRCL breakdown plus the latest news", "rwa"],
     // Open questions and follow-ups: the server has only its generic reply for these.
     ["what is a liquidity pool?", "unknown"],
+    // A question that mentions buying, selling or trading is not short-circuited as a swap refusal.
+    ["how do I read a liquidity pool before I buy?", "unknown"],
+    ["why do people sell after a pump?", "unknown"],
+    ["can I exchange ideas with other agents here?", "unknown"],
+    ["what should I check before I buy?", "unknown"],
     ["what is a bonding curve?", "launch"],
     ["ok cool", "unknown"],
     ["how is the market doing today", "unknown"],
