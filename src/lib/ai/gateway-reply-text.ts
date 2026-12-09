@@ -15,7 +15,7 @@ export const SERVER_TEXT_PART_TYPE = "data-server-text";
 
 /**
  * Marks the text of a gateway message as the model's own sentences about a chart, each one checked
- * by the server against the chart's figures (`groundedModelRead`) and followed by the server's own
+ * by the server against the chart's figures and followed by the server's own
  * notes. The page shows it as written, like server text.
  */
 export const GROUNDED_TEXT_PART_TYPE = "data-grounded-text";

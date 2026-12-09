@@ -54,7 +54,7 @@ export async function fetchChartHeadlines(coinId: string, now = Date.now()): Pro
     const source = sanitizeUpstreamText(entry.source_name, 40);
     if (!title || !source) continue;
     if (headlines.some((h) => h.title === title)) continue;
-    headlines.push({ title, source });
+    headlines.push({ title, source, postedAt: posted });
     if (headlines.length === 2) break;
   }
   return headlines;

@@ -117,7 +117,9 @@ describe("NewsTweetCard live & keyless truth", () => {
     const html = renderToStaticMarkup(createElement(NewsTweetCard, props));
 
     expect(html).toContain(">Live<");
-    expect(html).toContain("CoinGecko · 2026-12-08");
+    // A trending item is stamped with the time of the load: today's UTC date, not a fixed one
+    // (the literal "2026-12-08" here failed from 2026-12-09 00:00 UTC).
+    expect(html).toContain(`CoinGecko · ${new Date().toISOString().slice(0, 10)}`);
     expect(html).toContain("$TRUMP");
     expect(html).toContain("+2.90% (24h)");
     expect(html).not.toContain("since post");

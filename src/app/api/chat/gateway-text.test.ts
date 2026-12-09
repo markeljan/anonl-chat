@@ -151,9 +151,10 @@ describe("gateway prose outside the spec fence carries no invented figure or liv
 
   test("market asks (chart, swap) still drop model prose entirely", async () => {
     modelText = "SOL is $999.99 live.";
-    for (const ask of ["show me the SOL chart", "swap 1 SOL to USDC"]) {
+    // A chart question never reaches the model (isChartReadAsk in route.ts); a swap ask does.
+    for (const [ask, from] of [["show me the SOL chart", "deterministic"], ["swap 1 SOL to USDC", "gateway"]]) {
       const message = await chat(ask);
-      expect(source(message)).toBe("gateway");
+      expect(source(message)).toBe(from);
       expect(rawText(message)).not.toContain("$999.99");
       expect(render(message)).not.toContain("999.99");
     }
