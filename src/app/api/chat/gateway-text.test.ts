@@ -104,7 +104,7 @@ const rawText = (m: UIMessage) => m.parts.map((p) => (p.type === "text" ? p.text
 const NON_MARKET_ASKS: Array<[string, string]> = [
   ["what does the alpha sentiment score mean", "alpha"],
   ["how does circle trade off-hours", "rwa"],
-  ["what can you do", "meta or unknown"],
+  ["what is a liquidity pool?", "unknown"],
 ];
 
 describe("gateway prose outside the spec fence carries no invented figure or live claim", () => {

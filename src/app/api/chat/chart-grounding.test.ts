@@ -27,7 +27,7 @@ let modelCalls = 0;
  */
 const SOL_CHART_FREE_TEXT = "show me the SOL chart";
 /** A free-text ask that still reaches the model, which may answer it with a chart tool call. */
-const MODEL_PATH_ASK = "what can you do";
+const MODEL_PATH_ASK = "what is a liquidity pool?";
 
 const finish = (reason: "stop" | "tool-calls"): ModelChunk => ({
   type: "finish",

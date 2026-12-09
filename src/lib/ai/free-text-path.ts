@@ -74,8 +74,15 @@ export function isMixedCardAsk(text: string): boolean {
  * - rwa, alpha, bin, vault, launch, recap: an ask for the card ("any alpha on CRCL right now?")
  *   is answered with that grounded card. A question that asks for an explanation keeps the model.
  * - A chart-and-swap ask and any other ask that joins two card topics keep the model path.
- * - unknown, meta and follow-up asks keep the model path: only the model can say more than the
- *   fixed reply.
+ * - meta: a question about the app itself ("what can you do", "explain how the six red flags
+ *   work", "where does the data come from", "what are the fees") has its own written reply built
+ *   from the app's constants. On anonl.fun on 2026-12-09 "explain how the six red flags work" got
+ *   that same reply after 6.7 s, once the model deadline had passed.
+ * - unknown with a reply of its own (a greeting or thanks, a buy/sell ask naming no supported
+ *   coin): that reply, at once.
+ * - Any other unknown ask and a follow-up keep the model path: the server has only the generic
+ *   "didn't understand" command list or "can't resolve which one" for them, and only the model
+ *   can say more.
  *
  * A single-coin chart ask was already answered this way (#156); `/scout` and a name search always were.
  */
@@ -98,6 +105,11 @@ export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: s
     case "launch":
     case "recap":
       return !isMixedCardAsk(promptText) && !isExplanatoryAsk(promptText);
+    case "meta":
+      return true;
+    case "unknown":
+      // `unknownStyle` is set exactly when the deterministic reply is not the generic command list.
+      return intent.unknownStyle !== null;
     default:
       return false;
   }
