@@ -270,7 +270,7 @@ describe("live scan shaping", () => {
     expect(result.dataFreshness).toBe("live");
     expect(result.missingSafetyFacts).toBe(1);
     expect(result.rows[0]).toMatchObject({ mintAuthority: "unknown", freezeAuthority: "unknown", top10HoldersPct: null, riskTag: "unchecked" });
-    expect(buildPoolScanCardProps(result).note).toContain("Safety facts unavailable for 1 row(s)");
+    expect(buildPoolScanCardProps(result).note).toContain("Safety facts unavailable for 1 row");
   });
 });
 

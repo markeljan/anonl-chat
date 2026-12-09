@@ -86,7 +86,7 @@ describe("scout feed", () => {
     expect(feed.events[2]?.notes).toEqual(["24h vol $200.0K → $900.0K"]);
     const props = buildScoutLogProps(feed, next, step.status, step.added);
     expect(ScoutLogCardPropsSchema.safeParse(props).success).toBe(true);
-    expect(props.note).toBe("This scan added 3 finding(s) since the previous scan.");
+    expect(props.note).toBe("This scan added 3 findings since the previous scan.");
     expect(JSON.stringify(props.events)).not.toMatch(ADVICE);
 
     // A later scan with the same rows finds nothing new.

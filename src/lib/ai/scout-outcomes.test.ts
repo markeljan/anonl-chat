@@ -228,7 +228,7 @@ describe("then vs now", () => {
       checkedAt,
     );
     expect(outcomesSummary(list)).toBe(
-      "Of 4 pool(s) first seen and re-checked, 2 lost more than half their liquidity since first sight; 1 no longer returned by CoinGecko.",
+      "Of 4 pools first seen and re-checked, 2 lost more than half their liquidity since first sight; 1 no longer returned by CoinGecko.",
     );
     expect(outcomesSummary([followed(9, T0)])).toBeNull();
 
@@ -491,8 +491,8 @@ describe("scout outcomes in the store", () => {
     expect(r).toMatchObject({ liquidityThenUsd: 50_000, liquidityNowUsd: 15_000, age: "30 min" });
     expect(r.liquidityChangePct).toBeCloseTo(-70, 10);
     expect(r.priceChangePct).toBeCloseTo(-40, 10);
-    expect(props.outcomes!.summary).toBe("Of 1 pool(s) first seen and re-checked, 1 lost more than half their liquidity since first sight.");
-    expect(scoutLogSummary(props)).toContain("1 lost more than half their liquidity");
+    expect(props.outcomes!.summary).toBe("Of 1 pool first seen and re-checked, 1 lost more than half its liquidity since first sight.");
+    expect(scoutLogSummary(props)).toContain("1 lost more than half its liquidity");
 
     const html = renderToStaticMarkup(React.createElement(ScoutLogCard, props));
     expect(html).toContain("Then vs now");

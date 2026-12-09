@@ -4,6 +4,7 @@ import React from "react";
 import { BarChart3, ExternalLink, Eye, History, Radar, Search } from "lucide-react";
 import { POOL_RISK_RULES } from "@/lib/ai/pool-scan-card";
 import { formatScoutEventTime, type ScoutLogCardProps, type ScoutLogEvent, type ScoutLogWatched } from "@/lib/ai/scout-log-card";
+import { countNoun } from "@/lib/ai/count-noun";
 import { formatPctChange, formatTokenPriceUsd, type ScoutOutcomeRow, type ScoutOutcomes } from "@/lib/ai/scout-outcomes";
 import {
   SCORECARD_NO_POOLS,
@@ -249,7 +250,7 @@ export function ScoutLogCard({ onInspectToken, ...props }: ScoutLogCardInteracti
   const freshness = saved ? "Saved sample · not live" : live ? "Live" : "Partly saved";
   const subtitle = saved
     ? `Saved sample${props.asOf ? ` from ${props.asOf.slice(0, 16).replace("T", " ")} UTC` : ""} · no live CoinGecko pool data · nothing compared`
-    : `CoinGecko onchain · scan ${when(props.asOf, props.asOf)} · watching since ${when(props.watchingSince, props.asOf)} · ${props.scansCompared} scan(s) compared`;
+    : `CoinGecko onchain · scan ${when(props.asOf, props.asOf)} · watching since ${when(props.watchingSince, props.asOf)} · ${countNoun(props.scansCompared, "scan")} compared`;
   return (
     <CardShell
       badge="Scout"

@@ -215,7 +215,7 @@ export async function playStory(page, base, shot) {
     log = await chip("/scout log");
     await log.getByText("Live", { exact: true }).first().waitFor();
     // When the caption states a scan count, the card must state the same one.
-    if (scout.scansCompared !== undefined && !await log.getByText(`${scout.scansCompared} scan(s) compared`, { exact: false }).count()) {
+    if (scout.scansCompared !== undefined && !await log.getByText(`${scout.scansCompared} ${scout.scansCompared === 1 ? "scan" : "scans"} compared`, { exact: false }).count()) {
       throw new Error("The scan count on the card differs from the caption");
     }
     await frame(log.getByRole("heading", { name: /Scout log/ }), "start");
