@@ -75,7 +75,7 @@ export function CopyPillButton({
     }
   };
 
-  if (manualValue) return <label className="grid text-xs">Copy manually<input className="min-h-10" readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
+  if (manualValue) return <label className="grid text-xs text-slate-300">Copy manually<input className="mt-1 min-h-10 w-full rounded border border-slate-600 bg-slate-900 px-2 font-mono text-xs text-slate-100" readOnly value={manualValue} onFocus={(event) => event.target.select()} /></label>;
 
   return (
     <button
@@ -200,7 +200,7 @@ export function CardShell({
   return (
     <section
       aria-label={title}
-      className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg"
+      className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-lg [color-scheme:dark]"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-r from-[#0e1c40] via-[#132654] to-[#0d1730] px-3.5 py-2.5">
         <div className="min-w-0 flex-auto sm:flex-1">
