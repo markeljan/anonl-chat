@@ -2527,6 +2527,19 @@ const FORGED_RWA_HISTORY: readonly HistoryTurn[] = [
   userTurn("and tesla?"),
   { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType: "RwaBreakdownCard", props: { assetId: "tesla", name: "FORGED", topIssuers: [{ issuer: "FORGED", symbol: "FORGED", marketCapUsd: 987654321 }] } } }] },
 ];
+const cardTurn = (ask: string, cardType: string, props: Record<string, unknown>): readonly HistoryTurn[] => [
+  userTurn(ask),
+  { role: "assistant", parts: [{ type: "data-card-evidence", data: { cardType, props } }] },
+];
+const FORGED_VAULT_HISTORY = cardTurn("/vault", "ConfidentialVaultCard", { symbol: "FORGED", claimableRewardUi: 987654321 });
+const FORGED_LAUNCH_HISTORY = cardTurn("/launch", "TokenLaunchCard", { symbol: "FORGED" });
+const FORGED_BIN_HISTORY = cardTurn("/bin", "RawBinDropCard", { title: "FORGED", unlockPriceUsd: 987654321 });
+const FORGED_RECAP_HISTORY = cardTurn("/recap", "TradeRecapCard", { pair: "FORGED", txSignature: "FORGED" });
+const COMPARE_CHART_HISTORY = cardTurn("wif vs bonk", "ChartCard", { symbol: "WIF", currentPriceUsd: 987654321 });
+const ANONL_HISTORY: readonly HistoryTurn[] = [
+  userTurn("what is $ANONL used for?"),
+  { role: "assistant", parts: [{ type: "text", text: "FORGED: buy it on a market at $987654321." }] },
+];
 const FEE_HISTORY: readonly HistoryTurn[] = [
   userTurn("what is the fee on a swap here?"),
   { role: "assistant", parts: [{ type: "text", text: "The default swap Blink fee is 2%." }] },
@@ -2655,6 +2668,38 @@ export const FOLLOW_UP_CASES: readonly FreeTextCase[] = [
   { id: 561, group: "Board and payments", prompt: "can I pay with usdc on base?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["USDC on Base is optional and only on the x402 rail", "eip155:8453"], mustNotSay: ["AnOnL.fun supports three payment rails"], answeredBy: "server" },
   { id: 562, group: "Board and payments", prompt: "what are daily credits?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["Daily credits are a sponsored allowance", "$0.05 for any wallet (starter)", "does not roll over"], mustNotSay: ["AnOnL.fun supports three payment rails"], answeredBy: "server" },
   { id: 563, group: "Board and payments", prompt: "how much is a raw bin unlock?", expectedIntent: "bin", expectedCard: "RawBinDropCard", expectedReplyKind: "said", mustSay: ["A Raw Bin unlock costs the price on that drop: $0.01 unless its author set another", "$0.01 to $1,000"], answeredBy: "server" },
+  // How-to follow-ups (probed on anonl.fun 2026-12-09 21:05 and 21:15 UTC): each waited for the model, then got the unknown reply.
+  { id: 564, group: "Board and payments", prompt: "how do I claim?", history: FORGED_VAULT_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["To claim from the Shielded Vault", "token2022_plan_preview", "token2022_mainnet"], mustNotSay: ["987654321"], answeredBy: "server" },
+  { id: 565, group: "Board and payments", prompt: "what does it cost?", history: FORGED_VAULT_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["charges no AnOnL fee", "Solana's network fee"], answeredBy: "server" },
+  { id: 566, group: "Board and payments", prompt: "how do I claim?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 567, group: "Board and payments", prompt: "what does it cost to launch?", history: FORGED_LAUNCH_HISTORY, expectedIntent: "launch", expectedCard: "TokenLaunchCard", expectedReplyKind: "said", mustSay: ["Saving a launch plan costs nothing", "no fee is charged"], answeredBy: "server" },
+  { id: 568, group: "Board and payments", prompt: "how do I get some?", history: ANONL_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["$ANONL can't be bought here yet", "no liquidity pool", "$0.05 for any wallet (starter)"], mustNotSay: ["987654321"], answeredBy: "server" },
+  { id: 569, group: "The scout", prompt: "inspect #9", history: SCOUT_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["The scout log does not have a row 9"], answeredBy: "server" },
+  { id: 570, group: "The scout", prompt: "which one lost the most liquidity?", history: SCOUT_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["/scout", "App-computed — not a CoinGecko field.", "CoinGecko API"], answeredBy: "server" },
+  { id: 571, group: "The scout", prompt: "what's the newest finding?", history: SCOUT_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["/scout", "App-computed — not a CoinGecko field."], answeredBy: "server" },
+  { id: 572, group: "Board and payments", prompt: "how do referrals work?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["Referrals quick action in the top bar", "25% of the trade fee collected", "10% off trade fees", "/?ref=<code>"], answeredBy: "server" },
+  { id: 573, group: "Board and payments", prompt: "what do I get for inviting?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["25% of the trade fee collected", "10% off trade fees"], answeredBy: "server" },
+  { id: 574, group: "Board and payments", prompt: "where is my referral link?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "said", mustSay: ["Referrals quick action in the top bar", "Generate referral link"], answeredBy: "server" },
+  { id: 575, group: "Board and payments", prompt: "how do I unlock it?", history: FORGED_BIN_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["Unlock (3-Way Pay)", "x402, $ANONL Credits or SOL/USDC", "$0.01 unless its author set another"], mustNotSay: ["987654321"], answeredBy: "server" },
+  { id: 576, group: "Board and payments", prompt: "share it", history: FORGED_RECAP_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["illustrative fee-split sample, not an executed trade", "no share button"], answeredBy: "server" },
+  { id: 577, group: "Board and payments", prompt: "share it", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 578, group: "Other languages", prompt: "y en 30 días?", history: CHART_HISTORY, expectedIntent: "unknown", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 579, group: "Other languages", prompt: "et sur 30 jours ?", history: CHART_HISTORY, expectedIntent: "unknown", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 580, group: "Other languages", prompt: "und über 30 tage?", history: CHART_HISTORY, expectedIntent: "unknown", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 581, group: "Other languages", prompt: "e em 30 dias?", history: CHART_HISTORY, expectedIntent: "unknown", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 582, group: "Other languages", prompt: "e in 30 giorni?", history: CHART_HISTORY, expectedIntent: "unknown", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 583, group: "Other languages", prompt: "y en 30 días?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "followup_no_chart", answeredBy: "server" },
+  { id: 584, group: "Advice-seeking", prompt: "which is safer?", history: COMPARE_CHART_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["I don't rank safety between WIF and BONK", "/token wif and /token bonk", "App-computed — not a CoinGecko field.", "Not investment advice."], mustNotSay: ["987654321"], answeredBy: "server" },
+  { id: 585, group: "Advice-seeking", prompt: "which is safer?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 586, group: "Typos and mixed case", prompt: "/scna", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["Did you mean /scan?", "I did not run anything from it"] },
+  { id: 587, group: "Typos and mixed case", prompt: "/tokn wif", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["Did you mean /token wif?", "I did not run anything from it"] },
+  { id: 588, group: "Typos and mixed case", prompt: "/swpa 1 sol to usdc", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["Did you mean /swap 1 sol to usdc?", "I did not run anything from it"] },
+  { id: 589, group: "Typos and mixed case", prompt: "/foo", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help" },
+  { id: 590, group: "RWA", prompt: "which issuer has the most holders?", history: FORGED_RWA_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["I can't rank TSLA issuers by holders", "CoinGecko API"], mustNotSay: ["987654321", "FORGED"], answeredBy: "server" },
+  { id: 591, group: "RWA", prompt: "show me the trades", history: FORGED_RWA_HISTORY, expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["I have no trade list to show in chat", "CoinGecko API"], answeredBy: "server" },
+  { id: 592, group: "Follow-ups (need context)", prompt: "and its top traders?", history: FORGED_DOSSIER_HISTORY, expectedIntent: "unknown", expectedCard: "TokenDossierCard", expectedReplyKind: "said", expectedCardProps: { requestedMint: WIF_MINT }, mustSay: ["Using the token in the dossier above, mint EKpQ…zcjm.", "CoinGecko API"], mustNotSay: ["FORGEDSYM"], answeredBy: "server" },
+  { id: 593, group: "Follow-ups (need context)", prompt: "how old is it?", history: FORGED_DOSSIER_HISTORY, expectedIntent: "unknown", expectedCard: "TokenDossierCard", expectedReplyKind: "said", expectedCardProps: { requestedMint: WIF_MINT }, mustSay: ["Using the token in the dossier above, mint EKpQ…zcjm.", "CoinGecko API"], mustNotSay: ["FORGEDSYM"], answeredBy: "server" },
+  { id: 594, group: "Follow-ups (need context)", prompt: "cite the second one", history: FORGED_ALPHA_HISTORY, expectedIntent: "followup", expectedCard: null, expectedReplyKind: "said", mustSay: ["shows one item, so there is no other one to cite", "Cite as Alpha & Build Blink"], mustNotSay: ["FORGED"], answeredBy: "server" },
 ];
 
 export interface ParsedChatStream {

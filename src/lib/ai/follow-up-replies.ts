@@ -9,7 +9,7 @@ import type { NewsTweetCardProps, RwaBreakdownCardProps } from "@/contracts/card
 import { DEFAULT_FEE_CONFIG } from "@/contracts/rewards";
 import { formatCompactUsd } from "@/lib/agents/scout-text";
 import { countNoun } from "./count-noun";
-import type { AlphaItemAspect, ScoutMoveDirection, SymbolSwapSource } from "./follow-up";
+import type { AlphaItemAspect, ScoutMoveDirection, ScoutMoveMetric, SymbolSwapSource } from "./follow-up";
 import { POOL_FLAG_CHECKS, POOL_SCAN_COMPUTED_DISCLAIMER, formatPoolRiskTag } from "./pool-scan-card";
 import { isLiveRwaAttribution } from "./rwa-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
@@ -144,16 +144,17 @@ function measuredMoves(rows: ReadonlyArray<ScoutOutcomeRow>): MeasuredMove[] {
 }
 
 /** The largest then-vs-now change among followed pools, in the asked direction; null when none fits. */
-export function largestScoutMove(props: ScoutLogCardProps, direction: ScoutMoveDirection): MeasuredMove | null {
-  const moves = measuredMoves(props.outcomes?.state === "tracked" ? props.outcomes.rows : []).filter(({ pct }) =>
-    direction === "down" ? pct < 0 : direction === "up" ? pct > 0 : pct !== 0,
-  );
+export function largestScoutMove(props: ScoutLogCardProps, direction: ScoutMoveDirection, metric: ScoutMoveMetric | null = null): MeasuredMove | null {
+  const moves = measuredMoves(props.outcomes?.state === "tracked" ? props.outcomes.rows : [])
+    .filter((move) => metric === null || move.metric === metric)
+    .filter(({ pct }) => (direction === "down" ? pct < 0 : direction === "up" ? pct > 0 : pct !== 0));
   if (moves.length === 0) return null;
   return moves.reduce((best, move) => (Math.abs(move.pct) > Math.abs(best.pct) ? move : best));
 }
 
 /** "which one moved the most?" after a scout log: one measured change, or where to look. */
-export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDirection): string {
+export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDirection, metricAsked: ScoutMoveMetric | null = null): string {
+  const of = metricAsked ? `${metricAsked} ` : "";
   const tail = `${POOL_SCAN_COMPUTED_DISCLAIMER} ${props.attribution}. Measured changes only — not investment advice.`;
   if (props.dataFreshness === "saved_sample") {
     return `I can't rank moves right now: live CoinGecko pool data is unavailable, so the scout log is a saved sample and has measured nothing. Send /scout to see it. ${tail}`;
@@ -161,9 +162,9 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
   if (props.outcomes?.state === "newest_feed_only") {
     return `I can't rank moves on the trending feed: the scout measures then-vs-now changes on the newest-pools feed only. Send /scout for that log. ${tail}`;
   }
-  const move = largestScoutMove(props, direction);
+  const move = largestScoutMove(props, direction, metricAsked);
   if (!move) {
-    const asked = direction === "down" ? "drop" : direction === "up" ? "gain" : "move";
+    const asked = `${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
     return `The scout has no measured ${asked} to rank yet: a pool it logs as new is re-checked later, and then-vs-now changes appear on the log after that. Send /scout to see what it is following. ${tail}`;
   }
   const { row, metric, pct } = move;
@@ -176,7 +177,7 @@ export function scoutMoveReply(props: ScoutLogCardProps, direction: ScoutMoveDir
       ? row.liquidityChangePct !== null ? `; its liquidity ${formatPctChange(row.liquidityChangePct)}` : ""
       : row.priceChangePct !== null ? `; its price ${formatPctChange(row.priceChangePct)}` : "";
   const followed = props.outcomes?.rows.length ?? 0;
-  const lead = direction === "down" ? "Largest drop" : direction === "up" ? "Largest gain" : "Largest move";
+  const lead = `Largest ${of}${direction === "down" ? "drop" : direction === "up" ? "gain" : "move"}`;
   return `${lead} among the ${countNoun(followed, "pool")} the scout is following: ${row.pool} (${row.mint}), ${metric} ${formatPctChange(pct)} since first sight ${row.age} ago (${thenNow})${other}. Then = first sight, now = last re-check. ${tail} The full list is on /scout.`;
 }
 

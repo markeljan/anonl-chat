@@ -81,7 +81,8 @@ describe("a quote or chart ask on a scan row", () => {
     expect(resolve("quote the second one", scan([WIF, "not-a-mint"]))).toEqual({ type: "scan_row_missing", row: 2, reason: "no_mint" });
     expect(resolve("quote the second one")).toEqual({ type: "unresolved", missing: "scan" });
     expect(resolve("buy #2")).toBeNull();
-    expect(resolve("quote the second one", [...scan([WIF, BONK]), ...scout()])).toBeNull();
+    // A scout log after the scan: the row is one of the scout log's own (resolved against the server's log).
+    expect(resolve("quote the second one", [...scan([WIF, BONK]), ...scout()])).toEqual({ type: "scout_row", mode: "new", row: 2, shownMint: null, action: "quote", amountSol: null });
   });
 
   test("'chart the second one': the row's chart when the chart table lists its mint, else said so", () => {
