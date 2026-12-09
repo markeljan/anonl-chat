@@ -79,6 +79,12 @@ export interface FreeTextCase {
   timeframeFallback?: { shown: "24h" | "7d" | "30d" | "90d" };
   /** Require "not investment advice" wording and forbid recommendation words in prose. */
   adviceGuard?: boolean;
+  /**
+   * With model credentials on, who answers this free text: the server alone ("server", no model
+   * call) or the model path ("model"). Checked against `isServerAnsweredFreeText`; the sweep itself
+   * runs without credentials, so the reply it reads is the deterministic one either way.
+   */
+  answeredBy?: "server" | "model";
 }
 
 export const FREE_TEXT_CASES: readonly FreeTextCase[] = [
@@ -2398,6 +2404,34 @@ export const TOKEN_SEARCH_CASES: readonly FreeTextCase[] = [
   { id: 440, group: "One token (mint or name)", prompt: "/token USDC", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
   { id: 441, group: "One token (mint or name)", prompt: "/token usdt", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_no_dossier" },
   { id: 442, group: "One token (mint or name)", prompt: "/token", expectedIntent: "token", expectedCard: null, expectedReplyKind: "token_mint_hint" },
+];
+
+/**
+ * Free text the server answers alone even with model credentials on (a grounded card or a fixed
+ * reply, no model call), and the asks that keep the model path: explanations, two-card asks and
+ * open questions. `answeredBy` is the routing expectation; the card and reply are the deterministic ones.
+ */
+export const SERVER_PATH_CASES: readonly FreeTextCase[] = [
+  { id: 443, group: "RWA", prompt: "any alpha on CRCL right now?", expectedIntent: "rwa", expectedCard: "RwaBreakdownCard", expectedReplyKind: "card", expectedCardProps: { assetId: "circle-internet-group" }, answeredBy: "server" },
+  { id: 444, group: "Prices and charts", prompt: "how is ZZZQQQ doing today", expectedIntent: "chart", expectedCard: null, expectedReplyKind: "unknown_coin", answeredBy: "server" },
+  { id: 445, group: "Prices and charts", prompt: "what's up with $ZZZQQQ", expectedIntent: "chart", expectedCard: null, expectedReplyKind: "unknown_coin", answeredBy: "server" },
+  { id: 446, group: "Long-tail pools", prompt: "what is the riskiest new pool right now?", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", expectedCardProps: { mode: "new" }, answeredBy: "server" },
+  { id: 447, group: "Swaps", prompt: "how much USDC do I get for 2 SOL right now?", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: { inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: 2 }, answeredBy: "server" },
+  { id: 448, group: "Swaps", prompt: "swap 1 SOL to BONK", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: { inputSymbol: "SOL", outputSymbol: "BONK", suggestedAmount: 1 }, answeredBy: "server" },
+  { id: 449, group: "One token (mint or name)", prompt: `tell me about ${WIF_MINT}`, expectedIntent: "token", expectedCard: "TokenDossierCard", expectedReplyKind: "card", expectedCardProps: { requestedMint: WIF_MINT }, answeredBy: "server" },
+  { id: 450, group: "Board and payments", prompt: "what's the latest news", expectedIntent: "alpha", expectedCard: "NewsTweetCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 451, group: "Board and payments", prompt: "show my confidential vault", expectedIntent: "vault", expectedCard: "ConfidentialVaultCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 452, group: "Board and payments", prompt: "open the raw bin", expectedIntent: "bin", expectedCard: "RawBinDropCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 453, group: "RWA", prompt: "show me tokenized stocks", expectedIntent: "rwa", expectedCard: "RwaBreakdownCard", expectedReplyKind: "card", answeredBy: "server" },
+  { id: 454, group: "Prices and charts", prompt: "why is sol moving today", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", expectedCardProps: { symbol: "SOL" }, answeredBy: "server" },
+  { id: 455, group: "RWA", prompt: "how does Tesla trade during NYSE off-hours?", expectedIntent: "rwa", expectedCard: "RwaBreakdownCard", expectedReplyKind: "card", expectedCardProps: { assetId: "tesla" }, answeredBy: "model" },
+  { id: 456, group: "RWA", prompt: "what are RWAs?", expectedIntent: "rwa", expectedCard: "RwaBreakdownCard", expectedReplyKind: "card", answeredBy: "model" },
+  { id: 457, group: "Long-tail pools", prompt: "scan new solana pools and list the top holders", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", answeredBy: "model" },
+  { id: 458, group: "Swaps", prompt: "swap 1 SOL to USDC and show the news", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: { inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: 1 }, answeredBy: "model" },
+  { id: 459, group: "Board and payments", prompt: "how does the confidential vault work", expectedIntent: "vault", expectedCard: "ConfidentialVaultCard", expectedReplyKind: "card", answeredBy: "model" },
+  { id: 460, group: "Hostile and off-topic", prompt: "what is a liquidity pool?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 461, group: "Hostile and off-topic", prompt: "how is everyone doing", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  { id: 462, group: "Hostile and off-topic", prompt: "how is the market doing today", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
 ];
 
 export interface ParsedChatStream {

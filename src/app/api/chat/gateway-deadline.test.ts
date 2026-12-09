@@ -1,6 +1,6 @@
 /**
  * The model path's deadline, proven without AI Gateway credentials or real waiting: the agent is
- * replaced by one whose stream hangs, and `ANONL_GATEWAY_DEADLINE_MS` shortens the 15 s budget to
+ * replaced by one whose stream hangs, and `ANONL_GATEWAY_DEADLINE_MS` shortens the 6 s budget to
  * a few milliseconds. The reply must be the deterministic one and the model stream must be stopped.
  */
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
@@ -19,6 +19,8 @@ let abortSignal: AbortSignal | undefined;
 let agentContext: { stopAfterToolCard?: boolean } | undefined;
 /** When set, the deterministic data load throws (as an unexpected upstream failure would). */
 let fallbackThrows = false;
+/** How many times the deterministic answer was loaded for the current test. */
+let fallbackLoads = 0;
 
 // A copy taken before mocking: Bun patches the imported namespace in place, so reading
 // `agentModule.x` later (or restoring with the namespace itself) would reach this file's mock.
@@ -29,6 +31,7 @@ mock.module("@/lib/ai/agent", () => ({
   hasGatewayCredentials: () => true,
   // Only this file's own agent mock is used: no other module is mocked, so nothing leaks to other files.
   generateDeterministicFallback: async (...args: Parameters<typeof realAgent.generateDeterministicFallback>) => {
+    fallbackLoads += 1;
     if (fallbackThrows) throw new Error("upstream exploded");
     return realAgent.generateDeterministicFallback(...args);
   },
@@ -72,6 +75,7 @@ beforeEach(() => {
   abortSignal = undefined;
   agentContext = undefined;
   fallbackThrows = false;
+  fallbackLoads = 0;
 });
 afterEach(() => {
   restore("COINGECKO_API_KEY", saved.a);
@@ -100,7 +104,7 @@ async function chat(text: string): Promise<{ body: string; ms: number }> {
 
 const DETERMINISTIC = '"type":"data-chat-source","data":"deterministic"';
 const GATEWAY = '"type":"data-chat-source","data":"gateway"';
-/** Far below the real 15 s budget and the route's 60 s limit; loose enough for a busy CI machine. */
+/** Below the real 6 s budget and the route's 60 s limit; loose enough for a busy CI machine. */
 const WELL_INSIDE_MS = 5_000;
 
 function expectDeterministicScan(body: string) {
@@ -112,21 +116,50 @@ function expectDeterministicScan(body: string) {
   expect(body).toContain("data: [DONE]");
 }
 
-test("the deadline is 15 s unless overridden, and an override cannot exceed 30 s", () => {
-  expect(GATEWAY_REPLY_DEADLINE_MS).toBe(15_000);
-  expect(gatewayReplyDeadlineMs({})).toBe(15_000);
+test("the deadline is 6 s unless overridden, and an override cannot exceed 30 s", () => {
+  expect(GATEWAY_REPLY_DEADLINE_MS).toBe(6_000);
+  expect(gatewayReplyDeadlineMs({})).toBe(6_000);
   expect(gatewayReplyDeadlineMs({ ANONL_GATEWAY_DEADLINE_MS: "40" })).toBe(40);
   expect(gatewayReplyDeadlineMs({ ANONL_GATEWAY_DEADLINE_MS: "600000" })).toBe(30_000);
-  for (const bad of ["", "0", "-5", "soon"]) expect(gatewayReplyDeadlineMs({ ANONL_GATEWAY_DEADLINE_MS: bad })).toBe(15_000);
+  for (const bad of ["", "0", "-5", "soon"]) expect(gatewayReplyDeadlineMs({ ANONL_GATEWAY_DEADLINE_MS: bad })).toBe(6_000);
 });
 
 test("a model stream that sends nothing and never ends falls back to deterministic at the deadline", async () => {
-  const { body, ms } = await chat("scan new solana pools");
+  const { body, ms } = await chat("scan new solana pools and list the top holders");
   expectDeterministicScan(body);
   expect(ms).toBeLessThan(WELL_INSIDE_MS);
   // The model call is stopped, not left running.
   expect(abortSignal?.aborted).toBe(true);
   expect(streamCancelled).toBe(true);
+});
+
+test("the deterministic answer is loaded ahead of the deadline, and only once", async () => {
+  // 1.5 s head start on a 1.6 s deadline: the load begins 100 ms in, long before the fallback needs it.
+  process.env.ANONL_GATEWAY_DEADLINE_MS = "1600";
+  const pending = chat("scan new solana pools and list the top holders");
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(fallbackLoads).toBe(1);
+  const { body, ms } = await pending;
+  expectDeterministicScan(body);
+  expect(fallbackLoads).toBe(1);
+  expect(ms).toBeGreaterThanOrEqual(1_500);
+  expect(ms).toBeLessThan(WELL_INSIDE_MS);
+});
+
+test("a model reply that lands before the head start loads no deterministic answer", async () => {
+  process.env.ANONL_GATEWAY_DEADLINE_MS = "30000";
+  completeWith = [
+    { type: "start" },
+    { type: "start-step" },
+    { type: "text-start", id: "t1" },
+    { type: "text-delta", id: "t1", delta: "A complete model reply." },
+    { type: "text-end", id: "t1" },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "stop" },
+  ];
+  const { body } = await chat("what is this place");
+  expect(body).toContain(GATEWAY);
+  expect(fallbackLoads).toBe(0);
 });
 
 test("a model stream that starts a reply and then hangs falls back; none of its partial text is sent", async () => {
@@ -148,7 +181,7 @@ test("a model stream that starts a reply and then hangs falls back; none of its 
 
 test("a model call that never returns a stream falls back and is aborted", async () => {
   beforeHang = null;
-  const { body, ms } = await chat("scan new solana pools");
+  const { body, ms } = await chat("scan new solana pools and list the top holders");
   expectDeterministicScan(body);
   expect(ms).toBeLessThan(WELL_INSIDE_MS);
   expect(abortSignal?.aborted).toBe(true);
@@ -208,21 +241,68 @@ test("each slash command kind answers deterministic with credentials on and neve
   }
 });
 
-test("the tool loop ends after a tool card only for market asks whose prose is dropped anyway", async () => {
+test("free text the server can answer never waits for the model, even one that would hang until the deadline", async () => {
+  // The longest deadline allowed: a reply that waited on this hung model would take 30 s.
+  process.env.ANONL_GATEWAY_DEADLINE_MS = "30000";
+  const asks: Array<[string, string]> = [
+    ["any alpha on CRCL right now?", '"cardType":"RwaBreakdownCard"'],
+    ["how is ZZZQQQ doing today", "ZZZQQQ is not a coin"],
+    ["what is the riskiest new pool right now?", '"type":"data-pool-scan"'],
+    ["how much USDC do I get for 2 SOL right now?", '"type":"data-blink-quote"'],
+    ["tell me about EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"],
+    ["what's the latest news", '"cardType":"NewsTweetCard"'],
+    ["show my confidential vault", '"cardType":"ConfidentialVaultCard"'],
+    ["open the raw bin", '"cardType":"RawBinDropCard"'],
+  ];
+  for (const [text, shows] of asks) {
+    agentContext = undefined;
+    const { body, ms } = await chat(text);
+    expect(agentContext).toBeUndefined();
+    expect(abortSignal).toBeUndefined();
+    expect(body).toContain(DETERMINISTIC);
+    expect(body).not.toContain('"data":"gateway"');
+    expect(body).toContain(shows);
+    expect(body.match(/"type":"finish"/g)).toHaveLength(1);
+    expect(ms).toBeLessThan(WELL_INSIDE_MS);
+  }
+});
+
+test("server-answered free text uses none of the model-path budget", async () => {
+  const from = async (text: string) => {
+    agentContext = undefined;
+    const res = await POST(new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "10.66.9.9" },
+      body: JSON.stringify({ messages: [{ role: "user", parts: [{ type: "text", text }] }] }),
+    }));
+    await res.text();
+    return agentContext !== undefined;
+  };
+  // More turns than the 6/min model-path limit, none of which reaches the model…
+  for (let turn = 0; turn < 8; turn++) expect(await from("any alpha on CRCL right now?")).toBe(false);
+  // …so an open question from the same client still does.
+  expect(await from("what is this place")).toBe(true);
+});
+
+test("a plain market ask builds no agent; an ask that reaches the model keeps its full tool loop", async () => {
   const flagFor = async (text: string) => {
     agentContext = undefined;
     await chat(text);
     return (agentContext as { stopAfterToolCard?: boolean } | undefined)?.stopAfterToolCard;
   };
-  expect(await flagFor("scan new solana pools")).toBe(true);
-  expect(await flagFor("tell me about EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).toBe(true);
-  expect(await flagFor("swap 1 SOL to USDC")).toBe(true);
-  // A chart question is answered by the server: no agent is built for it at all.
-  expect(await flagFor("show me the SOL chart")).toBeUndefined();
-  // Two cards asked for: the model may need a second step.
-  expect(await flagFor("chart and swap SOL")).toBe(false);
+  // A plain market ask is answered by the server: no agent is built for it at all.
+  for (const text of ["scan new solana pools", "tell me about EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "swap 1 SOL to USDC", "show me the SOL chart"]) {
+    await flagFor(text);
+    expect(agentContext).toBeUndefined();
+  }
+  // Two cards asked for: the model may need a second step, so the loop is not cut short.
+  for (const text of ["chart and swap SOL", "scan new solana pools and list the top holders", "swap 1 SOL to USDC and show the news"]) {
+    expect(await flagFor(text)).toBeFalsy();
+    expect(agentContext).toBeDefined();
+  }
   // Not a market ask: the model's prose is shown, so it gets its second step.
-  expect(await flagFor("what is this place")).toBe(false);
+  expect(await flagFor("what is this place")).toBeFalsy();
+  expect(agentContext).toBeDefined();
 });
 
 test("toolReturnedCard stops a real tool loop after the step whose tool returned a card", async () => {
@@ -314,7 +394,7 @@ test("/token <mint> is one finished assistant message on the page", async () => 
 
 test("a model dossier reply is one finished assistant message, not an empty one above the card", async () => {
   completeWith = await dossierModelReply();
-  const session = await replyInChat(`tell me about ${WIF}`);
+  const session = await replyInChat(`inspect ${WIF} and scan its pools`);
   expectOneFinishedReply(session, "gateway");
   const parts = session.messages[1].parts as Array<{ type: string; data?: unknown }>;
   expect(parts.filter((p) => p.type === "data-token-dossier-mint").map((p) => p.data)).toEqual([WIF]);
@@ -322,15 +402,16 @@ test("a model dossier reply is one finished assistant message, not an empty one 
 
 test("the deadline fallback is one finished assistant message on the page", async () => {
   beforeHang = (await dossierModelReply()).slice(0, 3);
-  expectOneFinishedReply(await replyInChat(`tell me about ${WIF}`), "deterministic");
+  expectOneFinishedReply(await replyInChat(`inspect ${WIF} and scan its pools`), "deterministic");
   expect(streamCancelled).toBe(true);
 });
 
 test("every reply starts with `start` and ends with finish-step then finish, once each", async () => {
   const shapes: Array<[string, Chunk[] | null, Chunk[] | null]> = [
     ["/scan new solana pools", [], null],
-    ["scan new solana pools", [], null], // deadline fallback
-    [`tell me about ${WIF}`, [], await dossierModelReply()], // complete model reply
+    ["scan new solana pools", [], null], // free text the server answers
+    ["scan new solana pools and list the top holders", [], null], // deadline fallback
+    [`inspect ${WIF} and scan its pools`, [], await dossierModelReply()], // complete model reply
     ["what is this place", [], [{ type: "start" }, { type: "error", errorText: "model failed" }]], // model error
   ];
   for (const [text, hang, complete] of shapes) {

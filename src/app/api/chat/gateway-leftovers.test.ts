@@ -192,8 +192,8 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
   });
 
   test.each([
-    ["what is the riskiest new pool right now and why?", "scan"],
-    ["swap 1 SOL to USDC", "swap"],
+    ["scan new solana pools and list the top holders", "scan"],
+    ["swap 1 SOL to USDC and show the news", "swap"],
   ])("%s (%s): the guard drops the model's prose, the deterministic summary is shown as written", async (ask) => {
     const expected = await deterministicText(ask);
     expect(expected.trim().length).toBeGreaterThan(0);
@@ -215,7 +215,7 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
   });
 
   test("prose that is only figures (filler after the guard) is replaced by the deterministic answer", async () => {
-    const ask = "any alpha on CRCL?";
+    const ask = "how does CRCL trade off-hours?";
     const expected = await deterministicText(ask);
     steps = [textStep("$142.50, +12.4% live.")];
     const message = await chat(ask);
@@ -239,8 +239,8 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
   test("the model charts a coin the ask did not name: the words describe the chart shown", async () => {
     liveCoinGecko();
     steps = [chartToolStep("BTC"), textStep("Bitcoin is at $999.99.")];
-    // Not a chart question (those never reach the model): a swap ask the model answers with a chart.
-    const message = await chat("swap 1 SOL to USDC");
+    // Not a plain chart or swap ask (those never reach the model): a two-card ask the model answers with a chart.
+    const message = await chat("swap 1 SOL to USDC and show the news");
     expect(source(message)).toBe("gateway");
     expect(isServerText(message)).toBe(true);
     const text = rawText(message);
@@ -267,7 +267,7 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
   test("model prose with real words is kept (redacted) and not replaced", async () => {
     const prose = "Circle tokenized shares trade on Solana through several issuers.";
     steps = [textStep(prose)];
-    const message = await chat("any alpha on CRCL?");
+    const message = await chat("how does CRCL trade off-hours?");
     expect(source(message)).toBe("gateway");
     expect(isServerText(message)).toBe(false);
     expect(rawText(message)).toBe(prose);
@@ -316,8 +316,8 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
   test("the model's own card for another coin: the card summary still ends with the line", async () => {
     liveCoinGecko();
     steps = [chartToolStep("BTC"), textStep("")];
-    // An advice ask that still reaches the model ("should I buy SOL" is a chart question and does not).
-    const message = await chat("should I buy CRCL?");
+    // An advice ask that still reaches the model ("should I buy SOL" and "should I buy CRCL?" are answered by the server).
+    const message = await chat("why should I buy CRCL?");
     expect(source(message)).toBe("gateway");
     expect(rawText(message)).toContain("Bitcoin");
     expect(rawText(message)).toMatch(ADVICE_LINE);
@@ -326,7 +326,7 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
   test("model prose that survives the guard gets the line appended, once", async () => {
     const prose = "Circle tokenized shares trade on Solana through several issuers.";
     steps = [textStep(prose)];
-    const message = await chat("should I buy CRCL?");
+    const message = await chat("why should I buy CRCL?");
     expect(source(message)).toBe("gateway");
     expect(isServerText(message)).toBe(false);
     const html = render(message);
@@ -336,13 +336,13 @@ describe("2. an advice ask always carries the not-investment-advice line", () =>
 
   test("model prose that already says it is not repeated", async () => {
     steps = [textStep("Circle tokenized shares trade on Solana. This is not investment advice.")];
-    const html = render(await chat("should I buy CRCL?"));
+    const html = render(await chat("why should I buy CRCL?"));
     expect(html.match(/not investment advice/gi)).toHaveLength(1);
   });
 
   test("an ask that is not about advice gets no advice line added", async () => {
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
-    const message = await chat("any alpha on CRCL?");
+    const message = await chat("how does CRCL trade off-hours?");
     expect(source(message)).toBe("gateway");
     expect(rawText(message)).not.toMatch(ADVICE_LINE);
   });
@@ -395,7 +395,7 @@ describe("3. request caps", () => {
 
   test("a long assistant turn echoed back is cut to 4,000 characters, not refused", async () => {
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
-    const res = await post([userMsg("hello"), assistantMsg("y".repeat(9_000)), userMsg("any alpha on CRCL?")]);
+    const res = await post([userMsg("hello"), assistantMsg("y".repeat(9_000)), userMsg("how does CRCL trade off-hours?")]);
     expect(res.status).toBe(200);
     await res.text();
     expect(modelCalls).toBe(1);
@@ -407,7 +407,7 @@ describe("3. request caps", () => {
   test("only the newest 12 messages reach the model, starting at a user turn", async () => {
     steps = [textStep("Circle tokenized shares trade on Solana through several issuers.")];
     // 39 messages: "question 0" … "answer 37", then the new ask.
-    const res = await post([...history(38), userMsg("any alpha on CRCL?")]);
+    const res = await post([...history(38), userMsg("how does CRCL trade off-hours?")]);
     expect(res.status).toBe(200);
     await res.text();
     expect(modelCalls).toBe(1);
@@ -416,7 +416,7 @@ describe("3. request caps", () => {
     expect(turns).toHaveLength(11);
     expect(turns[0].role).toBe("user");
     const sent = JSON.stringify(turns);
-    expect(sent).toContain("any alpha on CRCL?");
+    expect(sent).toContain("how does CRCL trade off-hours?");
     expect(sent).toContain("question 28");
     expect(sent).toContain("answer 37");
     expect(sent).not.toContain("answer 27");
@@ -476,12 +476,12 @@ describe("4. the model path has its own limit and degrades to the deterministic 
 
   test("turns 1-6 reach the model; turn 7 onward is answered deterministically with 200, never 429", async () => {
     for (let turn = 1; turn <= 6; turn++) {
-      const message = await chat("any alpha on CRCL?", from("203.0.113.7"));
+      const message = await chat("how does CRCL trade off-hours?", from("203.0.113.7"));
       expect(source(message)).toBe("gateway");
       expect(modelCalls).toBe(turn);
     }
     for (let turn = 7; turn <= 9; turn++) {
-      const message = await chat("any alpha on CRCL?", from("203.0.113.7"));
+      const message = await chat("how does CRCL trade off-hours?", from("203.0.113.7"));
       expect(source(message)).toBe("deterministic");
       expect(rawText(message).trim().length).toBeGreaterThan(0);
       expect(rawText(message)).not.toContain(PROSE);
@@ -491,20 +491,20 @@ describe("4. the model path has its own limit and degrades to the deterministic 
   });
 
   test("the limit is per client: another address still reaches the model", async () => {
-    for (let turn = 0; turn < 7; turn++) await chat("any alpha on CRCL?", from("203.0.113.8"));
+    for (let turn = 0; turn < 7; turn++) await chat("how does CRCL trade off-hours?", from("203.0.113.8"));
     expect(modelCalls).toBe(6);
-    expect(source(await chat("any alpha on CRCL?", from("203.0.113.9")))).toBe("gateway");
+    expect(source(await chat("how does CRCL trade off-hours?", from("203.0.113.9")))).toBe("gateway");
     expect(modelCalls).toBe(7);
   });
 
   test("slash commands and turns without credentials do not use up the model limit", async () => {
     for (let turn = 0; turn < 8; turn++) expect(source(await chat("/help", from("203.0.113.10")))).toBe("deterministic");
     gatewayOn = false;
-    for (let turn = 0; turn < 3; turn++) expect(source(await chat("any alpha on CRCL?", from("203.0.113.10")))).toBe("deterministic");
+    for (let turn = 0; turn < 3; turn++) expect(source(await chat("how does CRCL trade off-hours?", from("203.0.113.10")))).toBe("deterministic");
     gatewayOn = true;
     expect(modelCalls).toBe(0);
     for (let turn = 1; turn <= 6; turn++) {
-      expect(source(await chat("any alpha on CRCL?", from("203.0.113.10")))).toBe("gateway");
+      expect(source(await chat("how does CRCL trade off-hours?", from("203.0.113.10")))).toBe("gateway");
     }
     expect(modelCalls).toBe(6);
   });

@@ -55,7 +55,7 @@ Every scanned token is a Solana mint, and its mint and freeze authority are core
 ## What is real and what is not
 
 - anonl.fun deploys `main` on every merge, with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and nine MCP tools, including the read-only `anonl_quote_preview` ([production checks](docs/qa/PRODUCTION_CHECK.md#production-and-main)).
-- Free-text questions about one coin's chart and slash commands such as `/scout` are answered by the server with no model call; other free text goes through an AI model gateway (checked 2026-12-09).
+- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-09) that the server stops waiting for after 6 s.
 - Without a CoinGecko key the app shows dated, labelled saved samples and never calls them live.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no liquidity pool and no price, so the app will not quote, chart or swap it.
@@ -76,7 +76,7 @@ Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another por
 
 Checks: `bun test`, `bun run typecheck`, `bun run lint`, `bun run build`, then `bun run smoke` (boots the build without keys and runs the deploy verifier and the official MCP SDK client).
 
-*Measured as of 2026-12-09: `bun test` 1,357 pass, 10 skip, 0 fail. On 2026-12-08: `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless (`8e09d08`); `bun run smoke` 22 ok and 26 ok, 0 FAIL.*
+*Measured as of 2026-12-09: `bun test` 1,411 pass, 10 skip, 0 fail. On 2026-12-08: `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless (`8e09d08`); `bun run smoke` 22 ok and 26 ok, 0 FAIL.*
 
 Optional keys and the other QA scripts: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
 

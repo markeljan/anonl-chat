@@ -442,9 +442,22 @@ describe("gateway credentials on: slash commands for grounded cards never reach 
     expect(source(message)).toBe("deterministic");
   });
 
-  // Until 2026-12-08 `/swap` and `/scan` reached the model; now every slash command is deterministic
-  // and the model is reached by the same asks in free text.
-  test.each(["swap 0.5 SOL to USDC", "scan new solana pools"])("free text %s still reaches the model", async (prompt) => {
+  // Every slash command is deterministic, and so is the same ask in free text: the model's words
+  // for a swap or a scan are dropped anyway. An ask for two cards still reaches the model.
+  test.each([
+    ["swap 0.5 SOL to USDC", "BlinkSwapCard"],
+    ["scan new solana pools", "PoolScanCard"],
+  ])("free text %s is answered with the server's %s and no model call", async (prompt, cardType) => {
+    steps = [textStep(specText("ChartCard", PRE_CHANGE_CATALOG_EXAMPLE))];
+    const message = await chat(prompt);
+    expect(modelCalls).toBe(0);
+    expect(source(message)).toBe("deterministic");
+    const spec = buildSpecFromParts(message.parts as DataPart[]) as Spec;
+    expect(Object.values(spec.elements).some((el) => el.type === cardType)).toBe(true);
+    expect(render(message)).not.toContain("$55.60");
+  });
+
+  test.each(["swap 1 SOL to USDC and show the news", "scan new solana pools and list the top holders"])("free text %s (two cards) still reaches the model", async (prompt) => {
     steps = [textStep("ok")];
     await chat(prompt);
     expect(modelCalls).toBeGreaterThan(0);

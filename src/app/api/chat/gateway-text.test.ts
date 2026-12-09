@@ -102,8 +102,8 @@ const rawText = (m: UIMessage) => m.parts.map((p) => (p.type === "text" ? p.text
 
 /** Free-text asks that reach the model and are not market intents, so their prose is shown. */
 const NON_MARKET_ASKS: Array<[string, string]> = [
-  ["any alpha on CRCL?", "alpha"],
-  ["what is new on circle", "rwa"],
+  ["what does the alpha sentiment score mean", "alpha"],
+  ["how does circle trade off-hours", "rwa"],
   ["what can you do", "meta or unknown"],
 ];
 
@@ -125,7 +125,7 @@ describe("gateway prose outside the spec fence carries no invented figure or liv
 
   test("a figure split across stream chunks is still removed", async () => {
     modelText = "SOL 1,234,567.89 USDC";
-    const html = render(await chat("any alpha on CRCL?"));
+    const html = render(await chat("how does CRCL trade off-hours?"));
     expect(html).not.toContain("1,234,567.89");
     expect(html).not.toContain("567");
   });
@@ -137,22 +137,22 @@ describe("gateway prose outside the spec fence carries no invented figure or liv
     ["holders got 999 USDC", "999 USDC"],
   ])("%p is neutralised", async (prose, figure) => {
     modelText = `Circle update: ${prose}.`;
-    const html = render(await chat("any alpha on CRCL?"));
+    const html = render(await chat("how does CRCL trade off-hours?"));
     expect(html).not.toContain(figure);
     expect(html).toContain("[figure removed]");
   });
 
   test("prose with no figure renders unchanged and without the note", async () => {
     modelText = "Circle tokenized shares trade on Solana. Try /rwa circle-internet-group or /chart SOL 7d.";
-    const html = render(await chat("any alpha on CRCL?"));
+    const html = render(await chat("how does CRCL trade off-hours?"));
     expect(html).toContain(modelText);
     expect(html).not.toContain(GATEWAY_PROSE_NOTE);
   });
 
   test("market asks (chart, swap) still drop model prose entirely", async () => {
     modelText = "SOL is $999.99 live.";
-    // A chart question never reaches the model (isChartReadAsk in route.ts); a swap ask does.
-    for (const [ask, from] of [["show me the SOL chart", "deterministic"], ["swap 1 SOL to USDC", "gateway"]]) {
+    // A chart or swap ask never reaches the model (isServerAnsweredFreeText); a two-card ask does.
+    for (const [ask, from] of [["show me the SOL chart", "deterministic"], ["swap 1 SOL to USDC", "deterministic"], ["swap 1 SOL to USDC and show the news", "gateway"]]) {
       const message = await chat(ask);
       expect(source(message)).toBe(from);
       expect(rawText(message)).not.toContain("$999.99");
@@ -191,7 +191,7 @@ describe("gateway CardStack headings carry no invented figure", () => {
 
   test("a heading with an invented price and a live claim is dropped; an unknown element prints nothing", async () => {
     modelText = stackSpec("CRCL $142.50 · +12%", "Live NYSE feed", "Inspect USDC at $1.00");
-    const message = await chat("any alpha on CRCL?");
+    const message = await chat("how does CRCL trade off-hours?");
     expect(source(message)).toBe("gateway");
     const html = render(message);
     for (const claim of ["$142.50", "+12%", "Live NYSE feed", "$1.00", "999.99", "SpotPrice"]) expect(html).not.toContain(claim);
@@ -199,7 +199,7 @@ describe("gateway CardStack headings carry no invented figure", () => {
 
   test("a heading with no figure is kept", async () => {
     modelText = stackSpec("Circle desk notes", "Tokenized shares on Solana");
-    const html = render(await chat("any alpha on CRCL?"));
+    const html = render(await chat("how does CRCL trade off-hours?"));
     expect(html).toContain("Circle desk notes");
     expect(html).toContain("Tokenized shares on Solana");
   });

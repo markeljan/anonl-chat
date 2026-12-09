@@ -52,8 +52,8 @@ async function chat(text: string, ip: string): Promise<string> {
 }
 
 test("a scan reply whose model skipped the scan tool still gets server scan evidence", async () => {
-  // Free text: `/scan` itself no longer reaches the model (see the last test).
-  const body = await chat("scan new solana pools", "10.8.8.1");
+  // A two-card ask: `/scan` and a plain free-text scan ask no longer reach the model (see below).
+  const body = await chat("scan new solana pools and list the top holders", "10.8.8.1");
   expect(body).toContain('"type":"data-chat-source","data":"gateway"');
   expect(body).toContain('"type":"data-pool-scan"');
   // Evidence arrives before the stream finishes, so the client can ground the forged card.

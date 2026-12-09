@@ -14,7 +14,6 @@ import {
 import {
   createAnOnLAgent,
   generateDeterministicFallback,
-  isChartAndSwapAsk,
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
   marketCardSummary,
@@ -34,6 +33,7 @@ import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { gatewayReplyDeadlineMs } from "@/lib/ai/gateway-deadline";
+import { isServerAnsweredFreeText } from "@/lib/ai/free-text-path";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
 import type { BlinkSwapCardProps } from "@/contracts/cards";
 import type { PoolScanCardProps } from "@/lib/ai/pool-scan-card";
@@ -384,24 +384,11 @@ async function prepareVerifiedGatewayStream(
  * Every slash command takes the deterministic path, even with model credentials: the server builds
  * the card from the same one data load the model's tool would make, in a fraction of the time and
  * at no model cost (on anonl.fun on 2026-12-08 `/scan` took 29.6 s and `/token <mint>` ran into the
- * 60 s limit through the model). An unknown command gets the command list. Only free text reaches
- * the model.
+ * 60 s limit through the model). An unknown command gets the command list. Of free text, only what
+ * the server cannot answer alone reaches the model (see isServerAnsweredFreeText).
  */
 function isSlashCommand(intent: ReturnType<typeof detectChatIntent>): boolean {
   return Boolean(intent.slashCommand);
-}
-
-/**
- * A free-text question about one coin's chart ("why is sol moving today", "should I buy WIF") is
- * answered by the server alone, like a slash command. The read is computed from the card's own
- * props in well under a second (measured locally on 2026-12-08 with a CoinGecko key: chart load
- * 83 to 184 ms, headlines 148 to 296 ms). The model was only allowed to restate those same
- * figures, with no cause, forecast or advice, so waiting for it added 8 to 12 s on anonl.fun and
- * nothing the read lacks. No model call is made and no model-path budget is used. A ticker the
- * app cannot look up and a "chart and swap" ask keep the model path.
- */
-function isChartReadAsk(intent: ReturnType<typeof detectChatIntent>, promptText: string): boolean {
-  return intent.kind === "chart" && !intent.unknownSymbol && !isChartAndSwapAsk(intent, promptText);
 }
 
 /**
@@ -426,6 +413,9 @@ async function collectGatewayReply(stream: ReadableStream<AnOnLChunk>, signal: A
   }
   return !signal.aborted && chunks.some((chunk) => chunk.type === "finish") ? chunks : null;
 }
+
+/** How long before the model deadline the deterministic data load is started (see POST). */
+const FALLBACK_HEAD_START_MS = 1_500;
 
 /** Sent when the deterministic data load itself threw: the reply still ends with `finish`. */
 const FALLBACK_FAILED_REPLY = "That request could not be completed just now. Please send it again.";
@@ -541,13 +531,14 @@ export async function POST(request: Request) {
       // `/scout` is always the server's own feed: no model writes or narrates scout findings.
       // Any slash command (`/scan`, `/token <mint>`, `/swap`, `/chart`, `/rwa`, …): the server builds
       // the card with the same single data load the model's tool would make (see isSlashCommand).
-      // A free-text chart question: the server's own read, at once (see isChartReadAsk).
+      // Free text the server can answer with its own grounded card or read: at once, with no model
+      // call and none of the model-path budget (see isServerAnsweredFreeText).
       if (
         isAnonlNoLiquidityIntent(intent) ||
         (intent.kind === "token" && (!intent.tokenMint || intent.tokenCatalogTicker !== null)) ||
         intent.kind === "scout" ||
         isSlashCommand(intent) ||
-        isChartReadAsk(intent, promptText) ||
+        isServerAnsweredFreeText(intent, promptText) ||
         !hasGatewayCredentials(request.headers) ||
         // The model path has its own tighter per-client limit. Over it the visitor is still
         // answered, on the deterministic path, and no model budget is spent. Counted last, so only
@@ -558,7 +549,7 @@ export async function POST(request: Request) {
         return;
       }
 
-      // Free text other than a chart question from here. The model's reply is held until it is
+      // Open questions, explanations and multi-card asks from here. The model's reply is held until it is
       // complete, under a deadline: a hung or slow model is aborted and the visitor gets the
       // deterministic answer instead.
       const abort = new AbortController();
@@ -570,9 +561,8 @@ export async function POST(request: Request) {
           referralCode,
           citedMessages: body.citedMessages,
           callerKey,
-          // The guard below drops the model's prose for a market intent, so once a tool has
-          // returned the card a further step could only re-type that card (measured: +20 s to +56 s).
-          stopAfterToolCard: isMarketIntent(intent.kind) && !isChartAndSwapAsk(intent, promptText),
+          // No `stopAfterToolCard`: a market ask reaches the model only when it asks for more than
+          // one card (see isServerAnsweredFreeText), and that can take a second tool step.
         });
 
         // Older turns stay on the page: the model reads the newest few only.
@@ -619,12 +609,18 @@ export async function POST(request: Request) {
         return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
       })().catch(() => null);
 
+      const deadlineMs = gatewayReplyDeadlineMs();
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise<null>((resolve) => {
-        deadlineTimer = setTimeout(() => resolve(null), gatewayReplyDeadlineMs());
+        deadlineTimer = setTimeout(() => resolve(null), deadlineMs);
       });
+      // A model still silent this close to the deadline will probably be replaced: start the
+      // deterministic load now, so the reply at the deadline does not also wait for a cold load
+      // (measured: up to 1 s more). It is the same single load the fallback would make.
+      const warmTimer = setTimeout(() => void loadFallback().catch(() => {}), Math.max(0, deadlineMs - FALLBACK_HEAD_START_MS));
       const reply = await Promise.race([gatewayReply, deadline]);
       clearTimeout(deadlineTimer);
+      clearTimeout(warmTimer);
 
       if (!reply) {
         // Stops the model call and cancels its stream; a reply that already failed is unaffected.

@@ -26,7 +26,7 @@ The last command, in a second terminal, runs one dry-run scout cycle. [Judge's w
 
 **Limits.**
 - anonl.fun deploys `main` on every merge (checked read-only on 2026-12-09), with live CoinGecko data on `/scan`, `/token <mint or name>`, `/scout` with re-checks, `/rwa` and nine MCP tools.
-- Free-text questions about one coin's chart and slash-command cards such as `/scout` are answered by the server with no model call; other free text goes through an AI model gateway (checked 2026-12-09).
+- Slash commands such as `/scout`, and free-text asks the server can answer with its own card (a chart, swap quote, pool scan, token, RWA or alpha ask), come from a deterministic router with no model call; other free text (open questions, explanations) goes through an AI model gateway (checked 2026-12-09) that the server stops waiting for after 6 s.
 - Without a CoinGecko key the app shows dated, labelled saved samples.
 - No payment, swap, payout, shielded transfer or memo anchor with real funds has gone through the app.
 - `$ANONL` has no pool and no price.
