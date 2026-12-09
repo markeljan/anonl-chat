@@ -31,6 +31,19 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     ["show my confidential vault", "vault"],
     ["open the raw bin", "bin"],
     ["what did the scout flag", "scout"],
+    // Questions about the app itself: the server has a written reply for each topic.
+    ["explain how the six red flags work", "meta"],
+    ["what can you do", "meta"],
+    ["where does your data come from?", "meta"],
+    ["is this financial advice?", "meta"],
+    ["what are the fees?", "meta"],
+    ["how do I connect an agent over MCP?", "meta"],
+    ["how do the red flags work for pools and holders", "meta"],
+    // An unknown ask with a reply of its own: a greeting, thanks, a buy/sell ask naming no coin.
+    ["hello there", "unknown"],
+    ["thanks!", "unknown"],
+    ["gm", "unknown"],
+    ["buy some stuff", "unknown"],
   ])("%s (%s) is answered by the server", (text, kind) => {
     expect(detectChatIntent(text).kind).toBe(kind as never);
     expect(answeredBy(text)).toBe("server");
@@ -52,12 +65,13 @@ describe("isServerAnsweredFreeText: which free text needs no model call", () => 
     ["swap 1 SOL to USDC and show the news", "swap"],
     [`inspect ${WIF} and scan its pools`, "token"],
     ["CRCL breakdown plus the latest news", "rwa"],
-    // Open questions, meta questions and follow-ups.
+    // Open questions and follow-ups: the server has only its generic reply for these.
     ["what is a liquidity pool?", "unknown"],
+    ["what is a bonding curve?", "launch"],
+    ["ok cool", "unknown"],
     ["how is the market doing today", "unknown"],
     ["how is everyone doing", "unknown"],
     ["what is this place", "unknown"],
-    ["what can you do", "meta"],
     ["and the second one?", "followup"],
   ])("%s (%s) keeps the model path", (text, kind) => {
     expect(detectChatIntent(text).kind).toBe(kind as never);

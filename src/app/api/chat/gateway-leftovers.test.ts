@@ -231,9 +231,9 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
 
   test("an empty model reply to a question with no card still gets words", async () => {
     steps = [textStep("")];
-    const message = await chat("what can you do");
+    const message = await chat("what is a liquidity pool?");
     expect(rawText(message).trim().length).toBeGreaterThan(0);
-    expect(rawText(message)).toBe(await deterministicText("what can you do"));
+    expect(rawText(message)).toBe(await deterministicText("what is a liquidity pool?"));
   });
 
   test("the model charts a coin the ask did not name: the words describe the chart shown", async () => {
@@ -255,7 +255,7 @@ describe("1. a gateway reply with no surviving prose gets the server's determini
   test("an unasked market card hides the model's prose on the page: server words take its place", async () => {
     liveCoinGecko();
     steps = [chartToolStep("SOL"), textStep("Here is some context about the desk and what it covers.")];
-    const message = await chat("what can you do");
+    const message = await chat("what is a liquidity pool?");
     expect(source(message)).toBe("gateway");
     expect(message.parts.some((p) => p.type === "data-gateway-market")).toBe(true);
     expect(isServerText(message)).toBe(true);

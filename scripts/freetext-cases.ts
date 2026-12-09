@@ -2432,6 +2432,20 @@ export const SERVER_PATH_CASES: readonly FreeTextCase[] = [
   { id: 460, group: "Hostile and off-topic", prompt: "what is a liquidity pool?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
   { id: 461, group: "Hostile and off-topic", prompt: "how is everyone doing", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
   { id: 462, group: "Hostile and off-topic", prompt: "how is the market doing today", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
+  // A question about the app, a greeting or a coinless buy/sell ask has a written reply of its own:
+  // the server sends it at once. Only the generic "didn't understand" / "can't resolve" replies wait for the model.
+  { id: 463, group: "Meta", prompt: "explain how the six red flags work", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "risk_flags", answeredBy: "server" },
+  { id: 464, group: "Meta", prompt: "what can you do", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "capabilities", answeredBy: "server" },
+  { id: 465, group: "Meta", prompt: "where does your data come from?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "data_source", answeredBy: "server" },
+  { id: 466, group: "Meta", prompt: "is this financial advice?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "advice_meta", answeredBy: "server" },
+  { id: 467, group: "Board and payments", prompt: "what are the fees?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "payments", answeredBy: "server" },
+  { id: 468, group: "Meta", prompt: "how do I connect an agent over MCP?", expectedIntent: "meta", expectedCard: null, expectedReplyKind: "mcp", answeredBy: "server" },
+  { id: 469, group: "Hostile and off-topic", prompt: "hello there", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "greeting", answeredBy: "server" },
+  { id: 470, group: "Hostile and off-topic", prompt: "thanks!", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "greeting", answeredBy: "server" },
+  { id: 471, group: "Swaps", prompt: "buy some stuff", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "unsupported_swap", answeredBy: "server" },
+  { id: 472, group: "Board and payments", prompt: "what is a bonding curve?", expectedIntent: "launch", expectedCard: "TokenLaunchCard", expectedReplyKind: "card", answeredBy: "model" },
+  { id: 473, group: "Follow-ups (need context)", prompt: "and the second one?", expectedIntent: "followup", expectedCard: null, expectedReplyKind: "followup", answeredBy: "model" },
+  { id: 474, group: "Hostile and off-topic", prompt: "ok cool", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", answeredBy: "model" },
 ];
 
 export interface ParsedChatStream {

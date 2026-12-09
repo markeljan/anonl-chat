@@ -33,6 +33,7 @@ import {
   neutraliseGatewayText,
 } from "@/lib/ai/ground-gateway-text";
 import { GROUNDED_TEXT_PART_TYPE, SERVER_TEXT_PART_TYPE } from "@/lib/ai/gateway-reply-text";
+import { plainModelText } from "@/lib/ai/plain-model-text";
 import type { CitedMessageInput } from "@/lib/ai/intent";
 import type { SeededCardFreshness } from "@/lib/ai/seeded-card-label";
 import { BlinkSwapCard } from "./BlinkSwapCard";
@@ -444,8 +445,11 @@ export function MessagePartRenderer({
   const showProse = serverText || !(parts as UIMessage["parts"]).some(part => part.type === "data-gateway-market");
   // AI-written prose carries no server evidence: its figures and "live" claims are removed.
   const gateway = isGatewayMessage(parts as UIMessage["parts"]);
-  const text = gateway && rawText && !serverText ? neutraliseGatewayText(rawText) : rawText;
-  const proseNeutralised = text !== rawText;
+  const modelProse = gateway && Boolean(rawText) && !serverText;
+  const guardedText = modelProse ? neutraliseGatewayText(rawText) : rawText;
+  const proseNeutralised = guardedText !== rawText;
+  // Then its Markdown and LaTeX markup is taken out: the chat shows text as typed.
+  const text = modelProse ? plainModelText(guardedText) : guardedText;
   const grounded = useMemo(
     () => {
       if (!spec) return spec;

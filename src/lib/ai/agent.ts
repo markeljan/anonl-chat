@@ -73,6 +73,13 @@ export function sanitizeChatReferralCode(raw?: string): string | undefined {
   return trimmed && REFERRAL_CODE_RE.test(trimmed) ? trimmed : undefined;
 }
 
+/**
+ * The chat window shows prose exactly as typed: there is no Markdown or math renderer, so markup
+ * would be read as literal asterisks, hashes and dollar signs (`plainModelText` removes what slips through).
+ */
+export const PLAIN_TEXT_RULE =
+  "Write prose outside the spec block as plain text only: the chat shows it exactly as typed. No Markdown (no **bold**, *italics*, # headings, tables, backticks, code fences or [link](url) syntax) and no LaTeX or math markup (no $...$); say a formula in words. Answer an open question or an explanation in 2 to 4 short sentences, or as a short list with one item per line, each starting with '- '.";
+
 export function buildAnOnLInstructions(params: {
   room?: string;
   activeWallet?: string;
@@ -109,6 +116,7 @@ export function buildAnOnLInstructions(params: {
       .join(" "),
     customRules: [
       "Keep conversational prose crisp (1-3 sentences) like a sharp desk analyst, then emit one ```spec block containing RFC 6902 JSON Patch lines.",
+      PLAIN_TEXT_RULE,
       "Prefer a single focused card unless the user explicitly asks to compare or stack multiple cards (use CardStack as root when returning multiple cards).",
       "Copy tool output props directly into the element's props field without inventing placeholder numbers.",
       "ChartCard, TradeRecapCard, NewsTweetCard, RwaBreakdownCard, ConfidentialVaultCard, RawBinDropCard and TokenLaunchCard render only from their tool's output in this reply for the same coin, asset or item; one written without that tool call is shown as unavailable.",
