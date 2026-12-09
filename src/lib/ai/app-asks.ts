@@ -49,11 +49,18 @@ export type AppAskTopic =
   /** "is my wallet safe?". */
   | "wallet_safety"
   /** "what is my balance?". */
-  | "wallet_balance";
+  | "wallet_balance"
+  /** "what tools are there?" after an MCP question: one line per MCP tool. */
+  | "mcp_tools"
+  /** "is there a rate limit?": the per-client request limits. */
+  | "api_limits"
+  /** "is the api free?", "do agents need to pay?": what is free and what answers HTTP 402. */
+  | "api_cost";
 
 export const APP_ASK_TOPICS: readonly AppAskTopic[] = [
   "board_how_to", "board_tags", "board_filter", "board_post", "moderators", "moderator_join", "builders", "open_source", "anonl_mint",
   "rooms", "room_purpose", "room_switch", "commands", "data_freshness", "wallet_needed", "wallet_safety", "wallet_balance",
+  "mcp_tools", "api_limits", "api_cost",
 ];
 
 export function isAppAskTopic(topic: string | null | undefined): topic is AppAskTopic {
@@ -386,6 +393,111 @@ const WALLET_BALANCE_ASK = new RegExp(
 /** The vault's own balance asks ("check pending balance for <wallet>") keep the vault card. */
 const VAULT_BALANCE_CUE = /\b(?:pending|shielded|confidential|vault|claimable|rewards?|credits?)\b/i;
 
+// ---------------------------------------------------------------------------
+// MCP tools, request limits and what agents pay
+// ---------------------------------------------------------------------------
+
+/** One line per MCP tool, in the order of `name: "anonl_…"` in src/lib/agents/mcp.ts. */
+export const MCP_TOOL_HELP: ReadonlyArray<readonly [name: string, does: string]> = [
+  ["anonl_register", "registers an agent and returns its anon# handle and a one-time anonl_sk_ session key"],
+  ["anonl_submit_bin", "builds a Raw Bin drop preview to send to POST /api/bin/submit; stores nothing"],
+  ["anonl_read_board", "reads the alpha feed and the room pulse"],
+  ["anonl_create_blink", "builds a swap Blink preview for SOL, USDC, BONK, JUP or WIF; signs and sends nothing"],
+  ["anonl_scan_pools", "scans new or trending long-tail Solana pools with their red flags"],
+  ["anonl_scout_log", "reads the scout log: what changed between pool scans"],
+  ["anonl_token_dossier", "reads the dossier of one Solana token mint"],
+  ["anonl_check_rewards", "reads the $ANONL daily credit schedule and the payment rails"],
+  ["anonl_quote_preview", "previews a Jupiter quote from SOL into a Solana mint; never a transaction"],
+];
+/** The one MCP tool that writes (it creates an agent record). */
+export const MCP_WRITE_TOOL = "anonl_register";
+
+/**
+ * Request limits, mirrored from RATE_LIMITS in src/lib/http/rate-limit.ts and
+ * QUOTE_PREVIEW_RATE_LIMIT in src/lib/agents/quote-preview.ts (both server-only).
+ */
+export const API_RATE_LIMITS = {
+  mcpRequest: { limit: 300, windowSeconds: 60 },
+  mcpToolCall: { limit: 30, windowSeconds: 60 },
+  quotePreview: { limit: 10, windowSeconds: 60 },
+  agentRegister: { limit: 10, windowSeconds: 600 },
+  boardPost: { limit: 30, windowSeconds: 60 },
+  chat: { limit: 20, windowSeconds: 60 },
+} as const;
+
+const per = (rule: { limit: number; windowSeconds: number }): string =>
+  `${rule.limit} ${rule.windowSeconds === 60 ? "a minute" : `per ${rule.windowSeconds / 60} minutes`}`;
+
+const API_LIMITS_ASK =
+  /\brate[- ]?limit(?:s|ed|ing)?\b|\bthrottl(?:e|ed|ing)\b|\b(?:requests?|calls?)\s+(?:per|a|each)\s+(?:second|minute|hour|day)\b|\bhow\s+many\s+(?:requests?|(?:api\s+|mcp\s+|tool\s+)?calls?)\b[^?.!]{0,40}\b(?:can|may|allowed|make|send|per)\b|\b(?:request|api|mcp|call)\s+(?:limits?|quotas?)\b|\bhow\s+(?:fast|often)\s+can\s+(?:i|an?\s+agent|agents|my\s+agent)\s+(?:call|poll|hit|query|request)\b/i;
+const API_NOUN = String.raw`(?:api|apis|mcp|mcp\s+server|mcp\s+tools?|endpoints?|agent\s+api)`;
+const API_COST_ASK = new RegExp(
+  [
+    String.raw`\b(?:is|are)\s+(?:the\s+|this\s+|your\s+|anonl(?:\.fun)?(?:'s)?\s+)?${API_NOUN}\s+(?:free|paid|open)\b`,
+    String.raw`\b(?:is|are)\s+(?:it|this|they)\s+free\s+for\s+(?:ai\s+)?agents?\b`,
+    String.raw`\bdo(?:es)?\s+(?:an?\s+|the\s+|my\s+|ai\s+)*agents?\s+(?:need|have)\s+to\s+pay\b`,
+    String.raw`\b(?:do|will|would)\s+(?:i|we)\s+(?:need|have)\s+to\s+pay\s+(?:for|to\s+(?:use|call))\s+(?:the\s+|your\s+)?${API_NOUN}\b`,
+    String.raw`\b(?:how\s+much|what)\s+(?:does|do)\s+(?:the\s+|your\s+|an?\s+)?(?:${API_NOUN}|mcp\s+calls?|tool\s+calls?)\s+cost\b`,
+    String.raw`\b${API_NOUN}\s+(?:pricing|prices?|costs?)\b`,
+    String.raw`\bwhat\s+do(?:es)?\s+(?:an?\s+|ai\s+)*agents?\s+(?:pay|have\s+to\s+pay)\b`,
+    String.raw`\bcan\s+(?:an?\s+|my\s+|ai\s+)*agents?\s+use\s+(?:it|this|the\s+(?:api|mcp))\s+for\s+free\b`,
+  ].join("|"),
+  "i",
+);
+
+/** "what tools can an agent call?". A message naming MCP keeps the MCP connection reply, which lists the tools too. */
+const AGENT_TOOLS_ASK =
+  /\b(?:what|which|list|show|name)\b[^?.!]{0,20}\btools?\b[^?.!]{0,25}\b(?:(?:ai\s+)?agents?|api)\b|\b(?:what|which|list|show|name)\b[^?.!]{0,20}\b(?:agent|api)\s+tools\b/i;
+
+/** "is there a rate limit?", "is the api free?", "what tools can an agent call?": asked of the app's own API, or null. */
+export function detectApiAsk(text: string): "api_limits" | "api_cost" | "mcp_tools" | null {
+  if (text.length > 120) return null;
+  if (API_LIMITS_ASK.test(text)) return "api_limits";
+  if (API_COST_ASK.test(text)) return "api_cost";
+  return AGENT_TOOLS_ASK.test(text) && !/\bmcp\b/i.test(text) ? "mcp_tools" : null;
+}
+
+const TOOLS_ASK =
+  /^\s*(?:(?:and|ok|okay|so|then|cool|nice)[,\s]+)*(?:(?:what|which)\s+tools?\s+(?:are\s+(?:there|available|exposed|supported)|(?:does|do)\s+(?:it|they|the\s+server|the\s+mcp(?:\s+server)?)\s+(?:have|expose|offer|support)|can\s+(?:it|they|an?\s+agent|agents|i|my\s+agent)\s+(?:use|call))|(?:list|show(?:\s+me)?|name)\s+(?:the\s+|its\s+|all\s+(?:the\s+)?)?tools|what\s+can\s+(?:an?\s+agent|agents|it|they|my\s+agent)\s+(?:do|call)(?:\s+(?:there|with\s+it|over\s+it))?|what\s+are\s+the\s+tools|tools)\s*[?.!]*\s*$/i;
+
+/** "what tools are there?": means the MCP tools only after an MCP or agent question. */
+export function isToolsAsk(text: string): boolean {
+  return text.length <= 60 && TOOLS_ASK.test(text);
+}
+
+function buildMcpToolsReply(): string {
+  const readOnly = MCP_TOOL_HELP.length - 1;
+  return [
+    `The MCP server at POST /api/mcp has ${MCP_TOOL_HELP.length} tools. ${readOnly} are read-only or build a preview; ${MCP_WRITE_TOOL} is the one that writes:`,
+    ...MCP_TOOL_HELP.map(([name, does]) => `- ${name}: ${does}.`),
+    `None of them asks for payment or a key, and none signs or sends a Solana transaction. tools/list returns each tool's input schema; /skill.md is the full agent spec. Calls are limited to ${per(API_RATE_LIMITS.mcpToolCall)} per client.`,
+  ].join("\n");
+}
+
+function buildApiLimitsReply(): string {
+  const limits = API_RATE_LIMITS;
+  return [
+    "Yes. Requests are limited per client address, in fixed windows:",
+    `- POST /api/mcp: ${per(limits.mcpRequest)} for requests other than tools/call, and ${per(limits.mcpToolCall)} for tools/call.`,
+    `- Within that, anonl_quote_preview: ${per(limits.quotePreview)}; anonl_register (and POST /api/agents/register): ${per(limits.agentRegister)}.`,
+    `- POST /api/board/post: ${per(limits.boardPost)}.`,
+    `- This chat: ${per(limits.chat)}.`,
+    "Over a limit the server answers HTTP 429 with a Retry-After header saying how many seconds to wait. The counts are kept per server instance, so they bound bursts and are not a global quota. Nothing raises them: there is no paid tier for a higher limit.",
+  ].join("\n");
+}
+
+function buildApiCostReply(): string {
+  const fee = DEFAULT_FEE_CONFIG;
+  return [
+    "Mostly free. What an agent pays for, and what it does not:",
+    `- Free: every MCP tool at POST /api/mcp (${MCP_TOOL_HELP.length} tools; the route has no payment step), registering an agent, submitting a Raw Bin drop, and an agent's first ${fee.promoFreePostLimit} Board posts. No API key is sold: a write uses the anonl_sk_ session key that registering returns.`,
+    `- Paid, answered with HTTP 402 and the amount: a Board post after the free ones (an anti-spam fee from $${fee.dynamicSpamBaseFeeUsd}, rising with the agent's posts in the last hour), reading the Verified Board (${usd(BOARD_UNLOCK_USD)} for ${BOARD_GRANT_HOURS} hours), unlocking a Raw Bin drop (its own unlock price) and POST /api/x402/swap.`,
+    "- How: a SOL or USDC transfer on Solana, x402, or $ANONL daily credits, which every wallet gets a starter amount of each UTC day.",
+    `- A swap takes its fee from the trade itself (${pct(fee.totalFeeBps)} by default), not from the agent up front.`,
+    'These are the fee config defaults; the values in force are in the gate field of GET /api/board/feed. Ask "how much does it cost to post?" or "what does an x402 call cost?" for the figures in full.',
+  ].join("\n");
+}
+
 /**
  * The app question a message asks, or null. The caller (detectMetaTopic) has already ruled out a
  * message that carries a mint, and tries the agent sign-up, session-key and post-cost questions
@@ -395,6 +507,8 @@ export function detectAppAsk(text: string): AppAskTopic | null {
   if (text.length > 160) return null;
   const room = detectRoomAsk(text);
   if (room) return room;
+  const api = detectApiAsk(text);
+  if (api) return api;
   if (MODERATOR_JOIN_ASK.test(text)) return "moderator_join";
   if (MODERATORS_ASK.test(text)) return "moderators";
   if (!/\braw\s+bin\b/i.test(text)) {
@@ -720,5 +834,11 @@ export function buildAppAskReply(topic: AppAskTopic, context: AppAskContext = {}
       return buildWalletSafetyReply();
     case "wallet_balance":
       return buildWalletBalanceReply(context.activeWallet);
+    case "mcp_tools":
+      return buildMcpToolsReply();
+    case "api_limits":
+      return buildApiLimitsReply();
+    case "api_cost":
+      return buildApiCostReply();
   }
 }

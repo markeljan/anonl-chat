@@ -31,10 +31,13 @@ import {
   type FeatureHelpTopic,
   type RwaCardAsk,
 } from "./how-to-follow-ups";
-import { isBecomeOneAsk, type AppAskTopic } from "./app-asks";
+import { isBecomeOneAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
+import { isWalletRecapAsk, parseForeignScanAsk, parseLaunchAsk, parseVaultAsk, type LaunchAsk, type VaultAsk } from "./feature-follow-ups";
 import {
+  chartCompareNamesWindow,
   isChartCompareAsk,
-  isNyseSplitAsk,
+  parseNyseSplitAsk,
+  type NyseSplitAsk,
   parseDossierFieldAsk,
   parseScanCompareAsk,
   parseScanFilterAsk,
@@ -58,11 +61,11 @@ export type ScoutRowAction = "dossier" | "quote";
 
 export type ChatFollowUp =
   /** "the second one", "#2", "inspect the third": the dossier for that row's mint. */
-  | { type: "scan_row"; row: number; mint: string }
+  | { type: "scan_row"; row: number; mint: string; foreign?: true }
   /** A row the most recent scan does not have, or one without a token mint. */
-  | { type: "scan_row_missing"; row: number | "last"; reason: "no_such_row" | "no_mint" }
+  | { type: "scan_row_missing"; row: number | "last"; reason: "no_such_row" | "no_mint"; foreign?: true }
   /** "which of those is the safest?": a ranking from the server's own scan. */
-  | { type: "scan_rank"; direction: ScanRankDirection; mode: PoolScanMode; shownMints: Array<string | null> }
+  | { type: "scan_rank"; direction: ScanRankDirection; mode: PoolScanMode; shownMints: Array<string | null>; foreign?: true }
   /** "and over 30 days?": the most recent chart's coin at the asked window. */
   | { type: "chart_timeframe"; coinId: string; symbol: string }
   /** "quote the second one", "buy #2": a read-only Jupiter quote preview for that row's mint. */
@@ -128,9 +131,15 @@ export type ChatFollowUp =
   /** "what is the market cap?", "fdv?", "price?" after a token dossier: that figure of that mint's dossier. */
   | { type: "dossier_field"; field: DossierField; mint: string }
   /** "what is the nyse session split?" with an RWA card in view: that card's asset, never the default one. */
-  | { type: "rwa_nyse_split"; assetId: string }
+  | { type: "rwa_nyse_split"; assetId: string; ask?: NyseSplitAsk }
+  /** "is it private?", "how do i withdraw?" after the vault card. */
+  | { type: "vault_ask"; ask: VaultAsk }
+  /** "who gets the fees?", "what happens after i launch?" after the launch card. */
+  | { type: "launch_ask"; ask: LaunchAsk }
+  /** "show my wallet recap", "recap for <address>": the recap is a sample, never a wallet's. */
+  | { type: "recap_wallet" }
   /** "compare them" with two charts in view: both coins over one window. */
-  | { type: "chart_compare"; coins: [{ coinId: string; symbol: string }, { coinId: string; symbol: string }]; timeframe: ChartTimeframe | null }
+  | { type: "chart_compare"; coins: [{ coinId: string; symbol: string }, { coinId: string; symbol: string }]; timeframe: ChartTimeframe | null; windowAsked?: boolean }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -989,9 +998,23 @@ export function resolveChatFollowUp(
   }
 
   // "what is the nyse session split?" with an RWA card in view: that card's asset, not the default one.
-  if ((intent.kind === "rwa" || isFollowup || isPlainUnknown) && isNyseSplitAsk(text) && namedRwaAssetId(text) === null) {
+  const nyseAsk = intent.kind === "rwa" || isFollowup || isPlainUnknown ? parseNyseSplitAsk(text) : null;
+  if (nyseAsk && namedRwaAssetId(text) === null) {
     const assetId = latestHistoryRwaAssetId(messages);
-    if (assetId) return { type: "rwa_nyse_split", assetId };
+    if (assetId) return { type: "rwa_nyse_split", assetId, ...(nyseAsk === "opinion" ? { ask: nyseAsk } : {}) };
+  }
+
+  // A recap of the visitor's own wallet, or of an address: the recap card is a fixed sample.
+  if (intent.kind === "recap" && isWalletRecapAsk(text)) return { type: "recap_wallet" };
+  // Questions about the vault or launch card just above, whatever command word they carry.
+  const cardAbove = newestCard(messages)?.cardType ?? null;
+  if (cardAbove === "ConfidentialVaultCard" && (intent.kind === "vault" || isFollowup || isPlainUnknown)) {
+    const vaultAsk = parseVaultAsk(text);
+    if (vaultAsk) return { type: "vault_ask", ask: vaultAsk };
+  }
+  if (cardAbove === "TokenLaunchCard" && (intent.kind === "launch" || intent.metaTopic === "payments" || isFollowup || isPlainUnknown)) {
+    const launchAsk = parseLaunchAsk(text);
+    if (launchAsk) return { type: "launch_ask", ask: launchAsk };
   }
 
   if (!isFollowup && !isPlainUnknown && !isNameSearch) return null;
@@ -1072,7 +1095,20 @@ export function resolveChatFollowUp(
   // "compare them", "which did better?" with two charts in view.
   if (isChartCompareAsk(text)) {
     const pair = latestHistoryChartPair(messages);
-    if (pair) return { type: "chart_compare", ...pair };
+    if (pair) return { type: "chart_compare", ...pair, ...(chartCompareNamesWindow(text) ? { windowAsked: true } : {}) };
+  }
+
+  // "cual es el mas seguro?", "et le deuxième?", "zeig mir den ersten" after a scan: the same follow-ups.
+  const foreign = parseForeignScanAsk(text);
+  if (foreign) {
+    const scan = latestHistoryScan(messages);
+    if (scan && foreign.kind === "rank") return { type: "scan_rank", direction: foreign.direction, mode: scan.mode, shownMints: scan.mints, foreign: true };
+    if (scan && foreign.kind === "row" && !scan.laterList) {
+      const index = foreign.row === "last" ? scan.mints.length - 1 : foreign.row - 1;
+      if (index < 0 || index >= scan.mints.length) return { type: "scan_row_missing", row: foreign.row, reason: "no_such_row", foreign: true };
+      const mint = scan.mints[index];
+      return mint ? { type: "scan_row", row: index + 1, mint, foreign: true } : { type: "scan_row_missing", row: index + 1, reason: "no_mint", foreign: true };
+    }
   }
 
   const chartRow = parseScanRowChartAsk(text);
@@ -1136,6 +1172,14 @@ export function resolveChatFollowUp(
     const before = previousUserText(messages, text);
     const topic = before ? detectChatIntent(before).metaTopic : null;
     if (topic === "agent_onboarding" || topic === "agent_key") return { type: "post_cost" };
+    if (topic === "mcp" || topic === "mcp_tools" || topic === "api_limits") return { type: "app_ask", topic: "api_cost" };
+  }
+
+  // "what tools are there?": the MCP tools when the question before was about MCP or agents.
+  if (isToolsAsk(text)) {
+    const before = previousUserText(messages, text);
+    const topic = before ? detectChatIntent(before).metaTopic : null;
+    if (topic === "mcp" || topic === "agent_onboarding" || topic === "agent_key" || topic === "api_limits" || topic === "api_cost") return { type: "app_ask", topic: "mcp_tools" };
   }
 
   // "how do I become one?": "one" is a moderator when the question before was about moderators.

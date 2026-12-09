@@ -101,6 +101,7 @@ import {
 } from "./how-to-follow-ups";
 import { scoutNewestFindingReply, scoutPickedRow, scoutRowAt, type ScoutLogRow } from "./scout-log-follow-ups";
 import { buildAppAskReply, buildCommandsReply } from "./app-asks";
+import { ANSWERING_IN_ENGLISH_NOTE, buildLaunchAskReply, buildRecapWalletReply, buildVaultAskReply } from "./feature-follow-ups";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -677,6 +678,16 @@ async function followUpAnswer(
   intent: ParsedChatIntent,
   followUp: ChatFollowUp,
 ): Promise<AnswerParts> {
+  const answer = await followUpAnswerParts(params, intent, followUp);
+  // A message read through the Spanish/French/German/Portuguese word table: say the reply is in English.
+  return "foreign" in followUp && followUp.foreign ? { ...answer, summaryText: `${answer.summaryText} ${ANSWERING_IN_ENGLISH_NOTE}` } : answer;
+}
+
+async function followUpAnswerParts(
+  params: Parameters<typeof resolveDeterministicFallback>[0],
+  intent: ParsedChatIntent,
+  followUp: ChatFollowUp,
+): Promise<AnswerParts> {
   switch (followUp.type) {
     case "scan_row": {
       const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
@@ -842,17 +853,34 @@ async function followUpAnswer(
     }
     case "rwa_nyse_split": {
       const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
-      return { summaryText: rwaNyseSplitReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+      return { summaryText: rwaNyseSplitReply(props, followUp.ask), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "vault_ask":
+      return { summaryText: buildVaultAskReply(followUp.ask, Boolean(sanitizeChatWallet(params.activeWallet))), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "launch_ask":
+      return { summaryText: buildLaunchAskReply(followUp.ask), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "recap_wallet": {
+      // The usual recap card, with the plain statement that it is not this (or any) wallet's.
+      const recap = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
+      const card = recap.cards.find((entry) => entry.type === "TradeRecapCard");
+      const illustrative = card?.type === "TradeRecapCard" && isIllustrativeTradeRecap(card.props);
+      return illustrative ? { ...recap, summaryText: buildRecapWalletReply() } : recap;
     }
     case "chart_compare": {
       // Both coins over one window, from the same cached chart lookup `/chart` uses.
-      const timeframe = followUp.timeframe ?? intent.timeframe;
+      // "compare them over 30 days": the window the message names; otherwise the one the charts show.
+      const named = followUp.windowAsked === true && (intent.timeframeExplicit || intent.unsupportedTimeframe !== null);
+      const timeframe = named ? intent.timeframe : (followUp.timeframe ?? intent.timeframe);
       const [first, second] = await Promise.all(
         followUp.coins.map((coin) => chartOrNull({ coinId: coin.coinId, symbol: coin.symbol, timeframe, origin: params.origin })),
       );
       const missing = !first ? followUp.coins[0] : !second ? followUp.coins[1] : null;
       if (!first || !second) return { summaryText: chartUnavailableReply((missing as { symbol: string }).symbol), spec: TEXT_ONLY_SPEC, cards: [] };
-      return { summaryText: chartCompareReply(first, second), spec: TEXT_ONLY_SPEC, cards: [] };
+      const compared = chartCompareReply(first, second);
+      const summaryText = named
+        ? withTimeframeNote(compared, { requestedTimeframe: timeframe, shownTimeframe: first.timeframe, unsupportedRequested: intent.unsupportedTimeframe, explicit: true })
+        : compared;
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
     }
     case "symbol_swap": {
       // The usual swap answer for a symbol the server's own swap table lists.

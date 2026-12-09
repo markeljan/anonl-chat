@@ -20,7 +20,7 @@ import { extractSolanaMint } from "./token-dossier-card";
 // the other only inside functions.
 import { buildReferralsReply } from "./how-to-follow-ups";
 // Same kind of cycle: app-asks.ts is called only inside functions.
-import { buildAppAskReply, detectAppAsk, isAppAskTopic, type AppAskTopic } from "./app-asks";
+import { buildAppAskReply, detectApiAsk, detectAppAsk, isAppAskTopic, type AppAskTopic } from "./app-asks";
 
 export type MetaTopic =
   | "capabilities"
@@ -266,6 +266,11 @@ export function isTokenCheckHowTo(text: string): boolean {
 
 export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_ADVICE_PATTERN.test(text)) return "advice";
+  // "is the mcp free?", "is there a rate limit on the api?": the limits and what answers HTTP 402.
+  if (!extractSolanaMint(text) && !isUnsupportedActionRequest(text) && detectPaymentsFocus(text) === null) {
+    const apiAsk = detectApiAsk(text);
+    if (apiAsk) return apiAsk;
+  }
   if (META_MCP_PATTERN.test(text)) return "mcp";
   // "how much does it cost to post?" is a price question even when it names an agent.
   if (detectPaymentsFocus(text) === "post_cost" && !extractSolanaMint(text)) return "payments";
