@@ -81,7 +81,23 @@ import {
 } from "./follow-up-replies";
 import { formatPoolRiskTag } from "./pool-scan-card";
 import { QUOTE_PREVIEW_DEFAULT_SOL, QUOTE_PREVIEW_MAX_SOL, QUOTE_PREVIEW_MIN_SOL, quotePreview } from "@/lib/agents/quote-preview";
-import { knownChartCoin, SYMBOL_TO_COINGECKO_ID } from "./intent";
+import { knownChartCoin, slashTokenCatalogPick, SYMBOL_TO_COINGECKO_ID } from "./intent";
+import {
+  alphaCiteReply,
+  buildAnonlGetReply,
+  buildBinUnlockHowToReply,
+  buildLaunchCostReply,
+  buildRecapShareReply,
+  buildSafetyCompareReply,
+  buildVaultClaimReply,
+  buildVaultCostReply,
+  dossierAgeReply,
+  dossierTradersReply,
+  isCostWordAsk,
+  rwaCardAskReply,
+  slashTypoReply,
+} from "./how-to-follow-ups";
+import { scoutNewestFindingReply, scoutPickedRow, scoutRowAt, type ScoutLogRow } from "./scout-log-follow-ups";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
 
@@ -383,6 +399,9 @@ async function resolveDeterministicFallback(
   // "how do I drop something in the raw bin?": the written explanation first, then the card's own line.
   const withHowTo = (topic: "bin" | "vault" | "launch", cardLine: string) =>
     !intent.slashCommand && isFeatureHowToAsk(params.promptText) ? `${buildFeatureHowToReply(topic)}\n${cardLine}` : cardLine;
+  // "what does it cost to launch?", "is the vault free?": the cost in words first, then the card's own line.
+  const withCost = (costReply: string, cardLine: string) =>
+    !intent.slashCommand && isCostWordAsk(params.promptText) && !isFeatureHowToAsk(params.promptText) ? `${costReply}\n${cardLine}` : cardLine;
 
   switch (intent.kind) {
     case "unknown": {
@@ -393,7 +412,8 @@ async function resolveDeterministicFallback(
             ? buildGreetingReply(intent.query)
             : intent.unknownStyle === "unsupported_swap"
               ? buildUnsupportedSwapReply()
-              : UNKNOWN_INTENT_REPLY;
+              : // "/scna", "/tokn wif": the nearest command is suggested, never run.
+                ((intent.slashCommand ? slashTypoReply(params.promptText, COMMAND_LIST) : null) ?? UNKNOWN_INTENT_REPLY);
       return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
     }
 
@@ -564,7 +584,7 @@ async function resolveDeterministicFallback(
         origin: params.origin,
       });
       return {
-        summaryText: withHowTo("vault", `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`),
+        summaryText: withCost(buildVaultCostReply(), withHowTo("vault", `${params.activeWallet ? "Vault preview" : "Sample vault"} for $${props.symbol}: ${props.publicBalanceUi.toLocaleString()} public balance and ${props.claimableRewardUi} shielded claimable rewards.`)),
         spec: specFromCard("ConfidentialVaultCard", props),
         cards: [{ type: "ConfidentialVaultCard", props }],
       };
@@ -577,7 +597,7 @@ async function resolveDeterministicFallback(
         origin: params.origin,
       });
       return {
-        summaryText: withHowTo("launch", launchDeskLine(props)),
+        summaryText: withCost(buildLaunchCostReply(), withHowTo("launch", launchDeskLine(props))),
         spec: specFromCard("TokenLaunchCard", props),
         cards: [{ type: "TokenLaunchCard", props }],
       };
@@ -689,7 +709,14 @@ async function followUpAnswer(
       const note = dossierAboveNote(followUp.mint);
       // No dossier this time (busy, not found, no live data): its own reply says why.
       if (card?.type !== "TokenDossierCard" || followUp.aspect === "dossier") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
-      const words = followUp.aspect === "holders" ? dossierHoldersReply(card.props) : dossierSafetyReply(card.props);
+      const words =
+        followUp.aspect === "holders"
+          ? dossierHoldersReply(card.props)
+          : followUp.aspect === "traders"
+            ? dossierTradersReply(card.props)
+            : followUp.aspect === "age"
+              ? dossierAgeReply(card.props)
+              : dossierSafetyReply(card.props);
       return { ...dossier, summaryText: `${note} ${words}` };
     }
     case "token_chart_unlisted":
@@ -697,8 +724,65 @@ async function followUpAnswer(
     case "scout_move": {
       // The same cached scout log `/scout` reads.
       const props = await fetchScoutLogProps({ mode: followUp.mode });
-      return { summaryText: scoutMoveReply(props, followUp.direction), spec: TEXT_ONLY_SPEC, cards: [] };
+      return { summaryText: scoutMoveReply(props, followUp.direction, followUp.metric ?? null), spec: TEXT_ONLY_SPEC, cards: [] };
     }
+    case "scout_newest": {
+      const props = await fetchScoutLogProps({ mode: followUp.mode });
+      return { summaryText: scoutNewestFindingReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "scout_row": {
+      // The same cached scout log `/scout` reads; the row is counted in the server's own list.
+      const props = await fetchScoutLogProps({ mode: followUp.mode });
+      const row = scoutRowAt(props, followUp.row, followUp.shownMint);
+      if ("missing" in row) return { summaryText: row.missing, spec: TEXT_ONLY_SPEC, cards: [] };
+      return scoutRowAnswer(row, `${row.label} on the scout log is ${row.pool} (${row.mint}).`, followUp.action, followUp.amountSol, params.callerKey);
+    }
+    case "scout_named": {
+      const props = await fetchScoutLogProps({ mode: followUp.mode });
+      const row = scoutPickedRow(props, followUp.pick);
+      if (!row) {
+        // Nothing in the log fits the ranking: the ranking's own reply says why.
+        const summaryText = followUp.pick.kind === "newest_finding" ? scoutNewestFindingReply(props) : scoutMoveReply(props, followUp.pick.direction, followUp.pick.metric);
+        return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+      }
+      const note =
+        followUp.pick.kind === "newest_finding"
+          ? `Using the newest finding on the scout log: ${row.pool} (${row.mint}).`
+          : `Using the pool the scout log ranks as its ${row.label}: ${row.pool} (${row.mint}).`;
+      return scoutRowAnswer(row, note, followUp.action, followUp.amountSol, params.callerKey);
+    }
+    case "feature_help": {
+      const summaryText = await (async () => {
+        switch (followUp.topic) {
+          case "vault_claim":
+            return buildVaultClaimReply();
+          case "vault_cost":
+            return buildVaultCostReply();
+          case "launch_cost":
+            return buildLaunchCostReply();
+          case "anonl_get":
+            return buildAnonlGetReply();
+          case "bin_unlock":
+            return buildBinUnlockHowToReply();
+          case "bin_cost":
+            return buildBinUnlockPriceReply();
+          case "recap_share":
+            return buildRecapShareReply(isIllustrativeTradeRecap(await fetchTradeRecapProps({ referralCode: params.referralCode })));
+        }
+      })();
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "safety_compare": {
+      // Which of the two has a token dossier here: the swap catalog's own pinned mints.
+      const withDossier = followUp.symbols.filter((symbol) => Boolean(slashTokenCatalogPick(`/token ${symbol}`)?.mint));
+      return { summaryText: buildSafetyCompareReply(followUp.symbols, withDossier), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "rwa_card_ask": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaCardAskReply(props, followUp.ask), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "alpha_cite":
+      return { summaryText: alphaCiteReply(followUp.row), spec: TEXT_ONLY_SPEC, cards: [] };
     case "swap_amount":
       // The usual swap answer for that pair: the same Jupiter quote path as `/swap`.
       return resolveDeterministicFallback(
@@ -746,6 +830,15 @@ async function followUpAnswer(
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }
+}
+
+/** The dossier, or the read-only quote preview, for one row of the scout log, after a sentence naming the row. */
+async function scoutRowAnswer(row: ScoutLogRow, note: string, action: "dossier" | "quote", amountSol: number | null, callerKey: string | undefined): Promise<AnswerParts> {
+  if (!row.tokenMint || !isValidSolanaMint(row.tokenMint)) {
+    return { summaryText: `${note} The log holds no token mint for it, so there is nothing to look up. Ask about another row, or send /scout for the current log.`, spec: TEXT_ONLY_SPEC, cards: [] };
+  }
+  const answer = action === "quote" ? await quotePreviewAnswer(row.tokenMint, amountSol, callerKey) : await tokenDossierAnswer(row.tokenMint, callerKey);
+  return { ...answer, summaryText: `${note} ${answer.summaryText}` };
 }
 
 /** One sentence before a pronoun follow-up's answer: which token "it" was read as. */

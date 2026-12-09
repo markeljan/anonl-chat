@@ -15,6 +15,9 @@ import {
 } from "./pool-scan-card";
 import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint } from "./token-dossier-card";
+// A cycle with how-to-follow-ups.ts (it reads the unlock price reply from here); both sides call
+// the other only inside functions.
+import { buildReferralsReply } from "./how-to-follow-ups";
 
 export type MetaTopic =
   | "capabilities"
@@ -30,7 +33,9 @@ export type MetaTopic =
   /** "how would I use this site to check a token before I buy?": the steps, not a card. */
   | "token_check"
   /** "do I need an api key?", "what is the session key?": the anonl_sk_ key registration returns. */
-  | "agent_key";
+  | "agent_key"
+  /** "how do referrals work?", "where is my referral link?": the referral rules and the Referrals panel. */
+  | "referrals";
 export type UnknownReplyStyle = "greeting" | "unsupported_swap";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
@@ -157,6 +162,21 @@ const META_AGENT_KEY_PATTERN = /\b(?:api[- ]?keys?|session[- ]?keys?|anonl_sk\w*
 /** Another service's key ("coingecko api key"): not the agent session key. */
 const OTHER_SERVICE_KEY_PATTERN = /\b(?:coingecko|jupiter|privy|cdp|coinbase|openai|anthropic|gateway|vercel|helius|rpc)\b/i;
 
+/** A question about referrals or inviting: "how do referrals work?", "what do I get for inviting?". */
+const META_REFERRALS_PATTERN = new RegExp(
+  [
+    String.raw`\bref+er+als?\b`,
+    String.raw`\b(?:referral|ref|invite|invitation)\s+(?:links?|codes?|program(?:me)?|bonus|rewards?)\b`,
+    String.raw`\b(?:for|by|from)\s+(?:inviting|referring)\b`,
+    String.raw`\b(?:invit(?:e|ing)|refer(?:ring)?)\s+(?:(?:a|my|some|other|more|new)\s+)?(?:friends?|people|someone|somebody|others|users|agents?|humans?)\b`,
+  ].join("|"),
+  "i",
+);
+
+export function isReferralsAsk(text: string): boolean {
+  return META_REFERRALS_PATTERN.test(text);
+}
+
 export type PaymentsFocus = "x402_cost" | "base" | "daily_credits" | "post_cost";
 
 const PAYMENTS_FOCUS_PATTERNS: ReadonlyArray<readonly [PaymentsFocus, RegExp]> = [
@@ -224,6 +244,8 @@ export function detectMetaTopic(text: string): MetaTopic | null {
   if (META_MCP_PATTERN.test(text)) return "mcp";
   // "how much does it cost to post?" is a price question even when it names an agent.
   if (detectPaymentsFocus(text) === "post_cost" && !extractSolanaMint(text)) return "payments";
+  // "how do I invite an agent with my referral link?" is about referrals, not agent sign-up.
+  if (isReferralsAsk(text) && !extractSolanaMint(text) && !/\b(?:recap|realized\s+pnl|tx\s+receipt)\b/i.test(text) && !isUnsupportedActionRequest(text)) return "referrals";
   if (META_AGENT_ONBOARDING_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_onboarding";
   if (META_AGENT_KEY_PATTERN.test(text) && !OTHER_SERVICE_KEY_PATTERN.test(text) && !extractSolanaMint(text)) return "agent_key";
   if (META_WALLET_CONNECT_PATTERN.test(text) && !isUnsupportedActionRequest(text) && !extractSolanaMint(text)) return "wallet_connect";
@@ -564,6 +586,28 @@ function nearestSupportedTimeframe(days: number): ChartTimeframe {
   return best;
 }
 
+/** Spanish, French, German, Portuguese and Italian time units after a number, as English ones. */
+const FOREIGN_TIME_UNITS: ReadonlyArray<readonly [string, string]> = [
+  ["days", String.raw`d[ií]as?|jours?|tage?n?|giorn[io]`],
+  ["hours", String.raw`horas?|heures?|stunden?|ore`],
+  ["weeks", String.raw`semanas?|semaines?|wochen?|settiman[ae]`],
+  ["months", String.raw`mes(?:es)?|m[eê]s|mois|monate?n?|mes[ei]`],
+  ["years", String.raw`a[ñn]os?|ans?|jahre?n?|ann[io]`],
+];
+const FOREIGN_TIME_UNIT_PATTERNS = FOREIGN_TIME_UNITS.map(
+  ([unit, words]) => [unit, new RegExp(String.raw`(\d+)\s*(?:${words})(?![\p{L}\p{N}])`, "giu")] as const,
+);
+
+/**
+ * "30 días", "30 jours", "30 tage", "30 dias", "30 giorni" read as "30 days" (and the same for
+ * hours, weeks, months and years). Only a unit straight after a number is changed.
+ */
+export function withEnglishTimeUnits(text: string): string {
+  let out = text;
+  for (const [unit, pattern] of FOREIGN_TIME_UNIT_PATTERNS) out = out.replace(pattern, `$1 ${unit}`);
+  return out;
+}
+
 /**
  * Parse spelled and numeric chart timeframes onto ChartCard's supported windows (`24h`, `7d`, `30d`, `90d`).
  * Unsupported windows (e.g. `1y`, `a year`, `6 months`, `14 days`, `4 hours`, `all time`) map to the
@@ -571,7 +615,7 @@ function nearestSupportedTimeframe(days: number): ChartTimeframe {
  */
 export function parseChartTimeframe(text: string): ParsedTimeframe {
   // Ignore future prediction phrases ("next year", "next month") so they never act as historical windows.
-  const normalized = text.toLowerCase().replace(/\bnext\s+(?:day|week|month|year|quarter)\b/g, " ");
+  const normalized = withEnglishTimeUnits(text.toLowerCase()).replace(/\bnext\s+(?:day|week|month|year|quarter)\b/g, " ");
 
   // 1. Exact supported windows (90d, 30d, 7d, 24h)
   if (
@@ -735,6 +779,8 @@ export function buildMetaReply(topic: MetaTopic, context: string | MetaReplyCont
   switch (topic) {
     case "agent_key":
       return buildAgentKeyReply();
+    case "referrals":
+      return buildReferralsReply();
     case "capabilities":
       return `AnOnL.fun is a Solana market and long-tail pool intelligence desk backed by CoinGecko onchain data and Jupiter swap Blinks. It screens new and trending Solana pools, inspects individual token mints for authorities and top holders, tracks scout diffs over time, and breaks down tokenized RWA issuers on Solana. Try ${ctx.commandList}.`;
     case "data_source":

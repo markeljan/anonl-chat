@@ -15,10 +15,22 @@
  */
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { detectChatIntent, distinctKnownSymbols, knownChartCoin, type ParsedChatIntent } from "./intent";
-import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe } from "./free-text-rules";
+import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, withEnglishTimeUnits } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
 import { isValidSolanaMint } from "./token-dossier-card";
+import {
+  isClaimAsk,
+  isGetSomeAsk,
+  isSafetyCompareAsk,
+  isShareAsk,
+  isUnlockAsk,
+  namesAnonlToken,
+  parseDossierFactAsk,
+  parseRwaCardAsk,
+  type FeatureHelpTopic,
+  type RwaCardAsk,
+} from "./how-to-follow-ups";
 
 export type ScanRankDirection = "fewest_flags" | "most_flags";
 /** A CoinGecko row field the scan can be ordered by: pool age, liquidity or 24h volume. */
@@ -26,8 +38,12 @@ export type ScanSortMetric = "newest" | "oldest" | "most_liquid" | "least_liquid
 /** Which card "it" pointed at when an order was resolved to a listed symbol. */
 export type SymbolSwapSource = "dossier" | "rwa" | "chart" | "alpha" | "swap";
 export type AlphaItemAspect = "about" | "source";
-export type TokenAskAspect = "holders" | "safety" | "dossier" | "quote";
+export type TokenAskAspect = "holders" | "safety" | "dossier" | "quote" | "traders" | "age";
 export type ScoutMoveDirection = "any" | "down" | "up";
+export type ScoutMoveMetric = "price" | "liquidity";
+/** Which row of the scout log an ask picks out: its largest measured move, or its newest finding. */
+export type ScoutPick = { kind: "move"; direction: ScoutMoveDirection; metric: ScoutMoveMetric | null } | { kind: "newest_finding" };
+export type ScoutRowAction = "dossier" | "quote";
 
 export type ChatFollowUp =
   /** "the second one", "#2", "inspect the third": the dossier for that row's mint. */
@@ -54,7 +70,24 @@ export type ChatFollowUp =
   /** "chart it" after the dossier of a token the chart table does not list. */
   | { type: "token_chart_unlisted"; mint: string }
   /** "which one moved the most?" after a scout log: the largest then-vs-now change the scout measured. */
-  | { type: "scout_move"; mode: PoolScanMode; direction: ScoutMoveDirection }
+  | { type: "scout_move"; mode: PoolScanMode; direction: ScoutMoveDirection; metric?: ScoutMoveMetric | null }
+  /** "what's the newest finding?" after a scout log: the first entry of the server's own log. */
+  | { type: "scout_newest"; mode: PoolScanMode }
+  /**
+   * "inspect the first one", "quote the second one" after a scout log: that row of the server's
+   * own log. `shownMint` is the mint the page's card had at that row (a validated address, or null).
+   */
+  | { type: "scout_row"; mode: PoolScanMode; row: number | "last"; shownMint: string | null; action: ScoutRowAction; amountSol: number | null }
+  /** "inspect it", "quote it" straight after a scout ranking: the row the server's log ranks the same way. */
+  | { type: "scout_named"; mode: PoolScanMode; pick: ScoutPick; action: ScoutRowAction; amountSol: number | null }
+  /** A how-to or cost question about the card just above (vault, launch, Raw Bin, recap) or about getting $ANONL. */
+  | { type: "feature_help"; topic: FeatureHelpTopic }
+  /** "which is safer?" between two listed coins: no ranking, and where each one's dossier is. */
+  | { type: "safety_compare"; symbols: string[] }
+  /** "which issuer has the most holders?", "show me the trades" after an RWA card. */
+  | { type: "rwa_card_ask"; assetId: string; ask: RwaCardAsk }
+  /** "cite the second one" after the alpha card: it shows one item; what its cite button does. */
+  | { type: "alpha_cite"; row: number | "last" | null }
   /** "make it 2 sol" after a swap quote: the same pair at the new amount. */
   | { type: "swap_amount"; inputSymbol: string; outputSymbol: string; amount: number }
   /** "which issuer is biggest?" after an RWA card: that asset's largest issuer token by market cap. */
@@ -219,6 +252,20 @@ function latestHistoryScoutMode(messages: ReadonlyArray<FollowUpHistoryMessage>)
   return isRecord(card.props) && card.props.mode === "trending" ? "trending" : "new";
 }
 
+/**
+ * The token mints of the scout log that is the newest card, in the order the card lists them:
+ * its findings when it has any, else the pools it is watching. Validated addresses only.
+ */
+function newestScoutShownMints(messages: ReadonlyArray<FollowUpHistoryMessage>): Array<string | null> {
+  const card = newestCard(messages);
+  if (card?.cardType !== "ScoutLogCard" || !isRecord(card.props)) return [];
+  const events = Array.isArray(card.props.events) ? card.props.events : [];
+  const watched = Array.isArray(card.props.watched) ? card.props.watched : [];
+  return (events.length > 0 ? events : watched)
+    .slice(0, 24)
+    .map((row) => (isRecord(row) && isValidSolanaMint(row.tokenMint) ? row.tokenMint : null));
+}
+
 /** The swap table's own symbol for a mint, or null for a mint it does not list. */
 export function swapSymbolForMint(mint: string): string | null {
   for (const [symbol, asset] of Object.entries(SWAP_ASSETS)) {
@@ -332,6 +379,9 @@ const TIMEFRAME_FILLER = new Set([
   "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twelve", "fourteen", "twenty", "twenty-four",
   "thirty", "ninety", "half", "today", "intraday", "daily", "weekly", "monthly", "quarter", "quarterly", "yearly", "annual",
   "hourly", "fortnight", "longer", "shorter", "wider", "further",
+  // "y en 30 días", "et sur 30 jours", "und über 30 tage", "e em 30 dias", "e in 30 giorni".
+  "y", "en", "et", "sur", "und", "über", "uber", "e", "em", "los", "las", "les", "den", "os", "gli", "de", "des", "para", "pour",
+  "für", "fur", "per", "últimos", "ultimos", "derniers", "letzten", "ultimi", "qué", "que", "tal", "auf", "nos",
 ]);
 const TIMEFRAME_UNIT = /^(?:\d+(?:\.\d+)?)?-?(?:d|days?|h|hrs?|hours?|w|wks?|weeks?|mo|months?|y|yrs?|years?|mins?|minutes?)?$/;
 
@@ -342,7 +392,7 @@ const TIMEFRAME_UNIT = /^(?:\d+(?:\.\d+)?)?-?(?:d|days?|h|hrs?|hours?|w|wks?|wee
  */
 export function isTimeframeOnlyAsk(text: string): boolean {
   if (text.length > 60 || !parseChartTimeframe(text).explicit) return false;
-  const words = text.toLowerCase().split(/[\s,!?.;:()]+/).filter(Boolean);
+  const words = withEnglishTimeUnits(text.toLowerCase()).split(/[\s,!?¿¡.;:()]+/).filter(Boolean);
   return words.length > 0 && words.every((word) => TIMEFRAME_FILLER.has(word) || TIMEFRAME_UNIT.test(word));
 }
 
@@ -455,6 +505,30 @@ const SCOUT_MOVE_ASK = whole(
     String.raw`(?:(?:what|which)(?:'s|’s|\s+is|\s+was)\s+)?(?:the\s+)?(?:biggest|largest|top)\s+(?<noun>${MOVE_DOWN}|${MOVE_UP}|${MOVE_ANY})`,
   ].join("|"),
 );
+
+const MOST_METRIC_ASK = whole(
+  String.raw`(?:which|what)(?:\s+(?:one|ones|pools?|tokens?|coins?|finding))?(?:\s+of\s+(?:them|those|these))?\s+(?:has\s+|have\s+|had\s+)?(?<verb>${MOVE_DOWN}|${MOVE_UP}|${MOVE_ANY})\s+(?:the\s+)?most(?:\s+(?:of\s+(?:its|their)\s+)?(?<metric>price|liquidity|value))?`,
+);
+const NEWEST_FINDING_ASK = whole(
+  [
+    String.raw`(?:(?:what|which)(?:'s|’s|\s+is|\s+was)\s+)?(?:the\s+)?(?:newest|latest|most\s+recent|last)\s+(?:finding|event|entry|alert|one\s+(?:it|the\s+scout)\s+(?:found|logged))`,
+    String.raw`what\s+did\s+(?:it|the\s+scout)\s+(?:find|log|flag|spot)\s+(?:last|most\s+recently|latest)`,
+  ].join("|"),
+);
+
+/** "which one lost the most liquidity?", "which gained most?", "what's the newest finding?": the row asked for, or null. */
+export function parseScoutPickAsk(text: string): ScoutPick | null {
+  if (text.length > 80) return null;
+  if (NEWEST_FINDING_ASK.test(text)) return { kind: "newest_finding" };
+  const metricWord = text.match(/\b(price|liquidity)\b/i)?.[1]?.toLowerCase();
+  const metric: ScoutMoveMetric | null = metricWord === "price" || metricWord === "liquidity" ? metricWord : null;
+  const direction = parseScoutMoveAsk(text);
+  if (direction) return { kind: "move", direction, metric };
+  const word = MOST_METRIC_ASK.exec(text)?.groups?.verb?.toLowerCase().replace(/\s+/g, " ");
+  if (!word) return null;
+  const asked: ScoutMoveDirection = new RegExp(`^(?:${MOVE_DOWN})$`).test(word) ? "down" : new RegExp(`^(?:${MOVE_UP})$`).test(word) ? "up" : "any";
+  return { kind: "move", direction: asked, metric };
+}
 
 /** "which one moved the most?", "what was the biggest drop?": the direction asked, or null. */
 export function parseScoutMoveAsk(text: string): ScoutMoveDirection | null {
@@ -589,6 +663,7 @@ export function parsePronounOrderAsk(text: string): PronounOrderAsk | null {
   };
 }
 
+const ITEM_ROW_NOUN = String.raw`(?:one|item|post|story|article|headline|source|tweet)`;
 const ITEM_NOUN = String.raw`(?:the|that|this)\s+(?:post|item|story|article|headline|news|alpha|signal|tweet|card|one)`;
 const ITEM = String.raw`(?:it|that|this|${ITEM_NOUN})`;
 const ALPHA_SOURCE_ASK = whole(
@@ -650,6 +725,30 @@ const COST_ASK = whole(
 /** "how much does it cost?", "is it free?": a price ask that names only "it". */
 export function isCostAsk(text: string): boolean {
   return text.length <= 80 && COST_ASK.test(text);
+}
+
+const CITE_ASK = whole(
+  String.raw`(?:(?:how\s+(?:do|can)\s+i\s+|(?:can|could)\s+(?:i|you)\s+)?(?:cite|credit|quote\s+as\s+alpha))\s+(?:(?:the\s+)?(?<word>${ORDINAL_WORD})(?:\s+${ITEM_ROW_NOUN})?|#\s*(?<num>[1-9])|it|this|that|(?:this|that|the)\s+(?:one|item|post|story|source|headline))`,
+);
+
+/**
+ * The how-to or cost question a message asks about the card just above: claiming or the cost
+ * after the vault card, the cost after a launch card, unlocking or the price after a Raw Bin drop,
+ * sharing after the recap card.
+ */
+function featureHelpTopic(text: string, messages: ReadonlyArray<FollowUpHistoryMessage>): FeatureHelpTopic | null {
+  const newest = newestCard(messages)?.cardType ?? null;
+  if (newest === "ConfidentialVaultCard") {
+    if (isClaimAsk(text)) return "vault_claim";
+    if (isCostAsk(text)) return "vault_cost";
+  }
+  if (newest === "TokenLaunchCard" && isCostAsk(text)) return "launch_cost";
+  if (newest === "RawBinDropCard") {
+    if (isUnlockAsk(text)) return "bin_unlock";
+    if (isCostAsk(text)) return "bin_cost";
+  }
+  if (newest === "TradeRecapCard" && isShareAsk(text)) return "recap_share";
+  return null;
 }
 
 /** The chart follow-up for the subject a chart ask points at. */
@@ -758,6 +857,45 @@ export function resolveChatFollowUp(
   // "quote it", "buy the second one": the router reads the verb, with nothing named to swap.
   const isBareOrder = intent.kind === "swap" || (intent.kind === "unknown" && intent.unknownStyle === "unsupported_swap");
 
+  // "which is safer?" after a compare chart, "is wif safer than bonk?": never a ranking, never a lone chart.
+  if (isSafetyCompareAsk(text) && (isFollowup || isPlainUnknown || intent.kind === "chart")) {
+    const named = distinctKnownSymbols(text);
+    const chart = newestCard(messages)?.cardType === "ChartCard" ? latestHistoryChartCoin(messages) : null;
+    const before = chart && named.length < 2 ? previousUserText(messages, text) : null;
+    const symbols = [...new Set([...named, ...(before ? distinctKnownSymbols(before) : []), ...(chart && named.length < 2 ? [chart.symbol] : [])])].slice(0, 2);
+    if (symbols.length === 2) return { type: "safety_compare", symbols };
+  }
+
+  // "how do I get some?", "where can I buy it?" right after a question about $ANONL: it has no pool.
+  if ((isFollowup || isPlainUnknown || isBareOrder) && isGetSomeAsk(text)) {
+    const before = previousUserText(messages, text);
+    if (before && namesAnonlToken(before)) return { type: "feature_help", topic: "anonl_get" };
+  }
+
+  // Straight after a scout log: its rows, its largest measured move, its newest finding.
+  const scoutMode = isFollowup || isPlainUnknown || isBareOrder ? latestHistoryScoutMode(messages) : null;
+  if (scoutMode) {
+    const pick = isBareOrder ? null : parseScoutPickAsk(text);
+    if (pick) return pick.kind === "newest_finding" ? { type: "scout_newest", mode: scoutMode } : { type: "scout_move", mode: scoutMode, direction: pick.direction, ...(pick.metric ? { metric: pick.metric } : {}) };
+    const quoteRow = parseScanRowQuoteAsk(text);
+    const plainRow = quoteRow || isBareOrder ? null : parseScanRowAsk(text);
+    const asked = quoteRow?.row ?? plainRow;
+    if (asked !== null && asked !== undefined) {
+      const shown = newestScoutShownMints(messages);
+      const index = asked === "last" ? shown.length - 1 : asked - 1;
+      return { type: "scout_row", mode: scoutMode, row: asked, shownMint: shown[index] ?? null, action: quoteRow ? "quote" : "dossier", amountSol: quoteRow?.amountSol ?? null };
+    }
+    // "inspect it", "quote it" right after a ranking ask: the row that ranking names.
+    const before = previousUserText(messages, text);
+    const named = before ? parseScoutPickAsk(before) : null;
+    if (named) {
+      const order = isBareOrder || isFollowup || isPlainUnknown ? parsePronounOrderAsk(text) : null;
+      const ask = parseTokenPronounAsk(text);
+      if (order?.side === "buy" || ask?.aspect === "quote") return { type: "scout_named", mode: scoutMode, pick: named, action: "quote", amountSol: order?.amountSol ?? ask?.amountSol ?? null };
+      if (ask?.aspect === "dossier" || ask?.aspect === "safety" || ask?.aspect === "holders") return { type: "scout_named", mode: scoutMode, pick: named, action: "dossier", amountSol: null };
+    }
+  }
+
   const rowQuote = isFollowup || isPlainUnknown || isBareOrder ? parseScanRowQuoteAsk(text) : null;
   if (rowQuote) {
     const scan = latestHistoryScan(messages);
@@ -798,8 +936,31 @@ export function resolveChatFollowUp(
   }
   if (isNameSearch) return null;
 
+  // A how-to or cost question about the card just above.
+  const help = featureHelpTopic(text, messages);
+  if (help) return { type: "feature_help", topic: help };
+
+  // "which issuer has the most holders?", "show me the trades" straight after an RWA card.
+  if (newestCard(messages)?.cardType === "RwaBreakdownCard") {
+    const rwaAsk = parseRwaCardAsk(text);
+    const assetId = rwaAsk ? latestHistoryRwaAssetId(messages) : null;
+    if (rwaAsk && assetId) return { type: "rwa_card_ask", assetId, ask: rwaAsk };
+  }
+
+  // "and its top traders?", "how old is it?": the one token on screen, when a dossier is the newest card.
+  const dossierFact = parseDossierFactAsk(text);
+  if (dossierFact) {
+    const mint = latestHistoryDossierMint(messages);
+    if (mint) return { type: "token_ask", aspect: dossierFact, mint, amountSol: null };
+  }
+
   // Straight after an alpha card, "the first one", "tell me more about it" and "who posted it?" mean that item.
   const alphaItem = newestAlphaItem(messages);
+  if (alphaItem && CITE_ASK.test(text) && text.length <= 80) {
+    const groups = CITE_ASK.exec(text)?.groups;
+    const row = groups?.word ? (ORDINAL_VALUE[groups.word.toLowerCase()] ?? null) : groups?.num ? Number(groups.num) : null;
+    return { type: "alpha_cite", row };
+  }
   if (alphaItem) {
     const aspect = parseAlphaItemAsk(text) ?? (parseScanRowAsk(text) !== null || TOKEN_DOSSIER_ASK.test(text) ? "about" : null);
     if (aspect) return { type: "alpha_item", itemId: alphaItem.itemId, aspect };
