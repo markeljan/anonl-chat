@@ -273,6 +273,11 @@ export function knownChartCoin(raw: string): { coinId: string; symbol: string } 
 }
 
 export function resolveRwaAssetId(text: string): string {
+  return namedRwaAssetId(text) ?? "circle-internet-group";
+}
+
+/** The tracked RWA asset a message names, or null when it names none (resolveRwaAssetId then falls back to CRCL). */
+export function namedRwaAssetId(text: string): string | null {
   const lower = text.toLowerCase();
   for (const [alias, assetId] of Object.entries(RWA_ALIAS_MAP)) {
     const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -281,7 +286,7 @@ export function resolveRwaAssetId(text: string): string {
       return assetId;
     }
   }
-  return "circle-internet-group";
+  return null;
 }
 
 function canonicalSymbolFor(raw: string): string {
