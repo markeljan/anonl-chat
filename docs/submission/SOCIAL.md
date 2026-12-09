@@ -13,7 +13,7 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs: `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
 - Up to seven CoinGecko calls per dossier: [JUDGING token dossier](JUDGING.md#3-inspect-a-token).
-- Film length 2:45: [DEMO_VIDEO.md](DEMO_VIDEO.md).
+- Film length 2:52: [DEMO_VIDEO.md](DEMO_VIDEO.md).
 
 ## Posting guardrails
 
@@ -97,7 +97,7 @@ Media: [post6-blink-preview.jpg](media/social/post6-blink-preview.jpg) · Alt te
 On main: ten command chips, six rooms, 1,356 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
-Demo (2:45): <DEMO_LINK>
+Demo (2:52): <DEMO_LINK>
 
 Data by CoinGecko API. Not investment advice.
 ```
@@ -141,7 +141,7 @@ Also live: /token <name> lists up to 5 candidates by mint instead of guessing (t
 
 Without a CoinGecko key the app runs on labelled saved samples and never calls them live.
 
-Demo (2:45): <DEMO_LINK>
+Demo (2:52): <DEMO_LINK>
 Code: https://github.com/markeljan/anonl-chat
 Data by CoinGecko API (https://www.coingecko.com). Flag counts are app-computed, not CoinGecko fields. Not investment advice.
 ```
