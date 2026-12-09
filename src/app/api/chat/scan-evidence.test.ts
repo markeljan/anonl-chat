@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
@@ -41,6 +41,12 @@ afterAll(() => {
 });
 
 const { POST } = await import("./route");
+// Off Vercel every caller shares the "direct" rate-limit bucket (the forwarding header is ignored),
+// so without a reset this file's sends count against the chat limit of the other route tests.
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+beforeEach(() => resetRateLimitsForTests());
+afterEach(() => resetRateLimitsForTests());
+afterAll(() => resetRateLimitsForTests());
 
 async function chat(text: string, ip: string): Promise<string> {
   const res = await POST(new Request("http://localhost/api/chat", {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
@@ -26,9 +26,20 @@ const tokenDecimals: {
   byMint: Record<string, number>;
 } = { freshness: "live", chain: "agree", byMint: {} };
 
+// mock.module is process-wide in Bun and outlives this file, and a module that bound the mocked
+// function while this file ran (the cg-live route) keeps that binding even after the module is
+// handed back. So the mock itself steps aside when this file ends: later files (the cg-live route
+// test) get the real snapshot, not this file's null one.
+const realRwa = { ...(await import("@/lib/coingecko/rwa")) };
+let rwaMockActive = true;
 mock.module("@/lib/coingecko/rwa", () => ({
-  getRwaAnalyticsSnapshot: async () => holder.snapshot,
+  getRwaAnalyticsSnapshot: async (...args: Parameters<typeof realRwa.getRwaAnalyticsSnapshot>) =>
+    rwaMockActive ? holder.snapshot : realRwa.getRwaAnalyticsSnapshot(...args),
 }));
+afterAll(() => {
+  rwaMockActive = false;
+  mock.module("@/lib/coingecko/rwa", () => realRwa);
+});
 
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { fetchBlinkSwapProps } = await import("./data-sources");

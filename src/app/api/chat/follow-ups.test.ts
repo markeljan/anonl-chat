@@ -42,6 +42,12 @@ mock.module("@/lib/ai/agent", () => ({
 }));
 
 const { POST } = await import("./route");
+// Off Vercel every caller shares the "direct" rate-limit bucket (the forwarding header is ignored),
+// so without a reset this file's sends count against the chat limit of the other route tests.
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+beforeEach(() => resetRateLimitsForTests());
+afterEach(() => resetRateLimitsForTests());
+afterAll(() => resetRateLimitsForTests());
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
 const { SAMPLE_POOL_SCAN_ROWS } = await import("@/lib/coingecko/pool-scan");
 const { buildFollowupReply, buildMetaReply } = await import("@/lib/ai/free-text-rules");

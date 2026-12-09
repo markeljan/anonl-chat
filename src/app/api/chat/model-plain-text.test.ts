@@ -50,6 +50,12 @@ mock.module("@/lib/ai/agent", () => ({
 }));
 
 const { POST } = await import("./route");
+// Off Vercel every caller shares the "direct" rate-limit bucket (the forwarding header is ignored),
+// so without a reset this file's sends count against the chat limit of the other route tests.
+const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
+beforeEach(() => resetRateLimitsForTests());
+afterEach(() => resetRateLimitsForTests());
+afterAll(() => resetRateLimitsForTests());
 const { MessagePartRenderer } = await import("@/components/cards/CardRenderer");
 const { GATEWAY_PROSE_NOTE } = await import("@/lib/ai/ground-gateway-text");
 const { buildFollowupReply } = await import("@/lib/ai/free-text-rules");
