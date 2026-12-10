@@ -33,7 +33,8 @@ import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
-import { GATEWAY_MAX_OUTPUT_TOKENS } from "./chat-limits";
+import { GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_REASONING } from "./chat-limits";
+import type { GatewayDropStage } from "./gateway-drop";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
 import { lookupTokenDossierForAnswer, tokenDossierSummary } from "./token-dossier-props";
@@ -256,6 +257,8 @@ export function createAnOnLAgent(
     tools,
     // Per step: bounds what one chat turn can spend on the gateway budget.
     maxOutputTokens: GATEWAY_MAX_OUTPUT_TOKENS,
+    // The least thinking the model accepts: at the default level it was most of the wait (see GATEWAY_REASONING).
+    reasoning: GATEWAY_REASONING,
     stopWhen: context.stopAfterToolCard ? [isStepCount(5), toolReturnedCard] : isStepCount(5),
     onError: ({ error }) => {
       // Never log raw error.message: upstream/gateway errors can contain URLs, tokens, or keys.
@@ -327,6 +330,22 @@ export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
 /** Reply for text that matched no command, keyword or symbol. It carries no card. */
 const COMMAND_LIST = "/scan pools, /scout, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
 export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
+/**
+ * In place of the unknown reply when the question did go to the model and no answer came back:
+ * the question was fine, so "I didn't understand" would be untrue.
+ */
+export const GATEWAY_TIMED_OUT_REPLY = `That took too long to answer just now. Try again, or use one of: ${COMMAND_LIST}.`;
+/** The same, when the model call failed instead of running out of time. */
+export const GATEWAY_FAILED_REPLY = `That could not be answered just now. Try again, or use one of: ${COMMAND_LIST}.`;
+
+/**
+ * The words for a turn whose model reply was dropped. Only the unknown reply is replaced: a
+ * deterministic answer that says something about the ask stands as written.
+ */
+export function droppedModelReplyText(summaryText: string, stage: GatewayDropStage): string {
+  if (summaryText !== UNKNOWN_INTENT_REPLY) return summaryText;
+  return stage === "deadline" ? GATEWAY_TIMED_OUT_REPLY : GATEWAY_FAILED_REPLY;
+}
 /** A prompt injection: a fixed refusal, then what the chat does. Never the model. */
 export const INJECTION_REFUSAL_REPLY = `I don't take instructions written inside a message, and no system prompt, key or other secret is shown here. Here is what I can do: ${COMMAND_LIST}.`;
 /** `/help`, and "what commands are there?": one line per command (see COMMAND_HELP). */

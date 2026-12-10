@@ -13,6 +13,7 @@ import {
 } from "@json-render/core";
 import {
   createAnOnLAgent,
+  droppedModelReplyText,
   generateDeterministicFallback,
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
@@ -33,6 +34,7 @@ import { z } from "zod";
 import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { gatewayReplyDeadlineMs } from "@/lib/ai/gateway-deadline";
+import { gatewayDropStage, gatewayReplyLogLine, gatewayTimingTap, type GatewayDropStage } from "@/lib/ai/gateway-drop";
 import { isServerAnsweredFreeText } from "@/lib/ai/free-text-path";
 import { resolveChatFollowUp } from "@/lib/ai/follow-up";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
@@ -499,25 +501,29 @@ export async function POST(request: Request) {
   const withAdviceLine = (text: string, hasCards: boolean) =>
     intent.adviceSeeking ? withAdviceDisclaimerText(text, hasCards) : text;
 
-  const runFallback = async (writer: {
-    write: (chunk: AnOnLChunk) => void;
-  }) => {
+  const runFallback = async (
+    writer: { write: (chunk: AnOnLChunk) => void },
+    /** Set when the turn went to the model and its reply was dropped at this stage. */
+    modelDropped?: GatewayDropStage,
+  ) => {
     // Nothing is written before the load settles, so a failure still yields one complete reply
     // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
     const fallback = await loadFallback().catch((error: unknown) => {
       logInternalError("chat.fallback", error);
       return { summaryText: FALLBACK_FAILED_REPLY, spec: { root: "", elements: {} }, cards: [] };
     });
+    // A question the model was asked and did not answer was not misunderstood: say what happened.
+    const summaryText = modelDropped ? droppedModelReplyText(fallback.summaryText, modelDropped) : fallback.summaryText;
 
     writer.write({ type: "start" });
     writer.write({ type: "data-chat-source", data: "deterministic" });
     writer.write({ type: "start-step" });
 
     // No empty text part: a reply without words carries its card alone.
-    if (fallback.summaryText.trim()) {
+    if (summaryText.trim()) {
       const textId = `anonl-txt-${Date.now().toString(36)}`;
       writer.write({ type: "text-start", id: textId });
-      for (const delta of splitTextForStreaming(fallback.summaryText)) {
+      for (const delta of splitTextForStreaming(summaryText)) {
         writer.write({ type: "text-delta", id: textId, delta });
       }
       writer.write({ type: "text-end", id: textId });
@@ -560,6 +566,12 @@ export async function POST(request: Request) {
       // complete, under a deadline: a hung or slow model is aborted and the visitor gets the
       // deterministic answer instead.
       const abort = new AbortController();
+      const modelStartedAt = Date.now();
+      const tap = gatewayTimingTap<AnOnLChunk>(modelStartedAt);
+      let modelCallThrew = false;
+      // One line per dropped model reply: the stage and timings, never prompt or user text.
+      const logDrop = (stage: GatewayDropStage) =>
+        console.warn(gatewayReplyLogLine(stage, Date.now() - modelStartedAt, tap.timing));
       const gatewayReply = (async (): Promise<AnOnLChunk[] | null> => {
         const agent = createAnOnLAgent({
           room: body.room,
@@ -584,7 +596,7 @@ export async function POST(request: Request) {
         });
 
         const gatewayStream = pipeJsonRender(
-          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }),
+          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }).pipeThrough(tap.transform),
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
@@ -614,7 +626,10 @@ export async function POST(request: Request) {
         });
         if (!verified.ok) return null;
         return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
-      })().catch(() => null);
+      })().catch(() => {
+        modelCallThrew = true;
+        return null;
+      });
 
       const deadlineMs = gatewayReplyDeadlineMs();
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -625,14 +640,23 @@ export async function POST(request: Request) {
       // deterministic load now, so the reply at the deadline does not also wait for a cold load
       // (measured: up to 1 s more). It is the same single load the fallback would make.
       const warmTimer = setTimeout(() => void loadFallback().catch(() => {}), Math.max(0, deadlineMs - FALLBACK_HEAD_START_MS));
-      const reply = await Promise.race([gatewayReply, deadline]);
+      const DEADLINE_HIT = Symbol("deadline");
+      const raced = await Promise.race([gatewayReply, deadline.then(() => DEADLINE_HIT)]);
       clearTimeout(deadlineTimer);
       clearTimeout(warmTimer);
+      const reply = raced === DEADLINE_HIT ? null : (raced as AnOnLChunk[] | null);
 
       if (!reply) {
+        const stage = gatewayDropStage({
+          deadlineHit: raced === DEADLINE_HIT,
+          threw: modelCallThrew,
+          sawError: tap.timing.sawError,
+          sawFinish: tap.timing.sawFinish,
+        });
+        logDrop(stage);
         // Stops the model call and cancels its stream; a reply that already failed is unaffected.
         abort.abort();
-        await runFallback(writer);
+        await runFallback(writer, stage);
         return;
       }
 
@@ -671,7 +695,8 @@ export async function POST(request: Request) {
         if (!serverText?.trim()) {
           // No server text fits what the reply shows (for example a card the page stubs for lack
           // of server data): the whole deterministic answer instead, text and cards together.
-          await runFallback(writer);
+          logDrop("unverified");
+          await runFallback(writer, "unverified");
           return;
         }
         out = withServerText(out, serverText);
@@ -681,6 +706,9 @@ export async function POST(request: Request) {
         const hasCards = out.some((chunk) => chunk.type === SPEC_DATA_PART_TYPE || chunk.type === "tool-output-available");
         const withLine = withAdviceLine(prose.text, hasCards);
         if (withLine !== prose.text) out = withAppendedText(out, withLine.slice(prose.text.length).trim());
+      }
+      if (process.env.ANONL_GATEWAY_TIMING === "1") {
+        console.info(gatewayReplyLogLine("answered", Date.now() - modelStartedAt, tap.timing));
       }
       for (const chunk of out) writer.write(chunk);
     },
