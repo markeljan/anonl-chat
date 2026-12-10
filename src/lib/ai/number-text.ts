@@ -1,3 +1,4 @@
+import { ANONL_MAINNET_MINT } from "@/lib/solana/anonl-token";
 import { isTrackedRwaTicker, SWAP_ASSETS } from "./swap-assets";
 
 const THOUSANDS_NUMBER = /(?<![\w.,])\d{1,3}(?:,\d{3})+(?![\d,])/g;
@@ -44,15 +45,33 @@ const FOREIGN_SWAP = /^\s*(?:cambia|cambiar|cambie|c[aá]mbiame|tausche|tauschen
  * - "sol 2 usdc" with no other digit is "sol to usdc".
  * Text that is no swap order is returned as typed.
  */
-export function normalizeSwapText(text: string): string {
+export function normalizeSwapText(typed: string): string {
+  const text = foldFullWidth(typed);
   const foreign = FOREIGN_SWAP.exec(text);
   let out = foreign && isSwapCoinWord(foreign[2]) && isSwapCoinWord(foreign[3]) ? `swap ${foreign[1]} ${foreign[2]} to ${foreign[3]}` : text;
   out = out.replace(/(?<![\w.,])\.(\d+)(?![\w.,]*\d)(?=\s*\$?[a-z])/gi, (match, digits: string, offset: number) => (isSwapCoinWord(/^\s*\$?([a-z][a-z0-9]*)/i.exec(out.slice(offset + match.length))?.[1] ?? "") ? `0.${digits}` : match));
   if (!SWAP_ORDER_START.test(out)) return out;
+  // A listed coin named by its mint address is that coin ("swap 1 sol to <BONK mint>").
+  out = out.replace(/(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/g, (address) => LISTED_MINT_SYMBOL[address] ?? address);
+  // "buy a bonk" is "buy bonk": no amount is named.
+  out = out.replace(/\b(buy|sell)\s+an?\s+(\$?[a-z][a-z0-9]{1,9})\b(?=\s*[?.!]*\s*$)/i, (match, verb: string, coin: string) => (verb.toLowerCase() === "buy" && isSwapCoinWord(coin) ? `${verb} ${coin}` : match));
   out = out.replace(/(?<![\w.,])(\d+)\.(?=\s+\$?[a-z])/gi, "$1");
   out = out.replace(NUMBER_WORD_BEFORE_COIN, (match, word: string, coin: string) => (isSwapCoinWord(coin) ? `${SWAP_NUMBER_WORDS[word.toLowerCase()]} ${coin}` : match));
   if ((out.match(/\d/g) ?? []).length === 1) {
     out = out.replace(/\b(\$?[a-z][a-z0-9]{1,9})\s+2\s+(\$?[a-z][a-z0-9]{1,9})\b/i, (match, first: string, second: string) => (isSwapCoinWord(first) && isSwapCoinWord(second) ? `${first} to ${second}` : match));
   }
   return out;
+}
+
+/** Full-width forms ("５", "ｓｏｌ", "ＢＯＮＫ") and the ideographic space, as their plain ASCII characters. Nothing else is changed. */
+export function foldFullWidth(text: string): string {
+  return text.replace(/[\uFF01-\uFF5E]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, " ");
+}
+
+/** The mint address of each coin the swap desk lists, and of $ANONL. */
+const LISTED_MINT_SYMBOL: Readonly<Record<string, string>> = Object.fromEntries([...Object.entries(SWAP_ASSETS).map(([symbol, asset]) => [asset.mint, symbol] as const), [ANONL_MAINNET_MINT, "ANONL"] as const]);
+
+/** The listed symbol (or "ANONL") a mint address stands for, or null. */
+export function listedSymbolForMint(mint: string): string | null {
+  return LISTED_MINT_SYMBOL[mint] ?? null;
 }

@@ -35,6 +35,8 @@ describe("normalizeSwapText", () => {
     ["échanger 0.5 sol contre usdc", "swap 0.5 sol to usdc"],
     ["trocar 1 sol por usdc", "swap 1 sol to usdc"],
     ["scambia 1 sol con usdc", "swap 1 sol to usdc"],
+    // Run 84: "buy a bonk" names no amount, so it is "buy bonk" (was left as typed).
+    ["buy a bonk", "buy bonk"],
   ])("%s → %s", (typed, read) => expect(normalizeSwapText(typed)).toBe(read));
 
   test.each([
@@ -42,7 +44,6 @@ describe("normalizeSwapText", () => {
     "swap 0.5 sol to usdc.",
     "swap half a sol to usdc",
     "swap 0.5 sol 2 usdc",
-    "buy a bonk",
     "swap one more time",
     "swap twenty sol to usdc",
     "cambio de precio de sol",
@@ -200,12 +201,15 @@ describe("notes before a quote", () => {
     ["swap 10 usdc for sol with 2% slippage", ["slippage"]],
     ["swap 0.5 sol to usdc at 1% slippage max", ["slippage"]],
     ["swap sol to usdc with low slippage", ["default_amount", "slippage"]],
+    // Run 84: one named coin is enough for the default-amount sentence (was: no note).
+    ["buy bonk", ["default_amount"]],
+    ["buy a bonk", ["default_amount"]],
   ] as const)("%s → %j", (ask, notes) => {
     expect(desk.swapQuoteNotes(ask)).toEqual([...notes]);
     expect(followUp(ask)).toEqual({ type: "swap_notes", notes: [...notes] });
   });
 
-  test.each(["swap 0.5 sol to usdc", "swap half a sol to usdc", "swap ½ sol to usdc", "/swap", "buy bonk", "swap it for usdc", "what is the slippage on a swap from sol to usdc?", "why is there no route?"])("no note: %s", (ask) =>
+  test.each(["swap 0.5 sol to usdc", "swap half a sol to usdc", "swap ½ sol to usdc", "/swap", "swap it for usdc", "what is the slippage on a swap from sol to usdc?", "why is there no route?"])("no note: %s", (ask) =>
     expect(desk.swapQuoteNotes(ask)).toEqual([]),
   );
 
