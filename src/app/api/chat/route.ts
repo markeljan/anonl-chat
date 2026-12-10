@@ -18,6 +18,7 @@ import {
   hasGatewayCredentials,
   isAnonlNoLiquidityIntent,
   marketCardSummary,
+  rateLimitedModelReplyText,
   sanitizeChatReferralCode,
   sanitizeChatWallet,
 } from "@/lib/ai/agent";
@@ -503,8 +504,11 @@ export async function POST(request: Request) {
 
   const runFallback = async (
     writer: { write: (chunk: AnOnLChunk) => void },
-    /** Set when the turn went to the model and its reply was dropped at this stage. */
-    modelDropped?: GatewayDropStage,
+    /**
+     * Set when the turn was the model's to answer and it did not: its reply was dropped at this
+     * stage, or ("rate_limited") the model-path limit kept the question from being sent at all.
+     */
+    modelDropped?: GatewayDropStage | "rate_limited",
   ) => {
     // Nothing is written before the load settles, so a failure still yields one complete reply
     // (text, finish-step, finish) and never an `error` chunk that leaves the composer streaming.
@@ -513,7 +517,12 @@ export async function POST(request: Request) {
       return { summaryText: FALLBACK_FAILED_REPLY, spec: { root: "", elements: {} }, cards: [] };
     });
     // A question the model was asked and did not answer was not misunderstood: say what happened.
-    const summaryText = modelDropped ? droppedModelReplyText(fallback.summaryText, modelDropped) : fallback.summaryText;
+    const summaryText =
+      modelDropped === "rate_limited"
+        ? rateLimitedModelReplyText(fallback.summaryText)
+        : modelDropped
+          ? droppedModelReplyText(fallback.summaryText, modelDropped)
+          : fallback.summaryText;
 
     writer.write({ type: "start" });
     writer.write({ type: "data-chat-source", data: "deterministic" });
@@ -552,13 +561,17 @@ export async function POST(request: Request) {
         intent.kind === "scout" ||
         isSlashCommand(intent) ||
         isServerAnsweredFreeText(intent, promptText, followUp) ||
-        !hasGatewayCredentials(request.headers) ||
-        // The model path has its own tighter per-client limit. Over it the visitor is still
-        // answered, on the deterministic path, and no model budget is spent. Counted last, so only
-        // turns that would have reached the model use it up.
-        hitRateLimit(RATE_LIMITS.chatGateway, callerKey) !== undefined
+        !hasGatewayCredentials(request.headers)
       ) {
         await runFallback(writer);
+        return;
+      }
+      // The model path has its own tighter per-client limit. Over it the visitor is still
+      // answered, on the deterministic path, and no model budget is spent. Counted last, so only
+      // turns that would have reached the model use it up. Such a turn was not misunderstood:
+      // where the deterministic answer is the unknown reply, it says the limit was reached.
+      if (hitRateLimit(RATE_LIMITS.chatGateway, callerKey) !== undefined) {
+        await runFallback(writer, "rate_limited");
         return;
       }
 

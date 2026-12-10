@@ -527,6 +527,47 @@ describe("4. the model path has its own limit and degrades to the deterministic 
     expect(modelCalls).toBe(6);
   });
 
+  test("a plain question past the model limit is told the limit was reached, never 'I didn't understand'", async () => {
+    const PLAIN = "explain what a freeze authority is in one sentence";
+    const fallback = await realAgent.generateDeterministicFallback({ promptText: PLAIN, origin: "http://localhost" });
+    expect(fallback.summaryText).toBe(realAgent.UNKNOWN_INTENT_REPLY);
+    for (let turn = 1; turn <= 6; turn++) expect(source(await chat(PLAIN, from("203.0.113.20")))).toBe("gateway");
+    const limited = await chat(PLAIN, from("203.0.113.20"));
+    expect(source(limited)).toBe("deterministic");
+    expect(rawText(limited)).toBe(realAgent.GATEWAY_RATE_LIMITED_REPLY);
+    expect(rawText(limited)).not.toContain("didn't understand");
+    expect(rawText(limited)).toContain("Too many open questions in a minute.");
+    // The command list is kept, word for word.
+    expect(realAgent.GATEWAY_RATE_LIMITED_REPLY.split("use one of: ")[1]).toBe(realAgent.UNKNOWN_INTENT_REPLY.split("Try ")[1]);
+    expect(modelCalls).toBe(6);
+  });
+
+  test("past the model limit, an ask with a deterministic answer of its own keeps that answer", async () => {
+    const ASK = "how does CRCL trade off-hours?";
+    const own = (await realAgent.generateDeterministicFallback({ promptText: ASK, origin: "http://localhost" })).summaryText;
+    expect(own).not.toBe(realAgent.UNKNOWN_INTENT_REPLY);
+    for (let turn = 1; turn <= 6; turn++) await chat(ASK, from("203.0.113.21"));
+    const limited = await chat(ASK, from("203.0.113.21"));
+    expect(source(limited)).toBe("deterministic");
+    expect(rawText(limited)).not.toContain("Too many open questions");
+    expect(realAgent.rateLimitedModelReplyText(own)).toBe(own);
+    expect(realAgent.rateLimitedModelReplyText(realAgent.UNKNOWN_INTENT_REPLY)).toBe(realAgent.GATEWAY_RATE_LIMITED_REPLY);
+  });
+
+  test("an ask that never goes to the model keeps the unknown reply, at any count", async () => {
+    // No credentials: the model is not an option, so nothing was rate limited.
+    gatewayOn = false;
+    for (let turn = 0; turn < 8; turn++) {
+      const message = await chat("explain what a freeze authority is in one sentence", from("203.0.113.22"));
+      expect(rawText(message)).toBe(realAgent.UNKNOWN_INTENT_REPLY);
+    }
+    gatewayOn = true;
+    // A mistyped slash command is the server's to answer: its own reply, past the model limit too.
+    for (let turn = 1; turn <= 7; turn++) await chat("explain what a freeze authority is in one sentence", from("203.0.113.23"));
+    const typo = rawText(await chat("/zzzz", from("203.0.113.23")));
+    expect(typo).not.toContain("Too many open questions");
+  });
+
   test("the overall chat limit still answers 429 past 20 turns", async () => {
     let last: Response | undefined;
     for (let turn = 0; turn < 21; turn++) {

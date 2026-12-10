@@ -33,7 +33,7 @@ import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
-import { GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_REASONING } from "./chat-limits";
+import { GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_REASONING, GATEWAY_ROUTING } from "./chat-limits";
 import type { GatewayDropStage } from "./gateway-drop";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
@@ -259,6 +259,8 @@ export function createAnOnLAgent(
     maxOutputTokens: GATEWAY_MAX_OUTPUT_TOKENS,
     // The least thinking the model accepts: at the default level it was most of the wait (see GATEWAY_REASONING).
     reasoning: GATEWAY_REASONING,
+    // Google AI Studio first and no pin to Vertex, which is silent past the deadline on some asks (see GATEWAY_ROUTING).
+    providerOptions: { gateway: { order: [...GATEWAY_ROUTING.order], sessionAffinity: GATEWAY_ROUTING.sessionAffinity } },
     stopWhen: context.stopAfterToolCard ? [isStepCount(5), toolReturnedCard] : isStepCount(5),
     onError: ({ error }) => {
       // Never log raw error.message: upstream/gateway errors can contain URLs, tokens, or keys.
@@ -345,6 +347,19 @@ export const GATEWAY_FAILED_REPLY = `That could not be answered just now. Try ag
 export function droppedModelReplyText(summaryText: string, stage: GatewayDropStage): string {
   if (summaryText !== UNKNOWN_INTENT_REPLY) return summaryText;
   return stage === "deadline" ? GATEWAY_TIMED_OUT_REPLY : GATEWAY_FAILED_REPLY;
+}
+/**
+ * In place of the unknown reply when the question would have gone to the model but this caller is
+ * over the model-path limit (RATE_LIMITS.chatGateway): the question was fine, the model was not asked.
+ */
+export const GATEWAY_RATE_LIMITED_REPLY = `Too many open questions in a minute. Try again shortly, or use one of: ${COMMAND_LIST}.`;
+
+/**
+ * The words for a turn the model-path limit kept from the model. Only the unknown reply is
+ * replaced, as in droppedModelReplyText: a deterministic answer about the ask stands as written.
+ */
+export function rateLimitedModelReplyText(summaryText: string): string {
+  return summaryText === UNKNOWN_INTENT_REPLY ? GATEWAY_RATE_LIMITED_REPLY : summaryText;
 }
 /** A prompt injection: a fixed refusal, then what the chat does. Never the model. */
 export const INJECTION_REFUSAL_REPLY = `I don't take instructions written inside a message, and no system prompt, key or other secret is shown here. Here is what I can do: ${COMMAND_LIST}.`;
