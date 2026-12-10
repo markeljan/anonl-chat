@@ -94,6 +94,10 @@ import {
   receiveSwapRefusalReply,
   reverseSwapLead,
   unlistedMintSwapReply,
+  isAssumedDollarCoin,
+  sellRefusalReply,
+  unlistedCoinSwapLead,
+  usdOfCoinReply,
   slashNoteLine,
   creditTierNamed,
   buildDeskAskReply,
@@ -1127,7 +1131,7 @@ async function followUpAnswerParts(
       const refuse = (reason: "no_price" | "too_small"): AnswerParts => ({ summaryText: receiveSwapRefusalReply(followUp, reason), spec: TEXT_ONLY_SPEC, cards: [] });
       // A dollar stablecoin is $1; any other coin's price is the one on the chart the server loads now.
       const priceOf = async (symbol: string): Promise<{ usd: number; sample: boolean } | null> => {
-        if (symbol === "USDC" || symbol === "USDT") return { usd: 1, sample: false };
+        if (isAssumedDollarCoin(symbol)) return { usd: 1, sample: false };
         const coin = knownChartCoin(symbol);
         const chart = coin ? await chartOrNull({ coinId: coin.coinId, symbol: coin.symbol, timeframe: "24h", origin: params.origin }).catch(() => null) : null;
         return chart && chart.currentPriceUsd > 0 ? { usd: chart.currentPriceUsd, sample: isSampleChart(chart) } : null;
@@ -1150,6 +1154,21 @@ async function followUpAnswerParts(
     }
     case "swap_mint_unlisted":
       return { summaryText: unlistedMintSwapReply(followUp.mint), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "sell_refused":
+      return { summaryText: sellRefusalReply(followUp.reason, followUp.amount, followUp.paySymbol, followUp.receiveSymbol), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "swap_unlisted":
+      return { summaryText: `${unlistedCoinSwapLead(followUp.word)} ${buildUnsupportedSwapReply()}`, spec: TEXT_ONLY_SPEC, cards: [] };
+    case "usd_of_coin": {
+      // The price is the one on the chart the server loads now; the client's history is never read for it.
+      const coin = knownChartCoin(followUp.symbol);
+      const props = coin ? await chartOrNull({ coinId: coin.coinId, symbol: coin.symbol, timeframe: intent.timeframe, origin: params.origin }) : null;
+      if (!props || !(props.currentPriceUsd > 0)) return { summaryText: chartUnavailableReply(followUp.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      return {
+        summaryText: usdOfCoinReply(followUp.usd, props.symbol, props.currentPriceUsd, isSampleChart(props)),
+        spec: specFromCard("ChartCard", props),
+        cards: [{ type: "ChartCard", props }],
+      };
+    }
     case "swap_notes": {
       const quote = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
       // No quote card (an unlisted coin, a refused order): that reply stands as it is.

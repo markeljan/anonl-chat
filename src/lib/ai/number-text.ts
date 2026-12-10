@@ -45,11 +45,16 @@ const FOREIGN_SWAP = /^\s*(?:cambia|cambiar|cambie|c[aá]mbiame|tausche|tauschen
  * - "sol 2 usdc" with no other digit is "sol to usdc".
  * Text that is no swap order is returned as typed.
  */
+const DUMP_ORDER = /^(\s*(?:(?:please|pls|let'?s|i\s+want\s+to)\s+)?)dump\s+((?:my\s+|some\s+)?(?:\d+(?:\.\d+)?\s*)?\$?([a-z][a-z0-9]{1,9})\s+(?:into|for|to)\s+(?:\d+(?:\.\d+)?\s*)?\$?([a-z][a-z0-9]{1,9})(?:\s+(?:please|pls))?\s*[.!]*\s*)$/i;
+
 export function normalizeSwapText(typed: string): string {
   const text = foldFullWidth(typed);
   const foreign = FOREIGN_SWAP.exec(text);
   let out = foreign && isSwapCoinWord(foreign[2]) && isSwapCoinWord(foreign[3]) ? `swap ${foreign[1]} ${foreign[2]} to ${foreign[3]}` : text;
   out = out.replace(/(?<![\w.,])\.(\d+)(?![\w.,]*\d)(?=\s*\$?[a-z])/gi, (match, digits: string, offset: number) => (isSwapCoinWord(/^\s*\$?([a-z][a-z0-9]*)/i.exec(out.slice(offset + match.length))?.[1] ?? "") ? `0.${digits}` : match));
+  // "dump 2 sol into usdc" is "sell 2 sol into usdc": only as an order with an amount and two listed coins.
+  const dump = DUMP_ORDER.exec(out);
+  if (dump && /\d/.test(dump[2]) && isSwapCoinWord(dump[3]) && isSwapCoinWord(dump[4])) out = `${dump[1]}sell ${dump[2]}`;
   if (!SWAP_ORDER_START.test(out)) return out;
   // A listed coin named by its mint address is that coin ("swap 1 sol to <BONK mint>").
   out = out.replace(/(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/g, (address) => LISTED_MINT_SYMBOL[address] ?? address);

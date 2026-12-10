@@ -28,6 +28,9 @@ import {
   swapQuoteNotes,
   isReverseSwapAsk,
   parseReceiveAmountOrder,
+  parseSellOrder,
+  usdRetryAfterCurrencyAsk,
+  type SellRefusal,
   hasRecapArgument,
   isScanCountArgument,
   untrackedRwaArgument,
@@ -57,7 +60,7 @@ import {
   type DiscoveryAsk,
   type PlainAskTopic,
 } from "./discovery-asks";
-import { foldFullWidth, listedSymbolForMint } from "./number-text";
+import { foldFullWidth, isSwapCoinWord, listedSymbolForMint } from "./number-text";
 import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, SUPPORTED_CHART_TIMEFRAMES, withEnglishTimeUnits, type ChartTimeframe } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
@@ -250,6 +253,12 @@ export type ChatFollowUp =
   | { type: "swap_reverse"; inputSymbol: string; outputSymbol: string }
   /** "swap 1 usdc to <address>": an address the desk does not list and the SOL-in preview cannot quote. */
   | { type: "swap_mint_unlisted"; mint: string }
+  /** "sell sol for 100 sol", "sell sol for 100", "sell sol at 100 usdc": no quote, and why. */
+  | { type: "sell_refused"; reason: SellRefusal; amount: number; paySymbol: string; receiveSymbol: string | null }
+  /** "sell sol for 100 pepe": a word the desk does not list was named as a coin; no card for another coin. */
+  | { type: "swap_unlisted"; word: string }
+  /** "ok $20 then" after an ask in another currency that named one coin: the dollars as an amount of it. */
+  | { type: "usd_of_coin"; symbol: string; usd: number }
   /** A slash command whose argument the desk does not use: the usual reply after one sentence saying so. */
   | { type: "slash_note"; note: SlashNote }
   | { type: "swap_amount_refused"; reason: BadSwapAmount; raw: string; pair: { inputSymbol: string; outputSymbol: string } | null }
@@ -1132,6 +1141,17 @@ export function resolveChatFollowUp(
   messages: ReadonlyArray<FollowUpHistoryMessage>,
   room?: string,
 ): ChatFollowUp | null {
+  const resolved = resolveFollowUp(promptText, intent, messages, room);
+  // "sell sol for 100 pepe", "sell signal for sol?": when nothing about the chat so far answers the
+  // message, a word the desk does not list is never quoted as a coin, or replaced by one.
+  if (resolved === null || resolved.type === "swap_notes") {
+    const unlisted = unlistedSwapWord(intent);
+    if (unlisted && !isHostileOrOffTopic(promptText.trim())) return { type: "swap_unlisted", word: unlisted };
+  }
+  return resolved;
+}
+
+function resolveFollowUp(promptText: string, intent: ParsedChatIntent, messages: ReadonlyArray<FollowUpHistoryMessage>, room?: string): ChatFollowUp | null {
   const text = promptText.trim();
   if (intent.slashCommand) return resolveSlashAsk(text, intent);
   if (isHostileOrOffTopic(text)) return null;
@@ -1195,11 +1215,20 @@ function resolveReroutedAsk(
   if (usdAsk) return usdAsk.pair ? { type: "usd_swap", ...usdAsk.pair, usd: usdAsk.usd } : { type: "usd_swap_refused", usd: usdAsk.usd };
   // "make it $100" straight after a swap quote: the same pair, in dollars.
   const usdChange = parseUsdAmountChange(text);
+  // "ok $20 then" straight after an ask in another currency: that ask's coins, in dollars.
+  if (usdChange !== null) {
+    const before = previousUserText(messages, text);
+    const retry = before ? usdRetryAfterCurrencyAsk(before, usdChange) : null;
+    if (retry) return "pair" in retry ? { type: "usd_swap", ...retry.pair, usd: usdChange } : { type: "usd_of_coin", symbol: retry.symbol, usd: usdChange };
+  }
   const quotedPair = usdChange !== null ? latestHistorySwapPair(messages) : null;
   if (usdChange !== null && quotedPair) return { type: "usd_swap", ...quotedPair, usd: usdChange };
   // "buy 5 usdc with sol": the amount counts the coin received, so the desk never sells it instead.
   const receive = parseReceiveAmountOrder(text);
   if (receive) return { type: "receive_swap", ...receive };
+  // "sell sol for 100 usdc": the seller pays SOL; the amount counts the USDC received.
+  const sell = swapish ? parseSellOrder(text) : null;
+  if (sell) return sell.kind === "receive" ? { type: "receive_swap", ...sell.order } : { type: "sell_refused", reason: sell.reason, amount: sell.amount, paySymbol: sell.paySymbol, receiveSymbol: sell.receiveSymbol };
   // "swap 1 sol to <address>": never a quote for a different coin.
   if (swapish) {
     const byMint = unlistedMintOrder(text);
@@ -1309,6 +1338,12 @@ function scanNotesFor(text: string, intent: ParsedChatIntent, pointsAtScan: bool
  * A swap order naming a mint address the desk does not list. SOL in and the address as the coin
  * received is the read-only quote preview a dossier gives; anything else is said, never re-aimed.
  */
+/** The word a swap intent took as a coin although the desk does not list it, or null. */
+function unlistedSwapWord(intent: ParsedChatIntent): string | null {
+  if (intent.kind !== "swap") return null;
+  return [intent.inputSymbol, intent.outputSymbol].find((symbol) => !isSwapCoinWord(symbol)) ?? null;
+}
+
 function unlistedMintOrder(typed: string): ChatFollowUp | null {
   const text = foldFullWidth(typed);
   const mint = [...text.matchAll(/(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/g)].map((match) => match[0]).find((address) => isValidSolanaMint(address) && listedSymbolForMint(address) === null);
