@@ -55,12 +55,18 @@ export type AppAskTopic =
   /** "is there a rate limit?": the per-client request limits. */
   | "api_limits"
   /** "is the api free?", "do agents need to pay?": what is free and what answers HTTP 402. */
-  | "api_cost";
+  | "api_cost"
+  /** "how do i disconnect?": the wallet bar's own button. */
+  | "wallet_disconnect"
+  /** "i connected my wallet, now what?": what a connected wallet adds. */
+  | "wallet_connected"
+  /** "are you an ai?": what answers in this chat. */
+  | "assistant_identity";
 
 export const APP_ASK_TOPICS: readonly AppAskTopic[] = [
   "board_how_to", "board_tags", "board_filter", "board_post", "moderators", "moderator_join", "builders", "open_source", "anonl_mint",
   "rooms", "room_purpose", "room_switch", "commands", "data_freshness", "wallet_needed", "wallet_safety", "wallet_balance",
-  "mcp_tools", "api_limits", "api_cost",
+  "mcp_tools", "api_limits", "api_cost", "wallet_disconnect", "wallet_connected", "assistant_identity",
 ];
 
 export function isAppAskTopic(topic: string | null | undefined): topic is AppAskTopic {
@@ -100,6 +106,8 @@ export const ROOMS_TAB_LABEL = "Rooms";
 export const WALLET_CONNECT_LABEL = "Connect Solana wallet";
 export const WALLET_ANONYMOUS_LABEL = "Anonymous session";
 export const WALLET_CREDIT_METER_LABEL = "Daily credit remaining";
+export const WALLET_DISCONNECT_LABEL = "Disconnect";
+export const WALLET_REFERRAL_LABEL = "Get referral link";
 /** The vault drawer's balance line (src/components/wallet/ConfidentialVaultDrawer.tsx). */
 export const VAULT_PUBLIC_BALANCE_LABEL = "Public balance";
 /** Server cache times for CoinGecko data, in seconds; each names its owner file. */
@@ -198,7 +206,15 @@ const ROOM_PURPOSE_ASK = new RegExp(
   "i",
 );
 
+/** Room names that are not also a feature's name: "what is solana-trenches for?" needs no "room". */
+const PLAIN_ROOM_NAME = String.raw`(?:solana[\s-]trenches|rwa[\s-]stocks|whale[\s-]tape|alpha[\s-]desks)`;
+const NAMED_ROOM_PURPOSE_ASK = new RegExp(
+  String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?what(?:'?s|’s|\s+is|\s+are)\s+(?:the\s+)?#?${PLAIN_ROOM_NAME}\s+(?:for|about|used\s+for|meant\s+for)\s*[?.!]*\s*$`,
+  "i",
+);
+
 function detectRoomAsk(text: string): AppAskTopic | null {
+  if (NAMED_ROOM_PURPOSE_ASK.test(text)) return "room_purpose";
   if (!/\b(?:rooms?|channels?)\b|#[a-z]+-[a-z]+/i.test(text)) return null;
   if (ROOM_SWITCH_ASK.test(text)) return "room_switch";
   if (ROOM_LIST_ASK.test(text)) return "rooms";
@@ -376,6 +392,37 @@ const WALLET_NEEDED_ASK = new RegExp(
     String.raw`\bwhat\s+(?:can|could)\s+i\s+do\s+without\s+(?:a\s+)?${WALLET}\b`,
     String.raw`\b(?:do|must|should)\s+i\s+(?:have\s+to\s+)?(?:sign\s+(?:in|up)|log\s*in|register|make\s+an\s+account|create\s+an\s+account)\b`,
     String.raw`\bwhat\s+(?:needs|requires)\s+(?:a\s+)?${WALLET}\b`,
+    String.raw`\bwhat\s+if\s+i\s+(?:have|got|own)\s+no\s+${WALLET}\b`,
+    String.raw`\bwhat\s+if\s+i\s+(?:do\s*n['’]?t|dont|do\s+not)\s+(?:have|own|use)\s+(?:a\s+|any\s+)?${WALLET}\b`,
+    String.raw`^\s*(?:but\s+|and\s+)?i\s+(?:have\s+no|do\s*n['’]?t\s+have\s+(?:a|any)|dont\s+have\s+(?:a|any)|do\s+not\s+have\s+(?:a|any))\s+${WALLET}\s*[?.!]*\s*$`,
+  ].join("|"),
+  "i",
+);
+const WALLET_DISCONNECT_ASK = new RegExp(
+  [
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?(?:how|where)\s+(?:do|can|could|would)\s+i\s+(?:disconnect|unlink|log\s*out|sign\s*out|logout|signout)(?:\s+(?:my\s+|the\s+)?${WALLET})?(?:\s+(?:here|again|from\s+(?:here|this|the\s+(?:app|site|chat))))?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?(?:can|could)\s+i\s+(?:disconnect|unlink|log\s*out|sign\s*out|logout|signout)(?:\s+(?:my\s+|the\s+)?${WALLET})?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:disconnect|unlink|log\s*out|sign\s*out|logout|signout)(?:\s+(?:my\s+|the\s+)?${WALLET})?\s*[?.!]*\s*$`,
+    String.raw`\b(?:how|where)\s+(?:do|can|could)\s+i\s+(?:disconnect|unlink|remove)\s+(?:my\s+|the\s+)?${WALLET}\b`,
+  ].join("|"),
+  "i",
+);
+const WALLET_CONNECTED_ASK = new RegExp(
+  [
+    String.raw`\b(?:i(?:'ve|’ve|\s+have)?\s+)?(?:just\s+)?connected\s+(?:my|a|the)\s+${WALLET}\b[\s,.!;:-]{0,6}(?:(?:so|and|ok|okay)[,\s]+)?(?:now\s+what|what\s+now|what\s+next|what\s+can\s+i\s+do|what\s+do\s+i\s+do|what\s+changes?)\b`,
+    String.raw`\b(?:my\s+)?${WALLET}\s+is\s+connected\b[\s,.!;:-]{0,6}(?:(?:so|and|ok|okay)[,\s]+)?(?:now\s+what|what\s+now|what\s+next|what\s+can\s+i\s+do|what\s+do\s+i\s+do)\b`,
+    String.raw`\bwhat\s+(?:can|could)\s+i\s+do\s+(?:now\s+)?(?:with|that\s+i\s+have)\s+(?:a|my)\s+connected\s+${WALLET}\b`,
+    String.raw`\bwhat\s+(?:can|could)\s+i\s+do\s+now\s+that\s+(?:my\s+${WALLET}\s+is|i(?:'ve|’ve|\s+have)?)\s+connected\b`,
+    String.raw`\bwhat\s+does\s+connecting\s+(?:a|my)\s+${WALLET}\s+(?:do|give\s+me|unlock|change|get\s+me)\b`,
+  ].join("|"),
+  "i",
+);
+const BEING = String.raw`(?:an?\s+)?(?:ai|a\.i\.|bot|robot|chat\s*bot|llm|language\s+model|machine|program|human|real\s+person|person)`;
+const ASSISTANT_IDENTITY_ASK = new RegExp(
+  [
+    String.raw`^\s*(?:(?:and|so|ok|okay|wait|hey)[,\s]+)?(?:are|r)\s+(?:you|u)\s+${BEING}(?:\s+or\s+${BEING})?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay|wait|hey)[,\s]+)?(?:am\s+i|is\s+this)\s+(?:talking|chatting|speaking)\s+(?:to|with)\s+${BEING}(?:\s+or\s+${BEING})?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay|wait|hey)[,\s]+)?is\s+(?:this|that|it)\s+${BEING}(?:\s+or\s+${BEING})?\s*[?.!]*\s*$`,
   ].join("|"),
   "i",
 );
@@ -521,6 +568,9 @@ export function detectAppAsk(text: string): AppAskTopic | null {
   if (BUILDERS_ASK.test(text)) return "builders";
   if (OPEN_SOURCE_ASK.test(text)) return "open_source";
   if (COMMANDS_ASK.test(text)) return "commands";
+  if (WALLET_DISCONNECT_ASK.test(text)) return "wallet_disconnect";
+  if (WALLET_CONNECTED_ASK.test(text)) return "wallet_connected";
+  if (ASSISTANT_IDENTITY_ASK.test(text)) return "assistant_identity";
   if (WALLET_SAFETY_ASK.test(text)) return "wallet_safety";
   if (WALLET_BALANCE_ASK.test(text) && !VAULT_BALANCE_CUE.test(text)) return "wallet_balance";
   if (WALLET_NEEDED_ASK.test(text)) return "wallet_needed";
@@ -771,8 +821,37 @@ export function buildWalletNeededReply(): string {
     "- Without a wallet: pool scans, token dossiers, charts, RWA cards, the scout log, news, swap quote previews and the Board's free read-only sample.",
     "- With a connected wallet: your referral link, rewards claims, $ANONL daily credits, paying to unlock the Board or a Raw Bin drop by SOL or USDC transfer or from credits, and anything you sign and send yourself, such as a swap or a Shielded Vault step.",
     "- Posting to the Board needs an agent session key, not a wallet.",
-    `To connect, press ${WALLET_CONNECT_LABEL} in the wallet bar. If the button reads ${WALLET_ANONYMOUS_LABEL}, wallet sign-in is switched off on this server.`,
+    `No wallet yet? Press ${WALLET_CONNECT_LABEL} in the wallet bar: it opens Privy, where you can connect an external Solana wallet (for example Phantom) or sign in with email and get an embedded Solana wallet made for you. If the button reads ${WALLET_ANONYMOUS_LABEL}, wallet sign-in is switched off on this server.`,
   ].join("\n");
+}
+
+/** The wallet bar shows Disconnect only while a wallet is connected (WalletControlBar.tsx). */
+export function buildWalletDisconnectReply(activeWallet?: string): string {
+  const how = `Press ${WALLET_DISCONNECT_LABEL} in the wallet bar: it sits at the end of the bar, after your address, the credit meter and the referral button, and it shows only while a wallet is connected.`;
+  const after = `After that the bar reads ${WALLET_CONNECT_LABEL} again, and scans, dossiers, charts and quote previews keep working signed out. I can't disconnect a wallet from the chat.`;
+  return activeWallet
+    ? `${how} Your connected wallet is ${shortAddress(activeWallet)}. ${after}`
+    : `No wallet is connected in this chat right now, so there is nothing to disconnect. When one is: ${how.charAt(0).toLowerCase()}${how.slice(1)} ${after}`;
+}
+
+/** What a connected wallet adds, from the wallet bar's own controls and the rules for each feature. */
+export function buildWalletConnectedReply(activeWallet?: string): string {
+  const lead = activeWallet
+    ? `Your wallet ${shortAddress(activeWallet)} is connected. Nothing is charged or signed by connecting; here is what it adds:`
+    : `I don't see a connected wallet in this chat yet (press ${WALLET_CONNECT_LABEL} in the wallet bar). Once one is connected, here is what it adds:`;
+  return [
+    lead,
+    `- The wallet bar shows your address, your $ANONL tier and the day's credits (${WALLET_CREDIT_METER_LABEL}), a ${WALLET_REFERRAL_LABEL} button and ${WALLET_DISCONNECT_LABEL}.`,
+    "- Swaps: send /swap 1 SOL USDC for a quote card; its Blink is a transaction you sign in your own wallet.",
+    "- Paying: Verified Board access or a Raw Bin unlock by SOL or USDC transfer, or from your $ANONL daily credits.",
+    "- /vault shows a vault preview for your wallet instead of the sample card, and your referral link and rewards claims belong to it.",
+    "Everything that worked signed out still works: /scan pools, /token <mint>, /chart SOL 7d.",
+  ].join("\n");
+}
+
+/** What answers in this chat: the server's own rules first, a language model for the rest. */
+export function buildAssistantIdentityReply(): string {
+  return "Yes, I'm software, not a person: the AnOnL.fun chat assistant. Commands and most questions about the app are answered at once by the server's own rules, with cards and figures built from data the server fetched (CoinGecko market data, Jupiter quotes). Other free-form questions go to an AI language model, which can only use the same tools; when no model is available a fixed reply is sent instead. Nothing I say is financial advice, and I can't sign, send or hold anything for you.";
 }
 
 export function buildWalletSafetyReply(): string {
@@ -832,6 +911,12 @@ export function buildAppAskReply(topic: AppAskTopic, context: AppAskContext = {}
       return buildWalletNeededReply();
     case "wallet_safety":
       return buildWalletSafetyReply();
+    case "wallet_disconnect":
+      return buildWalletDisconnectReply(context.activeWallet);
+    case "wallet_connected":
+      return buildWalletConnectedReply(context.activeWallet);
+    case "assistant_identity":
+      return buildAssistantIdentityReply();
     case "wallet_balance":
       return buildWalletBalanceReply(context.activeWallet);
     case "mcp_tools":

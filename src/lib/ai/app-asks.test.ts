@@ -87,6 +87,9 @@ const ASKS: Record<AppAskTopic, readonly string[]> = {
   mcp_tools: ["what tools can an agent call?", "which tools do agents have?", "list the agent tools"],
   api_limits: ["is there a rate limit?", "what are the rate limits?", "how many requests can I make per minute?", "is the mcp rate limited?"],
   api_cost: ["is the api free?", "do agents need to pay?", "is the mcp free?", "what does the api cost?", "api pricing"],
+  wallet_disconnect: ["how do i disconnect?", "how do I disconnect my wallet?", "can i log out?", "where do i sign out?", "disconnect wallet"],
+  wallet_connected: ["i connected my wallet, now what?", "I've connected my wallet. what can i do?", "my wallet is connected, what now?", "what does connecting a wallet do?"],
+  assistant_identity: ["are you an ai?", "are you a bot?", "am i talking to a human?", "are you a real person?", "is this an ai or a human?"],
 };
 
 describe("routing: every ask and its neighbours reach the app answer, at once", () => {
