@@ -19,72 +19,77 @@ export type InfoAskTopic = "endpoints" | "entry" | "link" | "alerts" | "scout_fo
 // ---------------------------------------------------------------------------
 
 /**
- * The CoinGecko endpoint families the server calls, each with the path as the calling file
- * writes it. The drift test checks every path is still in its file.
+ * One CoinGecko REST route the server calls.
+ * - `route` is what the reply prints: the route as CoinGecko documents it, with `solana` where the
+ *   code fixes the network and `{…}` for each remaining path parameter.
+ * - `sdk` is the SDK resource module (under `@coingecko/coingecko-typescript/resources`) whose path
+ *   template the route is checked against, and `fixed` the template parameters the code pins.
+ * - `anchor` is the call as `file` writes it; the drift test checks it is still there.
  */
-export const COINGECKO_ENDPOINT_FAMILIES: ReadonlyArray<{
-  family: string;
-  usedFor: string;
-  paths: ReadonlyArray<{ path: string; file: string }>;
-}> = [
+export type CoinGeckoRoute = { route: string; sdk: string; fixed?: Readonly<Record<string, string>>; anchor: string; file: string };
+
+const SOLANA = { network: "solana" } as const;
+const DOSSIER = "src/lib/coingecko/token-dossier.ts";
+const RWA = "src/lib/coingecko/rwa.ts";
+const NEWS = "src/lib/alpha/news-feed.ts";
+const PRICE_PROXY = "src/app/api/coingecko/[...path]/route.ts";
+
+/** The CoinGecko endpoint families the server calls. Tests check each route against the SDK and its caller. */
+export const COINGECKO_ENDPOINT_FAMILIES: ReadonlyArray<{ family: string; usedFor: string; routes: ReadonlyArray<CoinGeckoRoute> }> = [
   {
     family: "Onchain pools on Solana",
-    usedFor: "/scan, /scout and the pool search behind /token <name>",
-    paths: [
-      { path: "/onchain/pools/megafilter", file: "src/lib/coingecko/pool-scan.ts" },
-      { path: "/onchain/networks/new-pools", file: "src/lib/coingecko/solana.ts" },
-      { path: "/onchain/networks/trending-pools", file: "src/lib/coingecko/solana.ts" },
-      { path: "/onchain/networks/solana/pools/multi/{addresses}", file: "src/lib/coingecko/pool-multi.ts" },
-      { path: "/onchain/search/pools", file: "src/lib/coingecko/token-search.ts" },
+    usedFor: "/scan, /scout re-checks and the pool search behind /token <name>",
+    routes: [
+      { route: "/onchain/pools/megafilter", sdk: "onchain/pools/megafilter", anchor: "onchain.pools.megafilter.get(", file: "src/lib/coingecko/pool-scan.ts" },
+      { route: "/onchain/networks/solana/pools/multi/{addresses}", sdk: "onchain/networks/pools/multi", fixed: SOLANA, anchor: "onchain.networks.pools.multi.getAddresses(", file: "src/lib/coingecko/pool-multi.ts" },
+      { route: "/onchain/search/pools", sdk: "onchain/search/pools", anchor: "onchain.search.pools.get(", file: "src/lib/coingecko/token-search.ts" },
     ],
   },
   {
     family: "Onchain token data on Solana",
-    usedFor: "the /token dossier: info and authorities, pools, holders, traders, trades and candles",
-    paths: [
-      { path: "/onchain/networks/tokens/info", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/tokens/pools", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/tokens/top-holders", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/tokens/holders-chart", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/tokens/top-traders", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/tokens/trades", file: "src/lib/coingecko/token-dossier.ts" },
-      { path: "/onchain/networks/pools/ohlcv", file: "src/lib/coingecko/token-dossier.ts" },
+    usedFor: "scan rows, the /token dossier (authorities, pools, candles, trades, holders, traders) and the tokenized-stock trade tape",
+    routes: [
+      { route: "/onchain/networks/solana/tokens/{address}/info", sdk: "onchain/networks/tokens/info", fixed: SOLANA, anchor: "onchain.networks.tokens.info.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/tokens/{address}/pools", sdk: "onchain/networks/tokens/pools", fixed: SOLANA, anchor: "onchain.networks.tokens.pools.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/tokens/{address}/trades", sdk: "onchain/networks/tokens/trades", fixed: SOLANA, anchor: "onchain.networks.tokens.trades.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/tokens/{address}/top_holders", sdk: "onchain/networks/tokens/top-holders", fixed: SOLANA, anchor: "onchain.networks.tokens.topHolders.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/tokens/{address}/top_traders", sdk: "onchain/networks/tokens/top-traders", fixed: { network_id: "solana" }, anchor: "onchain.networks.tokens.topTraders.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/tokens/{address}/holders_chart", sdk: "onchain/networks/tokens/holders-chart", fixed: SOLANA, anchor: "onchain.networks.tokens.holdersChart.get(", file: DOSSIER },
+      { route: "/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}", sdk: "onchain/networks/pools/ohlcv", fixed: SOLANA, anchor: "onchain.networks.pools.ohlcv.getTimeframe(", file: DOSSIER },
     ],
   },
   {
     family: "Tokenized assets (RWA)",
-    usedFor: "/rwa cards, their issuers, tape and charts",
-    paths: [
-      { path: "/rwas/{id}", file: "src/lib/coingecko/rwa.ts" },
-      { path: "/rwas/issuers", file: "src/lib/coingecko/rwa.ts" },
-      { path: "/rwas/tickers", file: "src/lib/coingecko/rwa.ts" },
-      { path: "/rwas/market-chart", file: "src/lib/coingecko/rwa.ts" },
-      { path: "/rwa/{id}/trades", file: "src/lib/coingecko/rwa.ts" },
+    usedFor: "/rwa cards: the asset, its issuers, markets, tickers and charts",
+    routes: [
+      { route: "/rwas/issuers/list", sdk: "rwas/issuers", anchor: "rwas.issuers.getList(", file: RWA },
+      { route: "/rwas/markets", sdk: "rwas/rwas", anchor: "rwas.getMarkets(", file: RWA },
+      { route: "/rwas/{id}", sdk: "rwas/rwas", anchor: "rwas.getID(", file: RWA },
+      { route: "/rwas/{id}/market_chart", sdk: "rwas/market-chart", anchor: "rwas.marketChart.get(", file: RWA },
+      { route: "/rwas/{id}/tickers", sdk: "rwas/tickers", anchor: "rwas.tickers.get(", file: RWA },
     ],
   },
   {
     family: "Coin markets and prices",
-    usedFor: "/chart, quote-coin logos and price lookups",
-    paths: [
-      { path: "/coins/markets", file: "src/lib/coingecko/rwa.ts" },
-      { path: "/market_chart", file: "src/lib/ai/data-sources.ts" },
-      { path: "simple/price", file: "src/app/api/coingecko/[...path]/route.ts" },
-      { path: "simple/token_price/solana", file: "src/app/api/coingecko/[...path]/route.ts" },
+    usedFor: "/chart, issuer-token ranking, quote-coin logos and the rate-limited price proxy",
+    routes: [
+      { route: "/coins/markets", sdk: "coins/markets", anchor: "coins.markets.get(", file: RWA },
+      { route: "/coins/{id}/market_chart", sdk: "coins/market-chart", anchor: "`coins/${encodeURIComponent(coinId)}/market_chart`", file: "src/lib/ai/data-sources.ts" },
+      { route: "/simple/price", sdk: "simple/price", anchor: '"simple/price"', file: PRICE_PROXY },
+      { route: "/simple/token_price/solana", sdk: "simple/token-price", fixed: { id: "solana" }, anchor: '"simple/token_price/solana"', file: PRICE_PROXY },
     ],
   },
   {
     family: "News and trending",
-    usedFor: "/alpha and /news",
-    paths: [
-      { path: "/news", file: "src/lib/alpha/news-feed.ts" },
-      { path: "/search/trending", file: "src/lib/alpha/news-feed.ts" },
-      { path: "/coins/top_gainers_losers", file: "src/lib/alpha/news-feed.ts" },
+    usedFor: "the alpha feed behind /alpha and /news",
+    routes: [
+      { route: "/news", sdk: "news", anchor: "${base}/news`", file: NEWS },
+      { route: "/search/trending", sdk: "search/trending", anchor: "${base}/search/trending`", file: NEWS },
+      { route: "/coins/top_gainers_losers", sdk: "coins/top-gainers-losers", anchor: "${base}/coins/top_gainers_losers?", file: NEWS },
+      { route: "/onchain/networks/solana/trending_pools", sdk: "onchain/networks/trending-pools", fixed: SOLANA, anchor: 'onchain.networks.trendingPools.getNetwork("solana"', file: "src/lib/coingecko/solana.ts" },
     ],
   },
 ];
-
-/** The path as a reader would write it: `/coins/{id}/market_chart`, `/simple/price`. */
-const shownPath = (path: string): string => (path === "/market_chart" ? "/coins/{id}/market_chart" : path.startsWith("/") ? path : `/${path}`);
 
 const CG = String.raw`(?:coin\s*gecko(?:'s)?|cg|gecko\s*terminal)`;
 const ENDPOINT_NOUN = String.raw`(?:(?:api\s+)?endpoints?|apis?|api\s+(?:calls?|routes?|methods?)|routes?|calls?|data(?:\s+feeds?)?)`;
@@ -103,7 +108,7 @@ const ENDPOINTS_ASK = whole(
 export function buildEndpointsReply(): string {
   return [
     "The server calls these CoinGecko API endpoint families (Pro API, key held server-side; without a key every card is a labelled saved sample):",
-    ...COINGECKO_ENDPOINT_FAMILIES.map((entry) => `- ${entry.family}: ${entry.paths.map((item) => shownPath(item.path)).join(", ")}. Used for ${entry.usedFor}.`),
+    ...COINGECKO_ENDPOINT_FAMILIES.map((entry) => `- ${entry.family}: ${entry.routes.map((item) => item.route).join(", ")}. Used for ${entry.usedFor}.`),
     "Solana is the network on every onchain call. Red-flag counts, conviction scores, session splits and rankings are computed by the app from that data: App-computed — not a CoinGecko field.",
     "Data by CoinGecko API (https://www.coingecko.com).",
   ].join("\n");

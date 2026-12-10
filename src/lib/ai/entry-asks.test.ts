@@ -50,13 +50,53 @@ function resolve(text: string, history: FollowUpHistoryMessage[] = []): ChatFoll
 }
 
 describe("drift: lists mirrored from files this lane does not own", () => {
-  test("every CoinGecko path the reply names is still in the file that calls it", () => {
-    const paths = COINGECKO_ENDPOINT_FAMILIES.flatMap((family) => family.paths);
-    expect(paths.length).toBeGreaterThanOrEqual(20);
-    for (const { path, file } of paths) expect({ path, file, found: read(file).includes(path) }).toEqual({ path, file, found: true });
-    // The chart call is written as a coin path with market_chart appended.
-    expect(read("src/lib/ai/data-sources.ts")).toContain("`coins/${encodeURIComponent(coinId)}/market_chart`");
-    expect(new Set(paths.map((item) => item.path)).size).toBe(paths.length);
+  const routes = COINGECKO_ENDPOINT_FAMILIES.flatMap((family) => family.routes);
+  /** Every path template of an SDK resource module, with `${x}` written `{x}`. */
+  const sdkTemplates = (resource: string): string[] => {
+    const js = read(`node_modules/@coingecko/coingecko-typescript/resources/${resource}.js`);
+    const found = [...js.matchAll(/_client\.(?:get|post)\((?:\(0, path_1\.path\) )?(?:'([^']+)'|`([^`]+)`)/g)].map((hit) => hit[1] ?? hit[2]);
+    return found.map((template) => template.replace(/\$\{(\w+)\}/g, "{$1}"));
+  };
+  const shape = (route: string) => route.replace(/\{\w+\}/g, "{}");
+
+  test("every printed route is a path template of its SDK resource, with only the pinned parameters filled in", () => {
+    expect(routes.length).toBeGreaterThanOrEqual(20);
+    for (const { route, sdk, fixed = {} } of routes) {
+      const templates = sdkTemplates(sdk);
+      expect({ sdk, templates: templates.length > 0 }).toEqual({ sdk, templates: true });
+      // Each pinned parameter is one the template has.
+      const pinned = templates.map((template) => Object.entries(fixed).reduce((out, [name, value]) => (out.includes(`{${name}}`) ? out.replace(`{${name}}`, value) : "(parameter missing)"), template));
+      expect({ route, match: pinned.map(shape).includes(shape(route)) }).toEqual({ route, match: true });
+      // The literal segments are the SDK's own: nothing is left of the module path's spelling.
+      expect(route).toStartWith("/");
+      expect(route).not.toMatch(/\$|-pools|top-|holders-chart|market-chart/);
+    }
+    expect(new Set(routes.map((item) => item.route)).size).toBe(routes.length);
+  });
+
+  test("the SDK templates are read, not assumed", () => {
+    expect(sdkTemplates("onchain/networks/tokens/info")).toEqual(["/onchain/networks/{network}/tokens/{address}/info"]);
+    expect(sdkTemplates("rwas/rwas")).toEqual(["/rwas/{id}", "/rwas/list", "/rwas/markets"]);
+    expect(sdkTemplates("onchain/networks/pools/ohlcv")).toEqual(["/onchain/networks/{network}/pools/{pool_address}/ohlcv/{timeframe}"]);
+  });
+
+  test("every call the reply names is still in the file that makes it", () => {
+    for (const { route, anchor, file } of routes) expect({ route, file, found: read(file).includes(anchor) }).toEqual({ route, file, found: true });
+    // Solana is the network the callers pass.
+    expect(read("src/lib/coingecko/token-dossier.ts")).toContain('topTraders.get(mint, { network_id: "solana"');
+    expect(read("src/lib/coingecko/pool-multi.ts")).toContain('{ network: "solana" }');
+  });
+
+  test("the reply names no route the submission's endpoint list lacks", () => {
+    const submission = read("docs/submission/SUBMISSION.md");
+    for (const { route } of routes) {
+      // The submission abbreviates a shared prefix ("/top_traders", "/ohlcv/minute", "pools/multi"): its last literal segment is what must be there.
+      const tail = route.replace(/\/\{\w+\}$/, "").replace("/{pool}/ohlcv", "/{pool}/ohlcv/minute");
+      const last = tail.includes("{") ? tail.slice(tail.lastIndexOf("}") + 1) : tail;
+      expect({ route, listed: submission.includes(tail) || submission.includes(last) }).toEqual({ route, listed: true });
+    }
+    // The app's own proxy paths are not CoinGecko routes.
+    for (const { route } of routes) expect(route).not.toMatch(/^\/(?:api|rwa)\//);
   });
 
   test("the entry sentence is the README's own", () => {
@@ -114,7 +154,10 @@ describe("1. the CoinGecko endpoints and the hackathon entry", () => {
       expect(reply).toContain(`- ${family.family}: `);
       expect(reply).toContain(`Used for ${family.usedFor}.`);
     }
-    for (const path of ["/onchain/pools/megafilter", "/onchain/networks/tokens/info", "/rwas/{id}", "/coins/{id}/market_chart", "/simple/price", "/search/trending"]) expect(reply).toContain(path);
+    for (const route of COINGECKO_ENDPOINT_FAMILIES.flatMap((family) => family.routes)) expect(reply).toContain(route.route);
+    for (const path of ["/onchain/pools/megafilter", "/onchain/networks/solana/tokens/{address}/info", "/onchain/networks/solana/tokens/{address}/top_holders", "/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}", "/rwas/{id}/market_chart", "/rwas/issuers/list", "/coins/{id}/market_chart", "/simple/token_price/solana", "/search/trending"]) expect(reply).toContain(path);
+    // SDK module spellings and the app's own proxy path are not routes.
+    for (const wrong of ["/onchain/networks/tokens/", "top-holders", "holders-chart", "/rwa/{id}/trades", "/rwas/market-chart", "/rwas/tickers", "new-pools"]) expect(reply).not.toContain(wrong);
     expect(reply).toContain("App-computed — not a CoinGecko field.");
     expect(reply).toEndWith("Data by CoinGecko API (https://www.coingecko.com).");
     // The key is described, never shown.
