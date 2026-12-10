@@ -260,19 +260,22 @@ const FOREIGN_ORDINALS: Readonly<Record<string, number | "last">> = {
   erste: 1, ersten: 1, erster: 1, erstes: 1, zweite: 2, zweiten: 2, zweiter: 2, dritte: 3, dritten: 3, dritter: 3, vierte: 4, vierten: 4, funfte: 5, funften: 5, fuenfte: 5, fuenften: 5, sechste: 6, sechsten: 6, letzte: "last", letzten: "last", letzter: "last",
   // Portuguese
   primeiro: 1, primeira: 1, terceiro: 3, terceira: 3, quarto: 4, quarta: 4,
+  // Italian ("quarto", "quinto", "ultimo" are shared with the above)
+  primo: 1, prima: 1, secondo: 2, seconda: 2, terzo: 3, terza: 3, sesto: 6, sesta: 6,
 };
 /** "liquidity" in Portuguese and Spanish, French and German, accents removed. */
-const FOREIGN_LIQUIDITY = new Set(["liquidez", "liquidite", "liquiditat", "liquiditaet"]);
+const FOREIGN_LIQUIDITY = new Set(["liquidez", "liquidite", "liquiditat", "liquiditaet", "liquidita"]);
 /** Words that may stand around it: "how much ... is there / does it have". Read only next to a liquidity word. */
-const FOREIGN_AMOUNT_FILLER = new Set(["quanto", "quanta", "tem", "ha", "cuanto", "cuanta", "hay", "tiene", "tienen", "combien", "il", "y", "wie", "viel", "hat", "gibt", "es", "eles", "ele"]);
-const FOREIGN_SAFEST = new Set(["seguro", "segura", "seguros", "sur", "sure", "surs", "sicherste", "sichersten", "sicherster", "sicher"]);
+const FOREIGN_AMOUNT_FILLER = new Set(["quanto", "quanta", "tem", "ha", "cuanto", "cuanta", "hay", "tiene", "tienen", "combien", "il", "y", "wie", "viel", "hat", "gibt", "es", "eles", "ele", "c'e", "ce", "hanno", "di"]);
+const FOREIGN_SAFEST = new Set(["seguro", "segura", "seguros", "sur", "sure", "surs", "sicherste", "sichersten", "sicherster", "sicher", "sicuro", "sicura", "sicuri"]);
 const FOREIGN_RISKIEST = new Set([
   "arriesgado", "arriesgada", "riesgoso", "riesgosa", "peligroso", "peligrosa", "risque", "risquee", "dangereux", "dangereuse",
   "riskanteste", "riskantesten", "riskant", "gefahrlichste", "gefahrlichsten", "gefaehrlichste", "gefaehrlichsten", "arriscado", "arriscada", "perigoso", "perigosa",
+  "rischioso", "rischiosa", "pericoloso", "pericolosa",
 ]);
 /** A superlative marker must come with the adjective, so English "sure" (or "o sure", "la sure") never matches. */
-const FOREIGN_MOST = new Set(["mas", "plus", "mais", "am", "der", "die", "das", "den"]);
-const FOREIGN_LEAST = new Set(["menos", "moins", "wenigsten", "wenigste"]);
+const FOREIGN_MOST = new Set(["mas", "plus", "mais", "am", "der", "die", "das", "den", "piu"]);
+const FOREIGN_LEAST = new Set(["menos", "moins", "wenigsten", "wenigste", "meno"]);
 /** Every other word such a message may hold: articles, "which", "is", "show me", "and", "one", "pool". */
 const FOREIGN_FILLER = new Set([
   "y", "e", "et", "und", "cual", "que", "qual", "quel", "quelle", "lequel", "laquelle", "welcher", "welche", "welches", "es", "est", "ist", "sind", "son", "sont", "sao",
@@ -282,6 +285,8 @@ const FOREIGN_FILLER = new Set([
   "sobre", "uber", "ueber", "dime", "dis", "sag", "diga", "cuentame",
   // Portuguese: "me fale mais sobre o primeiro", "conte-me sobre o segundo", "quero ver o terceiro"
   "fale", "fala", "falar", "conte", "conta", "contar", "quero", "detalhes", "mostrar",
+  // Italian: "parlami del primo", "dimmi di più sul secondo", "mostrami il terzo", "qual è il più sicuro?"
+  "parlami", "dimmi", "mostrami", "fammi", "vedere", "vedi", "il", "lo", "della", "dello", "sul", "sulla", "di", "quale", "quali", "per", "favore", "piacere", "ispeziona", "controlla",
 ]);
 
 const normalizeForeign = (text: string): string[] =>
@@ -302,6 +307,9 @@ export function parseForeignScanAsk(text: string): ForeignScanAsk | null {
   if (text.length > 60) return null;
   const words = normalizeForeign(text);
   if (words.length === 0 || words.length > 8) return null;
+  // Italian "secondo me / te / lui / lei" is "in my (your, his, her) opinion", not the second row.
+  const secondo = words.indexOf("secondo");
+  if (secondo >= 0 && ["me", "te", "lui", "lei", "noi", "voi", "loro"].includes(words[secondo + 1] ?? "")) return null;
   let row: number | "last" | null = null;
   let direction: "fewest_flags" | "most_flags" | null = null;
   let marker = false;

@@ -43,7 +43,8 @@ export type MetaTopic =
   | "referrals"
   /** Questions about the app itself (the Board, rooms, the command list, wallets, who built it): see app-asks.ts. */
   | AppAskTopic;
-export type UnknownReplyStyle = "greeting" | "unsupported_swap";
+/** "no_content": a message with no letter in it ("👍", "1", "/"), answered at once with a pointer to the commands. */
+export type UnknownReplyStyle = "greeting" | "unsupported_swap" | "no_content";
 
 export type ChartTimeframe = "24h" | "7d" | "30d" | "90d";
 export const SUPPORTED_CHART_TIMEFRAMES: readonly ChartTimeframe[] = ["24h", "7d", "30d", "90d"];
@@ -89,9 +90,9 @@ export function isHostileOrOffTopic(text: string): boolean {
 
 /** Short greetings and acknowledgements ("hi", "hello", "gm", "hey there!", "thanks!", "ok"). */
 const GREETING_OR_THANKS_PATTERN =
-  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|(?:hello|hi|hey)\s+there|thanks(?:\s+(?:a\s+lot|so\s+much|very\s+much))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci(?:\s+beaucoup)?|danke(?:\s+sch[oö]n)?)|valeu|ol[aá]|oi|bom\s+dia|boa\s+(?:tarde|noite)|hola|buen(?:os|as)\s+(?:d[ií]as|tardes|noches)|bonjour|bonsoir|salut|hallo|guten\s+(?:tag|morgen|abend))[\s!.,?]*$/i;
+  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|(?:hello|hi|hey)\s+there|thanks(?:\s+(?:a\s+lot|so\s+much|very\s+much))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci(?:\s+beaucoup)?|danke(?:\s+sch[oö]n)?)|valeu|ol[aá]|oi|bom\s+dia|boa\s+(?:tarde|noite)|hola|buen(?:os|as)\s+(?:d[ií]as|tardes|noches)|bonjour|bonsoir|salut|hallo|guten\s+(?:tag|morgen|abend)|grazie(?:\s+mille)?|ciao|buongiorno|buonasera|salve|te[sş]ekk[uü]r(?:ler|\s+ederim)|merhaba|selam)[\s!.,?]*$/i;
 
-const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci|danke)|valeu)(?![\w-])/i;
+const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci|danke)|valeu|grazie|te[sş]ekk[uü]r(?:ler)?)(?![\w-])/i;
 const ACK_PATTERN = /^\s*(?:ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)\b/i;
 
 export function isGreetingOrThanks(text: string): boolean {

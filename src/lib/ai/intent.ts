@@ -1,4 +1,5 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { isNothingToRoute } from "./nav-asks";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
@@ -704,12 +705,21 @@ function isLongExplanationAsk(text: string): boolean {
   return text.length >= LONG_EXPLANATION_MIN_CHARS && isExplanatoryAsk(text);
 }
 
+/**
+ * Command names that had no free-text reading of their own as a single word ("alpha", "vault",
+ * "launch", "recap", "rwa", "board" and "help" already have one and keep it).
+ */
+const BARE_COMMAND_WORD = /^(scan|scout|token|chart|bin)[\s!.?]*$/i;
+
 export function detectChatIntent(
   promptText: string,
   roomInput?: string,
   citedMessages?: CitedMessageInput[],
 ): ParsedChatIntent {
   const text = promptText.trim();
+  // "SCAN", "Scout", "token": a command's own name with no slash, in any case, is that command.
+  const bareCommand = BARE_COMMAND_WORD.exec(text);
+  if (bareCommand) return detectChatIntent(`/${bareCommand[1].toLowerCase()}`, roomInput, citedMessages);
   const lower = text.toLowerCase();
   const room = normalizeRoomSlug(roomInput);
   const slashMatch = lower.match(/^\/([a-z0-9_-]+)/);
@@ -802,6 +812,10 @@ export function detectChatIntent(
       // Keeps kind "unknown" (existing assertion on "hello there"), with a friendly reply naming two commands.
       kind = "unknown";
       unknownStyle = "greeting";
+    } else if (isNothingToRoute(text)) {
+      // "👍", "1", "/": nothing to read, so the short pointer at once instead of a wait for the model.
+      kind = "unknown";
+      unknownStyle = "no_content";
     } else if ((metaTopic = detectMetaTopic(text)) !== null) {
       kind = "meta";
     } else if (

@@ -669,7 +669,6 @@ export async function fetchAlphaNews(params: {
       !/\b(alpha|sentiment|conviction|trending|gainers?|board)\b/i.test(topic));
   const terms = extractAlphaQueryTerms(topic, params.symbol);
 
-  const isLive = (item: (typeof items)[number]) => !item.id.startsWith("sample:");
   const pickFrom = (pool: typeof items) => {
     if (pool.length === 0) return undefined;
     if (terms.length > 0) {
@@ -687,11 +686,7 @@ export async function fetchAlphaNews(params: {
     return pool[0];
   };
 
-  const liveNews = items.filter((item) => isLive(item) && item.source === "coingecko_news");
-  const savedNews = items.filter((item) => !isLive(item) && item.source === "coingecko_news");
-  const liveMarket = items.filter((item) => isLive(item) && item.source === "coingecko_trending");
-  const savedMarket = items.filter((item) => !isLive(item) && item.source === "coingecko_trending");
-  const liveDigest = items.filter((item) => isLive(item) && item.source === "x_alpha");
+  const { liveNews, savedNews, liveMarket, savedMarket, liveDigest } = alphaPools(items);
 
   const chosen = wantsNews
     ? pickFrom(liveNews) ?? pickFrom(savedNews) ?? pickFrom(items)
@@ -705,6 +700,23 @@ export async function fetchAlphaNews(params: {
 }
 
 type AlphaFeedItem = Awaited<ReturnType<typeof loadUnifiedAlphaFeed>>["items"][number];
+
+function alphaPools(items: AlphaFeedItem[]) {
+  const isLive = (item: AlphaFeedItem) => !item.id.startsWith("sample:");
+  return {
+    liveNews: items.filter((item) => isLive(item) && item.source === "coingecko_news"),
+    savedNews: items.filter((item) => !isLive(item) && item.source === "coingecko_news"),
+    liveMarket: items.filter((item) => isLive(item) && item.source === "coingecko_trending"),
+    savedMarket: items.filter((item) => !isLive(item) && item.source === "coingecko_trending"),
+    liveDigest: items.filter((item) => isLive(item) && item.source === "x_alpha"),
+  };
+}
+
+/** The item a bare `/alpha` shows: the same preference order as `fetchAlphaNews` with no topic. */
+function defaultAlphaPick(items: AlphaFeedItem[]): AlphaFeedItem | undefined {
+  const { liveNews, liveMarket, savedMarket, liveDigest } = alphaPools(items);
+  return liveMarket[0] ?? liveNews[0] ?? liveDigest[0] ?? savedMarket[0] ?? items[0];
+}
 
 /** The alpha card for one feed item, with the freshness of that item. */
 function alphaNewsFromItem(top: AlphaFeedItem): { props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness } {
@@ -755,9 +767,36 @@ export async function findNextAlphaNewsItem(
   const live = feed.items.length > 0 ? feed.items : savedUnifiedAlphaFeed().items;
   // An item of the saved sample is followed by the saved sample's next item.
   const items = live.some((item) => item.id === itemId) ? live : savedUnifiedAlphaFeed().items;
+  const { known, total, position, item } = neighbourIn(items, itemId, 1);
+  return { known, total, position, next: item };
+}
+
+/**
+ * The order "next" and "previous" walk: the item a bare `/alpha` shows first, then every other
+ * item in the feed's own order. So the first "next" after `/alpha` is item 2 of the walk, and no
+ * item that sits before the `/alpha` pick in the feed is skipped.
+ */
+function alphaWalkOrder(items: AlphaFeedItem[]): AlphaFeedItem[] {
+  const first = defaultAlphaPick(items);
+  return first ? [first, ...items.filter((item) => item !== first)] : items;
+}
+
+function neighbourIn(feedItems: AlphaFeedItem[], itemId: string, step: 1 | -1) {
+  const items = alphaWalkOrder(feedItems);
   const index = items.findIndex((item) => item.id === itemId);
-  const following = index >= 0 ? items[index + 1] : undefined;
-  return { known: index >= 0, total: items.length, position: index + 2, next: following ? alphaNewsFromItem(following) : null };
+  const neighbour = index >= 0 ? items[index + step] : undefined;
+  return { known: index >= 0, total: items.length, position: index + step + 1, item: neighbour ? alphaNewsFromItem(neighbour) : null };
+}
+
+/** The item before `itemId` in the same walk order; `previous` is null at its start. */
+export async function findPreviousAlphaNewsItem(
+  itemId: string,
+): Promise<{ known: boolean; total: number; position: number; previous: { props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness } | null }> {
+  const feed = await loadUnifiedAlphaFeed().catch(() => savedUnifiedAlphaFeed());
+  const live = feed.items.length > 0 ? feed.items : savedUnifiedAlphaFeed().items;
+  const items = live.some((item) => item.id === itemId) ? live : savedUnifiedAlphaFeed().items;
+  const { known, total, position, item } = neighbourIn(items, itemId, -1);
+  return { known, total, position, previous: item };
 }
 
 /**
