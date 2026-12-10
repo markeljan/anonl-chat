@@ -470,7 +470,7 @@ export async function POST(request: Request) {
   // "the second one", "which of those is the safest?", "and over 30 days?": resolved against the
   // conversation. The history is client-sent, so only a mint, a scan mode or a chart symbol is
   // taken from it (see follow-up.ts); the reply's figures come from the server's own lookup.
-  const followUp = resolveChatFollowUp(promptText, intent, uiMessages);
+  const followUp = resolveChatFollowUp(promptText, intent, uiMessages, body.room);
   // The same per-IP key the chat limiter uses; it scopes the token dossier's per-caller budget.
   const callerKey = clientAddress(request);
 

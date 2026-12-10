@@ -6,7 +6,7 @@
  */
 import type { ParsedChatIntent } from "./intent";
 import type { ChatFollowUp } from "./follow-up";
-import { isFeatureHowToAsk } from "./free-text-rules";
+import { isFeatureHowToAsk, isHostileOrOffTopic } from "./free-text-rules";
 
 /** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
 export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
@@ -105,6 +105,8 @@ export function isMixedCardAsk(text: string): boolean {
  * - An order naming only "it" ("quote 1 sol of it", "swap it for usdc"), an ordering of the scan
  *   ("which is the newest?"), a question on the alpha item or the recap card just above, and the
  *   cost of posting after an agent question are follow-ups too, each answered from server data.
+ * - A prompt injection or an off-topic ask ("ignore previous instructions ...", "tell me a joke"):
+ *   the fixed refusal or the command list, at once.
  * - Any other unknown ask, and a follow-up such as "inspect that" after earlier replies, keep the
  *   model path: the server has only the generic command list or "can't tell which one" for them,
  *   and only the model can say more.
@@ -137,7 +139,9 @@ export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: s
       return true;
     case "unknown":
       // `unknownStyle` is set exactly when the deterministic reply is not the generic command list.
-      return intent.unknownStyle !== null;
+      // A prompt injection or an off-topic ask has a fixed reply too: the model is never asked
+      // (on anonl.fun on 2026-12-10 an injection waited 20.4 s for that same fixed reply).
+      return intent.unknownStyle !== null || isHostileOrOffTopic(promptText);
     default:
       return false;
   }
