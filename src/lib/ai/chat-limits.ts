@@ -18,6 +18,21 @@ export const MAX_MODEL_MESSAGES = 12;
  */
 export const GATEWAY_MAX_OUTPUT_TOKENS = 2_000;
 
+/**
+ * The AI SDK reasoning effort for every chat model call: the least the model accepts. A reply is
+ * 2 to 4 sentences or one tool call, and its figures come from the server.
+ *
+ * Gemini 4 Hydrogen thinks at `high` when no level is set and cannot think less than `low`; "none"
+ * is served at that floor. Measured locally against the gateway on 2026-12-10:
+ * - no setting, 7 plain questions: nothing for 5.2 to 15.2 s, then the whole answer within 1.3 s;
+ *   6 of 7 finished after the 6 s reply deadline.
+ * - "none", 16 sends of 8 plain questions: 14 finished in 2.0 to 5.7 s (median 3.2 s), 2 were
+ *   still silent at 6 s. Each answer still carried 320 to 390 thinking tokens.
+ * A system prompt cut from 33,000 to 300 characters and gateway `sort: "ttft"` each changed
+ * nothing measurable, so the prompt and the routing are left as they were.
+ */
+export const GATEWAY_REASONING = "none" as const;
+
 export const TOO_MANY_MESSAGES_ERROR = `Too many messages: send at most ${MAX_CHAT_MESSAGES} per request`;
 export const MESSAGE_TOO_LONG_ERROR = `Message too long: at most ${MAX_CHAT_TEXT_CHARS.toLocaleString("en-US")} characters per text part`;
 

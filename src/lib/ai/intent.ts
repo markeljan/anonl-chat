@@ -125,8 +125,17 @@ export interface ParsedChatIntent {
 const POOL_SCAN_PATTERN =
   /\b(?:(?:new|newest|fresh|latest|recent|trending|hot|top)\s+(?:solana\s+|sol\s+)?(?:pools?|pairs?)|solana\s+(?:pools?|pairs?)|pool\s+scan(?:ner)?|scan\s+(?:the\s+)?(?:pools?|trenches)|long[- ]?tail(?:\s+tokens?)?)\b/i;
 
+const LONG_TAIL_PHRASE = /\blong[- ]?tail(?:\s+tokens?)?\b/gi;
+/** "why would a judge care about long tail tokens?", "what is a long tail token?", "what does long tail mean?". */
+const ABOUT_LONG_TAIL_QUESTION =
+  /^\s*(?:(?:so|but|and|ok(?:ay)?)[,\s]+)?(?:why\b|what(?:'s|\s+is|\s+are)\s+(?:an?\s+|the\s+)?long[- ]?tail(?:\s+tokens?)?\s*\??\s*$|what\s+(?:does|do)\b.*\bmean\b)/i;
+
 export function isPoolScanRequest(text: string): boolean {
-  return POOL_SCAN_PATTERN.test(text);
+  if (!POOL_SCAN_PATTERN.test(text)) return false;
+  // "long tail" alone in a why/what question is about the product, not an order for a scan. With
+  // another scan phrase beside it ("why no new pools in the long tail scan?") it stays a scan.
+  if (ABOUT_LONG_TAIL_QUESTION.test(text) && !POOL_SCAN_PATTERN.test(text.replace(LONG_TAIL_PHRASE, " "))) return false;
+  return true;
 }
 
 /**

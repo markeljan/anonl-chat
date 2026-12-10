@@ -349,6 +349,27 @@ describe("11. definitions", () => {
     expect(detectChatIntent(ask).kind).toBe("scan");
   });
 
+  // A why question about the product is not an order for a scan: it goes to the model, not to a pool-scan card.
+  test.each([
+    "why would a judge care about long tail tokens?",
+    "Why would anyone care about long-tail tokens",
+    "so why does the long tail matter?",
+    "but why long tail",
+  ])("%s is a question about the product, not a scan", (ask) => {
+    const intent = detectChatIntent(ask);
+    expect(intent.kind).not.toBe("scan");
+    expect(isServerAnsweredFreeText(intent, ask)).toBe(false);
+  });
+
+  test.each([
+    "why are there no new pools in the long tail scan?",
+    "why not show me trending pools in the long tail",
+    "what are the long tail tokens right now",
+    "which long tail tokens are hot",
+  ])("%s names a scan beside the question and still runs it", (ask) => {
+    expect(detectChatIntent(ask).kind).toBe("scan");
+  });
+
   test.each(["how do you score risk?", "how is risk calculated?", "how does the scanner rate risk?", "what is the risk score?", "how do you decide the risk?", "what does good_gt_score mean?"])(
     "%s gets the six-flag explanation",
     (ask) => {

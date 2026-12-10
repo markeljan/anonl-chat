@@ -441,3 +441,95 @@ test("a deterministic data load that throws still ends the reply with text, fini
   expectOneFinishedReply(session, "deterministic");
   expect(JSON.stringify(session.messages[1].parts)).not.toContain("upstream exploded");
 });
+
+// ---- A dropped model reply says why (one server log line) and never says "I didn't understand" ----
+
+const PLAIN_QUESTION = "explain what a freeze authority is in one sentence";
+
+/** Runs one chat turn and returns its body with the `console.warn` lines written during it. */
+async function chatWithWarnings(text: string): Promise<{ body: string; warnings: string[] }> {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "));
+  try {
+    const { body } = await chat(text);
+    return { body, warnings };
+  } finally {
+    console.warn = original;
+  }
+}
+
+function replyText(body: string): string {
+  return [...body.matchAll(/"type":"text-delta","id":"[^"]*","delta":("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]) as string).join("");
+}
+
+test("a plain question the model did not answer in time is told so, with the command list, not 'I didn't understand'", async () => {
+  const { body, warnings } = await chatWithWarnings(PLAIN_QUESTION);
+  expect(body).toContain(DETERMINISTIC);
+  const text = replyText(body);
+  expect(text).toBe(realAgent.GATEWAY_TIMED_OUT_REPLY);
+  expect(text).toStartWith("That took too long to answer just now. Try again, or use one of: /scan pools,");
+  expect(text).not.toContain("didn't understand");
+  expect(warnings.filter((line) => line.includes("[ai.gateway] reply dropped"))).toHaveLength(1);
+  expect(warnings.join("\n")).toMatch(/reply dropped stage=deadline elapsed_ms=\d+ first_chunk_ms=none first_text_ms=none finish_ms=none tool_calls=0/);
+});
+
+test("the dropped-reply log line names the stage for an error chunk and for a missing finish", async () => {
+  completeWith = [{ type: "start" }, { type: "error", errorText: "upstream said no: secret-token-123" }];
+  const errored = await chatWithWarnings(PLAIN_QUESTION);
+  expect(errored.warnings.join("\n")).toContain("reply dropped stage=stream_error");
+  expect(replyText(errored.body)).toBe(realAgent.GATEWAY_FAILED_REPLY);
+
+  completeWith = [{ type: "start" }, { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "A freeze authority" }];
+  const cut = await chatWithWarnings(PLAIN_QUESTION);
+  expect(cut.warnings.join("\n")).toContain("reply dropped stage=no_finish");
+  expect(replyText(cut.body)).toBe(realAgent.GATEWAY_FAILED_REPLY);
+
+  // Nothing of the model's stream, the question or the error reaches the log line.
+  for (const line of [...errored.warnings, ...cut.warnings]) {
+    expect(line).not.toContain("secret-token-123");
+    expect(line).not.toContain("freeze");
+  }
+});
+
+test("an ask with a deterministic answer of its own keeps that answer when the model is dropped", async () => {
+  const { body, warnings } = await chatWithWarnings("scan new solana pools and list the top holders");
+  expectDeterministicScan(body);
+  expect(replyText(body)).not.toContain("took too long");
+  expect(warnings.join("\n")).toContain("reply dropped stage=deadline");
+});
+
+test("a question that never goes to the model keeps the unknown reply", async () => {
+  expect(realAgent.droppedModelReplyText(realAgent.UNKNOWN_INTENT_REPLY, "deadline")).toBe(realAgent.GATEWAY_TIMED_OUT_REPLY);
+  expect(realAgent.droppedModelReplyText("A scan of 5 pools.", "deadline")).toBe("A scan of 5 pools.");
+  const fallback = await realAgent.generateDeterministicFallback({ promptText: PLAIN_QUESTION, origin: "http://localhost" });
+  expect(fallback.summaryText).toBe(realAgent.UNKNOWN_INTENT_REPLY);
+});
+
+test("the agent asks the model for the least reasoning on every step: default thinking was most of the wait", async () => {
+  const { GATEWAY_REASONING } = await import("@/lib/ai/chat-limits");
+  expect(GATEWAY_REASONING).toBe("none");
+  const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+  const calls: Array<{ reasoning?: unknown; maxOutputTokens?: unknown }> = [];
+  const model = new MockLanguageModelV4({
+    doStream: async (options: { reasoning?: unknown; maxOutputTokens?: unknown }) => {
+      calls.push({ reasoning: options.reasoning, maxOutputTokens: options.maxOutputTokens });
+      const chunks: Chunk[] = [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t1" },
+        { type: "text-delta", id: "t1", delta: "A short answer." },
+        { type: "text-end", id: "t1" },
+        { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+      ];
+      return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks }) };
+    },
+  } as never);
+  // Other test files leave their own `createAnOnLAgent` mock on the shared module namespace, so the
+  // real one is loaded as a separate module instance.
+  const unmocked = (await import("../../../lib/ai/agent.ts?unmocked-reasoning" as string)) as typeof realAgent;
+  const agent = unmocked.createAnOnLAgent({ model });
+  expect(agent.settings.reasoning).toBe("none");
+  const result = await agent.stream({ prompt: PLAIN_QUESTION });
+  for await (const chunk of result.toUIMessageStream()) void chunk;
+  expect(calls).toEqual([{ reasoning: "none", maxOutputTokens: 2_000 }]);
+});
