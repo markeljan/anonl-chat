@@ -49,6 +49,8 @@ const { POST } = await import("./route");
 // Off Vercel every caller shares one rate-limit bucket, so each test starts from a clean one.
 const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
+// The Raw Bin store is in-memory and shared by every test file of the run: each test starts from an empty one.
+const { __resetVaultForTests, submitRawBin } = await import("@/lib/bin/vault");
 
 const savedFetch = globalThis.fetch;
 const savedKey = process.env.COINGECKO_API_KEY;
@@ -60,6 +62,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   resetRateLimitsForTests();
+  __resetVaultForTests();
   getCoinGeckoCache().invalidate();
   delete process.env.COINGECKO_API_KEY;
   upstreamCalls = 0;
@@ -70,6 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetRateLimitsForTests();
+  __resetVaultForTests();
   globalThis.fetch = savedFetch;
   if (savedKey === undefined) delete process.env.COINGECKO_API_KEY;
   else process.env.COINGECKO_API_KEY = savedKey;
@@ -140,6 +144,7 @@ describe("1. after /bin: paying for the drop in view", () => {
     ["pay with usdc", "Yes: a SOL or USDC transfer on Solana is one of the three ways the card takes payment"],
     ["pay with x402", "Yes: x402 is one of the three ways the card takes payment"],
   ] as const)("%s", async (ask, lead) => {
+    // The store is empty (beforeEach), so `/bin` shows the public sample.
     const bin = await turn([], "/bin");
     const price = evidence(bin.reply)?.props.unlockPriceUsd as number;
     const reply = await chat(ask, { history: bin.history });
@@ -153,6 +158,23 @@ describe("1. after /bin: paying for the drop in view", () => {
     expect(said).not.toContain("referral");
     expect(said).not.toContain("three payment rails");
     expect(cardTypes(reply)).toEqual([]);
+  });
+
+  test("a submitted drop: its own price, and it is not called the sample", async () => {
+    submitRawBin({ authorAnonId: "anon-author-1", authorHandle: "anon#AUTH", title: "Orderflow notes", payload: "notes", unlockPriceUsd: 0.35, previewSummary: "A short preview." });
+    const bin = await turn([], "/bin");
+    expect(evidence(bin.reply)?.props).toMatchObject({ title: "Orderflow notes", unlockPriceUsd: 0.35 });
+    for (const [ask, lead] of [
+      ["how do i pay for it?", "The drop on the card above is priced at $0.35."],
+      ["pay with credits", "Yes: $ANONL daily credits are one of the three ways the card takes payment ($ANONL Credits). The drop on the card above is priced at $0.35."],
+    ] as const) {
+      resetRateLimitsForTests();
+      const said = serverText(await chat(ask, { history: bin.history }));
+      expect(said).toStartWith(lead);
+      expect(said).not.toContain("(the public sample, not an agent submission)");
+    }
+    resetRateLimitsForTests();
+    expect(serverText(await chat("can i get a refund?", { history: bin.history }))).toContain("The drop on the card above is priced at $0.35. This is what the app's code does");
   });
 
   test("what do i get after paying?", async () => {
