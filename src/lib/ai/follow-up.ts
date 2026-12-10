@@ -48,6 +48,7 @@ import {
   type RecapSampleAsk,
 } from "./more-card-asks";
 import { hasLink, parseInfoAsk, translateCardPhrase, walletBrandAsked, type InfoAskTopic } from "./entry-asks";
+import { isBuyQuestion, isChainLookupFollowUp, isRwaHoursAsk, isRwaRealAsk, isSwapCostAsk, isVaultWhatAsk, otherProductNamed, parseChainLookupAsk, parseJudgeAsk, type ChainLookupKind, type JudgeAskTopic } from "./judge-asks";
 import { isAlphaPreviousAsk, parseBinPayAsk, parseRwaIssuerFocus, translateFollowUpPhrase, type BinPayAsk } from "./nav-asks";
 import {
   isCallCostAsk,
@@ -189,6 +190,18 @@ export type ChatFollowUp =
   | { type: "info_ask"; topic: InfoAskTopic; brand?: string }
   /** A pasted link whose address holds a Solana mint: the dossier of that mint, the link itself unopened. */
   | { type: "link_mint"; mint: string }
+  /** A judge-style question about the app: what it is for, how it differs, whether to trust the flags, how to run it. */
+  | { type: "judge_ask"; topic: JudgeAskTopic; name?: string }
+  /** A pasted transaction signature or wallet address: nothing is looked up, and the reply says so. */
+  | { type: "chain_lookup"; kind: ChainLookupKind; address: string | null }
+  /** "what would i pay on this swap?" with a swap quote in view: the fee config's fee and the network fee, in words. */
+  | { type: "swap_cost"; swap: SwapInView | null }
+  /** "what is it exactly?" with the vault card in view. */
+  | { type: "vault_what" }
+  /** "is this real stock?" with an RWA card in view. */
+  | { type: "rwa_real"; assetId: string }
+  /** "can i buy tesla here?": a yes/no question with no amount, answered in words before any quote. */
+  | { type: "buy_question"; inputSymbol: string; outputSymbol: string }
   /** "which ones are on solana?" after an RWA card. */
   | { type: "rwa_solana_issuers"; assetId: string }
   /** "previous", "back" with the alpha card in view. */
@@ -1056,7 +1069,7 @@ export function resolveChatFollowUp(
     if (fixedIntent.slashCommand || fixedIntent.kind === "meta") continue;
     const retried = resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
     // A corrected or translated message is only ever a follow-up about a card, never an app question.
-    if (retried && retried.type !== "info_ask" && retried.type !== "link_mint") return retried;
+    if (retried && retried.type !== "info_ask" && retried.type !== "link_mint" && retried.type !== "judge_ask" && retried.type !== "chain_lookup") return retried;
   }
   // "is it safe?", "who holds it?" with a chart of the dossier's own coin on top of the dossier: a
   // chart holds neither, so the dossier just under it is the token meant.
@@ -1183,6 +1196,29 @@ function resolveSpelledFollowUp(
   if (newest?.cardType === "ConfidentialVaultCard" && (intent.kind === "meta" || isFollowup || isPlainUnknown)) {
     if (VAULT_PAY_ASK.test(text)) return { type: "feature_help", topic: "vault_cost" };
     if (text.length <= 60 && VAULT_SEEN_ASK.test(text)) return { type: "vault_ask", ask: "private" };
+    if (intent.kind !== "meta" && isVaultWhatAsk(text)) return { type: "vault_what" };
+  }
+  // A transaction signature or a wallet address: nothing is looked up. A signature is never read as a mint.
+  if (intent.slashCommand === null) {
+    const chain = parseChainLookupAsk(text);
+    if (chain && (isFollowup || isPlainUnknown || (chain.kind === "transaction" && chain.address === null))) return { type: "chain_lookup", ...chain };
+    if ((isFollowup || isPlainUnknown) && isChainLookupFollowUp(text)) {
+      const before = previousUserText(messages, text);
+      const asked = before ? parseChainLookupAsk(before) : null;
+      if (asked) return { type: "chain_lookup", kind: "wallet", address: asked.kind === "wallet" ? asked.address : null };
+    }
+  }
+  // The RWA card in view: "is this real stock?" is about its issuer tokens, "what are the hours?" its session split.
+  if (newest?.cardType === "RwaBreakdownCard" && (isFollowup || isPlainUnknown || intent.metaTopic === "data_source")) {
+    const assetId = latestHistoryRwaAssetId(messages);
+    if (assetId && isRwaRealAsk(text)) return { type: "rwa_real", assetId };
+    if (assetId && intent.kind !== "meta" && isRwaHoursAsk(text)) return { type: "rwa_nyse_split", assetId };
+  }
+  // The swap quote in view: "what would i pay on this swap?".
+  if (newest?.cardType === "BlinkSwapCard" && (isFollowup || isPlainUnknown) && isSwapCostAsk(text)) return { type: "swap_cost", swap: swapInView(messages) };
+  // "can i buy tesla here?": a yes/no question that names no amount is answered in words, not with an assumed order.
+  if (intent.kind === "swap" && intent.slashCommand === null && isBuyQuestion(text) && intent.inputSymbol !== intent.outputSymbol) {
+    return { type: "buy_question", inputSymbol: intent.inputSymbol, outputSymbol: intent.outputSymbol };
   }
   // A pasted link is never opened: the mint in its address is looked up, or the reply says to paste one.
   if (intent.kind === "token" && intent.tokenMint !== null && intent.slashCommand === null && hasLink(text)) return { type: "link_mint", mint: intent.tokenMint };
@@ -1197,6 +1233,10 @@ function resolveSpelledFollowUp(
     const topic = parseInfoAsk(text);
     const brand = topic === "wallets" ? walletBrandAsked(text) : null;
     if (topic) return { type: "info_ask", topic, ...(brand ? { brand } : {}) };
+    // Judge-style questions about the app itself. A named product is never described.
+    const judge = parseJudgeAsk(text);
+    const name = judge === "compare" ? otherProductNamed(text) : null;
+    if (judge) return { type: "judge_ask", topic: judge, ...(name ? { name } : {}) };
   }
   // The recap card in view is one sample trade.
   if (newest?.cardType === "TradeRecapCard" && (isFollowup || isPlainUnknown || intent.kind === "recap")) {

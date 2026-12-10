@@ -45,7 +45,7 @@ const { POST } = await import("./route");
 // Off Vercel every caller shares one rate-limit bucket, so each test starts from a clean one.
 const { resetRateLimitsForTests } = await import("@/lib/http/rate-limit");
 const { getCoinGeckoCache } = await import("@/lib/coingecko/cache");
-const { buildAppAskReply, buildCommandsReply } = await import("@/lib/ai/app-asks");
+const { buildAppAskReply, REPOSITORY_URL, buildCommandsReply } = await import("@/lib/ai/app-asks");
 const { buildMetaReply } = await import("@/lib/ai/free-text-rules");
 const { ROOM_DEFINITIONS } = await import("@/contracts/rooms");
 const { ANONL_MAINNET_MINT } = await import("@/lib/solana/anonl-token");
@@ -159,8 +159,10 @@ describe("3. about the app", () => {
     ["whats the anonl contract address", "anonl_mint"],
   ] as const)("%s", async (ask, topic) => {
     const said = expectServerText(await chat(ask));
-    expect(said).toBe(buildAppAskReply(topic));
+    expect(said).toBe(buildAppAskReply(topic, { promptText: ask }));
     if (topic === "anonl_mint") expect(said.match(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g)).toEqual([ANONL_MAINNET_MINT]);
+    // The one link the app gives is the submission's repository, and only when the code is asked about.
+    else if (topic === "open_source") expect(said.match(/https?:\/\/[^\s,]+[^\s,.]/g)).toEqual([REPOSITORY_URL]);
     else expect(said).not.toMatch(/https?:\/\//);
   });
 });
