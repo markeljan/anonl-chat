@@ -67,6 +67,7 @@ import {
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { alphaNextNote, alphaNoNextReply, alphaScoreReply, buildLaunchViewReply, buildRecapSampleReply, chartFieldMissingReply, rwaIssuersReply } from "./more-card-asks";
+import { buildAlertsReply, buildEndpointsReply, buildEntryReply, buildLinkReply, buildScoutFollowReply, buildWalletsReply, linkMintNote } from "./entry-asks";
 import { alphaNoPreviousReply, alphaPreviousNote, buildBinPayReply, buildNothingToRouteReply, rwaSolanaIssuersReply } from "./nav-asks";
 import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
@@ -999,6 +1000,30 @@ async function followUpAnswerParts(
         spec: TEXT_ONLY_SPEC,
         cards: [],
       };
+    }
+    case "info_ask": {
+      const summaryText = (() => {
+        switch (followUp.topic) {
+          case "endpoints":
+            return buildEndpointsReply();
+          case "entry":
+            return buildEntryReply();
+          case "link":
+            return buildLinkReply();
+          case "alerts":
+            return buildAlertsReply();
+          case "scout_follow":
+            return buildScoutFollowReply();
+          case "wallets":
+            return buildWalletsReply(followUp.brand ?? null);
+        }
+      })();
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "link_mint": {
+      // The link is never fetched: only the mint in its address is looked up, as `/token <mint>` would.
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      return { ...dossier, summaryText: `${linkMintNote(followUp.mint)} ${dossier.summaryText}` };
     }
     case "rwa_solana_issuers": {
       const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });

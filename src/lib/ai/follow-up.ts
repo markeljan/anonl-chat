@@ -18,7 +18,7 @@ import { detectChatIntent, distinctKnownSymbols, knownChartCoin, namedRwaAssetId
 import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, SUPPORTED_CHART_TIMEFRAMES, withEnglishTimeUnits, type ChartTimeframe } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
-import { isValidSolanaMint } from "./token-dossier-card";
+import { extractSolanaMint, isValidSolanaMint } from "./token-dossier-card";
 import {
   isClaimAsk,
   isGetSomeAsk,
@@ -47,6 +47,7 @@ import {
   type LaunchViewAsk,
   type RecapSampleAsk,
 } from "./more-card-asks";
+import { hasLink, parseInfoAsk, translateCardPhrase, walletBrandAsked, type InfoAskTopic } from "./entry-asks";
 import { isAlphaPreviousAsk, parseBinPayAsk, parseRwaIssuerFocus, translateFollowUpPhrase, type BinPayAsk } from "./nav-asks";
 import {
   isCallCostAsk,
@@ -184,6 +185,10 @@ export type ChatFollowUp =
   | { type: "bin_ask"; ask: BinAsk }
   /** "how do i pay for it?", "pay with credits", "what do i get after paying?", "can i get a refund?" after the Raw Bin card. */
   | { type: "bin_pay"; ask: BinPayAsk }
+  /** "which coingecko endpoints do you use?", "what is this hackathon?", a link with no mint, "set an alert at 200", "which wallet should i use?". */
+  | { type: "info_ask"; topic: InfoAskTopic; brand?: string }
+  /** A pasted link whose address holds a Solana mint: the dossier of that mint, the link itself unopened. */
+  | { type: "link_mint"; mint: string }
   /** "which ones are on solana?" after an RWA card. */
   | { type: "rwa_solana_issuers"; assetId: string }
   /** "previous", "back" with the alpha card in view. */
@@ -1042,14 +1047,46 @@ export function resolveChatFollowUp(
   // "wich one is the safest?", "qoute 1 sol of it": one of a few follow-up words misspelt. The
   // corrected text is used only when it resolves to a follow-up about the chat so far.
   // "kim tutuyor?" after a dossier, "1" after a scan: a whole message read as its English follow-up.
-  const fixed = translateFollowUpPhrase(text) ?? fixFollowUpTypos(text);
-  if (fixed !== text) {
+  // "cuanto cuesta?" after a Raw Bin drop: the same, for a few whole phrases in five languages.
+  const turkish = translateFollowUpPhrase(text);
+  const readings = turkish ? [turkish] : translateCardPhrase(text);
+  const typoFixed = fixFollowUpTypos(text);
+  for (const fixed of readings.length > 0 ? readings : typoFixed === text ? [] : [typoFixed]) {
     const fixedIntent = detectChatIntent(fixed);
-    const retried = fixedIntent.slashCommand || fixedIntent.kind === "meta" ? null : resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
-    if (retried) return retried;
+    if (fixedIntent.slashCommand || fixedIntent.kind === "meta") continue;
+    const retried = resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
+    // A corrected or translated message is only ever a follow-up about a card, never an app question.
+    if (retried && retried.type !== "info_ask" && retried.type !== "link_mint") return retried;
+  }
+  // "is it safe?", "who holds it?" with a chart of the dossier's own coin on top of the dossier: a
+  // chart holds neither, so the dossier just under it is the token meant.
+  const chart = chartInView(messages);
+  const under = chart ? withoutNewestCardTurn(messages) : null;
+  const underMint = under ? latestHistoryDossierMint(under) : null;
+  if (chart && under && underMint && SWAP_ASSETS[chart.symbol as keyof typeof SWAP_ASSETS]?.mint === underMint) {
+    for (const reading of [text, ...readings, ...(typoFixed === text ? [] : [typoFixed])]) {
+      const readingIntent = reading === text ? intent : detectChatIntent(reading);
+      if (readingIntent.slashCommand || readingIntent.kind === "meta") continue;
+      const retried = resolveSpelledFollowUp(reading, readingIntent, withLatestUserText(under, text, reading));
+      if (retried && (retried.type === "token_ask" || (retried.type === "dossier_field" && retried.field !== "price"))) return retried;
+    }
   }
   return null;
 }
+
+/** The conversation without its newest card message and the user message that asked for it. */
+function withoutNewestCardTurn(messages: ReadonlyArray<FollowUpHistoryMessage>): FollowUpHistoryMessage[] | null {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role !== "assistant" || newestCard([message]) === null) continue;
+    const from = index > 0 && messages[index - 1].role === "user" ? index - 1 : index;
+    return [...messages.slice(0, from), ...messages.slice(index + 1)];
+  }
+  return null;
+}
+
+const VAULT_PAY_ASK = /^\s*(?:and\s+|so\s+)?how\s+(?:do|can|would)\s+i\s+pay(?:\s+for\s+(?:it|this|that|the\s+vault))?\s*[?.!]*\s*$/i;
+const VAULT_SEEN_ASK = /^\s*(?:(?:is|are)\s+my\s+(?:balance|vault|amounts?|tokens?|funds)\s+(?:hidden|private|visible|encrypted|secret|shown)(?:\s+(?:from|to)\s+(?:you|anyone|others|everyone|the\s+(?:app|server|public)))?|(?:can|could|do|does)\s+(?:you|anyone|others|people|the\s+(?:app|server))\s+see\s+(?:my|the)\s+(?:balance|vault|amounts?|funds)|who\s+can\s+see\s+my\s+(?:balance|vault|amounts?|funds))\s*[?.!]*\s*$/i;
 
 /** The conversation with the newest user message's text replaced, when it is `from`. */
 function withLatestUserText(messages: ReadonlyArray<FollowUpHistoryMessage>, from: string, to: string): FollowUpHistoryMessage[] {
@@ -1137,9 +1174,29 @@ function resolveSpelledFollowUp(
   }
   // The launch card in view is a plan preview: "how do i buy it?" is answered about it, never as an order.
   const newest = newestCard(messages);
-  if (newest?.cardType === "TokenLaunchCard" && (isFollowup || isPlainUnknown || isBareOrder || intent.kind === "chart")) {
+  if (newest?.cardType === "TokenLaunchCard" && (isFollowup || isPlainUnknown || isBareOrder || intent.kind === "chart" || intent.kind === "launch")) {
     const launchView = parseLaunchViewAsk(text);
-    if (launchView) return { type: "launch_view", ask: launchView, symbol: launchSymbolInView(newest.props) };
+    // "can i launch my own token?" and "is it on pump.fun?" are the only two taken from a launch-worded message.
+    if (launchView && (intent.kind !== "launch" || launchView === "own" || launchView === "venue")) return { type: "launch_view", ask: launchView, symbol: launchSymbolInView(newest.props) };
+  }
+  // The vault card in view: "how do i pay for it?" is its cost, "can you see my balance?" what it hides.
+  if (newest?.cardType === "ConfidentialVaultCard" && (intent.kind === "meta" || isFollowup || isPlainUnknown)) {
+    if (VAULT_PAY_ASK.test(text)) return { type: "feature_help", topic: "vault_cost" };
+    if (text.length <= 60 && VAULT_SEEN_ASK.test(text)) return { type: "vault_ask", ask: "private" };
+  }
+  // A pasted link is never opened: the mint in its address is looked up, or the reply says to paste one.
+  if (intent.kind === "token" && intent.tokenMint !== null && intent.slashCommand === null && hasLink(text)) return { type: "link_mint", mint: intent.tokenMint };
+  if ((isFollowup || isPlainUnknown) && hasLink(text)) {
+    const mint = extractSolanaMint(text);
+    return mint && isValidSolanaMint(mint) ? { type: "link_mint", mint } : { type: "info_ask", topic: "link" };
+  }
+  // "notify me when sol hits 200": an alert request names a coin, and is still not a chart request.
+  if ((intent.kind === "chart" || isNameSearch) && parseInfoAsk(text) === "alerts") return { type: "info_ask", topic: "alerts" };
+  // Questions no card answers: the CoinGecko endpoints, the hackathon entry, alerts, a watchlist, wallets.
+  if (isFollowup || isPlainUnknown) {
+    const topic = parseInfoAsk(text);
+    const brand = topic === "wallets" ? walletBrandAsked(text) : null;
+    if (topic) return { type: "info_ask", topic, ...(brand ? { brand } : {}) };
   }
   // The recap card in view is one sample trade.
   if (newest?.cardType === "TradeRecapCard" && (isFollowup || isPlainUnknown || intent.kind === "recap")) {
