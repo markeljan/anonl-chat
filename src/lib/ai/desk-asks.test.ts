@@ -11,6 +11,7 @@ import { POOL_SCAN_MAX_ROWS } from "@/lib/ai/pool-scan-card";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { resolveChatFollowUp } from "@/lib/ai/follow-up";
 import * as desk from "@/lib/ai/desk-asks";
+import { stripThousandsCommas } from "@/lib/ai/number-text";
 
 const source = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 const followUp = (text: string, room?: string) => resolveChatFollowUp(text, detectChatIntent(text, room as never), [], room as never);
@@ -309,4 +310,66 @@ describe("raw markup and code", () => {
     expect(desk.isRawMarkupOrCode(ask)).toBe(true),
   );
   test.each(["what is a liquidity pool?", "is sol > eth?", "drop me the table of fees", "i <3 bonk", "select a token for me"])("ordinary: %s", (ask) => expect(desk.isRawMarkupOrCode(ask)).toBe(false));
+});
+
+describe("run 82 follow-up: commas in amounts, low caps, a named tier", () => {
+  test.each([
+    ["swap 1,000 usdc to sol", "swap 1000 usdc to sol"],
+    ["10,000.50", "10000.50"],
+    ["1,000,000 bonk", "1000000 bonk"],
+    ["swap 0,5 sol", "swap 0,5 sol"],
+    ["1,00 usdc", "1,00 usdc"],
+    ["1,0000", "1,0000"],
+    ["sol, bonk, wif", "sol, bonk, wif"],
+    ["in 2,3 days", "in 2,3 days"],
+  ])("stripThousandsCommas(%s)", (typed, read) => expect(stripThousandsCommas(typed)).toBe(read));
+
+  test.each([
+    ["swap 1,000 usdc to sol", 1000],
+    ["/swap 1,000 USDC SOL", 1000],
+    ["buy bonk with 1,000 usdc", 1000],
+    ["how much sol for 1,000 usdc", 1000],
+    ["swap 10,000.50 usdc to sol", 10000.5],
+    ["swap 1,000,000 bonk to sol", 1000000],
+    ["swap 1.5 sol to usdc", 1.5],
+  ])("%s reads %d, as it does without the comma", (ask, amount) => {
+    const parsed = detectChatIntent(ask);
+    expect([parsed.kind, parsed.suggestedAmount]).toEqual(["swap", amount]);
+    const plain = detectChatIntent(ask.replace(/(\d),(\d)/g, "$1$2"));
+    expect([plain.kind, plain.inputSymbol, plain.outputSymbol, plain.suggestedAmount]).toEqual([parsed.kind, parsed.inputSymbol, parsed.outputSymbol, parsed.suggestedAmount]);
+    expect(desk.parseBadSwapAmount(ask)).toBeNull();
+    expect(followUp(ask)).toBeNull();
+  });
+
+  test.each(["swap 0,5 sol to usdc", "/swap 0,5 SOL USDC", "swap 1,00 usdc to sol", "swap 1,0000 bonk to sol"])("%s is refused as a comma the desk does not read", (ask) => {
+    expect(desk.parseBadSwapAmount(ask)?.reason).toBe("comma");
+    expect(followUp(ask)).toMatchObject({ type: "swap_amount_refused", reason: "comma" });
+  });
+
+  test("the comma reply names both readings and guesses neither", () => {
+    const reply = desk.badSwapAmountReply("comma", "0,5", null);
+    expect(reply).toContain("I won't guess between 0.5 and 05");
+    expect(reply).toContain("/swap 0.5 SOL to USDC");
+  });
+
+  test.each(["low cap gems", "small cap coins on solana", "microcaps", "show me low caps", "nano caps on solana"])("%s is a scan with the no-filter line", (ask) => {
+    expect(desk.isScanFilterAsk(ask)).toBe(true);
+    expect(followUp(ask)).toMatchObject({ type: "discovery_scan", notes: ["no_filter"] });
+  });
+  test.each(["what is a low cap?", "microcaps are risky, right?", "market cap of sol"])("look-alike: %s is no scan-filter ask", (ask) => expect(desk.isScanFilterAsk(ask)).toBe(false));
+
+  test("a named tier leads the credits reply; with none named the wallet line leads", () => {
+    expect(desk.creditTierNamed("what does top 1% get?")?.tier).toBe("top_1pct");
+    expect(desk.creditTierNamed("what does the top 0.1% get?")?.tier).toBe("top_0_1pct");
+    expect(desk.creditTierNamed("what do whales get?")?.tier).toBe("top_0_1pct");
+    expect(desk.creditTierNamed("what do holders get?")?.tier).toBe("holder");
+    expect(desk.creditTierNamed("how many credits do i have?")).toBeNull();
+    for (const tier of ANONL_CREDIT_SCHEDULE) {
+      const reply = desk.buildCreditsReply("TAIL", tier);
+      expect(reply).toStartWith(`${tier.label} gets $`);
+      expect(reply).toContain("I can't read a wallet from the chat, so I can't tell you your tier or credits.");
+      expect(reply.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(ANONL_CREDIT_SCHEDULE.length);
+    }
+    expect(desk.buildCreditsReply("TAIL")).toStartWith("I can't read a wallet from the chat, so I can't tell you your credits.");
+  });
 });

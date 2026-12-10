@@ -7,9 +7,10 @@
  * Pure and client-safe: parsers and reply builders only. Figures come from constants other
  * modules own or from props the server just loaded.
  */
-import { ANONL_CREDIT_SCHEDULE } from "@/contracts/rewards";
+import { ANONL_CREDIT_SCHEDULE, type AnonlCreditScheduleItem } from "@/contracts/rewards";
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { WALLET_CREDIT_METER_LABEL } from "./app-asks";
+import { stripThousandsCommas } from "./number-text";
 import { POOL_SCAN_MAX_ROWS } from "./pool-scan-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
 import { isTrackedRwaTicker, SWAP_ASSETS } from "./swap-assets";
@@ -128,7 +129,7 @@ export function usdSwapRefusalReply(usd: number, reason: UsdSwapRefusal, pair: {
 // 2. Amounts the desk does not read
 // ---------------------------------------------------------------------------
 
-export type BadSwapAmount = "zero" | "negative" | "notation" | "shorthand" | "balance";
+export type BadSwapAmount = "zero" | "negative" | "notation" | "shorthand" | "balance" | "comma";
 
 const BALANCE_WORD = /\b(half|all|everything|max|most|some|a\s+quarter|a\s+third|\d{1,3}\s?%)(?:\s+of)?\s+(?:my|the|our)\b|\b(?:my|our)\s+(whole|entire|full|total)\b|\b(all|everything|max)\s*$/i;
 
@@ -138,8 +139,11 @@ const BALANCE_WORD = /\b(half|all|everything|max|most|some|a\s+quarter|a\s+third
  * `raw` is the matched amount text, which only ever holds digits, a sign, a dot and a few letters.
  */
 export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: string } | null {
-  const body = text.trim().replace(/^\/swap\b/i, "").trim();
+  // A thousands comma ("1,000") is read as the number; any other comma inside a number is not read.
+  const body = stripThousandsCommas(text.trim().replace(/^\/swap\b/i, "").trim());
   if (body.length === 0 || body.length > 120) return null;
+  const comma = /(?<![\w.,$])(\d+(?:[.,]\d+)*,\d+(?:[.,]\d+)*)(?![\w,])/.exec(body);
+  if (comma) return { reason: "comma", raw: comma[1] };
   const notation = /(?<![\w.])(-?\d+(?:\.\d+)?e[+-]?\d+)\b/i.exec(body);
   if (notation) return { reason: "notation", raw: notation[1] };
   const negative = /(?:^|\s)(-\s?\d+(?:\.\d+)?)(?=\s|$)/.exec(body);
@@ -166,6 +170,8 @@ export function badSwapAmountReply(reason: BadSwapAmount, raw: string, pair: { i
       return `I built no quote: "${raw}" is written in exponent form, which the desk does not read as an amount. ${accepted}`;
     case "shorthand":
       return `I built no quote: "${raw}" is shorthand the desk does not read as an amount, and I won't guess whether it counts the coin you pay with or the coin you receive. Write the number out. ${accepted}`;
+    case "comma":
+      return `I built no quote: "${raw}" has a comma the desk does not read, and I won't guess between ${raw.replace(/,/g, ".")} and ${raw.replace(/,/g, "")}. Write decimals with a dot (0.5); a thousands comma is read only in groups of three (1,000). ${accepted}`;
     case "balance":
       return `I built no quote: "${raw}" is a share of a wallet balance, and no wallet balance is read here. Give the amount yourself. ${accepted}`;
   }
@@ -192,11 +198,13 @@ const SCAN_FILTER = new RegExp(
   "i",
 );
 const LOW_CAP = /\b(?:low|small|micro|tiny|nano)[- ]?(?:market[- ]?)?caps?\b/i;
+/** "microcaps", "show me low caps": the cap word alone, with nothing else asked. */
+const LOW_CAP_ALONE = /^\s*(?:(?:show|give|find|get|list)\s+(?:me\s+)?(?:some\s+|the\s+)?|any\s+)?(?:low|small|micro|tiny|nano)[- ]?(?:market[- ]?)?caps\b(?:\s+(?:on|in)\s+solana)?\s*[?.!]*\s*$/i;
 const POOLISH = /\b(?:pools?|pairs?|tokens?|coins?|memecoins?|gems?|anything|something|ones|projects?)\b/i;
 
 /** "pools under $100k liquidity", "anything with volume over 1m?", "low cap gems on solana". */
 export function isScanFilterAsk(text: string): boolean {
-  return text.length <= 100 && POOLISH.test(text) && (SCAN_FILTER.test(text) || LOW_CAP.test(text));
+  return text.length <= 100 && ((POOLISH.test(text) && (SCAN_FILTER.test(text) || LOW_CAP.test(text))) || LOW_CAP_ALONE.test(text));
 }
 
 const SCAN_LIMIT = /(?:^|\s)--?(?:limit|top|n|count|rows)(?:[=\s]\s*\d+)?\b|\b(?:limit|top|count|rows)\s*[=:]\s*\d+\b|\b(?:top|first|only|just)\s+\d+\b|\b\d+\s+(?:pools|rows|results)\b/i;
@@ -392,11 +400,27 @@ export function buildScoutScorecardReply(props: ScoutLogCardProps | null): strin
 const creditUsd = (value: number): string => (value < 1 ? `$${value.toFixed(2)}` : `$${value.toLocaleString("en-US")}`);
 
 /** `dailyCreditsReply` is the existing "how do daily credits work?" reply, passed in by the caller. */
-export function buildCreditsReply(dailyCreditsReply: string): string {
+const TIER_WORDS: ReadonlyArray<readonly [AnonlCreditScheduleItem["tier"], RegExp]> = [
+  ["top_0_1pct", /\btop\s+0?\.1\s?(?:%|percent)|\bwhales?\b/i],
+  ["top_1pct", /\btop\s+(?:1|one)\s?(?:%|percent)/i],
+  ["holder", /\b(?:a\s+)?holders?\b/i],
+  ["starter", /\bstarters?\b/i],
+];
+
+/** The tier a credits ask names ("what does top 1% get?"), or null when it names none. */
+export function creditTierNamed(text: string): AnonlCreditScheduleItem | null {
+  const tier = TIER_WORDS.find(([, pattern]) => pattern.test(text))?.[0];
+  return ANONL_CREDIT_SCHEDULE.find((item) => item.tier === tier) ?? null;
+}
+
+/** `dailyCreditsReply` is the existing "how do daily credits work?" reply; `named` the tier the ask names. */
+export function buildCreditsReply(dailyCreditsReply: string, named: AnonlCreditScheduleItem | null = null): string {
+  const wallet = `I can't read a wallet from the chat, so I can't tell you your ${named ? "tier or " : ""}credits. With a wallet connected, the wallet bar shows your $ANONL tier and the day's credits (${WALLET_CREDIT_METER_LABEL}).`;
   return [
-    `I can't read a wallet from the chat, so I can't tell you your credits. With a wallet connected, the wallet bar shows your $ANONL tier and the day's credits (${WALLET_CREDIT_METER_LABEL}).`,
+    ...(named ? [`${named.label} gets ${creditUsd(named.dailyCreditUsd)} of sponsored credits a day.`] : [wallet]),
     "The daily tiers:",
     ...ANONL_CREDIT_SCHEDULE.map((tier) => `- ${tier.label}: ${creditUsd(tier.dailyCreditUsd)} a day.`),
+    ...(named ? [wallet] : []),
     dailyCreditsReply,
   ].join("\n");
 }

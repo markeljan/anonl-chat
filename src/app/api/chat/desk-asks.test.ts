@@ -377,9 +377,15 @@ describe("7. scout follow-ups", () => {
 });
 
 describe("8. credits", () => {
-  test.each(["how many credits do i have?", "what does top 1% get?"])("%s", async (ask) => {
+  test.each([
+    ["how many credits do i have?", "I can't read a wallet from the chat, so I can't tell you your credits."],
+    // Run 82 follow-up: an ask naming a tier leads with that tier (was the wallet line).
+    ["what does top 1% get?", "Top 1% Circulating Supply gets $10 of sponsored credits a day."],
+    ["what does the top 0.1% get?", "Top 0.1% Whale Tier gets $100 of sponsored credits a day."],
+  ])("%s", async (ask, lead) => {
     const said = serverText(await chat(ask));
-    expect(said).toStartWith("I can't read a wallet from the chat, so I can't tell you your credits.");
+    expect(said).toStartWith(lead);
+    expect(said).toContain("I can't read a wallet from the chat, so I can't tell you your");
     expect(said).toContain("the wallet bar shows your $ANONL tier and the day's credits (Daily credit remaining)");
     for (const tier of ANONL_CREDIT_SCHEDULE) expect(said).toContain(`- ${tier.label}: $`);
     expect(said).toContain("- Top 1% Circulating Supply: $10 a day.");
@@ -498,5 +504,82 @@ describe("15. raw markup and code", () => {
     const reply = await chat("what is a liquidity pool?");
     expect(modelCalls).toBe(1);
     expect(source(reply)).toBe("gateway");
+  });
+});
+
+describe("run 82 follow-up: comma amounts, low caps after a scan, the trust reply after a text reply", () => {
+  test.each([
+    ["swap 1,000 usdc to sol", "USDC", "SOL", 1000],
+    ["/swap 1,000 USDC SOL", "USDC", "SOL", 1000],
+    ["buy bonk with 1,000 usdc", "USDC", "BONK", 1000],
+    ["how much sol for 1,000 usdc", "USDC", "SOL", 1000],
+    ["swap 10,000.50 usdc to sol", "USDC", "SOL", 10000.5],
+    ["swap 1,000,000 bonk to sol", "BONK", "SOL", 1000000],
+    ["swap 1.5 sol to usdc", "SOL", "USDC", 1.5],
+  ] as const)("%s is quoted for the amount typed", async (ask, inputSymbol, outputSymbol, suggestedAmount) => {
+    const reply = await chat(ask);
+    expect(modelCalls).toBe(0);
+    expect(swapCard(reply)).toEqual({ inputSymbol, outputSymbol, suggestedAmount });
+    expect(text(reply)).not.toContain("I built no quote");
+    // The same order without the comma is the same quote.
+    const plain = await fresh(ask.replace(/(\d),(\d)/g, "$1$2"));
+    expect(swapCard(plain)).toEqual(swapCard(reply));
+  });
+
+  test("'swap $1,000 of sol to usdc' is still $1,000 of SOL", async () => {
+    const price = await sampleSolPrice();
+    const reply = await chat("swap $1,000 of sol to usdc");
+    expect(swapCard(reply)).toEqual({ inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount: desk.usdToTokenAmount(1000, price) });
+    expect(text(reply)).toContain("I read $1,000 as dollars, not as SOL");
+  });
+
+  test.each([
+    ["swap 0,5 sol to usdc", "0,5", "SOL", "USDC"],
+    ["/swap 0,5 SOL USDC", "0,5", "SOL", "USDC"],
+    ["swap 1,00 usdc to sol", "1,00", "USDC", "SOL"],
+  ])("%s is refused: a comma that is not a thousands comma is never guessed", async (ask, raw, inputSymbol, outputSymbol) => {
+    const reply = await chat(ask);
+    expect(modelCalls).toBe(0);
+    expect(cardTypes(reply)).toEqual([]);
+    const said = text(reply);
+    expect(said).toBe(desk.badSwapAmountReply("comma", raw, { inputSymbol, outputSymbol }));
+    expect(said).toStartWith(`I built no quote: "${raw}" has a comma the desk does not read`);
+    expect(said).toContain("Write decimals with a dot (0.5); a thousands comma is read only in groups of three (1,000).");
+  });
+
+  test.each(["low cap gems on solana", "low cap gems", "small cap coins on solana", "microcaps", "pools under $100k liquidity"])(
+    "%s straight after a scan is still the scan with the no-filter line, never a SOL chart",
+    async (ask) => {
+      const scan = await turn([], "/scan pools");
+      const reply = await fresh(ask, { history: scan.history });
+      expect(modelCalls).toBe(0);
+      expect(source(reply)).toBe("deterministic");
+      expect(cardTypes(reply)).toContain('"PoolScanCard"');
+      expect(cardTypes(reply)).not.toContain('"ChartCard"');
+      expect(text(reply)).toStartWith(desk.scanNoteLine("no_filter"));
+      if (/gems/.test(ask)) expect(text(reply)).toStartWith(`${desk.scanNoteLine("no_filter")} ${discovery.discoveryLead("gem")}`);
+    },
+  );
+
+  test("look-alikes: a filter pointing at the scan in view keeps its reply; 'what is a low cap?' is no scan", async () => {
+    const scan = await turn([], "/scan pools");
+    const filtered = await fresh("only the ones with liquidity over 100k", { history: scan.history });
+    expect(text(filtered)).not.toContain(desk.scanNoteLine("no_filter"));
+    const question = await fresh("what is a low cap?");
+    expect(cardTypes(question)).not.toContain('"PoolScanCard"');
+  });
+
+  test.each(["this is a scam", "is this a scam?"])("%s straight after the lost-funds reply gets the trust reply, with a card earlier in the chat", async (ask) => {
+    const scan = await turn([], "/scan pools");
+    const lost = await turn(scan.history, "help me i lost my funds");
+    expect(text(lost.reply)).toBe(desk.buildDeskAskReply("lost_funds"));
+    const reply = await fresh(ask, { history: lost.history });
+    expect(serverText(reply)).toBe(discovery.buildPlainAskReply("app_trust"));
+  });
+
+  test("look-alike: 'is this a scam?' straight after a scan card still goes where it went", async () => {
+    const scan = await turn([], "/scan pools");
+    const reply = await fresh("is this a scam?", { history: scan.history });
+    expect(text(reply)).not.toBe(discovery.buildPlainAskReply("app_trust"));
   });
 });

@@ -1,4 +1,5 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { stripThousandsCommas } from "./number-text";
 import { isNothingToRoute } from "./nav-asks";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
@@ -721,7 +722,8 @@ export function detectChatIntent(
   roomInput?: string,
   citedMessages?: CitedMessageInput[],
 ): ParsedChatIntent {
-  const text = promptText.trim();
+  // "1,000" and "10,000.50" are 1000 and 10000.50: a thousands comma is never part of another number.
+  const text = stripThousandsCommas(promptText.trim());
   // "SCAN", "Scout", "token": a command's own name with no slash, in any case, is that command.
   const bareCommand = BARE_COMMAND_WORD.exec(text);
   if (bareCommand) return detectChatIntent(`/${bareCommand[1].toLowerCase()}`, roomInput, citedMessages);

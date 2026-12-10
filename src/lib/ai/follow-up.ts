@@ -1202,7 +1202,9 @@ function resolveReroutedAsk(
   }
   if ((open || intent.kind === "bin" || intent.kind === "meta") && isBinModeratorAsk(text)) return { type: "desk_ask", topic: "bin_moderator" };
   // Scans cover Solana only, have no filter and show a fixed number of rows: said before the list.
-  const scanNotes = scanNotesFor(text, intent, newest?.cardType ?? null);
+  // A filter word that points at the scan in view ("only the ones over 100k") keeps the earlier scan-filter reply.
+  const pointsAtScan = newest?.cardType === "PoolScanCard" && resolveSpelledFollowUp(text, intent, messages) !== null;
+  const scanNotes = scanNotesFor(text, intent, pointsAtScan);
   if (scanNotes) return scanNotes;
 
   // Discovery words name no coin: "trending on solana" is the scan, never a chart of SOL or a search for "gem".
@@ -1244,7 +1246,7 @@ const pairFromSymbols = (symbols: string[]): { inputSymbol: string; outputSymbol
       : null;
 
 /** A scan ask that names another chain, a filter or a row count: the scan, after a line saying so. */
-function scanNotesFor(text: string, intent: ParsedChatIntent, newestCardType: string | null): ChatFollowUp | null {
+function scanNotesFor(text: string, intent: ParsedChatIntent, pointsAtScan: boolean): ChatFollowUp | null {
   const open = isOpenAsk(intent);
   const isNameSearch = intent.kind === "token" && intent.tokenQuery !== null && intent.tokenMint === null;
   const isScan = intent.kind === "scan";
@@ -1254,8 +1256,7 @@ function scanNotesFor(text: string, intent: ParsedChatIntent, newestCardType: st
     const ask = open || intent.kind === "chart" || isNameSearch || intent.kind === "alpha" ? parseDiscoveryAsk(stripped) : null;
     if (ask) return { type: "discovery_scan", ask, mode: discoveryScanMode(ask), notes: ["other_chain"] };
   }
-  // A filter word straight after a scan keeps the earlier scan-filter reply.
-  if (newestCardType !== "PoolScanCard" && (open || isScan || intent.kind === "chart" || isNameSearch) && isScanFilterAsk(text)) {
+  if (!pointsAtScan && (open || isScan || intent.kind === "chart" || isNameSearch) && isScanFilterAsk(text)) {
     const gem = /\bgems?\b/i.test(text);
     return { type: "discovery_scan", ask: gem ? "gem" : "scan", mode: isScan ? intent.scanMode : "new", notes: ["no_filter"] };
   }
@@ -1300,6 +1301,11 @@ function resolvePlainAsk(
   if (alpha && isAlphaBullishAsk(text)) return { type: "alpha_restate", itemId: alpha.itemId, ask: "bullish" };
   const topic = parsePlainAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
   if (topic) return { type: "plain_ask", topic };
+  // "this is a scam" straight after a text reply: no card is being pointed at, so "this" is the app.
+  const lastReply = [...messages].reverse().find((message) => message.role === "assistant");
+  if (newest && lastReply && newestCard([lastReply]) === null && parsePlainAsk(text, { room: room ?? null, newestCardType: null }) === "app_trust") {
+    return { type: "plain_ask", topic: "app_trust" };
+  }
   const desk = parseDeskAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
   return desk ? { type: "desk_ask", topic: desk } : null;
 }

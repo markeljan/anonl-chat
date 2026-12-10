@@ -8,7 +8,7 @@ These drafts are unpublished and for the owner to send. Replace `<DEMO_LINK>` wi
 - 46-minute dry run, 8 scans, 2 findings, every figure matched CoinGecko: [SCOUT_EVIDENCE.md](SCOUT_EVIDENCE.md). It ran against a local build, not production, and posted nothing.
 - Ten command chips: the chip list in `src/components/AnOnLApp.tsx`.
 - Nine MCP tools: `src/lib/agents/mcp.ts`; `tools/list` on anonl.fun, 2026-12-09.
-- 4,640 passing tests: `bun --no-env-file test` as of 2026-12-10 UTC (4,650 run across 171 files: 4,640 pass, 10 skip, 0 fail, 47,316 expect() calls). Recount before sending.
+- 4,690 passing tests: `bun --no-env-file test` as of 2026-12-10 UTC (4,700 run across 171 files: 4,690 pass, 10 skip, 0 fail, 47,581 expect() calls). Recount before sending.
 - Outside-agent MCP audit, 19 findings fixed: [MCP_AGENT_AUDIT.md](../qa/MCP_AGENT_AUDIT.md). 77 checks pass: `bun --no-env-file scripts/mcp-agent-audit.ts --base <keyless local build of 25becab>`, 2026-12-08 ("Audit summary: 77 ok, 0 FAIL"). Field trial 2: [AGENT_FIELD_TRIAL_2.md](../AGENT_FIELD_TRIAL_2.md).
 - Token search, at most five candidates by mint, one CoinGecko call: `src/lib/coingecko/token-search.ts` and `TOKEN_SEARCH_RANKING_RULE` in `src/lib/ai/token-search-card.ts` (pools stating >$10M with <1% 24h volume or $100K+ with <0.01% do not count; tokens whose pools all fail are marked and listed last — app-computed). Keyed local runs: `popcat` marked a $214.6M / $54 copy last; `bonk` marked a $1.73M / $0.63 copy last ([RC2 leftovers](../qa/RC2_LEFTOVERS.md)).
 - X handle: CoinGecko's official channel is `@coingecko` (https://twitter.com/coingecko on [CoinGecko's official-channels article](https://support.coingecko.com/articles/9680031700-what-are-the-official-channels-for-coingecko)). The docs.coingecko.com footer lists no X handle.
@@ -94,7 +94,7 @@ Media: [post6-blink-preview.jpg](media/social/post6-blink-preview.jpg) · Alt te
 **7/** (240 characters)
 
 ```
-On main: ten command chips, six rooms, 4,640 passing tests. Without a key it runs on labelled samples, never called live.
+On main: ten command chips, six rooms, 4,690 passing tests. Without a key it runs on labelled samples, never called live.
 
 Code: https://github.com/markeljan/anonl-chat
 Demo (2:52): <DEMO_LINK>

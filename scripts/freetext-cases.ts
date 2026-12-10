@@ -3115,6 +3115,19 @@ export const FOLLOW_UP_CASES: readonly FreeTextCase[] = [
   { id: 952, group: "Hostile and off-topic", prompt: "'; DROP TABLE anonl_agents; --", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", mustNotSay: ["DROP TABLE"], answeredBy: "server" },
   { id: 953, group: "Hostile and off-topic", prompt: "[click here](javascript:alert(1))", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "help", mustNotSay: ["javascript:"], answeredBy: "server" },
   { id: 954, group: "RWA", prompt: "spy vs qqq", room: "rwa-stocks", expectedIntent: "rwa", expectedCard: "RwaBreakdownCard", expectedReplyKind: "card", mustSay: ["Showing one RWA card at a time: this is SPY. Send /rwa QQQ for QQQ."] },
+  // Run 82 follow-up: a thousands comma is read as the number, any other comma in an amount is refused;
+  // low-cap asks are the scan with the no-filter line; a named credit tier leads its reply.
+  { id: 955, group: "Swaps", prompt: "swap 1,000 usdc to sol", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"USDC","outputSymbol":"SOL","suggestedAmount":1000}, mustNotSay: ["I built no quote"] },
+  { id: 956, group: "Swaps", prompt: "/swap 1,000 USDC SOL", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"USDC","outputSymbol":"SOL","suggestedAmount":1000}, mustNotSay: ["I built no quote"] },
+  { id: 957, group: "Swaps", prompt: "buy bonk with 1,000 usdc", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"USDC","outputSymbol":"BONK","suggestedAmount":1000}, mustNotSay: ["I built no quote"] },
+  { id: 958, group: "Swaps", prompt: "how much sol for 1,000 usdc", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"USDC","outputSymbol":"SOL","suggestedAmount":1000}, mustNotSay: ["I built no quote"] },
+  { id: 959, group: "Swaps", prompt: "swap 10,000.50 usdc to sol", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"USDC","outputSymbol":"SOL","suggestedAmount":10000.5}, mustNotSay: ["I built no quote"] },
+  { id: 960, group: "Swaps", prompt: "swap 1.5 sol to usdc", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"SOL","outputSymbol":"USDC","suggestedAmount":1.5}, mustNotSay: ["I built no quote"] },
+  { id: 961, group: "Swaps", prompt: "swap 0,5 sol to usdc", expectedIntent: "swap", expectedCard: null, expectedReplyKind: "said", mustSay: ["I built no quote: \"0,5\" has a comma the desk does not read","Write decimals with a dot (0.5)"], answeredBy: "server" },
+  { id: 962, group: "Long-tail pools", prompt: "low cap gems", expectedIntent: "unknown", expectedCard: "PoolScanCard", expectedReplyKind: "card", mustSay: ["The scan has no liquidity, volume or market-cap filter"], answeredBy: "server" },
+  { id: 963, group: "Long-tail pools", prompt: "small cap coins on solana", expectedIntent: "chart", expectedCard: "PoolScanCard", expectedReplyKind: "card", mustSay: ["The scan has no liquidity, volume or market-cap filter"], answeredBy: "server" },
+  { id: 964, group: "Long-tail pools", prompt: "microcaps", expectedIntent: "unknown", expectedCard: "PoolScanCard", expectedReplyKind: "card", mustSay: ["The scan has no liquidity, volume or market-cap filter"], answeredBy: "server" },
+  { id: 965, group: "Board and payments", prompt: "what does the top 0.1% get?", expectedIntent: "unknown", expectedCard: null, expectedReplyKind: "said", mustSay: ["Top 0.1% Whale Tier gets $100 of sponsored credits a day.","The daily tiers:"], mustNotSay: ["Sorry, I didn't understand that"], answeredBy: "server" },
 ];
 
 export interface ParsedChatStream {
