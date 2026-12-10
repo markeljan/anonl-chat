@@ -86,6 +86,24 @@ import {
   rwaShareReply,
 } from "./discovery-asks";
 import { isSampleChart } from "./sample-labels";
+import {
+  badSwapAmountReply,
+  buildCreditsReply,
+  buildDeskAskReply,
+  buildDevApiReply,
+  buildModelReply,
+  buildScoutScorecardReply,
+  rwaOneAtATimeNote,
+  scanNoteLine,
+  usdSwapLead,
+  usdSwapRefusalReply,
+  usdToTokenAmount,
+  type UsdSwapRefusal,
+} from "./desk-asks";
+import { buildAssistantIdentityReply } from "./app-asks";
+
+/** fetchBlinkSwapProps quotes no amount under this (data-sources.ts). */
+const SWAP_MIN_AMOUNT = 0.01;
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
 import { poolScanRankingReply, poolScanSortReply } from "./scan-ranking";
 import { chartCompareReply, dossierFieldReply, poolScanCompareReply, poolScanFilterReply, rwaNyseSplitReply, scanModeNote } from "./card-follow-ups";
@@ -1066,7 +1084,64 @@ async function followUpAnswerParts(
     case "discovery_scan": {
       // The same scan `/scan trending` or `/scan pools` shows, after one sentence on what the list is.
       const scan = await resolveDeterministicFallback({ ...params, followUp: null }, detectChatIntent(followUp.mode === "trending" ? "/scan trending" : "/scan pools"));
-      return { ...scan, summaryText: `${discoveryLead(followUp.ask)} ${scan.summaryText}` };
+      // Run 82: another chain, a filter or a row count the scan does not have is said first.
+      const lead = [...(followUp.notes ?? []).map(scanNoteLine), ...(followUp.ask === "scan" ? [] : [discoveryLead(followUp.ask)])].join(" ");
+      return { ...scan, summaryText: lead ? `${lead} ${scan.summaryText}` : scan.summaryText };
+    }
+    case "usd_swap": {
+      const pair = { inputSymbol: followUp.inputSymbol, outputSymbol: followUp.outputSymbol };
+      const refuse = (reason: UsdSwapRefusal): AnswerParts => ({ summaryText: usdSwapRefusalReply(followUp.usd, reason, pair, SWAP_MIN_AMOUNT), spec: TEXT_ONLY_SPEC, cards: [] });
+      // A dollar stablecoin needs no price. Any other coin: the price on the chart the server loads now.
+      const stable = pair.inputSymbol === "USDC" || pair.inputSymbol === "USDT";
+      let priceUsd: number | null = null;
+      let sample = false;
+      if (!stable) {
+        const coinId = SYMBOL_TO_COINGECKO_ID[pair.inputSymbol];
+        const chart = coinId ? await chartOrNull({ coinId, symbol: pair.inputSymbol, timeframe: "24h", origin: params.origin }).catch(() => null) : null;
+        if (!chart || !(chart.currentPriceUsd > 0)) return refuse("no_price");
+        priceUsd = chart.currentPriceUsd;
+        sample = isSampleChart(chart);
+      }
+      const amount = priceUsd === null ? followUp.usd : usdToTokenAmount(followUp.usd, priceUsd);
+      if (!(amount >= SWAP_MIN_AMOUNT)) return refuse("too_small");
+      const quote = await resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "swap", slashCommand: null, inputSymbol: pair.inputSymbol, outputSymbol: pair.outputSymbol, suggestedAmount: amount, unknownStyle: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+      return { ...quote, summaryText: `${usdSwapLead(followUp.usd, pair.inputSymbol, amount, priceUsd, sample)} ${quote.summaryText}` };
+    }
+    case "usd_swap_refused":
+      return { summaryText: usdSwapRefusalReply(followUp.usd, "no_pair", null), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "swap_amount_refused":
+      return { summaryText: badSwapAmountReply(followUp.reason, followUp.raw, followUp.pair), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "desk_ask": {
+      const summaryText = (() => {
+        switch (followUp.topic) {
+          case "dev_api":
+            return buildDevApiReply();
+          case "credits":
+            return buildCreditsReply(buildPaymentsFocusReply("daily_credits"));
+          case "model":
+            return buildModelReply(ANONL_GATEWAY_MODEL, buildAssistantIdentityReply());
+          default:
+            return buildDeskAskReply(followUp.topic);
+        }
+      })();
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "scout_scorecard": {
+      const props = await fetchScoutLogProps({ mode: followUp.mode }).catch(() => null);
+      return { summaryText: buildScoutScorecardReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "price_only": {
+      // The same read the chart card gets, in words alone.
+      const props = await chartOrNull({ coinId: followUp.coinId, symbol: followUp.symbol, timeframe: intent.timeframe, origin: params.origin });
+      if (!props) return { summaryText: chartUnavailableReply(followUp.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      return { summaryText: `${chartMarketRead(props, {}).text} No chart is shown, as asked; /chart ${props.symbol} ${props.timeframe} draws it.`, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "rwa_compare": {
+      const card = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
+      return { ...card, summaryText: `${card.summaryText} ${rwaOneAtATimeNote(followUp.shown, followUp.other)}` };
     }
     case "usd_value": {
       // The price is the one on the chart the server loads now; the client's history is never read for it.

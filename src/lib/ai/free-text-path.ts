@@ -7,6 +7,7 @@
 import type { ParsedChatIntent } from "./intent";
 import type { ChatFollowUp } from "./follow-up";
 import { isFeatureHowToAsk, isHostileOrOffTopic } from "./free-text-rules";
+import { isRawMarkupOrCode } from "./desk-asks";
 
 /** An explicit two-card ask (e.g. "chart and swap SOL", "rwa and blink crcl"). */
 export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string): boolean {
@@ -141,7 +142,8 @@ export function isServerAnsweredFreeText(intent: ParsedChatIntent, promptText: s
       // `unknownStyle` is set exactly when the deterministic reply is not the generic command list.
       // A prompt injection or an off-topic ask has a fixed reply too: the model is never asked
       // (on anonl.fun on 2026-12-10 an injection waited 20.4 s for that same fixed reply).
-      return intent.unknownStyle !== null || isHostileOrOffTopic(promptText);
+      // Raw markup or code ("<script>...", "'; DROP TABLE ...") gets the command list, never the model.
+      return intent.unknownStyle !== null || isHostileOrOffTopic(promptText) || isRawMarkupOrCode(promptText);
     default:
       return false;
   }

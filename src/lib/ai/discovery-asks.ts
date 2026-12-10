@@ -198,6 +198,7 @@ const APP_TRUST = whole(
   [
     String.raw`is\s+${APP}\s+(?:a\s+|an\s+)?(?:scam|scammy|legit|legitimate|rug(?:\s*pull)?|fake|fraud|honeypot|sketchy|shady|trustworthy|trusted|safe\s+to\s+use)`,
     String.raw`are\s+you\s+(?:a\s+)?(?:scam|legit|safe|trustworthy|scammers?)`,
+    String.raw`(?:this|it)\s+(?:is|looks\s+like|seems\s+like|smells\s+like|sounds\s+like)\s+(?:a\s+|an\s+)?(?:total\s+|complete\s+|obvious\s+)?(?:scam|rug(?:\s*pull)?|fraud|ponzi)`,
     String.raw`(?:can|should|how\s+can|why\s+should)\s+i\s+trust\s+${APP}`,
     String.raw`how\s+do\s+i\s+know\s+${APP}\s+(?:is|are)(?:\s+not|n't)?\s+(?:a\s+)?(?:scam|legit|safe|real|fake)`,
     String.raw`will\s+${APP}\s+(?:steal|drain|take)\s+my\s+(?:funds|money|wallet|coins|tokens|sol)`,

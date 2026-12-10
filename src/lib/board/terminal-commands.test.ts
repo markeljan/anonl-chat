@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { ANSI, executeTerminalCommand } from "./terminal-commands";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ANSI, executeTerminalCommand, GUEST_EXIT_LINE, GUEST_UNLOCK_LINE } from "./terminal-commands";
 
 const strip = (lines: string[]) =>
   lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, "")).join("\n");
@@ -319,5 +321,65 @@ describe("read-only guest terminal", () => {
     expect(strip(help.lines)).toContain("feed / list");
     expect((await executeTerminalCommand("clear", preview)).effect).toEqual({ type: "clear" });
     expect(requested).toEqual([]);
+  });
+});
+
+describe("guest terminal: unlock, help, usage and exit words (run 82)", () => {
+  const requested: string[] = [];
+  const guest = {
+    previewRoom: "solana-trenches" as const,
+    api: async (path: string) => {
+      requested.push(path);
+      return Response.json({});
+    },
+  };
+  const run = async (command: string) => {
+    const result = await executeTerminalCommand(command, guest);
+    expect(result.effect).toBeUndefined();
+    return strip(result.lines);
+  };
+
+  it("says how to unlock for 'unlock', 'pay' and any line containing 'unlock'", async () => {
+    for (const command of ["unlock", "how do i unlock", "pay", "Unlock the board", "unlock please", "payment"]) {
+      expect(await run(command)).toBe(GUEST_UNLOCK_LINE);
+    }
+    expect(GUEST_UNLOCK_LINE).toContain("Unlock Board Access");
+    expect(GUEST_UNLOCK_LINE).toContain("$0.01");
+    expect(requested).toEqual([]);
+  });
+
+  it("drift: the unlock line matches the Board banner, the exit line the mode labels", () => {
+    const banner = readFileSync(join(process.cwd(), "src/components/shell/BoardConsoleChrome.tsx"), "utf8");
+    expect(banner).toContain("`Unlock Board Access · $${priceUsd.toFixed(2)}`");
+    expect(banner).toContain("priceUsd = 0.01,");
+    expect(banner).toContain("SOL or USDC · x402 HTTP 402 micropayment, built for agents · $ANONL daily credits");
+    for (const word of ["SOL or USDC", "x402", "$ANONL daily credits"]) expect(GUEST_UNLOCK_LINE).toContain(word);
+    const modes = readFileSync(join(process.cwd(), "src/design/modes.ts"), "utf8");
+    for (const label of ["AOL Chatroom Mode", "Vercel Board + Terminal Mode"]) {
+      expect(modes).toContain(`label: "${label}"`);
+      expect(GUEST_EXIT_LINE).toContain(label);
+    }
+  });
+
+  it("'bin unlock <id>' keeps its live-command line", async () => {
+    expect(await run("bin unlock test-drop")).toContain("Unlock the Board first to run live commands.");
+  });
+
+  it("'?' is help; bare 'bin' and 'blink' print the live terminal's usage lines", async () => {
+    expect(await run("?")).toBe(await run("help"));
+    expect(await run("bin")).toBe(strip((await executeTerminalCommand("bin")).lines));
+    expect(await run("blink")).toBe(strip((await executeTerminalCommand("blink")).lines));
+    expect(await run("bin")).toBe("usage: bin list | bin unlock <id>");
+    expect(await run("blink")).toBe("usage: blink list");
+  });
+
+  it("'exit' and 'quit' say the terminal stays open", async () => {
+    for (const command of ["exit", "quit", " EXIT "]) expect(await run(command)).toBe(GUEST_EXIT_LINE);
+  });
+
+  it("the live terminal is unchanged: these words are still unknown commands there", async () => {
+    for (const command of ["unlock", "pay", "exit", "?"]) {
+      expect(strip((await executeTerminalCommand(command)).lines)).toContain(`unknown command: ${command}`);
+    }
   });
 });

@@ -16,6 +16,26 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { detectChatIntent, distinctKnownSymbols, knownChartCoin, namedRwaAssetId, type ParsedChatIntent } from "./intent";
 import {
+  isBinDropHereAsk,
+  isBinModeratorAsk,
+  isPriceWithoutChartAsk,
+  isScanFilterAsk,
+  isScanLimitAsk,
+  isScoutScorecardAsk,
+  isScoutWrongCallsAsk,
+  isTradeTapeAsk,
+  parseBadSwapAmount,
+  parseDeskAsk,
+  parseUsdAmountChange,
+  parseUsdSwapAsk,
+  rwaPairNamed,
+  stripOtherChain,
+  swapSymbolsNamed,
+  type BadSwapAmount,
+  type DeskAskTopic,
+  type ScanNote,
+} from "./desk-asks";
+import {
   discoveryScanMode,
   isAlphaBullishAsk,
   isAlphaLatestAsk,
@@ -207,7 +227,21 @@ export type ChatFollowUp =
   /** A judge-style question about the app: what it is for, how it differs, whether to trust the flags, how to run it. */
   | { type: "judge_ask"; topic: JudgeAskTopic; name?: string }
   /** "what's trending on solana", "top gainers today", "find me a gem": the scan, with what the list is. */
-  | { type: "discovery_scan"; ask: DiscoveryAsk; mode: PoolScanMode }
+  | { type: "discovery_scan"; ask: DiscoveryAsk | "scan"; mode: PoolScanMode; notes?: ScanNote[] }
+  /** "swap $50 of sol to bonk": the dollars are turned into the coin paid with at the server's price. */
+  | { type: "usd_swap"; inputSymbol: string; outputSymbol: string; usd: number }
+  /** A dollar amount with no coin the desk can read: no quote. */
+  | { type: "usd_swap_refused"; usd: number }
+  /** "/swap 0", "-1", "1e9", "buy 1k bonk", "sell half my sol": no quote, and why. */
+  | { type: "swap_amount_refused"; reason: BadSwapAmount; raw: string; pair: { inputSymbol: string; outputSymbol: string } | null }
+  /** Questions of run 82 answered in words (developer asks, credits, lost funds, the model, small talk). */
+  | { type: "desk_ask"; topic: DeskAskTopic }
+  /** "show me the scorecard" after a scout log. */
+  | { type: "scout_scorecard"; mode: PoolScanMode }
+  /** "price of sol, no chart": the price read in words, with no card. */
+  | { type: "price_only"; coinId: string; symbol: string }
+  /** "spy vs qqq": the first asset's card, with a line naming the other. */
+  | { type: "rwa_compare"; shown: string; other: string }
   /** "how much is 5 sol in usd": the amount times the price the server loads. */
   | { type: "usd_value"; coinId: string; symbol: string; amount: number }
   /** A question answered in words from the app's own constants (trust, builders, secrets, rooms). */
@@ -1079,9 +1113,11 @@ export function resolveChatFollowUp(
   messages: ReadonlyArray<FollowUpHistoryMessage>,
   room?: string,
 ): ChatFollowUp | null {
-  if (intent.slashCommand) return null;
   const text = promptText.trim();
+  if (intent.slashCommand) return resolveSlashAsk(text, intent);
   if (isHostileOrOffTopic(text)) return null;
+  // "gn" is read as a greeting by the router; it is a sign-off.
+  if (intent.unknownStyle === "greeting" && parseDeskAsk(text, { room: null, newestCardType: null }) === "bye") return { type: "desk_ask", topic: "bye" };
 
   // Asks the router places on another route: a discovery ask, a USD value, the flag count in view.
   const rerouted = resolveReroutedAsk(text, intent, messages, room);
@@ -1133,6 +1169,41 @@ function resolveReroutedAsk(
   const open = isOpenAsk(intent);
   const isNameSearch = intent.kind === "token" && intent.tokenQuery !== null && intent.tokenMint === null;
   const newest = newestCard(messages);
+  const swapish = intent.kind === "swap" || (intent.kind === "unknown" && intent.unknownStyle === "unsupported_swap");
+
+  // "swap $50 of sol to bonk": a dollar amount is never read as a token amount.
+  const usdAsk = swapish || open || intent.kind === "chart" || isNameSearch ? parseUsdSwapAsk(text) : null;
+  if (usdAsk) return usdAsk.pair ? { type: "usd_swap", ...usdAsk.pair, usd: usdAsk.usd } : { type: "usd_swap_refused", usd: usdAsk.usd };
+  // "make it $100" straight after a swap quote: the same pair, in dollars.
+  const usdChange = parseUsdAmountChange(text);
+  const quotedPair = usdChange !== null ? latestHistorySwapPair(messages) : null;
+  if (usdChange !== null && quotedPair) return { type: "usd_swap", ...quotedPair, usd: usdChange };
+  // "buy 1k bonk", "sell half my sol", "swap 0 sol to usdc": no amount the desk reads.
+  if (swapish) {
+    const bad = parseBadSwapAmount(text);
+    if (bad) return { type: "swap_amount_refused", ...bad, pair: pairFromSymbols(swapSymbolsNamed(text)) };
+  }
+  // "biggest trade today", "show whale buys over 100k": never the swap desk or a price chart.
+  if ((open || swapish || intent.kind === "chart") && isTradeTapeAsk(text, room ?? null)) return { type: "desk_ask", topic: "trade_tape" };
+  // "price of sol, no chart": the price in words.
+  if (intent.kind === "chart" && !intent.unknownSymbol && intent.coinId && isPriceWithoutChartAsk(text)) {
+    return { type: "price_only", coinId: intent.coinId, symbol: intent.symbol };
+  }
+  // "spy vs qqq": one RWA card at a time, said so.
+  if (intent.kind === "rwa") {
+    const named = rwaPairNamed(text);
+    const shown = RWA_TRACKED_ASSETS.find((asset) => asset.id === intent.rwaAssetId)?.ticker;
+    const other = named.find((ticker) => ticker !== shown);
+    if (named.length >= 2 && shown && other) return { type: "rwa_compare", shown, other };
+  }
+  // "how do i drop alpha here?" in #raw-bin (otherwise a news card); "can a moderator read my drop?" anywhere.
+  if (room === "raw-bin" && (open || intent.kind === "alpha" || intent.kind === "meta" || intent.kind === "bin") && isBinDropHereAsk(text)) {
+    return { type: "plain_ask", topic: "bin_drop" };
+  }
+  if ((open || intent.kind === "bin" || intent.kind === "meta") && isBinModeratorAsk(text)) return { type: "desk_ask", topic: "bin_moderator" };
+  // Scans cover Solana only, have no filter and show a fixed number of rows: said before the list.
+  const scanNotes = scanNotesFor(text, intent, newest?.cardType ?? null);
+  if (scanNotes) return scanNotes;
 
   // Discovery words name no coin: "trending on solana" is the scan, never a chart of SOL or a search for "gem".
   // "biggest gainer?" straight after a scout log is that log's largest move.
@@ -1165,6 +1236,48 @@ function resolveReroutedAsk(
   return null;
 }
 
+const pairFromSymbols = (symbols: string[]): { inputSymbol: string; outputSymbol: string } | null =>
+  symbols.length >= 2
+    ? { inputSymbol: symbols[0], outputSymbol: symbols[1] }
+    : symbols.length === 1
+      ? symbols[0] === "SOL" ? { inputSymbol: "SOL", outputSymbol: "USDC" } : { inputSymbol: "SOL", outputSymbol: symbols[0] }
+      : null;
+
+/** A scan ask that names another chain, a filter or a row count: the scan, after a line saying so. */
+function scanNotesFor(text: string, intent: ParsedChatIntent, newestCardType: string | null): ChatFollowUp | null {
+  const open = isOpenAsk(intent);
+  const isNameSearch = intent.kind === "token" && intent.tokenQuery !== null && intent.tokenMint === null;
+  const isScan = intent.kind === "scan";
+  const stripped = stripOtherChain(text);
+  if (stripped !== null) {
+    if (isScan) return { type: "discovery_scan", ask: "scan", mode: intent.scanMode, notes: ["other_chain"] };
+    const ask = open || intent.kind === "chart" || isNameSearch || intent.kind === "alpha" ? parseDiscoveryAsk(stripped) : null;
+    if (ask) return { type: "discovery_scan", ask, mode: discoveryScanMode(ask), notes: ["other_chain"] };
+  }
+  // A filter word straight after a scan keeps the earlier scan-filter reply.
+  if (newestCardType !== "PoolScanCard" && (open || isScan || intent.kind === "chart" || isNameSearch) && isScanFilterAsk(text)) {
+    const gem = /\bgems?\b/i.test(text);
+    return { type: "discovery_scan", ask: gem ? "gem" : "scan", mode: isScan ? intent.scanMode : "new", notes: ["no_filter"] };
+  }
+  if (isScan && isScanLimitAsk(text)) return { type: "discovery_scan", ask: "scan", mode: intent.scanMode, notes: ["fixed_count"] };
+  return null;
+}
+
+/** A slash command whose arguments the desk does not read: said so, never silently changed. */
+function resolveSlashAsk(text: string, intent: ParsedChatIntent): ChatFollowUp | null {
+  if (/^\s*\/swap\b/i.test(text)) {
+    const usdAsk = parseUsdSwapAsk(text);
+    if (usdAsk) return usdAsk.pair ? { type: "usd_swap", ...usdAsk.pair, usd: usdAsk.usd } : { type: "usd_swap_refused", usd: usdAsk.usd };
+    const bad = parseBadSwapAmount(text);
+    if (bad) return { type: "swap_amount_refused", ...bad, pair: pairFromSymbols(swapSymbolsNamed(text)) };
+  }
+  if (/^\s*\/scan\b/i.test(text) && intent.kind === "scan") {
+    const notes: ScanNote[] = [...(stripOtherChain(text) !== null ? (["other_chain"] as const) : []), ...(isScanLimitAsk(text) ? (["fixed_count"] as const) : [])];
+    if (notes.length > 0) return { type: "discovery_scan", ask: "scan", mode: intent.scanMode, notes };
+  }
+  return null;
+}
+
 /** Questions no card answers and no earlier rule read, answered in words at once. */
 function resolvePlainAsk(
   text: string,
@@ -1180,12 +1293,15 @@ function resolvePlainAsk(
   }
   if (!isOpenAsk(intent)) return null;
   const scoutMode = latestHistoryScoutMode(messages);
-  if (scoutMode && isScoutWrongAsk(text)) return { type: "scout_wrong", mode: scoutMode };
+  if (scoutMode && (isScoutWrongAsk(text) || isScoutWrongCallsAsk(text))) return { type: "scout_wrong", mode: scoutMode };
+  if (scoutMode && isScoutScorecardAsk(text)) return { type: "scout_scorecard", mode: scoutMode };
   const alpha = alphaItemInView(messages);
   if (alpha && isAlphaSummaryAsk(text)) return { type: "alpha_restate", itemId: alpha.itemId, ask: "summary" };
   if (alpha && isAlphaBullishAsk(text)) return { type: "alpha_restate", itemId: alpha.itemId, ask: "bullish" };
   const topic = parsePlainAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
-  return topic ? { type: "plain_ask", topic } : null;
+  if (topic) return { type: "plain_ask", topic };
+  const desk = parseDeskAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
+  return desk ? { type: "desk_ask", topic: desk } : null;
 }
 
 /** The conversation without its newest card message and the user message that asked for it. */

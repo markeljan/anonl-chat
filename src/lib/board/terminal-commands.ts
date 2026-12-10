@@ -75,12 +75,32 @@ export function previewFeedLines(room: RoomSlug, firstHeadline = false) {
   ];
 }
 
+/** Mirrors the Board banner (BoardConsoleChrome.tsx): its button label, default price and payment options. */
+export const GUEST_UNLOCK_LINE =
+  "To unlock the live Board, press Unlock Board Access on the banner above: $0.01, paid in SOL or USDC, by x402, or from $ANONL daily credits. Nothing is charged from this terminal.";
+export const GUEST_EXIT_LINE =
+  "This terminal stays open: there is nothing to exit. Use the mode switch at the top (AOL Chatroom Mode / Vercel Board + Terminal Mode) to leave the Board, or type clear.";
+const BIN_USAGE = "usage: bin list | bin unlock <id>";
+const BLINK_USAGE = "usage: blink list";
+
 function previewCommand(command: string, room: RoomSlug): TerminalCommandResult {
+  // "unlock", "how do i unlock", "pay": how to unlock. "bin unlock <id>" keeps its live-command line.
+  if (command === "pay" || command === "payment" || (/\bunlock\b/.test(command) && !/^bin unlock \S+$/.test(command))) {
+    return { lines: [GUEST_UNLOCK_LINE] };
+  }
   switch (command) {
     case "":
       return { lines: [] };
     case "clear":
       return { lines: [], effect: { type: "clear" } };
+    case "exit":
+    case "quit":
+      return { lines: [GUEST_EXIT_LINE] };
+    case "bin":
+      return { lines: [c("yellow", BIN_USAGE)] };
+    case "blink":
+      return { lines: [c("yellow", BLINK_USAGE)] };
+    case "?":
     case "help":
       return { lines: [
         c("bold", "Guest terminal · read-only saved sample"),
@@ -305,7 +325,7 @@ export async function executeTerminalCommand(
         }
         return { lines };
       }
-      return { lines: [c("yellow", "usage: bin list | bin unlock <id>")] };
+      return { lines: [c("yellow", BIN_USAGE)] };
     }
     case "blink": {
       if (args[0]?.toLowerCase() === "list") {
@@ -323,7 +343,7 @@ export async function executeTerminalCommand(
         }
         return { lines };
       }
-      return { lines: [c("yellow", "usage: blink list")] };
+      return { lines: [c("yellow", BLINK_USAGE)] };
     }
     case "rewards": {
       const f = DEFAULT_FEE_CONFIG;
