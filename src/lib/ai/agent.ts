@@ -89,6 +89,7 @@ import { isSampleChart } from "./sample-labels";
 import {
   badSwapAmountReply,
   buildCreditsReply,
+  creditTierNamed,
   buildDeskAskReply,
   buildDevApiReply,
   buildModelReply,
@@ -1120,7 +1121,7 @@ async function followUpAnswerParts(
           case "dev_api":
             return buildDevApiReply();
           case "credits":
-            return buildCreditsReply(buildPaymentsFocusReply("daily_credits"));
+            return buildCreditsReply(buildPaymentsFocusReply("daily_credits"), creditTierNamed(params.promptText));
           case "model":
             return buildModelReply(ANONL_GATEWAY_MODEL, buildAssistantIdentityReply());
           default:
