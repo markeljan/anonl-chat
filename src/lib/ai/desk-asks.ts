@@ -10,7 +10,7 @@
 import { ANONL_CREDIT_SCHEDULE, type AnonlCreditScheduleItem } from "@/contracts/rewards";
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { WALLET_CREDIT_METER_LABEL } from "./app-asks";
-import { isSwapCoinWord, normalizeSwapText, stripThousandsCommas } from "./number-text";
+import { isSwapCoinWord, normalizeSwapText, stripThousandsCommas, SWAP_ORDER_START } from "./number-text";
 import { BLINK_SWAP_SLIPPAGE_BPS, PREVIEW_QUOTE_SLIPPAGE_BPS } from "./view-asks";
 import { POOL_SCAN_MAX_ROWS } from "./pool-scan-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
@@ -177,8 +177,12 @@ export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: 
   if (underscore) return { reason: "underscore", raw: underscore[1] };
   const spaced = /(?<![\w.,])(\d{1,3}(?: \d{3})+(?:\.\d+)?)(?![\d.,])/.exec(body);
   if (spaced) return { reason: "spaced", raw: spaced[1] };
-  const fraction = /(?<![\w.\/])(\d+\s?\/\s?\d+)(?![\w\/])/.exec(body);
-  if (fraction) return { reason: "fraction", raw: fraction[1].replace(/\s/g, "") };
+  // A fraction where the amount is: straight before a coin, or the only number in the order ("24/7" and "12/10" elsewhere are not amounts).
+  for (const fraction of body.matchAll(/(?<![\w.\/])(\d+\s?\/\s?\d+)(?![\w\/])/g)) {
+    const next = /^\s*\$?([a-z][a-z0-9]{1,9})\b/i.exec(body.slice((fraction.index ?? 0) + fraction[0].length))?.[1];
+    const onlyNumber = !/\d/.test(body.replace(fraction[0], " "));
+    if ((next && isSwapCoinWord(next)) || onlyNumber) return { reason: "fraction", raw: fraction[1].replace(/\s/g, "") };
+  }
   const leadingZero = /(?<![\w.,])(0+[1-9]\d*(?:\.\d+)?)(?![\w.,])/.exec(body);
   if (leadingZero) return { reason: "leading_zero", raw: leadingZero[1] };
   for (const word of body.matchAll(UNREAD_NUMBER_WORD)) {
@@ -587,7 +591,7 @@ export function swapQuoteNotes(text: string): SwapQuoteNote[] {
   const notes: SwapQuoteNote[] = [];
   const body = normalizeSwapText(stripThousandsCommas(text.trim())).replace(SLIPPAGE_PHRASE, " ");
   // Only an order gets a note: "what's the slippage on a sol to usdc swap?" is a question about a quote.
-  if (!/^\s*(?:(?:please|pls|can\s+you|could\s+you|i\s+want\s+to|i(?:'d|\s+would)\s+like\s+to|let'?s)\s+)?(?:\/(?:swap|trade|blink)|swap|buy|sell|convert|trade|exchange|quote)\b/i.test(body)) return notes;
+  if (!SWAP_ORDER_START.test(body)) return notes;
   const namesAmount = /\d|[½¼¾⅓⅔]|\b(?:half|quarter|third)\b/i.test(body);
   if (!namesAmount && swapSymbolsNamed(body).length >= 2 && !/\b(?:it|that|this|them|those|these|same)\b/i.test(body)) notes.push("default_amount");
   if (/\bslippage\b/i.test(text)) notes.push("slippage");

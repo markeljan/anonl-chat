@@ -3171,6 +3171,13 @@ export const FOLLOW_UP_CASES: readonly FreeTextCase[] = [
   { id: 1003, group: "Long-tail pools", prompt: "/scan 9999", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", mustSay: ["The scan shows a fixed number of pools"] },
   { id: 1004, group: "Board and payments", prompt: "/recap notawallet", expectedIntent: "recap", expectedCard: "TradeRecapCard", expectedReplyKind: "card", mustSay: ["/recap takes no argument here"], mustNotSay: ["notawallet"] },
   { id: 1005, group: "Board and payments", prompt: "/recap", expectedIntent: "recap", expectedCard: "TradeRecapCard", expectedReplyKind: "card", mustNotSay: ["/recap takes no argument here"] },
+  // PR #185 review: a question that contains buy, sell or trade is not rewritten into an order; "24/7" is no amount.
+  { id: 1006, group: "Long-tail pools", prompt: "is it risky to trade a sol pool?", expectedIntent: "scan", expectedCard: "PoolScanCard", expectedReplyKind: "card", mustNotSay: ["I built no quote", "Preview-only", "the desk's default"] },
+  { id: 1007, group: "Prices and charts", prompt: "why do people sell a sol after a pump?", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", mustNotSay: ["I built no quote", "Preview-only", "the desk's default"] },
+  { id: 1008, group: "Prices and charts", prompt: "should i sell one bonk or hold?", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", mustNotSay: ["I built no quote", "Preview-only", "the desk's default"] },
+  { id: 1009, group: "Prices and charts", prompt: "where can i buy a jup hat", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", mustNotSay: ["I built no quote", "Preview-only", "the desk's default"] },
+  { id: 1010, group: "Prices and charts", prompt: "quote me a price for sol", expectedIntent: "chart", expectedCard: "ChartCard", expectedReplyKind: "card", mustNotSay: ["I built no quote", "Preview-only", "the desk's default"] },
+  { id: 1011, group: "Swaps", prompt: "swap 0.5 sol to usdc 24/7", expectedIntent: "swap", expectedCard: "BlinkSwapCard", expectedReplyKind: "card", expectedCardProps: {"inputSymbol":"SOL","outputSymbol":"USDC","suggestedAmount":0.5}, mustNotSay: ["I built no quote"] },
 ];
 
 export interface ParsedChatStream {

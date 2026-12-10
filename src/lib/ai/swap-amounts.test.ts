@@ -49,6 +49,14 @@ describe("normalizeSwapText", () => {
     "tausche ideen aus",
     "cambia 2 perros por gatos",
     "sol is up .5 today",
+    "is it risky to trade a sol pool?",
+    "why do people sell a sol after a pump?",
+    "how do i buy one nvda share",
+    "sell signal on a sol chart?",
+    "is a sol worth more than a bonk to buy?",
+    "should i sell one bonk or hold?",
+    "where can i buy a jup hat",
+    "what does it cost to trade 1. sol?",
     "one sol is how much?",
     "what is a sol?",
     "version 1. sol is fast",
@@ -88,6 +96,42 @@ describe("the router quotes the amount typed", () => {
     expect(followUp(ask)).toBeNull();
   });
 
+  // PR #185 review: a question that merely contains buy, sell or trade is never rewritten into an order.
+  test.each([
+    ["is it risky to trade a sol pool?", "scan"],
+    ["why do people sell a sol after a pump?", "chart"],
+    ["how do i buy one nvda share", "rwa"],
+    ["sell signal on a sol chart?", "unknown"],
+    ["is a sol worth more than a bonk to buy?", "chart"],
+    ["should i sell one bonk or hold?", "chart"],
+    ["where can i buy a jup hat", "chart"],
+    ["quote me a price for sol", "chart"],
+  ])("question look-alike: %s stays %s, as on main", (ask, kind) => {
+    expect(detectChatIntent(ask).kind).toBe(kind as never);
+    expect(followUp(ask)?.type === "swap_amount_refused" || followUp(ask)?.type === "swap_notes").toBe(false);
+  });
+
+  test("'quote me a price for sol' is the SOL price ask; an order with 'quote' is still an order", () => {
+    const price = detectChatIntent("price of sol");
+    const quoted = detectChatIntent("quote me a price for sol");
+    expect([quoted.kind, quoted.symbol, quoted.coinId]).toEqual([price.kind, price.symbol, price.coinId]);
+    expect(amount("quote 1 sol to usdc")).toEqual(["swap", "SOL", "USDC", 1]);
+  });
+
+  test("'.5' before a coin is 0.5 in a question too, on purpose: it reads as '0.5' does", () => {
+    expect(normalizeSwapText("what does it cost to trade .5 sol?")).toBe("what does it cost to trade 0.5 sol?");
+    expect(amount("what does it cost to trade .5 sol?")).toEqual(amount("what does it cost to trade 0.5 sol?"));
+    expect(amount("what does it cost to trade .5 sol?")[3]).toBe(0.5);
+  });
+
+  test.each([
+    ["swap 0.5 sol to usdc 24/7", 0.5],
+    ["swap 1 sol to usdc on 12/10", 1],
+  ])("a fraction that is not the amount is not refused: %s", (ask, value) => {
+    expect(desk.parseBadSwapAmount(ask)).toBeNull();
+    expect(amount(ask)).toEqual(["swap", "SOL", "USDC", value]);
+  });
+
   test("look-alikes keep their route", () => {
     expect(detectChatIntent("cambio de precio de sol").kind).toBe("chart");
     expect(detectChatIntent("tausche ideen aus").kind).not.toBe("swap");
@@ -99,6 +143,7 @@ describe("amounts refused", () => {
   test.each([
     ["swap 1/2 sol to usdc", "fraction", "1/2"],
     ["swap 3 / 4 sol to usdc", "fraction", "3/4"],
+    ["/swap 1/2", "fraction", "1/2"],
     ["swap twenty sol to usdc", "word", "twenty"],
     ["swap a hundred usdc to sol", "word", "a hundred"],
     ["sell a couple of sol", "word", "a couple"],

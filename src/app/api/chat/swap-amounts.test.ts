@@ -282,6 +282,37 @@ describe("a default amount and a slippage setting are said", () => {
   });
 });
 
+describe("PR #185 review: questions that contain an order word are not orders", () => {
+  test.each([
+    ["is it risky to trade a sol pool?", '"PoolScanCard"'],
+    ["why do people sell a sol after a pump?", '"ChartCard"'],
+    ["is a sol worth more than a bonk to buy?", '"ChartCard"'],
+    ["should i sell one bonk or hold?", '"ChartCard"'],
+    ["where can i buy a jup hat", '"ChartCard"'],
+    ["quote me a price for sol", '"ChartCard"'],
+  ])("%s builds no swap quote", async (ask, card) => {
+    const reply = await chat(ask);
+    expect(cardTypes(reply)).not.toContain('"BlinkSwapCard"');
+    expect(cardTypes(reply)).toContain(card);
+  });
+
+  test.each(["sell signal on a sol chart?", "how do i buy one nvda share"])("%s builds no swap quote", async (ask) => {
+    const reply = await chat(ask);
+    expect(cardTypes(reply)).not.toContain('"BlinkSwapCard"');
+    expect(text(reply)).not.toContain("1 SOL");
+    expect(text(reply)).not.toContain("1 NVDA");
+  });
+
+  test.each([
+    ["swap 0.5 sol to usdc 24/7", 0.5],
+    ["swap 1 sol to usdc on 12/10", 1],
+  ])("%s is quoted: the fraction is not the amount", async (ask, suggestedAmount) => {
+    const reply = await chat(ask);
+    expect(swapCard(reply)).toEqual({ inputSymbol: "SOL", outputSymbol: "USDC", suggestedAmount });
+    expect(text(reply)).not.toContain("I built no quote");
+  });
+});
+
 describe("other languages: look-alikes keep their route", () => {
   test("'cambio de precio de sol' is a chart; 'tausche ideen aus' is no swap", async () => {
     const chart = await chat("cambio de precio de sol");
