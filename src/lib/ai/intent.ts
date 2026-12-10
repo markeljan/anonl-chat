@@ -538,6 +538,11 @@ function extractRawSwapPair(text: string): ParsedSwapPair {
       suggestedAmount,
     };
   }
+  // "/swap 0.5 SOL TSLA": an amount and two listed coins with no "to" between them. The second is the output.
+  const bare = operands.match(/^\s*(\d+(?:\.\d+)?)\s*\$?([a-z][a-z0-9]{0,15})\s+\$?([a-z][a-z0-9]{0,15})\s*[?.!]*\s*$/i);
+  if (bare && isQuotableOrKnownSymbol(bare[2]) && isQuotableOrKnownSymbol(bare[3]) && canonicalSymbolFor(bare[2]) !== canonicalSymbolFor(bare[3])) {
+    return { inputSymbol: canonicalSymbolFor(bare[2]), outputSymbol: canonicalSymbolFor(bare[3]), suggestedAmount };
+  }
   if (amountMatch) {
     const inSym = canonicalSymbolFor(amountMatch[2]);
     return {

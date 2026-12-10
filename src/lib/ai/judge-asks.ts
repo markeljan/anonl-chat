@@ -201,7 +201,7 @@ export function buildTryFirstReply(): string {
     `- Send /scan pools: up to ${POOL_SCAN_MAX_ROWS} of the newest Solana pools, each with an app-computed red-flag count.`,
     '- Press Inspect on a row, or say "the first one": that token\'s dossier, with candles, recent trades, authorities and top holders.',
     "- Send /scout: the log of what changed between the server's scans.",
-    "After that: /rwa CRCL for tokenized-stock issuers, /chart SOL 7d for a price chart, or /swap 1 SOL USDC for a quote preview (nothing is signed or sent by a preview).",
+    "After that: /rwa CRCL for tokenized-stock issuers, /chart SOL 7d for a price chart, or /swap 1 SOL to USDC for a quote preview (nothing is signed or sent by a preview).",
     `Each card says whether its figures are live or a saved sample. Flag counts: ${POOL_SCAN_COMPUTED_DISCLAIMER} ${ATTRIBUTION}`,
   ].join("\n");
 }
@@ -417,7 +417,7 @@ export function isBuyQuestion(text: string): boolean {
 export function buildBuyQuestionReply(input: string, output: string): string {
   return [
     `Not in the chat: nothing is bought or sold here. What the app can do for ${output} is show a swap quote preview.`,
-    `- Send /swap <amount> ${input} ${output} with the amount you choose (for example /swap 0.5 ${input} ${output}). The card shows the expected output and the fee split, and says whether the quote is live from Jupiter or a saved-sample estimate.`,
+    `- Send /swap <amount> ${input} to ${output} with the amount you choose (for example /swap 0.5 ${input} to ${output}). The card shows the expected output and the fee split, and says whether the quote is live from Jupiter or a saved-sample estimate.`,
     "- A swap happens only if you open the card's Blink and sign the transaction in your own wallet. The card carries no Blink when no registered Action exists for the pair.",
     "- I assumed no amount, so I built no quote for this question.",
     "Not advice.",

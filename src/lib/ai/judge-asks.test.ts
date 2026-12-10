@@ -82,7 +82,7 @@ describe("drift: sentences mirrored from README, the pitch and the submission", 
   });
 
   test("the phrases and commands the replies suggest are answered", () => {
-    for (const command of ["/scan pools", "/scout", "/rwa CRCL", "/chart SOL 7d", "/swap 1 SOL USDC", "/swap 0.5 SOL TSLA", `/token ${WIF}`]) expect(detectChatIntent(command).kind).not.toBe("unknown");
+    for (const command of ["/scan pools", "/scout", "/rwa CRCL", "/chart SOL 7d", `/token ${WIF}`]) expect(detectChatIntent(command).kind).not.toBe("unknown");
     expect(resolve("the first one", SCAN)).toMatchObject({ type: "scan_row" });
     expect(resolve("is it private?", VAULT)).toEqual({ type: "vault_ask", ask: "private" });
     expect(resolve("how do i deposit?", VAULT)).toEqual({ type: "vault_ask", ask: "deposit" });
@@ -399,7 +399,7 @@ describe("6. the RWA card in view", () => {
   });
 
   test("an order, or a question with an amount, is still an order", () => {
-    for (const ask of ["buy tesla", "buy 1 sol of bonk", "can I buy bonk with 1 sol?", "swap 0.5 sol to tsla", "can i buy 2 tsla?", "/swap 0.5 SOL TSLA"]) {
+    for (const ask of ["buy tesla", "buy 1 sol of bonk", "can I buy bonk with 1 sol?", "swap 0.5 sol to tsla", "can i buy 2 tsla?", "/swap 0.5 SOL to TSLA"]) {
       expect(isBuyQuestion(ask) && detectChatIntent(ask).slashCommand === null && !/\d/.test(ask)).toBe(false);
       expect(resolve(ask)?.type).not.toBe("buy_question");
     }
@@ -408,7 +408,53 @@ describe("6. the RWA card in view", () => {
   test("the reply sells nothing and assumes nothing", () => {
     const reply = buildBuyQuestionReply("SOL", "TSLA");
     expect(reply).toStartWith("Not in the chat: nothing is bought or sold here. What the app can do for TSLA is show a swap quote preview.");
-    expect(reply).toContain("Send /swap <amount> SOL TSLA with the amount you choose (for example /swap 0.5 SOL TSLA)");
+    expect(reply).toContain("Send /swap <amount> SOL to TSLA with the amount you choose (for example /swap 0.5 SOL to TSLA)");
     expect(reply).toContain("I assumed no amount, so I built no quote for this question.");
+  });
+});
+
+describe("every /swap example a reply prints resolves to the pair and amount it promises", () => {
+  const pairOf = (command: string) => {
+    const intent = detectChatIntent(command);
+    return { kind: intent.kind, input: intent.inputSymbol, output: intent.outputSymbol, amount: intent.suggestedAmount };
+  };
+  const examples = (reply: string) => reply.match(/\/swap \d+(?:\.\d+)? [A-Z]+(?: to)? [A-Z]+/g) ?? [];
+
+  test("the try-first reply and the buy reply, for every pair the buy reply can name", () => {
+    expect(examples(buildTryFirstReply())).toEqual(["/swap 1 SOL to USDC"]);
+    expect(pairOf("/swap 1 SOL to USDC")).toEqual({ kind: "swap", input: "SOL", output: "USDC", amount: 1 });
+    for (const [input, output] of [["SOL", "TSLA"], ["SOL", "BONK"], ["SOL", "NVDA"], ["USDC", "SOL"], ["SOL", "WIF"], ["SOL", "CRCL"]] as const) {
+      const printed = examples(buildBuyQuestionReply(input, output));
+      expect(printed).toEqual([`/swap 0.5 ${input} to ${output}`]);
+      expect(pairOf(printed[0] ?? "")).toEqual({ kind: "swap", input, output, amount: 0.5 });
+    }
+    // The pair the reply is built from is the router's own reading of the question.
+    const asked = detectChatIntent("can i buy tesla here?");
+    expect(pairOf(examples(buildBuyQuestionReply(asked.inputSymbol, asked.outputSymbol))[0] ?? "")).toMatchObject({ input: asked.inputSymbol, output: asked.outputSymbol });
+  });
+
+  test("every fixed /swap example in a reply source file uses a form the router reads as written", () => {
+    const files = ["judge-asks.ts", "app-asks.ts", "view-asks.ts", "entry-asks.ts", "free-text-rules.ts", "feature-follow-ups.ts", "how-to-follow-ups.ts", "more-card-asks.ts", "context-asks.ts", "nav-asks.ts", "follow-up-replies.ts"];
+    let seen = 0;
+    for (const file of files) {
+      for (const hit of read(`src/lib/ai/${file}`).matchAll(/\/swap (\d+(?:\.\d+)?) ([A-Z]{2,8})(?: to)? ([A-Z]{2,8})\b/g)) {
+        seen++;
+        expect({ file, command: hit[0], ...pairOf(hit[0]) }).toEqual({ file, command: hit[0], kind: "swap", input: hit[2], output: hit[3], amount: Number(hit[1]) });
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(4);
+  });
+
+  test("an amount and two listed coins with no \"to\" reads the second as the output", () => {
+    expect(pairOf("/swap 0.5 SOL TSLA")).toEqual({ kind: "swap", input: "SOL", output: "TSLA", amount: 0.5 });
+    expect(pairOf("/swap 1 SOL BONK")).toEqual({ kind: "swap", input: "SOL", output: "BONK", amount: 1 });
+    expect(pairOf("/swap 50 USDC SOL")).toEqual({ kind: "swap", input: "USDC", output: "SOL", amount: 50 });
+    expect(pairOf("/swap 1 SOL USDC")).toEqual({ kind: "swap", input: "SOL", output: "USDC", amount: 1 });
+    expect(pairOf("swap 2 sol wif")).toEqual({ kind: "swap", input: "SOL", output: "WIF", amount: 2 });
+    // A second word that is no listed coin, or the same coin, changes nothing.
+    expect(pairOf("/swap 1 SOL now")).toMatchObject({ input: "SOL", output: "USDC", amount: 1 });
+    expect(pairOf("/swap 1 SOL please")).toMatchObject({ input: "SOL", output: "USDC", amount: 1 });
+    expect(pairOf("/swap 1 SOL SOL")).toMatchObject({ input: "SOL", output: "USDC" });
+    expect(pairOf("/swap 1 SOL")).toMatchObject({ input: "SOL", output: "USDC", amount: 1 });
   });
 });
