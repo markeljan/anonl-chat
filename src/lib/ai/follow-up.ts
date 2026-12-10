@@ -47,6 +47,7 @@ import {
   type LaunchViewAsk,
   type RecapSampleAsk,
 } from "./more-card-asks";
+import { isAlphaPreviousAsk, parseBinPayAsk, parseRwaIssuerFocus, translateFollowUpPhrase, type BinPayAsk } from "./nav-asks";
 import {
   isCallCostAsk,
   isChartWhyAsk,
@@ -181,6 +182,12 @@ export type ChatFollowUp =
   | { type: "launch_ask"; ask: LaunchAsk }
   /** "who verified it?", "is it encrypted?" after the Raw Bin card. */
   | { type: "bin_ask"; ask: BinAsk }
+  /** "how do i pay for it?", "pay with credits", "what do i get after paying?", "can i get a refund?" after the Raw Bin card. */
+  | { type: "bin_pay"; ask: BinPayAsk }
+  /** "which ones are on solana?" after an RWA card. */
+  | { type: "rwa_solana_issuers"; assetId: string }
+  /** "previous", "back" with the alpha card in view. */
+  | { type: "alpha_previous"; itemId: string }
   /** "why was it held?", "how often does it run?" after the scout log, or naming the scout. */
   | { type: "scout_ask"; ask: ScoutAsk; mode: PoolScanMode }
   /** "is that news real?" about the alpha item in view. */
@@ -1031,14 +1038,17 @@ export function resolveChatFollowUp(
 
   const direct = resolveSpelledFollowUp(text, intent, messages);
   // A greeting or an app question is never re-read as a misspelt follow-up.
-  if (direct || intent.kind === "meta" || intent.unknownStyle === "greeting") return direct;
+  if (direct || intent.kind === "meta" || intent.unknownStyle === "greeting" || intent.unknownStyle === "no_content") return direct;
   // "wich one is the safest?", "qoute 1 sol of it": one of a few follow-up words misspelt. The
   // corrected text is used only when it resolves to a follow-up about the chat so far.
-  const fixed = fixFollowUpTypos(text);
-  if (fixed === text) return null;
-  const fixedIntent = detectChatIntent(fixed);
-  if (fixedIntent.slashCommand || fixedIntent.kind === "meta") return null;
-  return resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
+  // "kim tutuyor?" after a dossier, "1" after a scan: a whole message read as its English follow-up.
+  const fixed = translateFollowUpPhrase(text) ?? fixFollowUpTypos(text);
+  if (fixed !== text) {
+    const fixedIntent = detectChatIntent(fixed);
+    const retried = fixedIntent.slashCommand || fixedIntent.kind === "meta" ? null : resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
+    if (retried) return retried;
+  }
+  return null;
 }
 
 /** The conversation with the newest user message's text replaced, when it is `from`. */
@@ -1194,6 +1204,18 @@ function resolveSpelledFollowUp(
     const binAsk = parseBinAsk(text);
     if (binAsk) return { type: "bin_ask", ask: binAsk };
   }
+  // "how do i pay for it?", "pay with usdc", "can i get a refund?": the drop above, not the rails paragraph or a USDC chart.
+  if (newestCard(messages)?.cardType === "RawBinDropCard" && (intent.kind === "bin" || intent.kind === "meta" || intent.kind === "chart" || isFollowup || isPlainUnknown || isBareOrder)) {
+    const binPay = parseBinPayAsk(text);
+    if (binPay) return { type: "bin_pay", ask: binPay };
+  }
+  // "which ones are on solana?" after an RWA card is about its issuers, not a SOL chart.
+  if (newestCard(messages)?.cardType === "RwaBreakdownCard" && (intent.kind === "chart" || intent.kind === "rwa" || isFollowup || isPlainUnknown)) {
+    const focus = parseRwaIssuerFocus(text);
+    const assetId = focus ? latestHistoryRwaAssetId(messages) : null;
+    // "which is the biggest?" is the largest issuer, which has its own reply.
+    if (focus && assetId) return focus === "largest" ? { type: "rwa_top_issuer", assetId } : { type: "rwa_solana_issuers", assetId };
+  }
   // How the scout works: after its log, or when the message names the scout.
   if (intent.kind === "scout" || isFollowup || isPlainUnknown) {
     const scoutAsk = parseScoutAsk(text);
@@ -1269,6 +1291,7 @@ function resolveSpelledFollowUp(
       const item = newestAlphaItem(messages);
       if (item && isAlphaScoreAsk(text)) return { type: "alpha_score", itemId: item.itemId };
       if (item && isAlphaNextAsk(text)) return { type: "alpha_next", itemId: item.itemId };
+      if (item && isAlphaPreviousAsk(text)) return { type: "alpha_previous", itemId: item.itemId };
     }
     // "what is the market cap?" after a chart, "what's the liquidity?" after a scan.
     const fieldAsk = cardAbove === "ChartCard" || cardAbove === "PoolScanCard" ? parseDossierFieldAsk(text) : null;

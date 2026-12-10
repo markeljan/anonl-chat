@@ -8,6 +8,7 @@ import {
   fetchAlphaNews,
   findAlphaNewsItem,
   findNextAlphaNewsItem,
+  findPreviousAlphaNewsItem,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   ChartSampleUnavailableError,
@@ -66,6 +67,7 @@ import {
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { alphaNextNote, alphaNoNextReply, alphaScoreReply, buildLaunchViewReply, buildRecapSampleReply, chartFieldMissingReply, rwaIssuersReply } from "./more-card-asks";
+import { alphaNoPreviousReply, alphaPreviousNote, buildBinPayReply, buildNothingToRouteReply, rwaSolanaIssuersReply } from "./nav-asks";
 import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
@@ -425,6 +427,8 @@ async function resolveDeterministicFallback(
             ? buildGreetingReply(intent.query)
             : intent.unknownStyle === "unsupported_swap"
               ? buildUnsupportedSwapReply()
+              : intent.unknownStyle === "no_content"
+                ? buildNothingToRouteReply()
               : // "/scna", "/tokn wif": the nearest command is suggested, never run.
                 ((intent.slashCommand ? slashTypoReply(params.promptText, COMMAND_LIST) : null) ?? UNKNOWN_INTENT_REPLY);
       return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
@@ -977,6 +981,28 @@ async function followUpAnswerParts(
         spec: specFromCard("NewsTweetCard", next.props),
         cards: [{ type: "NewsTweetCard", props: next.props }],
       };
+    }
+    case "alpha_previous": {
+      const { known, total, position, previous } = await findPreviousAlphaNewsItem(followUp.itemId);
+      if (!previous) return { summaryText: alphaNoPreviousReply(total, known), spec: TEXT_ONLY_SPEC, cards: [] };
+      return {
+        summaryText: `${alphaPreviousNote(position, total)} ${alphaDeskLine(previous.props, previous.dataFreshness)}`,
+        spec: specFromCard("NewsTweetCard", previous.props),
+        cards: [{ type: "NewsTweetCard", props: previous.props }],
+      };
+    }
+    case "bin_pay": {
+      // The drop `/bin` shows, re-read by the server: its price is never taken from the history.
+      const props = await fetchRawBinDropProps({ origin: params.origin });
+      return {
+        summaryText: buildBinPayReply(followUp.ask, { props, isSample: isSampleBinDrop(props), howTo: buildBinUnlockHowToReply() }),
+        spec: TEXT_ONLY_SPEC,
+        cards: [],
+      };
+    }
+    case "rwa_solana_issuers": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaSolanaIssuersReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
     }
     case "alpha_score": {
       const item = await findAlphaNewsItem(followUp.itemId);

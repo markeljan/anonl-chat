@@ -39,6 +39,16 @@ const TYPO_WORDS: Readonly<Record<string, string>> = {
   whos: "who's", whats: "what's",
   safst: "safest", saftest: "safest", safets: "safest", safesst: "safest",
   teh: "the",
+  // The scout log's own asks: "wat was the bigest move?", "why was it hled?"
+  wat: "what", waht: "what", wht: "what", whta: "what",
+  wyh: "why", whyy: "why",
+  bigest: "biggest", biggst: "biggest", bigggest: "biggest", biggets: "biggest",
+  smalest: "smallest", smallst: "smallest",
+  largst: "largest", lagrest: "largest",
+  hled: "held", hedl: "held", helld: "held",
+  mvoe: "move", moev: "move", mvoes: "moves",
+  fidning: "finding", findng: "finding", finidng: "finding",
+  newst: "newest", newset: "newest",
 };
 
 /** The message with those misspellings corrected; the same string when it holds none. */
