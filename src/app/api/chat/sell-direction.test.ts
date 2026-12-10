@@ -317,7 +317,7 @@ describe("H. no card for a coin, direction or amount that was not stated", () =>
     ["sell sol for 100 pepe", "PEPE"],
     ["sell signal for sol?", "SIGNAL"],
     ["swap sol for 100 pepe", "PEPE"],
-    ["/swap sol for 100 pepe", "PEPE"],
+    ["swap sol to eth", "ETH"],
     ["sell 2 pepe for sol", "PEPE"],
     ["sell sol for cash", "CASH"],
   ] as const)("%s: %s is not a listed coin, so nothing is quoted", async (ask, word) => {
@@ -337,6 +337,19 @@ describe("H. no card for a coin, direction or amount that was not stated", () =>
     expect(said).toBe(desk.sellRefusalReply(reason, 100, "SOL", receiveSymbol));
     expect(said).toStartWith("I built no quote: ");
     expect(cardTypes(reply)).toEqual([]);
+  });
+
+  test("an explicit /swap with an unlisted word keeps its preview-only card, as on main", async () => {
+    for (const [ask, card] of [
+      ["/swap 1 SOL to UNLISTED", { inputSymbol: "SOL", outputSymbol: "UNLISTED", suggestedAmount: 1 }],
+      ["/swap 2 BTC to SOL", { inputSymbol: "BTC", outputSymbol: "SOL", suggestedAmount: 2 }],
+    ] as const) {
+      const reply = await fresh(ask);
+      expect(modelCalls).toBe(0);
+      expect(source(reply)).toBe("deterministic");
+      expect(swapCard(reply)).toEqual(card);
+      expect(text(reply)).not.toContain("is not a coin the swap desk lists");
+    }
   });
 
   test("the listed orders next to them keep their replies", async () => {

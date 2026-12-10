@@ -120,12 +120,18 @@ describe("the router", () => {
       ["sell pepe for sol", "PEPE"],
       ["sell 2 pepe for sol", "PEPE"],
       ["swap sol for 100 pepe", "PEPE"],
-      ["/swap sol for 100 pepe", "PEPE"],
       ["sell sol for cash", "CASH"],
+      ["swap sol to eth", "ETH"],
     ] as const) {
       expect(route(ask).followUp).toEqual({ type: "swap_unlisted", word });
     }
     expect(desk.unlistedCoinSwapLead("PEPE")).toBe("I built no quote: PEPE is not a coin the swap desk lists, and I won't quote a different coin in its place.");
+    // An explicit slash command keeps its preview-only card: the guard is for free text.
+    for (const ask of ["/swap 1 SOL to UNLISTED", "/swap 2 BTC to SOL", "/swap sol for 100 pepe", "/swap 1 SOL ETH"]) {
+      expect(route(ask).intent.kind).toBe("swap");
+      expect(route(ask).followUp?.type).not.toBe("swap_unlisted");
+    }
+    expect(route("/swap 1 SOL to UNLISTED")).toMatchObject({ intent: { inputSymbol: "SOL", outputSymbol: "UNLISTED", suggestedAmount: 1 }, followUp: null });
     // An amount the desk does not read keeps its own refusal ("E9" is not named as a coin).
     expect(route("/swap 1e9 SOL USDC").followUp).toMatchObject({ type: "swap_amount_refused", reason: "notation" });
     // $ANONL is known to the desk (its own no-liquidity reply), and listed pairs are untouched.

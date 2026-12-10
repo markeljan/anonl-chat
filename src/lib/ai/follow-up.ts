@@ -1144,7 +1144,8 @@ export function resolveChatFollowUp(
   const resolved = resolveFollowUp(promptText, intent, messages, room);
   // "sell sol for 100 pepe", "sell signal for sol?": when nothing about the chat so far answers the
   // message, a word the desk does not list is never quoted as a coin, or replaced by one.
-  if (resolved === null || resolved.type === "swap_notes") {
+  // An explicit slash command keeps its preview-only card, which names the pair as typed and offers nothing to sign.
+  if (!intent.slashCommand && (resolved === null || resolved.type === "swap_notes")) {
     const unlisted = unlistedSwapWord(intent);
     if (unlisted && !isHostileOrOffTopic(promptText.trim())) return { type: "swap_unlisted", word: unlisted };
   }
