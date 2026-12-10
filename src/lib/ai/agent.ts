@@ -68,6 +68,7 @@ import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
 import { alphaNextNote, alphaNoNextReply, alphaScoreReply, buildLaunchViewReply, buildRecapSampleReply, chartFieldMissingReply, rwaIssuersReply } from "./more-card-asks";
 import { buildAlertsReply, buildEndpointsReply, buildEntryReply, buildLinkReply, buildScoutFollowReply, buildWalletsReply, linkMintNote } from "./entry-asks";
+import { buildBuyQuestionReply, buildChainLookupReply, buildCompareReply, buildDifferentReply, buildFlagsTrustReply, buildProblemReply, buildRunLocalReply, buildSwapCostReply, buildTryFirstReply, buildVaultWhatReply, rwaRealReply } from "./judge-asks";
 import { alphaNoPreviousReply, alphaPreviousNote, buildBinPayReply, buildNothingToRouteReply, rwaSolanaIssuersReply } from "./nav-asks";
 import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
@@ -1020,6 +1021,41 @@ async function followUpAnswerParts(
       })();
       return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
     }
+    case "judge_ask": {
+      const meta = (topic: "risk_flags" | "data_source") => buildMetaReply(topic, { commandList: COMMAND_LIST });
+      const summaryText = (() => {
+        switch (followUp.topic) {
+          case "different":
+            return buildDifferentReply();
+          case "problem":
+            return buildProblemReply();
+          case "compare":
+            return buildCompareReply(followUp.name ?? null);
+          case "flags_trust":
+            return buildFlagsTrustReply(meta("risk_flags"));
+          case "try_first":
+            return buildTryFirstReply();
+          case "run_local":
+            return buildRunLocalReply();
+          case "data_live":
+            return meta("data_source");
+        }
+      })();
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "chain_lookup":
+      // Nothing is fetched for a signature or a wallet address.
+      return { summaryText: buildChainLookupReply(followUp.kind, followUp.address), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "swap_cost":
+      return { summaryText: buildSwapCostReply(followUp.swap), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "vault_what":
+      return { summaryText: buildVaultWhatReply(Boolean(sanitizeChatWallet(params.activeWallet))), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "rwa_real": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaRealReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "buy_question":
+      return { summaryText: buildBuyQuestionReply(followUp.inputSymbol, followUp.outputSymbol), spec: TEXT_ONLY_SPEC, cards: [] };
     case "link_mint": {
       // The link is never fetched: only the mint in its address is looked up, as `/token <mint>` would.
       const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);

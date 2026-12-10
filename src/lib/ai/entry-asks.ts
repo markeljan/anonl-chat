@@ -279,6 +279,9 @@ const UNLOCK = ["how do i unlock it?"];
 const VERIFIED = ["who verified it?"];
 /** "is it safe?" where a token is in view; after a Raw Bin drop, whether anyone vouched for it. */
 const SAFE = ["is it safe?", "is it verified?"];
+/** "c'est quoi exactement?", "est-ce que mon solde est privé?": asked of the vault card. */
+const WHAT = ["what is it?"];
+const PRIVATE = ["is my balance private?", "is it private?"];
 
 /** Accents removed, lower case, punctuation dropped. Each is a whole message, never part of one. */
 const FOREIGN_PHRASES: Readonly<Record<string, readonly string[]>> = {
@@ -287,26 +290,36 @@ const FOREIGN_PHRASES: Readonly<Record<string, readonly string[]>> = {
   "como lo desbloqueo": UNLOCK, "como se desbloquea": UNLOCK, "como desbloquearlo": UNLOCK, "como lo abro": UNLOCK,
   "quien lo verifico": VERIFIED, "quien lo ha verificado": VERIFIED, "quien lo reviso": VERIFIED, "esta verificado": VERIFIED,
   "es seguro": SAFE, "es fiable": SAFE,
+  "que es": WHAT, "que es esto": WHAT, "que es exactamente": WHAT, "que es esto exactamente": WHAT,
+  "es privado mi saldo": PRIVATE, "mi saldo es privado": PRIVATE, "es privado": PRIVATE, "mi saldo esta oculto": PRIVATE,
   // French
   "combien ca coute": PRICE, "combien coute t il": PRICE, "c'est combien": PRICE, "quel est le prix": PRICE,
   "comment le debloquer": UNLOCK, "comment je le debloque": UNLOCK, "comment le deverrouiller": UNLOCK, "comment l'ouvrir": UNLOCK,
   "qui l'a verifie": VERIFIED, "qui l'a valide": VERIFIED, "est il verifie": VERIFIED, "est ce verifie": VERIFIED,
   "est ce sur": SAFE, "est il sur": SAFE, "c'est sur": SAFE, "est ce fiable": SAFE,
+  "c'est quoi": WHAT, "c'est quoi exactement": WHAT, "qu'est ce que c'est": WHAT, "qu'est ce que c'est exactement": WHAT,
+  "est ce que mon solde est prive": PRIVATE, "mon solde est il prive": PRIVATE, "mon solde est prive": PRIVATE, "est ce prive": PRIVATE, "c'est prive": PRIVATE,
   // German
   "wie viel kostet es": PRICE, "wieviel kostet es": PRICE, "was kostet es": PRICE, "was kostet das": PRICE, "wie teuer ist es": PRICE,
   "wie entsperre ich es": UNLOCK, "wie schalte ich es frei": UNLOCK, "wie offne ich es": UNLOCK, "wie kann ich es entsperren": UNLOCK,
   "wer hat es verifiziert": VERIFIED, "wer hat es gepruft": VERIFIED, "wer hat es uberpruft": VERIFIED, "ist es verifiziert": VERIFIED,
   "ist es sicher": SAFE, "ist das sicher": SAFE,
+  "was ist das": WHAT, "was ist das genau": WHAT, "was genau ist das": WHAT,
+  "ist mein guthaben privat": PRIVATE, "ist mein kontostand privat": PRIVATE, "ist mein saldo privat": PRIVATE, "ist es privat": PRIVATE, "ist das privat": PRIVATE,
   // Portuguese
   "quanto custa": PRICE, "qual e o preco": PRICE, "qual o preco": PRICE,
   "como desbloqueio": UNLOCK, "como eu desbloqueio": UNLOCK, "como desbloquear": UNLOCK, "como faco para desbloquear": UNLOCK,
   "quem verificou": VERIFIED, "quem o verificou": VERIFIED, "quem verificou isso": VERIFIED, "foi verificado": VERIFIED,
   "e seguro": SAFE, "isso e seguro": SAFE,
+  "o que e isso": WHAT, "o que e isto": WHAT, "o que e isso exatamente": WHAT, "o que e exatamente": WHAT,
+  "meu saldo e privado": PRIVATE, "o meu saldo e privado": PRIVATE, "e privado": PRIVATE, "isso e privado": PRIVATE,
   // Italian
   "quanto costa": PRICE, "qual e il prezzo": PRICE, "quanto viene": PRICE,
   "come lo sblocco": UNLOCK, "come si sblocca": UNLOCK, "come sbloccarlo": UNLOCK, "come posso sbloccarlo": UNLOCK,
   "chi l'ha verificato": VERIFIED, "chi lo ha verificato": VERIFIED, "e verificato": VERIFIED, "e stato verificato": VERIFIED,
   "e sicuro": SAFE,
+  "che cos'e": WHAT, "cos'e": WHAT, "che cosa e": WHAT, "cos'e esattamente": WHAT, "che cos'e esattamente": WHAT,
+  "il mio saldo e privato": PRIVATE, "e privato": PRIVATE,
 };
 
 const fold = (text: string): string =>

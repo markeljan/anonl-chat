@@ -40,6 +40,7 @@ import {
   LAUNCHPAD_TOKENOMICS_TAB,
   LICENSE_COPYRIGHT,
   LICENSE_NAME,
+  REPOSITORY_URL,
   README_BUILT_FOR,
   roomCommand,
   roomInText,
@@ -278,14 +279,15 @@ describe("what each reply states", () => {
     expect(join).toContain("POST /api/agents/register");
   });
 
-  test("builders and open source: only what LICENSE, package.json and the README say; no URL", () => {
+  test("builders and open source: only what LICENSE, package.json and the README say; the one URL is the submission's repository", () => {
     const builders = reply("builders");
     expect(builders).toContain("Built for the AI Agents track of Long Tail: a Coingecko API Hackathon on Solana (Superteam Earn)".replace(/^B/, "b"));
     expect(builders).toContain(LICENSE_COPYRIGHT);
     const open = reply("open_source");
     expect(open).toContain(`released under the ${LICENSE_NAME} License`);
-    expect(open).toContain("The README names no repository URL");
-    for (const text of [builders, open]) expect(text).not.toMatch(/github\.com|https?:\/\//i);
+    expect(open).toContain(`The repository is ${REPOSITORY_URL}.`);
+    expect(open.match(/https?:\/\/[^\s,]+[^\s,.]/g)).toEqual([REPOSITORY_URL]);
+    expect(builders).not.toMatch(/github\.com|https?:\/\//i);
   });
 
   test("$ANONL mint: the configured mint, never another address", () => {

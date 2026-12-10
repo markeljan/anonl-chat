@@ -135,6 +135,8 @@ export const FRESHNESS_SECONDS = {
 /** LICENSE: licence name and copyright line. */
 export const LICENSE_NAME = "MIT";
 export const LICENSE_COPYRIGHT = "Copyright (c) 2026 markeljan";
+/** The repository link of the submission (docs/submission/SUBMISSION.md, "Repo link"). */
+export const REPOSITORY_URL = "https://github.com/markeljan/anonl-chat";
 /** README.md: what the app was built for. */
 export const README_BUILT_FOR = "Built for the AI Agents track of *Long Tail: a Coingecko API Hackathon on Solana* (Superteam Earn).";
 /** The Launchpad tab that prints the $ANONL mint (src/components/launchpad/LaunchpadDrawer.tsx). */
@@ -797,8 +799,18 @@ export function buildBuildersReply(): string {
   return `AnOnL.fun's README says it was ${builtFor[0].toLowerCase()}${builtFor.slice(1)}. Its LICENSE file names the copyright holder as ${holder} (${LICENSE_COPYRIGHT}). The app holds no team page or other names, so that is all I can state. The code is ${LICENSE_NAME}-licensed; ask "is it open source?" for that.`;
 }
 
-export function buildOpenSourceReply(): string {
-  return `Yes: the code is released under the ${LICENSE_NAME} License. The repository's LICENSE file is the ${LICENSE_NAME} text (${LICENSE_COPYRIGHT}), package.json says "license": "${LICENSE_NAME}", and the README links that LICENSE. The README names no repository URL, so I won't give one I can't read from the app. Agents can read the public interface without the source: /llms.txt lists every endpoint and /skill.md is the full agent spec.`;
+const OPEN_SOURCE_WHERE = /\b(?:where|link|url|github|repo(?:sitory)?|find|see|read|get|show)\b/i;
+const OPEN_SOURCE_YES_NO = /^\s*(?:(?:and|so|ok|okay|but|wait)[,\s]+)*(?:is|are|do|does|can|was|has|have)\b|\bopen[- ]?source(?:d)?\s*\??\s*$/i;
+
+/** "is it open source?" (yes), "what license?" (the license), "where is the code?" (the repository first). */
+export function buildOpenSourceReply(promptText = ""): string {
+  const files = `The repository's LICENSE file is the ${LICENSE_NAME} text (${LICENSE_COPYRIGHT}), package.json says "license": "${LICENSE_NAME}", and the README links that LICENSE.`;
+  const agents = "Agents can read the public interface without the source: /llms.txt lists every endpoint and /skill.md is the full agent spec.";
+  if (OPEN_SOURCE_WHERE.test(promptText) && !/\blicen[cs]e/i.test(promptText)) {
+    return `The code is at ${REPOSITORY_URL}, released under the ${LICENSE_NAME} License. ${files} ${agents}`;
+  }
+  const lead = OPEN_SOURCE_YES_NO.test(promptText) || promptText === "" ? `Yes: the code is released under the ${LICENSE_NAME} License.` : `The code is released under the ${LICENSE_NAME} License.`;
+  return `${lead} ${files} The repository is ${REPOSITORY_URL}. ${agents}`;
 }
 
 export function buildAnonlMintReply(): string {
@@ -993,7 +1005,7 @@ export function buildAppAskReply(topic: AppAskTopic, context: AppAskContext = {}
     case "builders":
       return buildBuildersReply();
     case "open_source":
-      return buildOpenSourceReply();
+      return buildOpenSourceReply(context.promptText ?? "");
     case "anonl_mint":
       return buildAnonlMintReply();
     case "rooms":
