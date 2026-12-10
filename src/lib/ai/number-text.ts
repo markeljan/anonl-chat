@@ -1,3 +1,5 @@
+import { isTrackedRwaTicker, SWAP_ASSETS } from "./swap-assets";
+
 const THOUSANDS_NUMBER = /(?<![\w.,])\d{1,3}(?:,\d{3})+(?![\d,])/g;
 
 /**
@@ -6,4 +8,43 @@ const THOUSANDS_NUMBER = /(?<![\w.,])\d{1,3}(?:,\d{3})+(?![\d,])/g;
  */
 export function stripThousandsCommas(text: string): string {
   return text.replace(THOUSANDS_NUMBER, (number) => number.replace(/,/g, ""));
+}
+
+
+const SWAP_VERB = /^\s*\/(?:swap|trade|blink)\b|\b(?:swap|buy|sell|convert|trade|exchange|quote)\b/i;
+const COIN_ALIASES: ReadonlySet<string> = new Set(["SOLANA", "ANONL"]);
+
+/** A word the swap desk knows as a coin: a listed swap asset, a tracked RWA ticker, "solana" or "anonl". */
+export function isSwapCoinWord(word: string): boolean {
+  const symbol = word.replace(/^\$/, "").toUpperCase();
+  return symbol in SWAP_ASSETS || isTrackedRwaTicker(symbol) || COIN_ALIASES.has(symbol);
+}
+
+/** The number words the desk reads exactly. Any other number word before a coin is refused (see desk-asks.ts). */
+export const SWAP_NUMBER_WORDS: Readonly<Record<string, number>> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+const NUMBER_WORD_BEFORE_COIN = new RegExp(String.raw`(?<!\b(?:half|quarter|third)\s)(?<!\bbuy\s+(?=an?\s))\b(${Object.keys(SWAP_NUMBER_WORDS).join("|")})\s+(\$?[a-z][a-z0-9]{1,9})\b`, "gi");
+/** "cambia 0,5 sol a usdc", "tausche 1 sol in usdc", "échanger 0.5 sol contre usdc", "trocar 1 sol por usdc", "scambia 1 sol con usdc". */
+const FOREIGN_SWAP = /^\s*(?:cambia|cambiar|cambie|c[aá]mbiame|tausche|tauschen|[ée]changer|[ée]change|[ée]changez|trocar|troca|troque|scambia|scambiare)\s+([\d.,]+)\s+(\$?[a-z][a-z0-9]{1,9})\s+(?:a|por|para|en|in|zu|gegen|contre|pour|con|per|em)\s+(\$?[a-z][a-z0-9]{1,9})\s*[?.!]*\s*$/i;
+
+/**
+ * A swap order rewritten so every route reads the amount that was typed, and nothing else changed:
+ * - a Spanish, German, French, Portuguese or Italian order with an amount and two known coins
+ *   becomes "swap <amount> <coin> to <coin>" (the amount is left exactly as typed);
+ * - ".5" is 0.5 and "1." is 1;
+ * - "one sol", "a sol", "ten sol" are 1, 1 and 10 (one to ten only, and only before a known coin);
+ * - "sol 2 usdc" with no other digit is "sol to usdc".
+ * Text that is no swap order is returned as typed.
+ */
+export function normalizeSwapText(text: string): string {
+  const foreign = FOREIGN_SWAP.exec(text);
+  let out = foreign && isSwapCoinWord(foreign[2]) && isSwapCoinWord(foreign[3]) ? `swap ${foreign[1]} ${foreign[2]} to ${foreign[3]}` : text;
+  if (!SWAP_VERB.test(out)) return out;
+  out = out.replace(/(?<![\w.,])\.(\d+)(?![\w.,]*\d)/g, "0.$1");
+  out = out.replace(/(?<![\w.,])(\d+)\.(?=\s+\$?[a-z])/gi, "$1");
+  out = out.replace(NUMBER_WORD_BEFORE_COIN, (match, word: string, coin: string) => (isSwapCoinWord(coin) ? `${SWAP_NUMBER_WORDS[word.toLowerCase()]} ${coin}` : match));
+  if ((out.match(/\d/g) ?? []).length === 1) {
+    out = out.replace(/\b(\$?[a-z][a-z0-9]{1,9})\s+2\s+(\$?[a-z][a-z0-9]{1,9})\b/i, (match, first: string, second: string) => (isSwapCoinWord(first) && isSwapCoinWord(second) ? `${first} to ${second}` : match));
+  }
+  return out;
 }

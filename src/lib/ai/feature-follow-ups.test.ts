@@ -295,7 +295,10 @@ describe("5. a recap for a wallet", () => {
     expect(resolve("show my wallet recap")).toEqual({ type: "recap_wallet" });
     expect(resolve("recap for 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")).toEqual({ type: "recap_wallet" });
     expect(resolve("show me a recap")).toBeNull();
-    expect(resolve("/recap my wallet")).toBeNull();
+    // Run 83 addendum: the slash form still shows the sample card and is never the wallet reply, but an
+    // argument after /recap now gets one sentence saying it was not used (was: null, the bare sample).
+    expect(resolve("/recap my wallet")).toEqual({ type: "slash_note", note: { kind: "recap_arg" } });
+    expect(resolve("/recap")).toBeNull();
     // "my wallet" in a message that is not a recap ask keeps its own route.
     expect(resolve("what is in my wallet?")?.type).not.toBe("recap_wallet");
   });

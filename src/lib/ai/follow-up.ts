@@ -25,6 +25,12 @@ import {
   isScoutWrongCallsAsk,
   isTradeTapeAsk,
   parseBadSwapAmount,
+  swapQuoteNotes,
+  hasRecapArgument,
+  isScanCountArgument,
+  untrackedRwaArgument,
+  type SlashNote,
+  type SwapQuoteNote,
   parseDeskAsk,
   parseUsdAmountChange,
   parseUsdSwapAsk,
@@ -233,6 +239,10 @@ export type ChatFollowUp =
   /** A dollar amount with no coin the desk can read: no quote. */
   | { type: "usd_swap_refused"; usd: number }
   /** "/swap 0", "-1", "1e9", "buy 1k bonk", "sell half my sol": no quote, and why. */
+  /** A swap quote with a line before it: the default amount was used, or slippage cannot be set from the chat. */
+  | { type: "swap_notes"; notes: SwapQuoteNote[] }
+  /** A slash command whose argument the desk does not use: the usual reply after one sentence saying so. */
+  | { type: "slash_note"; note: SlashNote }
   | { type: "swap_amount_refused"; reason: BadSwapAmount; raw: string; pair: { inputSymbol: string; outputSymbol: string } | null }
   /** Questions of run 82 answered in words (developer asks, credits, lost funds, the model, small talk). */
   | { type: "desk_ask"; topic: DeskAskTopic }
@@ -1183,6 +1193,15 @@ function resolveReroutedAsk(
     const bad = parseBadSwapAmount(text);
     if (bad) return { type: "swap_amount_refused", ...bad, pair: pairFromSymbols(swapSymbolsNamed(text)) };
   }
+  if (intent.kind === "swap") {
+    const notes = swapQuoteNotes(text);
+    if (notes.length > 0) return { type: "swap_notes", notes };
+  }
+  // "rwa XYZ": the default card, after a sentence that XYZ is not tracked.
+  if (intent.kind === "rwa") {
+    const raw = untrackedRwaArgument(text);
+    if (raw && namedRwaAssetId(text) === null) return { type: "slash_note", note: { kind: "rwa_untracked", raw } };
+  }
   // "biggest trade today", "show whale buys over 100k": never the swap desk or a price chart.
   if ((open || swapish || intent.kind === "chart") && isTradeTapeAsk(text, room ?? null)) return { type: "desk_ask", topic: "trade_tape" };
   // "price of sol, no chart": the price in words.
@@ -1271,11 +1290,27 @@ function resolveSlashAsk(text: string, intent: ParsedChatIntent): ChatFollowUp |
     if (usdAsk) return usdAsk.pair ? { type: "usd_swap", ...usdAsk.pair, usd: usdAsk.usd } : { type: "usd_swap_refused", usd: usdAsk.usd };
     const bad = parseBadSwapAmount(text);
     if (bad) return { type: "swap_amount_refused", ...bad, pair: pairFromSymbols(swapSymbolsNamed(text)) };
+    const notes = swapQuoteNotes(text);
+    if (notes.length > 0) return { type: "swap_notes", notes };
   }
   if (/^\s*\/scan\b/i.test(text) && intent.kind === "scan") {
-    const notes: ScanNote[] = [...(stripOtherChain(text) !== null ? (["other_chain"] as const) : []), ...(isScanLimitAsk(text) ? (["fixed_count"] as const) : [])];
+    const notes: ScanNote[] = [...(stripOtherChain(text) !== null ? (["other_chain"] as const) : []), ...(isScanLimitAsk(text) || isScanCountArgument(text) ? (["fixed_count"] as const) : [])];
     if (notes.length > 0) return { type: "discovery_scan", ask: "scan", mode: intent.scanMode, notes };
   }
+  if (intent.kind === "rwa") {
+    const raw = untrackedRwaArgument(text);
+    if (raw && namedRwaAssetId(text) === null) return { type: "slash_note", note: { kind: "rwa_untracked", raw } };
+  }
+  // "/chart sol btc": the second coin is dropped by the router; say so.
+  if (/^\s*\/chart\b/i.test(text) && intent.kind === "chart" && intent.compareOtherSymbol === null) {
+    const words = text.replace(/^\s*\/chart\b/i, "").split(/[\s,]+/).filter((word) => /^\$?[a-z][a-z0-9]{1,9}$/i.test(word) && !parseChartTimeframe(word).explicit && !/^(?:vs|versus|and|or|chart|price|the|for|of)$/i.test(word));
+    const other = words.find((word) => knownChartCoin(word)?.symbol !== intent.symbol && word.replace(/^\$/, "").toUpperCase() !== intent.symbol);
+    if (words.length >= 2 && other) {
+      const known = knownChartCoin(other);
+      return { type: "slash_note", note: { kind: "chart_one_coin", shown: intent.symbol, other: known?.symbol ?? other.replace(/^\$/, "").toUpperCase(), chartable: known !== null } };
+    }
+  }
+  if (intent.kind === "recap" && hasRecapArgument(text)) return { type: "slash_note", note: { kind: "recap_arg" } };
   return null;
 }
 

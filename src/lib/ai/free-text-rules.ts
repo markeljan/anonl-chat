@@ -660,6 +660,18 @@ export function parseChartTimeframe(text: string): ParsedTimeframe {
   // Ignore future prediction phrases ("next year", "next month") so they never act as historical windows.
   const normalized = withEnglishTimeUnits(text.toLowerCase()).replace(/\bnext\s+(?:day|week|month|year|quarter)\b/g, " ");
 
+  // 0. Windows no chart can show: a negative or zero length ("-7d", "0d") and "since january".
+  //    Read before the exact windows, which would otherwise take the "7d" out of "-7d".
+  const UNIT = String.raw`(?:d|h|w|mo|y|days?|hours?|hrs?|weeks?|wks?|months?|years?|yrs?)`;
+  const negative = normalized.match(new RegExp(String.raw`(?<![\w.])-\s?(\d{1,4})\s?${UNIT}\b`));
+  if (negative) return { timeframe: "7d", explicit: true, unsupportedRequested: negative[0].replace(/\s+/g, "") };
+  const zero = normalized.match(new RegExp(String.raw`(?<![\w.])0+\s?${UNIT}\b`));
+  if (zero) return { timeframe: "24h", explicit: true, unsupportedRequested: zero[0].trim() };
+  const since = normalized.match(
+    /\bsince\s+(?:last\s+|early\s+|late\s+|mid[- ]?)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:19|20)\d{2}|new\s+year|the\s+start\s+of\s+the\s+year)\b(?:\s+(?:19|20)\d{2}\b)?/,
+  );
+  if (since) return { timeframe: "90d", explicit: true, unsupportedRequested: since[0].trim() };
+
   // 1. Exact supported windows (90d, 30d, 7d, 24h)
   if (
     /\b90\s*d\b|\b(?:90|ninety)[- ]?days?\b|\b(?:3|three)[- ]?months?\b|\b3\s*mo\b|\bquarter(?:ly)?\b/.test(
