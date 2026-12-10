@@ -76,7 +76,7 @@ Open [localhost:3000](http://localhost:3000) (`PORT=<n> bun dev` for another por
 
 Checks: `bun test`, `bun run typecheck`, `bun run lint`, `bun run build`, then `bun run smoke` (boots the build without keys and runs the deploy verifier and the official MCP SDK client).
 
-*Measured as of 2026-12-09: `bun test` 1,683 pass, 10 skip, 0 fail. On 2026-12-08: `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless (`8e09d08`); `bun run smoke` 22 ok and 26 ok, 0 FAIL.*
+*Measured as of 2026-12-10: `bun test` 4,131 pass, 10 skip, 0 fail. On 2026-12-08: `bun run qa:freetext` 284/284 and `bun run qa:grounding` 30/30 keyless (`8e09d08`); `bun run smoke` 22 ok and 26 ok, 0 FAIL.*
 
 Optional keys and the other QA scripts: [Running locally](docs/RUN_LOCALLY.md) · [Environment template](.env.example)
 

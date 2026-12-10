@@ -49,6 +49,11 @@ const TYPO_WORDS: Readonly<Record<string, string>> = {
   mvoe: "move", moev: "move", mvoes: "moves",
   fidning: "finding", findng: "finding", finidng: "finding",
   newst: "newest", newset: "newest",
+  // The launch card's own asks: "hw much does it cst?", "wat hapens after i lanch?", "can i lauch my own tokn?"
+  cst: "cost", csot: "cost", cots: "cost", costt: "cost",
+  hapens: "happens", happns: "happens", hapen: "happen", happnes: "happens",
+  lanch: "launch", lauch: "launch", luanch: "launch", launhc: "launch",
+  tokn: "token", tokne: "token", toekn: "token", tokns: "tokens",
 };
 
 /** The message with those misspellings corrected; the same string when it holds none. */
@@ -64,7 +69,7 @@ export function fixFollowUpTypos(text: string): string {
 // Launch card: buying, selling, price, who made it
 // ---------------------------------------------------------------------------
 
-export type LaunchViewAsk = "trade" | "price" | "creator";
+export type LaunchViewAsk = "trade" | "price" | "creator" | "own" | "venue";
 
 const TOKEN_IT = String.raw`(?:it|this|that|one|some|them|(?:this|that|the)\s+(?:token|coin|launch|one))`;
 const LAUNCH_TRADE_ASK = whole(
@@ -93,9 +98,28 @@ const LAUNCH_CREATOR_ASK = whole(
   ].join("|"),
 );
 
+const VENUE = String.raw`(?:pump\.?\s?fun|pump|raydium|jupiter|orca|meteora|moonshot|stonk\.?\s?fun|bonk\.?\s?fun|letsbonk|a\s+dex|an\s+exchange|a\s+launchpad|binance|coinbase)`;
+const LAUNCH_VENUE_ASK = whole(
+  [
+    String.raw`(?:is|was)\s+${TOKEN_IT}\s+(?:(?:listed|live|launched|trading|tradable|available|deployed)\s+)?(?:on|from|through|via)\s+${VENUE}`,
+    String.raw`(?:does|will|did)\s+${TOKEN_IT}\s+(?:launch|list|trade|go\s+live|graduate|migrate)\s+(?:on|to)\s+${VENUE}`,
+    String.raw`is\s+(?:this|it|that)\s+(?:a\s+)?${VENUE}(?:\s+(?:token|launch|clone|fork))?`,
+    String.raw`(?:which|what)\s+(?:dex|exchange|launchpad)\s+is\s+${TOKEN_IT}\s+on`,
+  ].join("|"),
+);
+const LAUNCH_OWN_ASK = whole(
+  [
+    String.raw`(?:can|could|may)\s+i\s+(?:launch|create|make|mint|deploy|start|list)\s+(?:my\s+own|my|an?|our\s+own)\s+(?:token|coin|launch|memecoin)(?:\s+(?:here|on\s+(?:this|it|anonl(?:\.fun)?)|with\s+(?:this|it)))?`,
+    String.raw`how\s+(?:do|can)\s+i\s+(?:launch|create|make|mint|deploy)\s+(?:my\s+own|my)\s+(?:token|coin|memecoin)(?:\s+here)?`,
+    String.raw`can\s+anyone\s+(?:launch|create|make)\s+(?:a\s+|one|their\s+own\s+)(?:token|coin)?`,
+  ].join("|"),
+);
+
 /** "how do i buy it?", "what is the price?", "who made this token?" with the launch card in view. */
 export function parseLaunchViewAsk(text: string): LaunchViewAsk | null {
   if (text.length > 70) return null;
+  if (LAUNCH_VENUE_ASK.test(text)) return "venue";
+  if (LAUNCH_OWN_ASK.test(text)) return "own";
   if (LAUNCH_TRADE_ASK.test(text)) return "trade";
   if (LAUNCH_CREATOR_ASK.test(text)) return "creator";
   return LAUNCH_PRICE_ASK.test(text) ? "price" : null;
@@ -122,6 +146,10 @@ export function buildLaunchViewReply(ask: LaunchViewAsk, props: TokenLaunchCardP
       return `You can't buy or sell it, now or later through this app: ${what} The app has no step that turns a saved plan into a token, so I won't quote it or build a swap for it. ${curve} To trade something that exists, send /swap 0.5 SOL to USDC or look a real mint up with /token <mint>.`;
     case "price":
       return `It has no market price: ${what} Nobody has bought or sold it, so there is no trade to price it from. ${curve} Saving a launch plan is free; ask "how much does it cost?" for that.`;
+    case "venue":
+      return `No: it is not on pump.fun, and not on any other launchpad or exchange. ${what} The launchpad here is the app's own plan preview; the app sends nothing to pump.fun, a DEX or any other venue. ${curve}`;
+    case "own":
+      return `You can save your own launch plan here, and a plan is all it is: the app has no step that mints a token, opens a pool or sells anything, so nothing you save becomes a tradable token. ${what} Saving a plan is free; ask "how much does it cost?" or "what happens after i launch?" for the details. ${curve}`;
     case "creator":
       return `Nobody has made it as a token: ${what} The card is built by the app from a launch plan (the default card is an illustrative example), and the creator handle on it is the label that plan carries, not a verified person, team or wallet. ${curve}`;
   }

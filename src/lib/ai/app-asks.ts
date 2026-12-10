@@ -220,8 +220,15 @@ const NAMED_ROOM_PURPOSE_ASK = new RegExp(
   "i",
 );
 
+/** "switch to solana trenches", "go to rwa stocks": a room named by its slug, with or without the hyphen. */
+const NAMED_ROOM_SWITCH_ASK = new RegExp(
+  String.raw`^\s*(?:please\s+)?(?:switch|change|go|move|jump|hop|take\s+me|bring\s+me|join|enter)\s+(?:me\s+)?(?:(?:over\s+)?to\s+|into\s+)?(?:the\s+)?#?(?:${ROOM_SLUGS.map((slug) => slug.replace("-", "[-\\s]?")).join("|")})\s*[?.!]*\s*$`,
+  "i",
+);
+
 function detectRoomAsk(text: string): AppAskTopic | null {
   if (NAMED_ROOM_PURPOSE_ASK.test(text)) return "room_purpose";
+  if (text.length <= 50 && NAMED_ROOM_SWITCH_ASK.test(text)) return "room_switch";
   if (!/\b(?:rooms?|channels?)\b|#[a-z]+-[a-z]+/i.test(text)) return null;
   if (ROOM_SWITCH_ASK.test(text)) return "room_switch";
   if (ROOM_LIST_ASK.test(text)) return "rooms";
