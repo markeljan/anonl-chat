@@ -1,5 +1,5 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { normalizeSwapText, stripThousandsCommas } from "./number-text";
+import { foldFullWidth, normalizeSwapText, stripThousandsCommas } from "./number-text";
 import { isNothingToRoute } from "./nav-asks";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
@@ -626,6 +626,9 @@ function statusAskTicker(text: string): string | undefined {
  * a status ask typed as a ticker ("how is FOO doing today"). null when no coin is named or it is known.
  */
 export function unknownChartSymbol(text: string): string | null {
+  // "/chart биткоин", "/chart ビットコイン": an argument in another script names no coin this app can chart. Quoted as typed.
+  const otherScript = text.match(/^\s*\/(?:chart|price)\s+\$?([\p{L}\p{N}]{1,24})(?=\s|$)/u)?.[1];
+  if (otherScript && /[^\x00-\x7F]/.test(otherScript)) return otherScript;
   const named =
     text.match(/^\s*\/(?:chart|price)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
     text.match(/\b(?:price|prcie|chart|chrat|graph|sparkline|precio|prix)\s+(?:of|for|on|de|du|pour)\s+\$?([A-Za-z][A-Za-z0-9]{1,15})\b/i)?.[1] ??
@@ -724,7 +727,7 @@ export function detectChatIntent(
 ): ParsedChatIntent {
   // "1,000" and "10,000.50" are 1000 and 10000.50: a thousands comma is never part of another number.
   // "quote me a price for sol" asks for a price, not a swap of a coin called PRICE.
-  const text = normalizeSwapText(stripThousandsCommas(promptText.trim())).replace(/^\s*((?:please\s+|can\s+you\s+|could\s+you\s+)?)quote\s+(?:me\s+)?(?:a\s+|the\s+)?price\s+(?:for|of|on)\s+/i, "$1price of ");
+  const text = normalizeSwapText(stripThousandsCommas(foldFullWidth(promptText.trim()))).replace(/^\s*((?:please\s+|can\s+you\s+|could\s+you\s+)?)quote\s+(?:me\s+)?(?:a\s+|the\s+)?price\s+(?:for|of|on)\s+/i, "$1price of ");
   // "SCAN", "Scout", "token": a command's own name with no slash, in any case, is that command.
   const bareCommand = BARE_COMMAND_WORD.exec(text);
   if (bareCommand) return detectChatIntent(`/${bareCommand[1].toLowerCase()}`, roomInput, citedMessages);

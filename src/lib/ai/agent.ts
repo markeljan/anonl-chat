@@ -90,6 +90,10 @@ import {
   badSwapAmountReply,
   buildCreditsReply,
   swapQuoteNoteLine,
+  receiveSwapLead,
+  receiveSwapRefusalReply,
+  reverseSwapLead,
+  unlistedMintSwapReply,
   slashNoteLine,
   creditTierNamed,
   buildDeskAskReply,
@@ -1119,11 +1123,38 @@ async function followUpAnswerParts(
       const usual = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
       return { ...usual, summaryText: `${slashNoteLine(followUp.note)} ${usual.summaryText}` };
     }
+    case "receive_swap": {
+      const refuse = (reason: "no_price" | "too_small"): AnswerParts => ({ summaryText: receiveSwapRefusalReply(followUp, reason), spec: TEXT_ONLY_SPEC, cards: [] });
+      // A dollar stablecoin is $1; any other coin's price is the one on the chart the server loads now.
+      const priceOf = async (symbol: string): Promise<{ usd: number; sample: boolean } | null> => {
+        if (symbol === "USDC" || symbol === "USDT") return { usd: 1, sample: false };
+        const coin = knownChartCoin(symbol);
+        const chart = coin ? await chartOrNull({ coinId: coin.coinId, symbol: coin.symbol, timeframe: "24h", origin: params.origin }).catch(() => null) : null;
+        return chart && chart.currentPriceUsd > 0 ? { usd: chart.currentPriceUsd, sample: isSampleChart(chart) } : null;
+      };
+      const [receivePrice, payPrice] = await Promise.all([priceOf(followUp.receiveSymbol), priceOf(followUp.paySymbol)]);
+      if (!receivePrice || !payPrice) return refuse("no_price");
+      const payAmount = usdToTokenAmount(followUp.amount * receivePrice.usd, payPrice.usd);
+      if (!(payAmount >= SWAP_MIN_AMOUNT)) return refuse("too_small");
+      const quote = await resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "swap", slashCommand: null, inputSymbol: followUp.paySymbol, outputSymbol: followUp.receiveSymbol, suggestedAmount: payAmount, unknownStyle: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+      return { ...quote, summaryText: `${receiveSwapLead(followUp, payAmount, receivePrice.usd, payPrice.usd, receivePrice.sample || payPrice.sample)} ${quote.summaryText}` };
+    }
+    case "swap_reverse": {
+      const reversed = detectChatIntent(`/swap ${followUp.inputSymbol} to ${followUp.outputSymbol}`);
+      const quote = await resolveDeterministicFallback({ ...params, followUp: null }, { ...reversed, slashCommand: null });
+      if (quote.cards.length === 0) return quote;
+      return { ...quote, summaryText: `${reverseSwapLead(reversed.inputSymbol, reversed.outputSymbol, reversed.suggestedAmount)} ${quote.summaryText}` };
+    }
+    case "swap_mint_unlisted":
+      return { summaryText: unlistedMintSwapReply(followUp.mint), spec: TEXT_ONLY_SPEC, cards: [] };
     case "swap_notes": {
       const quote = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
       // No quote card (an unlisted coin, a refused order): that reply stands as it is.
       if (quote.cards.length === 0) return quote;
-      const lead = followUp.notes.map((note) => swapQuoteNoteLine(note, intent.suggestedAmount, intent.inputSymbol)).join(" ");
+      const lead = followUp.notes.map((note) => swapQuoteNoteLine(note, intent.suggestedAmount, intent.inputSymbol, intent.outputSymbol)).join(" ");
       return { ...quote, summaryText: `${lead} ${quote.summaryText}` };
     }
     case "swap_amount_refused":

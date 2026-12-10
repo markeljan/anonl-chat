@@ -348,7 +348,8 @@ describe("run 82 follow-up: commas in amounts, low caps, a named tier", () => {
 
   test("the comma reply names both readings and guesses neither", () => {
     const reply = desk.badSwapAmountReply("comma", "0,5", null);
-    expect(reply).toContain("I won't guess between 0.5 and 05");
+    // Run 84: the second reading drops the leading zero (was "0.5 and 05").
+    expect(reply).toContain("I won't guess between 0.5 and 5");
     expect(reply).toContain("/swap 0.5 SOL to USDC");
   });
 

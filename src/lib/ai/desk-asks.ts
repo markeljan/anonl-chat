@@ -10,7 +10,7 @@
 import { ANONL_CREDIT_SCHEDULE, type AnonlCreditScheduleItem } from "@/contracts/rewards";
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { WALLET_CREDIT_METER_LABEL } from "./app-asks";
-import { isSwapCoinWord, normalizeSwapText, stripThousandsCommas, SWAP_ORDER_START } from "./number-text";
+import { foldFullWidth, isSwapCoinWord, normalizeSwapText, stripThousandsCommas, SWAP_ORDER_START } from "./number-text";
 import { BLINK_SWAP_SLIPPAGE_BPS, PREVIEW_QUOTE_SLIPPAGE_BPS } from "./view-asks";
 import { POOL_SCAN_MAX_ROWS } from "./pool-scan-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
@@ -144,13 +144,16 @@ export type BadSwapAmount =
   | "word"
   | "two_amounts"
   | "two_coins"
-  | "below_min";
+  | "below_min"
+  | "currency";
 
 /** The smallest amount the swap desk quotes (the router's own floor, see intent.ts). */
 export const SWAP_DESK_MIN_AMOUNT = 0.01;
 
 /** "at 1% slippage max", "with 2% slippage", "slippage 0.5%": a setting, never an amount or a wallet share. */
 const SLIPPAGE_PHRASE = /(?:\b(?:at|with|and|w\/)\s+)?(?:\b(?:max(?:imum)?|a)\s+)?\d+(?:\.\d+)?\s?%\s+(?:max(?:imum)?\s+)?slippage(?:\s+(?:max(?:imum)?|tolerance))?\b|\b(?:(?:at|with|and)\s+)?(?:max(?:imum)?\s+)?slippage\s+(?:tolerance\s+)?(?:of\s+|at\s+|to\s+|=\s*)?\d+(?:\.\d+)?\s?%(?:\s+max(?:imum)?)?/gi;
+/** "€20", "20€", "5 eur", "100 yen", "10 pounds": an amount in a currency the desk does not convert. */
+const OTHER_CURRENCY = /([€£¥₹₩₽]\s?\d[\d,.]*)|(?<![\w.])(\d[\d,.]*\s?[€£¥₹₩₽])|(?<![\w.$])(\d[\d,.]*\s*(?:eur|euros?|gbp|pounds?|quid|yen|jpy|inr|rupees?|cad|aud|chf|cny|yuan|krw|won|rubles?|pesos?|mxn|brl|reais|real)\b)/i;
 const UNREAD_NUMBER_WORD = /\b((?:a\s+)?(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|couple|few|several)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|hundred|thousand|million|billion))*)\s+(?:of\s+)?(\$?[a-z][a-z0-9]{1,9})\b/gi;
 const AMOUNT_WITH_COIN = /(?<![\w.,$])(\d+(?:\.\d+)?)\s*(\$?[a-z][a-z0-9]{1,9})\b/gi;
 
@@ -173,6 +176,8 @@ export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: 
   if (negative) return { reason: "negative", raw: negative[1].replace(/\s/g, "") };
   const shorthand = /(?<![\w.$])(\d+(?:\.\d+)?\s?(?:k|m|mm|mil|mill|million|b|bn|billion|thousand))\b/i.exec(body);
   if (shorthand) return { reason: "shorthand", raw: shorthand[1] };
+  const currency = OTHER_CURRENCY.exec(body);
+  if (currency) return { reason: "currency", raw: (currency[1] ?? currency[2] ?? currency[3] ?? "").replace(/\s+/g, " ").trim() };
   const underscore = /(?<![\w.])(\d+(?:_\d+)+(?:\.\d+)?)(?!\w)/.exec(body);
   if (underscore) return { reason: "underscore", raw: underscore[1] };
   const spaced = /(?<![\w.,])(\d{1,3}(?: \d{3})+(?:\.\d+)?)(?![\d.,])/.exec(body);
@@ -221,7 +226,7 @@ export function badSwapAmountReply(reason: BadSwapAmount, raw: string, pair: { i
     case "shorthand":
       return `I built no quote: "${raw}" is shorthand the desk does not read as an amount, and I won't guess whether it counts the coin you pay with or the coin you receive. Write the number out. ${accepted}`;
     case "comma":
-      return `I built no quote: "${raw}" has a comma the desk does not read, and I won't guess between ${raw.replace(/,/g, ".")} and ${raw.replace(/,/g, "")}. Write decimals with a dot (0.5); a thousands comma is read only in groups of three (1,000). ${accepted}`;
+      return `I built no quote: "${raw}" has a comma the desk does not read, and I won't guess between ${raw.replace(/,/g, ".")} and ${raw.replace(/,/g, "").replace(/^0+(?=\d)/, "")}. Write decimals with a dot (0.5); a thousands comma is read only in groups of three (1,000). ${accepted}`;
     case "underscore":
       return `I built no quote: "${raw}" has an underscore the desk does not read as part of an amount. Write the number plain (${raw.replace(/_/g, "")}) or with thousands commas. ${accepted}`;
     case "spaced":
@@ -238,6 +243,8 @@ export function badSwapAmountReply(reason: BadSwapAmount, raw: string, pair: { i
       return `I built no quote: the message pays with two coins (${raw}). A quote takes one coin to pay with and one to receive, so ask for each swap on its own. ${accepted}`;
     case "below_min":
       return `I built no quote: ${raw} is below the desk's minimum of ${SWAP_DESK_MIN_AMOUNT}, counted in the coin you pay with, and I won't round it up. ${accepted}`;
+    case "currency":
+      return `I built no quote: the desk converts dollar amounts only, so I won't read "${raw}" as a token amount or guess an exchange rate. Give the amount in dollars, for example swap $20 of ${pair?.inputSymbol ?? "SOL"} to ${pair?.outputSymbol ?? "USDC"}, or as a number of the coin you pay with, for example ${example}.`;
     case "balance":
       return `I built no quote: "${raw}" is a share of a wallet balance, and no wallet balance is read here. Give the amount yourself. ${accepted}`;
   }
@@ -593,17 +600,17 @@ export function swapQuoteNotes(text: string): SwapQuoteNote[] {
   // Only an order gets a note: "what's the slippage on a sol to usdc swap?" is a question about a quote.
   if (!SWAP_ORDER_START.test(body)) return notes;
   const namesAmount = /\d|[½¼¾⅓⅔]|\b(?:half|quarter|third)\b/i.test(body);
-  if (!namesAmount && swapSymbolsNamed(body).length >= 2 && !/\b(?:it|that|this|them|those|these|same)\b/i.test(body)) notes.push("default_amount");
+  if (!namesAmount && swapSymbolsNamed(body).length >= 1 && !/\b(?:it|that|this|them|those|these|same)\b/i.test(body)) notes.push("default_amount");
   if (/\bslippage\b/i.test(text)) notes.push("slippage");
   return notes;
 }
 
 const bpsPct = (bps: number): string => `${bps / 100}%`;
 
-export function swapQuoteNoteLine(note: SwapQuoteNote, amount: number, symbol: string): string {
+export function swapQuoteNoteLine(note: SwapQuoteNote, amount: number, symbol: string, outputSymbol: string = symbol === "USDC" ? "SOL" : "USDC"): string {
   switch (note) {
     case "default_amount":
-      return `You gave no amount, so this quote uses the desk's default of ${amount} ${symbol}. Name an amount to change it, for example /swap 2 ${symbol} to ${symbol === "USDC" ? "SOL" : "USDC"}.`;
+      return `You gave no amount, so this quote uses the desk's default of ${amount} ${symbol}. Name an amount to change it, for example /swap 2 ${symbol} to ${outputSymbol}.`;
     case "slippage":
       return `Slippage can't be set from the chat, so the figure in your message is not applied: the preview quote is requested from Jupiter with ${bpsPct(PREVIEW_QUOTE_SLIPPAGE_BPS)} slippage and the transaction a Blink builds with ${bpsPct(BLINK_SWAP_SLIPPAGE_BPS)}. Your wallet shows the transaction before you sign it.`;
   }
@@ -650,4 +657,83 @@ export function slashNoteLine(note: SlashNote): string {
     case "recap_arg":
       return "/recap takes no argument here, so what you typed after it was not used: the chat reads no wallet or transaction, and the card is the illustrative fee-split sample.";
   }
+}
+
+// ---------------------------------------------------------------------------
+// Run 84: an amount that counts the coin received; a mint the desk does not list; "reverse it"
+// ---------------------------------------------------------------------------
+
+export interface ReceiveAmountOrder {
+  /** The amount typed, counted in the coin received. */
+  amount: number;
+  receiveSymbol: string;
+  paySymbol: string;
+}
+
+const ORDER_LEAD = String.raw`(?:(?:please|pls|can\s+you|could\s+you|i\s+want\s+to|i(?:'d|\s+would)\s+like\s+to|i\s+need\s+to|let'?s|help\s+me)\s+)?`;
+const COIN_WORD = String.raw`\$?([a-z][a-z0-9]{1,9})`;
+/** "buy 5 usdc with sol", "purchase 3 jup with sol", "get me 5 wif using usdc", "i need exactly 1 sol, paying usdc". */
+const RECEIVE_BUY = new RegExp(
+  String.raw`^\s*${ORDER_LEAD}(?:buy(?:\s+me)?|purchase|get(?:\s+me)?|grab(?:\s+me)?|give\s+me|i\s+need|i\s+want)\s+(?:exactly\s+)?(\d+(?:\.\d+)?)\s*${COIN_WORD}\s*,?\s+(?:with|using|paying(?:\s+(?:with|in))?|by\s+paying(?:\s+with)?|from)\s+(?:my\s+)?${COIN_WORD}\s*[?.!]*\s*$`,
+  "i",
+);
+/** "swap usdc to 1 sol", "swap sol for 1000000 bonk": the amount sits on the coin received. */
+const RECEIVE_SWAP = new RegExp(String.raw`^\s*${ORDER_LEAD}(?:\/swap|swap|convert|trade|exchange)\s+${COIN_WORD}\s*(?:to|for|into|->|→)\s*(?:exactly\s+)?(\d+(?:\.\d+)?)\s*${COIN_WORD}\s*[?.!]*\s*$`, "i");
+
+const listedSymbol = (word: string): string | null => {
+  const [symbol] = swapSymbolsNamed(word);
+  return symbol ?? null;
+};
+
+/**
+ * A swap order whose amount counts the coin received ("buy 5 usdc with sol"). The desk quotes by
+ * the amount paid, so the caller converts or refuses; it never sells the coin that was to be bought.
+ */
+export function parseReceiveAmountOrder(text: string): ReceiveAmountOrder | null {
+  if (text.length > 120) return null;
+  const body = normalizeSwapText(stripThousandsCommas(text.trim()));
+  const buy = RECEIVE_BUY.exec(body);
+  const swap = buy ? null : RECEIVE_SWAP.exec(body);
+  const amount = Number(buy?.[1] ?? swap?.[2]);
+  const receiveSymbol = listedSymbol(buy?.[2] ?? swap?.[3] ?? "");
+  const paySymbol = listedSymbol(buy?.[3] ?? swap?.[1] ?? "");
+  if (!(amount > 0) || !receiveSymbol || !paySymbol || receiveSymbol === paySymbol) return null;
+  return { amount, receiveSymbol, paySymbol };
+}
+
+const priceText = (usd: number): string => `$${usd.toLocaleString("en-US", { maximumFractionDigits: usd >= 1 ? 2 : 10 })}`;
+
+/** The line put before the quote: how the amount to receive became an amount to pay. */
+export function receiveSwapLead(order: ReceiveAmountOrder, payAmount: number, receiveUsd: number, payUsd: number, sample: boolean): string {
+  const amount = order.amount.toLocaleString("en-US", { maximumFractionDigits: 9 });
+  const source = sample ? "saved sample prices" : "CoinGecko's prices";
+  return `The desk quotes by the amount you pay, so I converted: ${amount} ${order.receiveSymbol} is about ${payAmount} ${order.paySymbol} at ${source} (${order.receiveSymbol} ${priceText(receiveUsd)}, ${order.paySymbol} ${priceText(payUsd)}). This quote pays ${payAmount} ${order.paySymbol} for ${order.receiveSymbol}; the amount you receive is the card's, and it may not be exactly ${amount}.${sample ? " Those prices are a saved sample, so the amount may be off." : ""} ${COMPUTED} ${ATTRIBUTION}`;
+}
+
+/** No quote: the amount to receive could not be turned into an amount to pay. */
+export function receiveSwapRefusalReply(order: ReceiveAmountOrder, reason: "no_price" | "too_small"): string {
+  const amount = order.amount.toLocaleString("en-US", { maximumFractionDigits: 9 });
+  const why =
+    reason === "no_price"
+      ? `I have no CoinGecko price at hand to turn ${amount} ${order.receiveSymbol} into an amount of ${order.paySymbol}`
+      : `${amount} ${order.receiveSymbol} costs less than ${SWAP_DESK_MIN_AMOUNT} ${order.paySymbol}, the smallest amount the desk quotes`;
+  return `I built no quote: the desk quotes by the amount you pay, and ${why}. Say how much ${order.paySymbol} to pay, for example /swap 0.5 ${order.paySymbol} to ${order.receiveSymbol}.`;
+}
+
+/** "swap 1 sol to <address>" where the address is no coin the desk lists and the preview cannot quote it. */
+export function unlistedMintSwapReply(mint: string): string {
+  return `I built no quote: the swap desk's Blink covers only its listed symbols (${Object.keys(SWAP_ASSETS).join(", ")} and the tracked RWA tickers), and ${mint} is not one of them, so I won't quote a different coin in its place. For a read-only quote preview of that token, send /token ${mint} and then "swap 1 sol for it". The preview quotes SOL in only.`;
+}
+
+const REVERSE = whole(
+  String.raw`(?:(?:now\s+|and\s+|ok\s+|please\s+)?(?:reverse|flip|invert|swap)\s+(?:it|that|them|the\s+pair|the\s+direction|the\s+order|it\s+around|them\s+around)|(?:now\s+|and\s+)?(?:the\s+)?(?:other|opposite|reverse)\s+(?:way|direction)(?:\s+(?:round|around))?|(?:now\s+)?(?:go\s+)?the\s+other\s+way\s+(?:round|around)|vice\s+versa|reverse)(?:\s+(?:please|pls))?`,
+);
+
+/** "reverse it", "flip it", "the other way", "other direction" straight after a swap quote. */
+export function isReverseSwapAsk(text: string): boolean {
+  return text.length <= 40 && REVERSE.test(foldFullWidth(text));
+}
+
+export function reverseSwapLead(inputSymbol: string, outputSymbol: string, amount: number): string {
+  return `Reversed: ${inputSymbol} to ${outputSymbol}. The earlier amount counted ${outputSymbol}, so it does not carry over; this quote uses the desk's default of ${amount} ${inputSymbol}. Name an amount to change it, for example /swap 2 ${inputSymbol} to ${outputSymbol}.`;
 }
