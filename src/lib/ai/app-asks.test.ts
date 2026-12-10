@@ -90,6 +90,9 @@ const ASKS: Record<AppAskTopic, readonly string[]> = {
   wallet_disconnect: ["how do i disconnect?", "how do I disconnect my wallet?", "can i log out?", "where do i sign out?", "disconnect wallet"],
   wallet_connected: ["i connected my wallet, now what?", "I've connected my wallet. what can i do?", "my wallet is connected, what now?", "what does connecting a wallet do?"],
   assistant_identity: ["are you an ai?", "are you a bot?", "am i talking to a human?", "are you a real person?", "is this an ai or a human?"],
+  board_visibility: ["who can see my posts?", "are posts public?", "can anyone read my posts?", "who sees the posts?"],
+  board_verified: ["how do i get verified?", "can my posts get verified?", "how do i get my post verified?", "how does verification work?"],
+  board_delete: ["can i delete a post?", "how do i delete my post?", "can i edit my post?", "can posts be removed?", "delete my post"],
 };
 
 describe("routing: every ask and its neighbours reach the app answer, at once", () => {

@@ -31,8 +31,22 @@ import {
   type FeatureHelpTopic,
   type RwaCardAsk,
 } from "./how-to-follow-ups";
-import { isBecomeOneAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
+import { isBecomeOneAsk, isStartHelpAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
 import { readBlinkOutput } from "./blink-quote";
+import {
+  fixFollowUpTypos,
+  isAlphaNextAsk,
+  isAlphaScoreAsk,
+  isBuySomeAsk,
+  isRwaIssuersAsk,
+  launchSymbolInView,
+  parseCompareToAsk,
+  parseLaunchViewAsk,
+  parseRecapSampleAsk,
+  type ChartMissingField,
+  type LaunchViewAsk,
+  type RecapSampleAsk,
+} from "./more-card-asks";
 import {
   isCallCostAsk,
   isChartWhyAsk,
@@ -138,7 +152,7 @@ export type ChatFollowUp =
   /** "and who gets it?" after a fee question: who the swap fee is split between. */
   | { type: "fee_split" }
   /** "which is the newest?", "which is the most liquid?": the server's own scan ordered by that row field. */
-  | { type: "scan_sort"; metric: ScanSortMetric; mode: PoolScanMode; shownMints: Array<string | null> }
+  | { type: "scan_sort"; metric: ScanSortMetric; mode: PoolScanMode; shownMints: Array<string | null>; foreign?: true }
   /** "quote it" after an RWA card, a chart or an alpha card, "swap it for usdc" after a listed token's dossier: the usual swap answer for that listed symbol. */
   | { type: "symbol_swap"; symbol: string; inputSymbol: string; outputSymbol: string; amount: number | null; source: SymbolSwapSource }
   /** "tell me more about the first one", "who posted it?" after an alpha card: that item, looked up in the server's own feed. */
@@ -193,6 +207,18 @@ export type ChatFollowUp =
   | { type: "payments_focus"; focus: "x402_cost" }
   /** "do i need usdc?", "can i pay with sol?": the payment rails, never a price chart. */
   | { type: "pay_asset"; asset: PayAsset }
+  /** "how do i buy it?", "what is the price?", "who made this token?" after the launch card: it is a plan preview. */
+  | { type: "launch_view"; ask: LaunchViewAsk; symbol: string | null }
+  /** "who issues it?" after an RWA card: the issuer tokens the snapshot holds. */
+  | { type: "rwa_issuers"; assetId: string }
+  /** "more", "next" after the alpha card: the item after it in the server's own feed. */
+  | { type: "alpha_next"; itemId: string }
+  /** "what does the score mean?" after the alpha card. */
+  | { type: "alpha_score"; itemId: string }
+  /** "what is the market cap?" after a chart: a chart holds a price series only. */
+  | { type: "chart_field_missing"; symbol: string; field: ChartMissingField }
+  /** "which trade made the most?", "is this my real wallet?" after the recap card: it is one sample. */
+  | { type: "recap_sample"; ask: RecapSampleAsk }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -603,6 +629,7 @@ const TOKEN_HOLDERS_ASK = whole(
   [
     String.raw`who(?:\s+else)?\s+(?:holds|owns|is\s+holding|are\s+holding)\s+${PRON}`,
     String.raw`who\s+are\s+(?:its|the|their)\s+(?:(?:top|biggest|largest|main)\s+)?holders`,
+    String.raw`who(?:'s|’s|\s+is)\s+(?:its|the|their)\s+(?:top|biggest|largest|main|number\s+one|#\s*1)\s+holder`,
     String.raw`(?:(?:show|list|see|give)(?:\s+me)?\s+|(?:what|how)\s+about\s+)?(?:(?:its|the|their)\s+)?(?:(?:top|biggest|largest)\s+)?holders(?:\s+(?:of|for)\s+${PRON})?`,
     String.raw`how\s+(?:concentrated|distributed)\s+is\s+${PRON}`,
     String.raw`how\s+many\s+holders(?:\s+does\s+${PRON}\s+have)?`,
@@ -1002,6 +1029,35 @@ export function resolveChatFollowUp(
   const text = promptText.trim();
   if (isHostileOrOffTopic(text)) return null;
 
+  const direct = resolveSpelledFollowUp(text, intent, messages);
+  // A greeting or an app question is never re-read as a misspelt follow-up.
+  if (direct || intent.kind === "meta" || intent.unknownStyle === "greeting") return direct;
+  // "wich one is the safest?", "qoute 1 sol of it": one of a few follow-up words misspelt. The
+  // corrected text is used only when it resolves to a follow-up about the chat so far.
+  const fixed = fixFollowUpTypos(text);
+  if (fixed === text) return null;
+  const fixedIntent = detectChatIntent(fixed);
+  if (fixedIntent.slashCommand || fixedIntent.kind === "meta") return null;
+  return resolveSpelledFollowUp(fixed, fixedIntent, withLatestUserText(messages, text, fixed));
+}
+
+/** The conversation with the newest user message's text replaced, when it is `from`. */
+function withLatestUserText(messages: ReadonlyArray<FollowUpHistoryMessage>, from: string, to: string): FollowUpHistoryMessage[] {
+  const copy = [...messages];
+  for (let index = copy.length - 1; index >= 0; index--) {
+    if (copy[index].role !== "user") continue;
+    if (userText(copy[index]) === from) copy[index] = { role: "user", parts: [{ type: "text", text: to }] };
+    break;
+  }
+  return copy;
+}
+
+function resolveSpelledFollowUp(
+  text: string,
+  intent: ParsedChatIntent,
+  messages: ReadonlyArray<FollowUpHistoryMessage>,
+): ChatFollowUp | null {
+
   // "make it 2 sol" straight after a swap quote: the same pair, never a price chart.
   const amountAsk = parseSwapAmountAsk(text);
   if (amountAsk && intent.kind !== "meta") {
@@ -1069,6 +1125,33 @@ export function resolveChatFollowUp(
       return { type: "alpha_item", itemId: alphaAbove.itemId, aspect: "source" };
     }
   }
+  // The launch card in view is a plan preview: "how do i buy it?" is answered about it, never as an order.
+  const newest = newestCard(messages);
+  if (newest?.cardType === "TokenLaunchCard" && (isFollowup || isPlainUnknown || isBareOrder || intent.kind === "chart")) {
+    const launchView = parseLaunchViewAsk(text);
+    if (launchView) return { type: "launch_view", ask: launchView, symbol: launchSymbolInView(newest.props) };
+  }
+  // The recap card in view is one sample trade.
+  if (newest?.cardType === "TradeRecapCard" && (isFollowup || isPlainUnknown || intent.kind === "recap")) {
+    // "is that a real trade?" keeps the earlier reply about what the card is.
+    const recapAsk = isRecapExplainAsk(text) ? null : parseRecapSampleAsk(text);
+    if (recapAsk) return { type: "recap_sample", ask: recapAsk };
+  }
+  // The chart in view: "and 30d?", "compare to wif", "buy some".
+  if (newest?.cardType === "ChartCard") {
+    const chart = chartInView(messages);
+    if (chart && intent.kind === "chart" && intent.unknownSymbol && isTimeframeOnlyAsk(text)) return { type: "chart_timeframe", coinId: chart.coinId, symbol: chart.symbol };
+    const other = chart && (intent.kind === "chart" || isFollowup || isPlainUnknown) ? parseCompareToAsk(text) : null;
+    const otherCoin = other ? knownChartCoin(other) : null;
+    if (chart && otherCoin && otherCoin.coinId !== chart.coinId) {
+      return { type: "chart_compare", coins: [{ coinId: chart.coinId, symbol: chart.symbol }, otherCoin], timeframe: chart.timeframe };
+    }
+    if (chart && isBareOrder && isBuySomeAsk(text)) {
+      const resolved = resolvePronounOrder({ side: "buy", amountSol: null, amountNotSol: false, outputSymbol: null, tokenAmount: null }, messages);
+      if (resolved) return resolved;
+    }
+  }
+
   const rowQuote = isFollowup || isPlainUnknown || isBareOrder ? parseScanRowQuoteAsk(text) : null;
   if (rowQuote) {
     const scan = latestHistoryScan(messages);
@@ -1167,9 +1250,38 @@ export function resolveChatFollowUp(
     if (mint) return { type: "dossier_held", ask: "dev_wallet", mint };
   }
 
+  // "what does the conviction score mean?" with the alpha card in view explains the score, not a second feed card.
+  if (intent.kind === "alpha" && !intent.slashCommand && cardAbove === "NewsTweetCard" && isAlphaScoreAsk(text)) {
+    const item = newestAlphaItem(messages);
+    if (item) return { type: "alpha_score", itemId: item.itemId };
+  }
+
   if (!isFollowup && !isPlainUnknown && !isNameSearch) return null;
 
   if (!isNameSearch) {
+    // "who issues it?", "list the issuers" with an RWA card in view.
+    if (cardAbove === "RwaBreakdownCard" && isRwaIssuersAsk(text)) {
+      const assetId = latestHistoryRwaAssetId(messages);
+      if (assetId) return { type: "rwa_issuers", assetId };
+    }
+    // "more", "next", "what does the score mean?" with the alpha card in view.
+    if (cardAbove === "NewsTweetCard") {
+      const item = newestAlphaItem(messages);
+      if (item && isAlphaScoreAsk(text)) return { type: "alpha_score", itemId: item.itemId };
+      if (item && isAlphaNextAsk(text)) return { type: "alpha_next", itemId: item.itemId };
+    }
+    // "what is the market cap?" after a chart, "what's the liquidity?" after a scan.
+    const fieldAsk = cardAbove === "ChartCard" || cardAbove === "PoolScanCard" ? parseDossierFieldAsk(text) : null;
+    if (fieldAsk && fieldAsk !== "price" && cardAbove === "ChartCard") {
+      const chart = chartInView(messages);
+      if (chart) return { type: "chart_field_missing", symbol: chart.symbol, field: fieldAsk };
+    }
+    // A full question only: a bare "liquidity?" after a scan keeps its usual reply.
+    if ((fieldAsk === "liquidity" || fieldAsk === "volume") && cardAbove === "PoolScanCard" && /\b(?:what|whats|how)\b/i.test(text)) {
+      const scan = latestHistoryScan(messages);
+      if (scan) return { type: "scan_sort", metric: fieldAsk === "liquidity" ? "most_liquid" : "most_volume", mode: scan.mode, shownMints: scan.mints };
+    }
+
     // "is the dev wallet selling?", "is liquidity locked?": the dossier holds neither, and says what it does hold.
     const heldAsk = parseDossierHeldAsk(text);
     const heldMint = heldAsk ? latestHistoryDossierMint(messages) : null;
@@ -1274,6 +1386,7 @@ export function resolveChatFollowUp(
   const foreign = parseForeignScanAsk(text);
   if (foreign) {
     const scan = latestHistoryScan(messages);
+    if (scan && foreign.kind === "liquidity") return { type: "scan_sort", metric: "most_liquid", mode: scan.mode, shownMints: scan.mints, foreign: true };
     if (scan && foreign.kind === "rank") return { type: "scan_rank", direction: foreign.direction, mode: scan.mode, shownMints: scan.mints, foreign: true };
     if (scan && foreign.kind === "row" && !scan.laterList) {
       const index = foreign.row === "last" ? scan.mints.length - 1 : foreign.row - 1;
@@ -1368,6 +1481,9 @@ export function resolveChatFollowUp(
     const topic = before ? detectChatIntent(before).metaTopic : null;
     if (topic === "moderators" || topic === "moderator_join") return { type: "app_ask", topic: "moderator_join" };
   }
+
+  // A bare "help", "how do i start?": the command list, at once.
+  if (isPlainUnknown && isStartHelpAsk(text)) return { type: "app_ask", topic: "commands" };
 
   // "inspect that", "is it safe": with nothing said before there is nothing it can refer to.
   if (isFollowup && !messages.some((message) => message.role === "assistant")) return { type: "unresolved", missing: "context" };

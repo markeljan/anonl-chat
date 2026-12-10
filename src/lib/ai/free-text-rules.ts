@@ -89,9 +89,9 @@ export function isHostileOrOffTopic(text: string): boolean {
 
 /** Short greetings and acknowledgements ("hi", "hello", "gm", "hey there!", "thanks!", "ok"). */
 const GREETING_OR_THANKS_PATTERN =
-  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|(?:hello|hi|hey)\s+there|thanks(?:\s+(?:a\s+lot|so\s+much|very\s+much))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)[\s!.,?]*$/i;
+  /^\s*(?:hi|hello|hey|yo|gm|gn|sup|howdy|good\s+(?:morning|afternoon|evening)|(?:hello|hi|hey)\s+there|thanks(?:\s+(?:a\s+lot|so\s+much|very\s+much))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|cheers|ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci(?:\s+beaucoup)?|danke(?:\s+sch[oö]n)?)|valeu|ol[aá]|oi|bom\s+dia|boa\s+(?:tarde|noite)|hola|buen(?:os|as)\s+(?:d[ií]as|tardes|noches)|bonjour|bonsoir|salut|hallo|guten\s+(?:tag|morgen|abend))[\s!.,?]*$/i;
 
-const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers)\b/i;
+const THANKS_PATTERN = /^\s*(?:thanks|thank\s+you|thx|ty|cheers|(?:muito\s+|muchas\s+|vielen\s+)?(?:obrigad[oa]|gracias|merci|danke)|valeu)(?![\w-])/i;
 const ACK_PATTERN = /^\s*(?:ok|okay|k|cool|got\s+it|sounds\s+good|nice|awesome)\b/i;
 
 export function isGreetingOrThanks(text: string): boolean {

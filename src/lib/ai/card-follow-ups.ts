@@ -262,6 +262,7 @@ const FIELD_ASKS: ReadonlyArray<readonly [DossierField, RegExp]> = FIELD_WORDS.m
     [
       String.raw`${WHAT}${words}${OF_IT}`,
       String.raw`how\s+much\s+${words}\s+(?:does|did|has)\s+${PRON}\s+(?:have|got|do|trade)`,
+      String.raw`how\s+much\s+${words}(?:\s+is\s+(?:there|in\s+(?:it|the\s+pool)))?`,
       String.raw`(?:does|do)\s+${PRON}\s+have\s+(?:a\s+|an\s+|any\s+|much\s+)?${words}`,
     ].join("|"),
   ),
