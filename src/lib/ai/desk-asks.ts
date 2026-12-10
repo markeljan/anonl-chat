@@ -1,0 +1,488 @@
+/**
+ * Run 82: asks that produced a wrong number, a silently changed amount, a wrong route or a wait
+ * for the model. A dollar amount in a swap order ("swap $50 of sol to bonk"), amounts the desk
+ * does not read ("/swap 0", "-1", "1e9", "1k", "half my sol"), scan filters and other chains,
+ * developer asks, credits, lost funds, the model behind the chat, and small talk.
+ *
+ * Pure and client-safe: parsers and reply builders only. Figures come from constants other
+ * modules own or from props the server just loaded.
+ */
+import { ANONL_CREDIT_SCHEDULE } from "@/contracts/rewards";
+import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
+import { WALLET_CREDIT_METER_LABEL } from "./app-asks";
+import { POOL_SCAN_MAX_ROWS } from "./pool-scan-card";
+import type { ScoutLogCardProps } from "./scout-log-card";
+import { isTrackedRwaTicker, SWAP_ASSETS } from "./swap-assets";
+
+const LEAD = String.raw`(?:(?:and|ok|okay|so|then|now|please|pls|hmm|cool|nice|but|wait|hey|hi|yo|bro|ser|anon)[,\s]+)*`;
+const TAIL = String.raw`(?:\s+(?:please|pls|plz|then|though|tho|exactly|really|actually|rn|right\s+now|now|today|atm|instead|bro|ser|anon))*\s*[?.!]*\s*$`;
+const whole = (body: string): RegExp => new RegExp(String.raw`^\s*${LEAD}(?:${body})${TAIL}`, "i");
+
+const COMPUTED = "App-computed — not a CoinGecko field.";
+const ATTRIBUTION = "Data by CoinGecko API (https://www.coingecko.com).";
+
+// ---------------------------------------------------------------------------
+// 1. A dollar amount in a swap order
+// ---------------------------------------------------------------------------
+
+const NUM = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d{1,6})?|\d{1,9}(?:\.\d{1,6})?)`;
+/** "$50", "$ 50", "50$", "50 dollars", "50 usd", "50 bucks". "50 usdc" is a token amount, not this. */
+const USD_AMOUNT = new RegExp(String.raw`\$\s?${NUM}(?![\d.]*\s?[kmb]\b)|(?<![\w.$])${NUM}\s?\$(?![a-z])|(?<![\w.$])${NUM}\s*(?:dollars?|usd|bucks)\b`, "i");
+
+const SYMBOL_ALIASES: Readonly<Record<string, string>> = { SOLANA: "SOL", TESLA: "TSLA", NVIDIA: "NVDA", CIRCLE: "CRCL" };
+
+/** The swap symbols a message names, in order, without repeats. */
+export function swapSymbolsNamed(text: string): string[] {
+  const found: string[] = [];
+  for (const word of text.toUpperCase().match(/[A-Z][A-Z0-9]{1,9}/g) ?? []) {
+    const symbol = SYMBOL_ALIASES[word] ?? word;
+    if ((symbol in SWAP_ASSETS || isTrackedRwaTicker(symbol)) && !found.includes(symbol)) found.push(symbol);
+  }
+  return found;
+}
+
+const SWAP_WORD = /\b(?:swap|buy|sell|convert|trade|exchange|quote|purchase|ape|into|worth\s+of)\b/i;
+
+export interface UsdSwapAsk {
+  usd: number;
+  /** The coin paid with and the coin received; null when the message names no supported coin. */
+  pair: { inputSymbol: string; outputSymbol: string } | null;
+}
+
+function readUsd(text: string): number | null {
+  const match = USD_AMOUNT.exec(text);
+  if (!match) return null;
+  const usd = Number((match[1] ?? match[2] ?? match[3] ?? "").replace(/,/g, ""));
+  return Number.isFinite(usd) && usd > 0 && usd <= 1e9 ? usd : null;
+}
+
+/**
+ * "swap $50 of sol to bonk", "$50 worth of sol into usdc", "50 usd of sol to wif": a swap order
+ * whose amount is in dollars. The dollars always count the coin paid with.
+ */
+export function parseUsdSwapAsk(text: string): UsdSwapAsk | null {
+  if (text.length > 120) return null;
+  const usd = readUsd(text);
+  if (usd === null) return null;
+  // The dollar words themselves ("usd") are not a coin of the pair.
+  const rest = text.replace(new RegExp(USD_AMOUNT.source, "gi"), " ");
+  const symbols = swapSymbolsNamed(rest);
+  const hasSwapWord = SWAP_WORD.test(rest) || (symbols.length >= 2 && /\b(?:to|for|in)\b/i.test(rest));
+  if (!hasSwapWord) return null;
+  if (symbols.length === 0) return { usd, pair: null };
+  const withCoin = /\b(?:with|using|from)\s+\$?([a-z0-9]{2,10})\b/i.exec(rest)?.[1]?.toUpperCase();
+  const paidWith = withCoin ? (SYMBOL_ALIASES[withCoin] ?? withCoin) : null;
+  if (symbols.length >= 2) {
+    const [first, second] = symbols;
+    return { usd, pair: paidWith === second ? { inputSymbol: second, outputSymbol: first } : { inputSymbol: first, outputSymbol: second } };
+  }
+  const [only] = symbols;
+  if (/\bsell\b/i.test(rest)) return only === "USDC" ? { usd, pair: null } : { usd, pair: { inputSymbol: only, outputSymbol: "USDC" } };
+  return { usd, pair: only === "SOL" ? { inputSymbol: "SOL", outputSymbol: "USDC" } : { inputSymbol: "SOL", outputSymbol: only } };
+}
+
+const USD_CHANGE = new RegExp(
+  String.raw`^\s*${LEAD}(?:(?:make|change|set|switch|bump)\s+(?:it|that|the\s+amount)\s+(?:to\s+)?|(?:what|how)\s+about\s+(?:for\s+|with\s+)?|(?:for|with)\s+|try\s+(?:it\s+)?(?:with\s+)?|same\s+(?:for|with)\s+)?(?:\$\s?${NUM}|${NUM}\s?\$|${NUM}\s*(?:dollars?|usd|bucks))(?:\s+worth)?${TAIL}`,
+  "i",
+);
+
+/** "make it $100", "what about $20?", "$100 instead" straight after a swap quote. */
+export function parseUsdAmountChange(text: string): number | null {
+  if (text.length > 50) return null;
+  const match = USD_CHANGE.exec(text);
+  if (!match) return null;
+  const usd = Number((match[1] ?? match[2] ?? match[3] ?? "").replace(/,/g, ""));
+  return Number.isFinite(usd) && usd > 0 && usd <= 1e9 ? usd : null;
+}
+
+const usdText = (value: number): string =>
+  `$${value.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
+
+/** The token amount for a dollar amount at a price, to six significant digits. */
+export function usdToTokenAmount(usd: number, priceUsd: number): number {
+  return Number((usd / priceUsd).toPrecision(6));
+}
+
+/** The line put before the quote: how the dollar amount became a token amount. */
+export function usdSwapLead(usd: number, symbol: string, amount: number, priceUsd: number | null, sample: boolean): string {
+  if (priceUsd === null) return `I read ${usdText(usd)} as dollars: ${symbol} is a dollar stablecoin, so the quote is for ${amount} ${symbol}.`;
+  const price = `$${priceUsd.toLocaleString("en-US", { maximumFractionDigits: priceUsd >= 1 ? 2 : 10 })}`;
+  return `I read ${usdText(usd)} as dollars, not as ${symbol}: about ${usdText(usd)} of ${symbol} is ${amount} ${symbol} at ${sample ? "the saved sample price" : "CoinGecko's price"} of ${price}.${sample ? " That price is a saved sample, so the dollar value may be off." : ""} ${COMPUTED} ${ATTRIBUTION}`;
+}
+
+export type UsdSwapRefusal = "no_pair" | "no_price" | "too_small";
+
+/** No quote is built from a dollar amount the desk cannot turn into a token amount. */
+export function usdSwapRefusalReply(usd: number, reason: UsdSwapRefusal, pair: { inputSymbol: string; outputSymbol: string } | null, minAmount = 0.01): string {
+  const example = pair ? `/swap 0.5 ${pair.inputSymbol} to ${pair.outputSymbol}` : "/swap 0.5 SOL to USDC";
+  const why =
+    reason === "no_pair"
+      ? `I read ${usdText(usd)} as dollars, not a token amount, and I can't tell which coins you mean.`
+      : reason === "no_price"
+        ? `I read ${usdText(usd)} as dollars, not a token amount, and I have no CoinGecko price for ${pair?.inputSymbol ?? "that coin"} at hand to turn it into ${pair?.inputSymbol ?? "tokens"}.`
+        : `I read ${usdText(usd)} as dollars, and at the current price that is under ${minAmount} ${pair?.inputSymbol ?? "tokens"}, the smallest amount the desk quotes.`;
+  return `I built no quote. ${why} Send the amount of the coin you pay with, for example ${example}.`;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Amounts the desk does not read
+// ---------------------------------------------------------------------------
+
+export type BadSwapAmount = "zero" | "negative" | "notation" | "shorthand" | "balance";
+
+const BALANCE_WORD = /\b(half|all|everything|max|most|some|a\s+quarter|a\s+third|\d{1,3}\s?%)(?:\s+of)?\s+(?:my|the|our)\b|\b(?:my|our)\s+(whole|entire|full|total)\b|\b(all|everything|max)\s*$/i;
+
+/**
+ * "/swap 0 SOL USDC", "/swap -1 SOL USDC", "/swap 1e9 SOL USDC", "buy 1k bonk", "sell half my
+ * sol": an amount that is zero, negative, in exponent form, shorthand, or a share of a balance.
+ * `raw` is the matched amount text, which only ever holds digits, a sign, a dot and a few letters.
+ */
+export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: string } | null {
+  const body = text.trim().replace(/^\/swap\b/i, "").trim();
+  if (body.length === 0 || body.length > 120) return null;
+  const notation = /(?<![\w.])(-?\d+(?:\.\d+)?e[+-]?\d+)\b/i.exec(body);
+  if (notation) return { reason: "notation", raw: notation[1] };
+  const negative = /(?:^|\s)(-\s?\d+(?:\.\d+)?)(?=\s|$)/.exec(body);
+  if (negative) return { reason: "negative", raw: negative[1].replace(/\s/g, "") };
+  const shorthand = /(?<![\w.$])(\d+(?:\.\d+)?\s?(?:k|m|mm|mil|mill|million|b|bn|billion|thousand))\b/i.exec(body);
+  if (shorthand) return { reason: "shorthand", raw: shorthand[1] };
+  const zero = /(?:^|\s)(0+(?:\.0+)?)(?=\s|$)/.exec(body);
+  if (zero) return { reason: "zero", raw: zero[1] };
+  const balance = BALANCE_WORD.exec(body);
+  if (balance) return { reason: "balance", raw: (balance[1] ?? balance[2] ?? balance[3] ?? "").toLowerCase().replace(/\s+/g, " ") };
+  return null;
+}
+
+/** The example names the pair the message asked for when both coins are supported. */
+export function badSwapAmountReply(reason: BadSwapAmount, raw: string, pair: { inputSymbol: string; outputSymbol: string } | null): string {
+  const example = pair ? `/swap 0.5 ${pair.inputSymbol} to ${pair.outputSymbol}` : "/swap 0.5 SOL to USDC";
+  const accepted = `The swap desk reads a plain positive number of the coin you pay with, for example ${example}.`;
+  switch (reason) {
+    case "zero":
+      return `I built no quote: the amount is zero. ${accepted}`;
+    case "negative":
+      return `I built no quote: "${raw}" is a negative amount. ${accepted}`;
+    case "notation":
+      return `I built no quote: "${raw}" is written in exponent form, which the desk does not read as an amount. ${accepted}`;
+    case "shorthand":
+      return `I built no quote: "${raw}" is shorthand the desk does not read as an amount, and I won't guess whether it counts the coin you pay with or the coin you receive. Write the number out. ${accepted}`;
+    case "balance":
+      return `I built no quote: "${raw}" is a share of a wallet balance, and no wallet balance is read here. Give the amount yourself. ${accepted}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4 and 5. Scan filters, a row limit, other chains
+// ---------------------------------------------------------------------------
+
+export type ScanNote = "other_chain" | "no_filter" | "fixed_count";
+
+const CHAIN = String.raw`(?:base|ethereum|eth(?:ereum)?\s+mainnet|eth|bsc|bnb(?:\s+chain)?|binance(?:\s+smart\s+chain)?|polygon|matic|arbitrum|optimism|avalanche|avax|tron|sui|aptos|ton|blast|linea|zksync|bitcoin|btc)`;
+const OTHER_CHAIN = new RegExp(String.raw`\s+(?:on|in|for)\s+(?:the\s+)?${CHAIN}(?:\s+(?:chain|network|mainnet))?(?=\s*[?.!]*\s*$|\s+(?:today|now|rn|right\s+now|please)\b)`, "i");
+
+/** "trending pools on base": the text without its chain phrase, or null when it names no other chain. */
+export function stripOtherChain(text: string): string | null {
+  return OTHER_CHAIN.test(text) ? text.replace(OTHER_CHAIN, "") : null;
+}
+
+const METRIC = String.raw`(?:liquidity|liq|volume|vol|market\s*cap|mcap|mc|fdv|tvl)`;
+const BOUND = String.raw`(?:under|below|over|above|at\s+least|at\s+most|more\s+than|less\s+than|greater\s+than|min(?:imum)?|max(?:imum)?|>=?|<=?)`;
+const SCAN_FILTER = new RegExp(
+  String.raw`\b${BOUND}\s*\$?\d[\d,.]*\s?(?:k|m|mm|mil|million|b|bn|billion)?\b[^?.!]{0,24}\b${METRIC}\b|\b${METRIC}\b[^?.!]{0,16}${BOUND}\s*\$?\d`,
+  "i",
+);
+const LOW_CAP = /\b(?:low|small|micro|tiny|nano)[- ]?(?:market[- ]?)?caps?\b/i;
+const POOLISH = /\b(?:pools?|pairs?|tokens?|coins?|memecoins?|gems?|anything|something|ones|projects?)\b/i;
+
+/** "pools under $100k liquidity", "anything with volume over 1m?", "low cap gems on solana". */
+export function isScanFilterAsk(text: string): boolean {
+  return text.length <= 100 && POOLISH.test(text) && (SCAN_FILTER.test(text) || LOW_CAP.test(text));
+}
+
+const SCAN_LIMIT = /(?:^|\s)--?(?:limit|top|n|count|rows)(?:[=\s]\s*\d+)?\b|\b(?:limit|top|count|rows)\s*[=:]\s*\d+\b|\b(?:top|first|only|just)\s+\d+\b|\b\d+\s+(?:pools|rows|results)\b/i;
+
+/** "/scan pools --limit 3", "limit=50", "top 20 pools": the scan has no row-count option. */
+export function isScanLimitAsk(text: string): boolean {
+  return SCAN_LIMIT.test(text);
+}
+
+export function scanNoteLine(note: ScanNote): string {
+  switch (note) {
+    case "other_chain":
+      return "Scans cover Solana only: the app has no pool list for any other chain, so this is the Solana list.";
+    case "no_filter":
+      return "The scan has no liquidity, volume or market-cap filter, so this is the unfiltered list. Each row on the card shows its liquidity and 24h volume, so you can read them off.";
+    case "fixed_count":
+      return `The scan shows a fixed number of pools (up to ${POOL_SCAN_MAX_ROWS}) and takes no limit option, so this is the usual list.`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Whale and trade asks; 9. the Raw Bin; 10. compare follow-ups
+// ---------------------------------------------------------------------------
+
+const TRADE_ASK = whole(
+  [
+    String.raw`(?:(?:show|give|get|list|what(?:'s|’s|s|\s+is|\s+are|\s+was|\s+were))\s+(?:me\s+)?)?(?:the\s+)?(?:biggest|largest|top|huge|big)\s+(?:whale\s+)?(?:trades?|buys?|sells?|swaps?|prints?|orders?|fills?)(?:\s+(?:on\s+solana|here|so\s+far))?`,
+    String.raw`(?:show|give|get|list)\s+(?:me\s+)?(?:the\s+)?(?:whale\s+|big\s+|large\s+)?(?:buys?|sells?|trades?|swaps?|prints?)\s+(?:over|above|bigger\s+than|larger\s+than|greater\s+than|>)\s*\$?\d[\d,.]*\s?(?:k|m|mil|million|b)?`,
+    String.raw`(?:any\s+)?(?:whale\s+)?(?:buys?|sells?|trades?)\s+(?:over|above)\s*\$?\d[\d,.]*\s?(?:k|m|mil|million|b)?`,
+  ].join("|"),
+);
+const WHO_TRADES = whole(String.raw`who(?:'s|’s|s|\s+is|\s+are|\s+was)\s+(?:buying|selling|trading|accumulating|dumping|aping(?:\s+into)?|loading(?:\s+up\s+on)?)\s+\$?[a-z0-9]{2,12}`);
+
+/** "biggest trade today", "show whale buys over 100k": anywhere. "who is buying bonk?": in #whale-tape. */
+export function isTradeTapeAsk(text: string, room: string | null): boolean {
+  return TRADE_ASK.test(text) || (room === "whale-tape" && WHO_TRADES.test(text));
+}
+
+const BIN_DROP_HERE = whole(
+  String.raw`how\s+(?:do|can|would|does)\s+(?:i|one|someone|a\s+user|an\s+agent)\s+(?:drop|submit|post|add|upload|share|send|file)(?:\s+(?:alpha|a\s+drop|drops?|something|stuff|one|it|a\s+tip|my\s+alpha|some\s+alpha|a\s+file))?(?:\s+(?:here|in\s+here|in\s+(?:this|the)\s+(?:room|bin)|to\s+the\s+(?:raw\s+)?bin))?`,
+);
+
+/** "how do i drop alpha here?", "how do i submit here?", "how do i post a drop?" in #raw-bin. */
+export function isBinDropHereAsk(text: string): boolean {
+  return BIN_DROP_HERE.test(text);
+}
+
+const BIN_MODERATOR = whole(
+  String.raw`(?:can|could|do|does|will|would)\s+(?:a\s+|the\s+|any\s+)?(?:moderators?|mods?|reviewers?|verifiers?|admins?|staff|the\s+team|anonl(?:\.fun)?)\s+(?:read|see|open|decrypt|view|access|look\s+at)\s+(?:my\s+|a\s+|the\s+|our\s+)?(?:drops?|payloads?|submissions?|it|them|what\s+i\s+(?:drop|submit|post))`,
+);
+
+/** "can a moderator read my drop?": names the reviewer and the drop, so it needs no room. */
+export function isBinModeratorAsk(text: string): boolean {
+  return BIN_MODERATOR.test(text);
+}
+
+const WHICH_MORE = whole(
+  String.raw`which\s+(?:one|of\s+(?:them|these|those|the\s+two)|coin|token)?\s*(?:has|have|got|is\s+(?:the\s+)?(?:more|most))\s+(?:the\s+)?(?:more|most|higher|highest|better|best|deeper|deepest|bigger|biggest)?\s*(?:liquidity|liquid|volume|holders|market\s*cap|mcap)`,
+);
+
+/** "which one has more liquidity?" with a chart in view: a chart holds price only. */
+export function isWhichHasMoreAsk(text: string): boolean {
+  return WHICH_MORE.test(text);
+}
+
+const RWA_WORDS: ReadonlyArray<readonly [string, RegExp]> = RWA_TRACKED_ASSETS.map((asset) => {
+  const names: Record<string, string> = { SPY: String.raw`spy|s\s?&\s?p(?:\s?500)?|sp500`, QQQ: String.raw`qqq|nasdaq(?:\s?100)?`, XAU: String.raw`xau|gold`, CRCL: "crcl|circle", NVDA: "nvda|nvidia", TSLA: "tsla|tesla" };
+  return [asset.ticker, new RegExp(String.raw`(?<![a-z0-9])(?:${names[asset.ticker] ?? asset.ticker.toLowerCase()})(?![a-z0-9])`, "i")] as const;
+});
+const RWA_PAIR = new RegExp(String.raw`^\s*(?:compare\s+)?\$?[a-z0-9&\s]{2,12}?\s+(?:vs\.?|versus|or|and|against)\s+\$?[a-z0-9&\s]{2,12}?\s*[?.!]*\s*$`, "i");
+
+/** "spy vs qqq": the tracked RWA tickers a short two-asset message names, in the order of the text. */
+export function rwaPairNamed(text: string): string[] {
+  if (text.length > 40 || !RWA_PAIR.test(text)) return [];
+  return RWA_WORDS.map(([ticker, pattern]) => ({ ticker, at: text.search(pattern) }))
+    .filter((hit) => hit.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map((hit) => hit.ticker);
+}
+
+export function rwaOneAtATimeNote(shown: string, other: string): string {
+  return `Showing one RWA card at a time: this is ${shown}. Send /rwa ${other} for ${other}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Text-only asks
+// ---------------------------------------------------------------------------
+
+export type DeskAskTopic = "dev_api" | "credits" | "lost_funds" | "model" | "bye" | "no_cards" | "chart_liquidity" | "bin_moderator" | "trade_tape";
+
+const DEV_API = whole(
+  [
+    String.raw`(?:(?:show|give|get|send|share|write)\s+(?:me\s+)?)?(?:a\s+|an\s+|some\s+|the\s+)?(?:curl|python|javascript|js|node|typescript|ts|fetch|http|code|api)\s+(?:example|sample|snippet|command|request|call|code)(?:\s+(?:for|of|to\s+call|to\s+use)\s+(?:the\s+)?(?:scan|pool\s+scan|scanner|mcp|api|scan\s+api|scan\s+endpoint|mcp\s+server|server|endpoint|this))?`,
+    String.raw`how\s+(?:do|can|would)\s+i\s+(?:call|use|query|hit|reach|access|run)\s+(?:this|it|the\s+(?:api|scan|scanner|mcp|server|app|endpoint)|anonl(?:\.fun)?)\s+(?:from|with|in|using|via)\s+(?:python|curl|javascript|js|node|typescript|ts|code|a\s+script|my\s+(?:bot|agent|script|code)|the\s+(?:command\s+line|terminal)|http)`,
+    String.raw`(?:example|sample)\s+(?:api\s+)?(?:request|call|code)`,
+    String.raw`curl`,
+  ].join("|"),
+);
+
+const CREDITS = whole(
+  [
+    String.raw`how\s+many\s+credits\s+do\s+i\s+(?:have|get|have\s+left)`,
+    String.raw`(?:what(?:'s|’s|s|\s+is|\s+are)|show(?:\s+me)?|check)\s+my\s+(?:daily\s+)?(?:credits?|credit\s+balance|credit\s+tier|tier)`,
+    String.raw`(?:my\s+)?credits(?:\s+balance)?`,
+    String.raw`what\s+(?:does|do)\s+(?:the\s+)?(?:top\s+\d+(?:\.\d+)?\s?%|top\s+(?:one|0\.1)\s+percent|holders?|a\s+holder|starters?|the\s+starter\s+tier|whales?)(?:\s+(?:tier|holders?))?\s+get`,
+    String.raw`what\s+are\s+the\s+(?:credit\s+)?tiers|(?:credit|holder)\s+tiers`,
+  ].join("|"),
+);
+
+const LOST_FUNDS = whole(
+  [
+    String.raw`(?:help(?:\s+me)?[,!.\s]*)?(?:i|i've|ive|i\s+have|we)\s+(?:just\s+)?(?:lost|got\s+scammed(?:\s+out\s+of)?|was\s+scammed(?:\s+out\s+of)?|got\s+hacked|was\s+hacked|got\s+drained|was\s+drained|got\s+rugged|was\s+rugged|got\s+phished|was\s+phished|sent)(?:\s+(?:all\s+)?(?:of\s+)?(?:my|our)\s+(?:funds|money|sol|tokens|coins|crypto|savings|wallet)(?:\s+to\s+(?:a\s+scammer|the\s+wrong\s+(?:address|wallet)))?)?`,
+    String.raw`(?:help(?:\s+me)?[,!.\s]*)?my\s+(?:wallet|funds|money|sol|tokens|coins)\s+(?:was|were|got|has\s+been|have\s+been|is|are)\s+(?:drained|hacked|stolen|gone|missing|emptied|compromised)`,
+    String.raw`(?:help(?:\s+me)?[,!.\s]*)?(?:someone|somebody|they|a\s+scammer)\s+(?:stole|drained|took|hacked)\s+(?:all\s+)?my\s+(?:funds|money|sol|tokens|coins|wallet)`,
+    String.raw`(?:can|could|how\s+(?:can|do))\s+(?:you|i|we)\s+(?:recover|get\s+back|refund|restore|return)\s+(?:my\s+|the\s+|our\s+)?(?:funds|money|sol|tokens|coins|wallet)`,
+  ].join("|"),
+);
+
+const MODEL_ASK = whole(
+  [
+    String.raw`(?:what|which)\s+(?:ai\s+|language\s+|llm\s+)?(?:model|llm|ai|language\s+model)\s+(?:are\s+you|is\s+this|is\s+it|do\s+you\s+(?:use|run\s+on)|does\s+(?:this|it)\s+use|powers\s+(?:you|this)|runs\s+(?:you|this)|is\s+behind\s+(?:you|this)|are\s+you\s+(?:using|running(?:\s+on)?|based\s+on))`,
+    String.raw`are\s+you\s+(?:chat\s?gpt|gpt(?:[- ]?\d\w*)?|claude|gemini|grok|llama|mistral|openai|anthropic|a\s+google\s+model|made\s+by\s+(?:google|openai|anthropic))`,
+    String.raw`what\s+are\s+you\s+(?:built|running|based)\s+on`,
+    String.raw`who\s+trained\s+you`,
+  ].join("|"),
+);
+
+const BYE = whole(String.raw`(?:bye(?:\s+bye)?|gn|goodbye|good\s+bye|cya|see\s+ya|see\s+you(?:\s+(?:later|soon|around))?|later|laters|ttyl|good\s+night|night|peace(?:\s+out)?|i'?m\s+out|gtg|g2g|farewell)`);
+const NO_CARDS = whole(String.raw`(?:no|without|stop\s+(?:showing|sending)(?:\s+me)?|don'?t\s+(?:show|send)(?:\s+me)?)\s+(?:any\s+)?cards|text\s+only|words\s+only`);
+
+export interface DeskAskContext {
+  room: string | null;
+  newestCardType: string | null;
+}
+
+/** A text-only ask of this module, given the room and the card in view. */
+export function parseDeskAsk(text: string, context: DeskAskContext): DeskAskTopic | null {
+  if (LOST_FUNDS.test(text)) return "lost_funds";
+  if (MODEL_ASK.test(text)) return "model";
+  if (DEV_API.test(text)) return "dev_api";
+  if (CREDITS.test(text)) return "credits";
+  if (isBinModeratorAsk(text)) return "bin_moderator";
+  if (isTradeTapeAsk(text, context.room)) return "trade_tape";
+  if (context.newestCardType === "ChartCard" && isWhichHasMoreAsk(text)) return "chart_liquidity";
+  if (BYE.test(text)) return "bye";
+  if (NO_CARDS.test(text)) return "no_cards";
+  return null;
+}
+
+const NO_CHART = /\b(?:no|without(?:\s+(?:a|the|any))?|don'?t\s+(?:show|give|send|need|want)(?:\s+me)?(?:\s+(?:a|the|any))?|do\s+not\s+(?:show|give|send)(?:\s+me)?(?:\s+(?:a|the|any))?|skip\s+the|not\s+(?:a|the))\s+(?:charts?|cards?|graphs?)\b/i;
+
+/** "don't show me a chart, just tell me the price of sol", "price of sol, no chart". */
+export function isPriceWithoutChartAsk(text: string): boolean {
+  return text.length <= 120 && NO_CHART.test(text);
+}
+
+const SCORECARD = whole(
+  String.raw`(?:(?:show|give|get|see|open|print)\s+(?:me\s+)?)?(?:the\s+|its\s+|your\s+|that\s+)?score\s?cards?|what(?:'s|’s|s|\s+is)\s+(?:the|its)\s+score\s?card|what\s+does\s+the\s+score\s?card\s+say|how\s+did\s+(?:the\s+)?(?:flagged|unflagged)\s+(?:pools|ones)\s+(?:do|fare)`,
+);
+
+export function isScoutScorecardAsk(text: string): boolean {
+  return SCORECARD.test(text);
+}
+
+const WRONG_CALLS = whole(
+  String.raw`(?:which|what)\s+(?:calls|ones|flags|findings|picks|predictions|alerts)\s+(?:were|was|are|turned\s+out)\s+(?:wrong|right|correct|false|bad)|what\s+did\s+(?:it|the\s+scout)\s+get\s+(?:wrong|right)|any\s+(?:wrong|bad|false)\s+(?:calls|flags|alerts|positives)`,
+);
+
+/** "which calls were wrong?" after a scout log: the scout makes no calls to be wrong about. */
+export function isScoutWrongCallsAsk(text: string): boolean {
+  return WRONG_CALLS.test(text);
+}
+
+/** The scorecard part of the scout log the server just read; every figure is the scorecard's own. */
+export function buildScoutScorecardReply(props: ScoutLogCardProps | null): string {
+  const card = props?.scorecard;
+  if (!props) return "I could not read the scout log for this reply, so I quote no scorecard. Send /scout to load it again.";
+  if (!card) return "The scout log in view carries no scorecard, so I quote no figures. Send /scout to load it again.";
+  const buckets = card.byFlags
+    .filter((bucket) => bucket.followed > 0)
+    .map((bucket) => {
+      const share = bucket.goneOrLostHalfPct === null ? "" : ` (${bucket.goneOrLostHalfPct}% of those re-checked)`;
+      return `- ${bucket.label}: ${bucket.followed} followed, ${bucket.rechecked} re-checked, ${bucket.goneOrLostHalf} with liquidity gone or down more than half${share}.`;
+    });
+  return [
+    "The scout's scorecard counts what happened to the pools it follows, by how many red flags each had when first seen. It scores no prediction.",
+    card.headline ? `${card.headline} ${card.note}` : card.note,
+    ...(card.state === "observed" ? [`- Followed: ${card.followed} pools, ${card.rechecked} re-checked at least once.`, ...buckets] : []),
+    `${COMPUTED} ${ATTRIBUTION} Not investment advice.`,
+  ].join("\n");
+}
+
+const creditUsd = (value: number): string => (value < 1 ? `$${value.toFixed(2)}` : `$${value.toLocaleString("en-US")}`);
+
+/** `dailyCreditsReply` is the existing "how do daily credits work?" reply, passed in by the caller. */
+export function buildCreditsReply(dailyCreditsReply: string): string {
+  return [
+    `I can't read a wallet from the chat, so I can't tell you your credits. With a wallet connected, the wallet bar shows your $ANONL tier and the day's credits (${WALLET_CREDIT_METER_LABEL}).`,
+    "The daily tiers:",
+    ...ANONL_CREDIT_SCHEDULE.map((tier) => `- ${tier.label}: ${creditUsd(tier.dailyCreditUsd)} a day.`),
+    dailyCreditsReply,
+  ].join("\n");
+}
+
+/** The site an example request is sent to. */
+export const DEV_API_ORIGIN = "https://anonl.fun";
+export const DEV_API_BODY = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"anonl_scan_pools","arguments":{"mode":"new"}}}';
+
+export function buildDevApiReply(): string {
+  return [
+    "Yes: the pool scan is public over the MCP endpoint, with no API key and no account. It is JSON-RPC 2.0 over HTTP POST.",
+    "curl:",
+    `curl -s ${DEV_API_ORIGIN}/api/mcp -H 'content-type: application/json' -d '${DEV_API_BODY}'`,
+    "Python (requests):",
+    "import requests",
+    `body = ${DEV_API_BODY}`,
+    `reply = requests.post("${DEV_API_ORIGIN}/api/mcp", json=body, timeout=30)`,
+    'print(reply.json()["result"]["structuredContent"])',
+    '- "mode" is "new" or "trending". Use method "tools/list" for every tool and its input schema.',
+    '- The pools are in result.structuredContent.rows. Check "dataFreshness" there: without a live CoinGecko feed the server returns a saved sample and says so.',
+    `- Calls are rate limited; ask "is there a rate limit?" for the numbers. /llms.txt lists every endpoint. ${ATTRIBUTION}`,
+  ].join("\n");
+}
+
+export function buildDeskAskReply(topic: Exclude<DeskAskTopic, "dev_api" | "credits" | "model">): string {
+  switch (topic) {
+    case "lost_funds":
+      return [
+        "I'm sorry. I can't recover funds, and nobody at AnOnL.fun can: the app is non-custodial.",
+        "- Nothing here holds your funds or your keys. An external wallet keeps its own keys, an embedded wallet made by email sign-in is run by Privy, and every transaction is one that was signed in a wallet.",
+        "- A transaction confirmed on Solana cannot be reversed by this app.",
+        "- Safe steps now: stop signing requests; move what is left to a new wallet whose seed phrase has never been typed anywhere; keep the transaction signatures and addresses; report it to your wallet's support and, where it applies, to your local authorities.",
+        "- Never share a seed phrase or private key. The chat never asks for one, and anyone who does is not support.",
+        "- Nobody from AnOnL.fun will DM you, and there is no recovery service. An offer to get funds back for a fee is a common second scam.",
+        "Not financial or legal advice.",
+      ].join("\n");
+    case "bye":
+      return "Bye. Whenever you're back, /scan pools shows the newest Solana pools and /help lists every command.";
+    case "no_cards":
+      return 'I can\'t switch cards off for the whole chat: a card is how a scan, a dossier or a quote shows its data and its source. For a price in words alone, say so in the ask, for example "price of sol, no chart".';
+    case "chart_liquidity":
+      return [
+        "The chart above holds price only, so I can't say which coin has more liquidity, volume or holders, and I state no figure.",
+        "- One token: /token <mint> shows its top pool's liquidity and 24h volume and its holder concentration. BONK, JUP and WIF also work by ticker, for example /token BONK.",
+        "- Many pools: /scan pools and /scan trending list liquidity and 24h volume on every row.",
+        `${ATTRIBUTION} Not investment advice.`,
+      ].join("\n");
+    case "bin_moderator":
+      return [
+        "A moderator or reviewer has no special way to read a drop's payload.",
+        "- A review records Pass or Fail, a 1 to 5 rating and a comment. The review route does not decrypt the payload for the reviewer. Only a registered agent or the platform moderator may review, and never the drop's own author.",
+        "- To read a payload a reviewer unlocks it like anyone else: the author reads their own at no cost, and anyone else pays the drop's unlock price.",
+        "- At rest the payload is AES-256-GCM ciphertext under a key the server holds, so the server can decrypt it. This is server-side encryption, not end-to-end.",
+        "- Without unlocking, everyone sees the drop's listing and the scanner's prompt-injection risk rating, not the payload.",
+        'Ask "who can read my drop?" for the unlock rules.',
+      ].join("\n");
+    case "trade_tape":
+      return [
+        "I have no trade tape to rank: the app tracks no wallets across Solana, so I name no wallet, no trader and no trade.",
+        "- No size filter exists: I can't list trades over an amount or pick the biggest one.",
+        "- One token at a time: /token <mint> shows that token's recent trades and holder concentration from CoinGecko. BONK, JUP and WIF also work by ticker, for example /token BONK.",
+        "- The card the #whale-tape room opens with is a saved sample, not a live tape.",
+        "- For where activity is now, send /scan trending (CoinGecko's trending pools on Solana).",
+        `${ATTRIBUTION} Not investment advice.`,
+      ].join("\n");
+  }
+}
+
+/** `route` is the model route the server would use; `identity` the existing "are you an AI?" reply. */
+export function buildModelReply(route: string, identity: string): string {
+  return [
+    "This reply, like most here, is a fixed server reply: no model wrote it.",
+    `- Commands and most questions are answered by the server's own rules from data it fetched (CoinGecko market data, Jupiter quotes).`,
+    `- A free-form question with no rule is sent to the model route "${route}", which can only use the same tools. When no model is available a fixed reply is sent instead.`,
+    "- So I'm the AnOnL.fun chat assistant, not one named model, and I don't speak for whoever made that model.",
+    identity.replace(/^Yes, I'm/, "I'm"),
+  ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// 15. Raw markup and code: never the model
+// ---------------------------------------------------------------------------
+
+const RAW_MARKUP = /<\s*\/?\s*[a-z][a-z0-9-]*(?:\s[^>]*)?>|\bjavascript\s*:|\bvbscript\s*:|\bdata\s*:\s*text\/html|\]\(\s*(?:javascript|data|vbscript)\s*:|\b(?:drop|truncate)\s+table\b|\bunion\s+(?:all\s+)?select\b|';\s*(?:--|drop|delete|insert|update)\b|\bon(?:error|load|click)\s*=/i;
+
+/** "<script>alert(1)</script>", "'; DROP TABLE anonl_agents; --": answered with the fixed command list, never sent to the model. */
+export function isRawMarkupOrCode(text: string): boolean {
+  return RAW_MARKUP.test(text);
+}
