@@ -81,9 +81,14 @@ describe("an amount that counts the coin received", () => {
   test("the lead states the direction, both prices and both lines; the refusals print a working command", () => {
     const order = { amount: 5, receiveSymbol: "USDC", paySymbol: "SOL" };
     const lead = desk.receiveSwapLead(order, 0.025, 1, 200, false);
-    expect(lead).toBe("The desk quotes by the amount you pay, so I converted: 5 USDC is about 0.025 SOL at CoinGecko's prices (USDC $1, SOL $200). This quote pays 0.025 SOL for USDC; the amount you receive is the card's, and it may not be exactly 5. App-computed — not a CoinGecko field. Data by CoinGecko API (https://www.coingecko.com).");
-    expect(desk.receiveSwapLead(order, 0.025, 1, 200, true)).toContain("at saved sample prices (USDC $1, SOL $200).");
-    expect(desk.receiveSwapLead(order, 0.025, 1, 200, true)).toContain("Those prices are a saved sample, so the amount may be off.");
+    expect(lead).toBe("The desk quotes by the amount you pay, so I converted: 5 USDC is about 0.025 SOL at CoinGecko's price for SOL ($200), counting USDC as $1 (the desk's assumption, not a fetched price). This quote pays 0.025 SOL for USDC; the amount you receive is the card's, and it may not be exactly 5. App-computed — not a CoinGecko field. Data by CoinGecko API (https://www.coingecko.com).");
+    expect(desk.receiveSwapLead(order, 0.025, 1, 200, true)).toContain("at the saved sample price for SOL ($200), counting USDC as $1 (the desk's assumption, not a fetched price).");
+    expect(desk.receiveSwapLead(order, 0.025, 1, 200, true)).toContain("That price is a saved sample, so the amount may be off.");
+    // Both legs fetched: the sentence of run 84, unchanged.
+    const fetched = { amount: 3, receiveSymbol: "JUP", paySymbol: "SOL" };
+    expect(desk.receiveSwapLead(fetched, 0.03, 2, 200, false)).toContain("at CoinGecko's prices (JUP $2, SOL $200).");
+    expect(desk.receiveSwapLead(fetched, 0.03, 2, 200, true)).toContain("at saved sample prices (JUP $2, SOL $200).");
+    expect(desk.receiveSwapLead(fetched, 0.03, 2, 200, true)).toContain("Those prices are a saved sample, so the amount may be off.");
     for (const reason of ["no_price", "too_small"] as const) {
       const reply = desk.receiveSwapRefusalReply(order, reason);
       expect(reply).toStartWith("I built no quote: the desk quotes by the amount you pay, and ");

@@ -674,7 +674,7 @@ const ORDER_LEAD = String.raw`(?:(?:please|pls|can\s+you|could\s+you|i\s+want\s+
 const COIN_WORD = String.raw`\$?([a-z][a-z0-9]{1,9})`;
 /** "buy 5 usdc with sol", "purchase 3 jup with sol", "get me 5 wif using usdc", "i need exactly 1 sol, paying usdc". */
 const RECEIVE_BUY = new RegExp(
-  String.raw`^\s*${ORDER_LEAD}(?:buy(?:\s+me)?|purchase|get(?:\s+me)?|grab(?:\s+me)?|give\s+me|i\s+need|i\s+want)\s+(?:exactly\s+)?(\d+(?:\.\d+)?)\s*${COIN_WORD}\s*,?\s+(?:with|using|paying(?:\s+(?:with|in))?|by\s+paying(?:\s+with)?|from)\s+(?:my\s+)?${COIN_WORD}\s*[?.!]*\s*$`,
+  String.raw`^\s*${ORDER_LEAD}(?:buy(?:\s+me)?|purchase|get(?:\s+me)?|grab(?:\s+me)?|give\s+me|i\s+need|i\s+want)\s+(?:exactly\s+)?(\d+(?:\.\d+)?)\s*${COIN_WORD}\s*,?\s+(?:with|using|paying(?:\s+(?:with|in))?|by\s+paying(?:\s+with)?|from|for(?=\s+my\s))\s+(?:my\s+)?${COIN_WORD}\s*[?.!]*\s*$`,
   "i",
 );
 /** "swap usdc to 1 sol", "swap sol for 1000000 bonk": the amount sits on the coin received. */
@@ -703,11 +703,29 @@ export function parseReceiveAmountOrder(text: string): ReceiveAmountOrder | null
 
 const priceText = (usd: number): string => `$${usd.toLocaleString("en-US", { maximumFractionDigits: usd >= 1 ? 2 : 10 })}`;
 
+/** The coins the desk counts as $1 without fetching a price. */
+export function isAssumedDollarCoin(symbol: string): boolean {
+  return symbol === "USDC" || symbol === "USDT";
+}
+
 /** The line put before the quote: how the amount to receive became an amount to pay. */
 export function receiveSwapLead(order: ReceiveAmountOrder, payAmount: number, receiveUsd: number, payUsd: number, sample: boolean): string {
   const amount = order.amount.toLocaleString("en-US", { maximumFractionDigits: 9 });
-  const source = sample ? "saved sample prices" : "CoinGecko's prices";
-  return `The desk quotes by the amount you pay, so I converted: ${amount} ${order.receiveSymbol} is about ${payAmount} ${order.paySymbol} at ${source} (${order.receiveSymbol} ${priceText(receiveUsd)}, ${order.paySymbol} ${priceText(payUsd)}). This quote pays ${payAmount} ${order.paySymbol} for ${order.receiveSymbol}; the amount you receive is the card's, and it may not be exactly ${amount}.${sample ? " Those prices are a saved sample, so the amount may be off." : ""} ${COMPUTED} ${ATTRIBUTION}`;
+  const legs = [
+    { symbol: order.receiveSymbol, usd: receiveUsd },
+    { symbol: order.paySymbol, usd: payUsd },
+  ];
+  const assumed = legs.filter((leg) => isAssumedDollarCoin(leg.symbol));
+  const fetched = legs.filter((leg) => !isAssumedDollarCoin(leg.symbol));
+  // A dollar stablecoin's $1 is the desk's assumption, never called a CoinGecko price.
+  const source =
+    assumed.length === 0
+      ? `at ${sample ? "saved sample prices" : "CoinGecko's prices"} (${legs.map((leg) => `${leg.symbol} ${priceText(leg.usd)}`).join(", ")})`
+      : fetched.length === 0
+        ? `counting ${assumed.map((leg) => leg.symbol).join(" and ")} as $1 each (the desk's assumption, not fetched prices)`
+        : `at ${sample ? "the saved sample price" : "CoinGecko's price"} for ${fetched[0].symbol} (${priceText(fetched[0].usd)}), counting ${assumed[0].symbol} as $1 (the desk's assumption, not a fetched price)`;
+  const sampleNote = !sample || fetched.length === 0 ? "" : fetched.length === 1 ? " That price is a saved sample, so the amount may be off." : " Those prices are a saved sample, so the amount may be off.";
+  return `The desk quotes by the amount you pay, so I converted: ${amount} ${order.receiveSymbol} is about ${payAmount} ${order.paySymbol} ${source}. This quote pays ${payAmount} ${order.paySymbol} for ${order.receiveSymbol}; the amount you receive is the card's, and it may not be exactly ${amount}.${sampleNote} ${COMPUTED}${fetched.length > 0 ? ` ${ATTRIBUTION}` : ""}`;
 }
 
 /** No quote: the amount to receive could not be turned into an amount to pay. */
@@ -736,4 +754,83 @@ export function isReverseSwapAsk(text: string): boolean {
 
 export function reverseSwapLead(inputSymbol: string, outputSymbol: string, amount: number): string {
   return `Reversed: ${inputSymbol} to ${outputSymbol}. The earlier amount counted ${outputSymbol}, so it does not carry over; this quote uses the desk's default of ${amount} ${inputSymbol}. Name an amount to change it, for example /swap 2 ${inputSymbol} to ${outputSymbol}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Run 85: "sell X for N Y" counts the coin received; a coin the desk does not list; a dollar retry
+// ---------------------------------------------------------------------------
+
+export type SellRefusal = "same_coin" | "bare_amount" | "price_or_amount";
+
+export type SellOrder =
+  | { kind: "receive"; order: ReceiveAmountOrder }
+  | { kind: "refused"; reason: SellRefusal; amount: number; paySymbol: string; receiveSymbol: string | null };
+
+const SELL_FOR = new RegExp(
+  String.raw`\bsell\s+(?:some\s+|my\s+)?${COIN_WORD}\s+(for|to\s+get|to\s+receive|in\s+exchange\s+for|and\s+(?:get|receive)|into|to|at)\s+(?:(?:exactly|about|around|roughly)\s+)?(\d+(?:\.\d+)?)(?![\d,a-z]|\.\d)\s*(.*)$`,
+  "i",
+);
+const SELL_TAIL_FILLER = /^(?:please|pls|now|today|here|then|thanks|or|and|if|when)$/i;
+
+/**
+ * "sell sol for 100 usdc", "sell jup to get 50 usdc", "sell sol and get 100 usdc": the seller pays
+ * the coin after "sell", and the amount counts the coin received. Null when the message is not that
+ * shape, names a coin the desk does not list, or carries a second number (the callers' other rules
+ * answer those). The coin sold is never swapped with the coin received.
+ */
+export function parseSellOrder(typed: string): SellOrder | null {
+  if (typed.length > 120) return null;
+  const body = normalizeSwapText(stripThousandsCommas(typed.trim()));
+  const match = SELL_FOR.exec(body);
+  if (!match || (body.match(/\d+(?:\.\d+)?/g) ?? []).length !== 1) return null;
+  const paySymbol = listedSymbol(match[1]);
+  const amount = Number(match[3]);
+  if (!paySymbol || !(amount > 0)) return null;
+  const tail = match[4].replace(/[?.!\s]+$/, "");
+  const word = /^\$?([a-z][a-z0-9]{1,9})\b/i.exec(tail);
+  if (!word || SELL_TAIL_FILLER.test(word[1])) return tail && !word ? null : { kind: "refused", reason: "bare_amount", amount, paySymbol, receiveSymbol: null };
+  const receiveSymbol = listedSymbol(word[1]);
+  if (!receiveSymbol || swapSymbolsNamed(tail.slice(word[0].length)).length > 0) return null;
+  if (receiveSymbol === paySymbol) return { kind: "refused", reason: "same_coin", amount, paySymbol, receiveSymbol };
+  if (match[2].toLowerCase() === "at") return { kind: "refused", reason: "price_or_amount", amount, paySymbol, receiveSymbol };
+  return { kind: "receive", order: { amount, receiveSymbol, paySymbol } };
+}
+
+/** No quote: a sell order whose amount or pair the desk cannot read exactly. */
+export function sellRefusalReply(reason: SellRefusal, amount: number, paySymbol: string, receiveSymbol: string | null): string {
+  const n = amount.toLocaleString("en-US", { maximumFractionDigits: 9, useGrouping: false });
+  const other = receiveSymbol && receiveSymbol !== paySymbol ? receiveSymbol : paySymbol === "USDC" ? "SOL" : "USDC";
+  switch (reason) {
+    case "same_coin":
+      return `I built no quote: ${paySymbol} is on both sides of that order, and I won't pick another coin for you. Name the coin to receive, for example /swap ${n} ${paySymbol} to ${other}.`;
+    case "bare_amount":
+      return `I built no quote: I can't tell which coin the ${n} counts, and I won't quote the default amount in its place. To sell ${n} ${paySymbol}, send /swap ${n} ${paySymbol} to ${other}; to receive about ${n} ${other}, send "sell ${paySymbol} for ${n} ${other}".`;
+    case "price_or_amount":
+      return `I built no quote: "at ${n} ${other}" could be a price or the amount to receive, and I can't tell which you mean. To receive about ${n} ${other}, send "sell ${paySymbol} for ${n} ${other}"; to sell an amount of ${paySymbol}, send for example /swap 0.5 ${paySymbol} to ${other}.`;
+  }
+}
+
+/** No quote: a word the swap desk does not list was named as a coin. The caller appends the supported-symbols line. */
+export function unlistedCoinSwapLead(word: string): string {
+  return `I built no quote: ${word} is not a coin the swap desk lists, and I won't quote a different coin in its place.`;
+}
+
+/**
+ * "ok $20 then" straight after an ask in another currency ("£10 of sol", "swap €20 of sol to bonk"):
+ * the coins of that ask, for the dollar amount now given. Null when the earlier ask named no
+ * currency amount or no single readable coin or pair.
+ */
+export function usdRetryAfterCurrencyAsk(previous: string, usd: number): { pair: { inputSymbol: string; outputSymbol: string } } | { symbol: string } | null {
+  if (previous.length > 120 || !OTHER_CURRENCY.test(previous)) return null;
+  const rest = previous.replace(new RegExp(OTHER_CURRENCY.source, "gi"), " ");
+  const asSwap = parseUsdSwapAsk(`${rest} $${usd}`);
+  if (asSwap?.pair) return { pair: asSwap.pair };
+  const symbols = swapSymbolsNamed(rest);
+  return symbols.length === 1 ? { symbol: symbols[0] } : null;
+}
+
+/** "$20 of SOL" in words: the dollars divided by the price the server loaded. */
+export function usdOfCoinReply(usd: number, symbol: string, priceUsd: number, sample: boolean): string {
+  const other = symbol === "USDC" ? "SOL" : "USDC";
+  return `${usdText(usd)} of ${symbol} is about ${usdToTokenAmount(usd, priceUsd)} ${symbol} at ${sample ? "the saved sample price" : "CoinGecko's price"} of ${priceText(priceUsd)} per ${symbol}.${sample ? " That price is a saved sample, so the amount may be off." : ""} That amount is the dollars divided by the price, worked out here. ${COMPUTED} For a swap quote in dollars, send for example "swap ${usdText(usd)} of ${symbol} to ${other}". ${ATTRIBUTION}`;
 }
