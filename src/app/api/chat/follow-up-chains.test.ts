@@ -403,7 +403,10 @@ describe("who gets the fee", () => {
   });
 
   test("'who gets the fee?' needs no history; 'and who gets it?' without a fee question keeps the usual route", async () => {
-    expect(text(await chat("who gets the fee?"))).toBe(buildMetaReply("payments", ""));
+    // Run 81: the split leads a "who" question; "what are the fees?" keeps the payments reply.
+    expect(text(await chat("who gets the fee?"))).toBe(buildFeeSplitReply());
+    resetRateLimitsForTests();
+    expect(text(await chat("what are the fees?"))).toBe(buildMetaReply("payments", "what are the fees?"));
     expect(modelCalls).toBe(0);
     expect(text(await chat("and who gets it?"))).toBe(MODEL_TEXT);
     expect(text(await chat("and who gets it?", await turn("price of sol")))).toBe(MODEL_TEXT);

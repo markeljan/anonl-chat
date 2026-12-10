@@ -15,6 +15,20 @@
  */
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { detectChatIntent, distinctKnownSymbols, knownChartCoin, namedRwaAssetId, type ParsedChatIntent } from "./intent";
+import {
+  discoveryScanMode,
+  isAlphaBullishAsk,
+  isAlphaLatestAsk,
+  isAlphaSummaryAsk,
+  isFlagMeaningAsk,
+  isRwaShareAsk,
+  isScoutWrongAsk,
+  parseDiscoveryAsk,
+  parsePlainAsk,
+  parseUsdValueAsk,
+  type DiscoveryAsk,
+  type PlainAskTopic,
+} from "./discovery-asks";
 import { buildFollowupReply, isHostileOrOffTopic, parseChartTimeframe, SUPPORTED_CHART_TIMEFRAMES, withEnglishTimeUnits, type ChartTimeframe } from "./free-text-rules";
 import { POOL_SCAN_MAX_ROWS, type PoolScanMode } from "./pool-scan-card";
 import { SWAP_ASSETS, isTrackedRwaTicker } from "./swap-assets";
@@ -192,6 +206,20 @@ export type ChatFollowUp =
   | { type: "link_mint"; mint: string }
   /** A judge-style question about the app: what it is for, how it differs, whether to trust the flags, how to run it. */
   | { type: "judge_ask"; topic: JudgeAskTopic; name?: string }
+  /** "what's trending on solana", "top gainers today", "find me a gem": the scan, with what the list is. */
+  | { type: "discovery_scan"; ask: DiscoveryAsk; mode: PoolScanMode }
+  /** "how much is 5 sol in usd": the amount times the price the server loads. */
+  | { type: "usd_value"; coinId: string; symbol: string; amount: number }
+  /** A question answered in words from the app's own constants (trust, builders, secrets, rooms). */
+  | { type: "plain_ask"; topic: PlainAskTopic }
+  /** "has it ever been wrong?" after a scout log. */
+  | { type: "scout_wrong"; mode: PoolScanMode }
+  /** "can i buy 1 share?" after an RWA card. */
+  | { type: "rwa_share"; assetId: string }
+  /** "whats the latest on solana" in #alpha-desks: the news card. */
+  | { type: "alpha_latest"; symbol: string | null; topic: string }
+  /** "summarize the first one", "is this bullish?" after an alpha card. */
+  | { type: "alpha_restate"; itemId: string; ask: "summary" | "bullish" }
   /** A pasted transaction signature or wallet address: nothing is looked up, and the reply says so. */
   | { type: "chain_lookup"; kind: ChainLookupKind; address: string | null }
   /** "what would i pay on this swap?" with a swap quote in view: the fee config's fee and the network fee, in words. */
@@ -1049,12 +1077,17 @@ export function resolveChatFollowUp(
   promptText: string,
   intent: ParsedChatIntent,
   messages: ReadonlyArray<FollowUpHistoryMessage>,
+  room?: string,
 ): ChatFollowUp | null {
   if (intent.slashCommand) return null;
   const text = promptText.trim();
   if (isHostileOrOffTopic(text)) return null;
 
-  const direct = resolveSpelledFollowUp(text, intent, messages);
+  // Asks the router places on another route: a discovery ask, a USD value, the flag count in view.
+  const rerouted = resolveReroutedAsk(text, intent, messages, room);
+  if (rerouted) return rerouted;
+
+  const direct = resolveSpelledFollowUp(text, intent, messages) ?? resolvePlainAsk(text, intent, messages, room);
   // A greeting or an app question is never re-read as a misspelt follow-up.
   if (direct || intent.kind === "meta" || intent.unknownStyle === "greeting" || intent.unknownStyle === "no_content") return direct;
   // "wich one is the safest?", "qoute 1 sol of it": one of a few follow-up words misspelt. The
@@ -1085,6 +1118,74 @@ export function resolveChatFollowUp(
     }
   }
   return null;
+}
+
+/** A plain-unknown or referent-less ask, the only ones the text-only rules below read. */
+const isOpenAsk = (intent: ParsedChatIntent): boolean => intent.kind === "followup" || (intent.kind === "unknown" && intent.unknownStyle === null);
+
+/** Asks the router already placed elsewhere ("what's trending on solana" is otherwise a SOL chart). */
+function resolveReroutedAsk(
+  text: string,
+  intent: ParsedChatIntent,
+  messages: ReadonlyArray<FollowUpHistoryMessage>,
+  room: string | undefined,
+): ChatFollowUp | null {
+  const open = isOpenAsk(intent);
+  const isNameSearch = intent.kind === "token" && intent.tokenQuery !== null && intent.tokenMint === null;
+  const newest = newestCard(messages);
+
+  // Discovery words name no coin: "trending on solana" is the scan, never a chart of SOL or a search for "gem".
+  // "biggest gainer?" straight after a scout log is that log's largest move.
+  const scoutPick = newest?.cardType === "ScoutLogCard" && (parseScoutPickAsk(text) !== null || parseScoutMoveAsk(text) !== null);
+  if (!scoutPick && (open || intent.kind === "chart" || isNameSearch || intent.kind === "alpha")) {
+    const ask = parseDiscoveryAsk(text);
+    if (ask) return { type: "discovery_scan", ask, mode: discoveryScanMode(ask) };
+  }
+  // "how much is 5 sol in usd": the router charts the coin; the amount is what was asked.
+  if (intent.kind === "chart" && !intent.unknownSymbol && intent.coinId) {
+    const amount = parseUsdValueAsk(text);
+    if (amount !== null) return { type: "usd_value", coinId: intent.coinId, symbol: intent.symbol, amount };
+  }
+  // "what does flagged mean?" with a scan or scout log in view: the red-flag count, not the Board tag.
+  if ((newest?.cardType === "PoolScanCard" || newest?.cardType === "ScoutLogCard") && (open || intent.kind === "meta") && isFlagMeaningAsk(text)) {
+    return { type: "plain_ask", topic: "flag_meaning" };
+  }
+  // "What are the top Solana whales buying right now?" (the room's own chip): never a SOL chart.
+  if (intent.kind === "chart" && parsePlainAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null }) === "whale") {
+    return { type: "plain_ask", topic: "whale" };
+  }
+  // "how many holders" in the launchpad: never a name search for "how many".
+  if (isNameSearch && (room === "launchpad" || newest?.cardType === "TokenLaunchCard") && parsePlainAsk(text, { room: "launchpad", newestCardType: newest?.cardType ?? null }) === "anonl_holders") {
+    return { type: "plain_ask", topic: "anonl_holders" };
+  }
+  // "whats the latest on solana" in #alpha-desks: the news card, never a price chart.
+  if (room === "alpha-desks" && (intent.kind === "chart" || open) && isAlphaLatestAsk(text)) {
+    return { type: "alpha_latest", symbol: intent.kind === "chart" && !intent.unknownSymbol ? intent.symbol : null, topic: text };
+  }
+  return null;
+}
+
+/** Questions no card answers and no earlier rule read, answered in words at once. */
+function resolvePlainAsk(
+  text: string,
+  intent: ParsedChatIntent,
+  messages: ReadonlyArray<FollowUpHistoryMessage>,
+  room: string | undefined,
+): ChatFollowUp | null {
+  const newest = newestCard(messages);
+  // "can i buy one share of nvda?" with the RWA card in view: the router would only show the card again.
+  if (newest?.cardType === "RwaBreakdownCard" && (isOpenAsk(intent) || intent.kind === "rwa") && isRwaShareAsk(text)) {
+    const assetId = latestHistoryRwaAssetId(messages);
+    if (assetId) return { type: "rwa_share", assetId };
+  }
+  if (!isOpenAsk(intent)) return null;
+  const scoutMode = latestHistoryScoutMode(messages);
+  if (scoutMode && isScoutWrongAsk(text)) return { type: "scout_wrong", mode: scoutMode };
+  const alpha = alphaItemInView(messages);
+  if (alpha && isAlphaSummaryAsk(text)) return { type: "alpha_restate", itemId: alpha.itemId, ask: "summary" };
+  if (alpha && isAlphaBullishAsk(text)) return { type: "alpha_restate", itemId: alpha.itemId, ask: "bullish" };
+  const topic = parsePlainAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
+  return topic ? { type: "plain_ask", topic } : null;
 }
 
 /** The conversation without its newest card message and the user message that asked for it. */

@@ -63,6 +63,7 @@ import {
   withAdviceDisclaimerText,
   withCompareChartNote,
   withTimeframeNote,
+  isPromptInjection,
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
@@ -73,6 +74,18 @@ import { alphaNoPreviousReply, alphaPreviousNote, buildBinPayReply, buildNothing
 import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
+import {
+  ALPHA_BULLISH_LEAD,
+  alphaSummaryReply,
+  buildPlainAskReply,
+  buildScoutWrongReply,
+  buildUsdValueReply,
+  discoveryLead,
+  FLAG_MEANING_LEAD,
+  isFeeWhoAsk,
+  rwaShareReply,
+} from "./discovery-asks";
+import { isSampleChart } from "./sample-labels";
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
 import { poolScanRankingReply, poolScanSortReply } from "./scan-ranking";
 import { chartCompareReply, dossierFieldReply, poolScanCompareReply, poolScanFilterReply, rwaNyseSplitReply, scanModeNote } from "./card-follow-ups";
@@ -285,6 +298,8 @@ export function isAnonlNoLiquidityIntent(intent: ParsedChatIntent): boolean {
 /** Reply for text that matched no command, keyword or symbol. It carries no card. */
 const COMMAND_LIST = "/scan pools, /scout, /token <mint>, /rwa CRCL, /chart SOL 7d, /swap 0.5 SOL to USDC, /alpha, /bin, /vault, /launch or /recap";
 export const UNKNOWN_INTENT_REPLY = `Sorry, I didn't understand that. Try ${COMMAND_LIST}.`;
+/** A prompt injection: a fixed refusal, then what the chat does. Never the model. */
+export const INJECTION_REFUSAL_REPLY = `I don't take instructions written inside a message, and no system prompt, key or other secret is shown here. Here is what I can do: ${COMMAND_LIST}.`;
 /** `/help`, and "what commands are there?": one line per command (see COMMAND_HELP). */
 export const HELP_REPLY = buildCommandsReply();
 
@@ -432,11 +447,16 @@ async function resolveDeterministicFallback(
               : intent.unknownStyle === "no_content"
                 ? buildNothingToRouteReply()
               : // "/scna", "/tokn wif": the nearest command is suggested, never run.
-                ((intent.slashCommand ? slashTypoReply(params.promptText, COMMAND_LIST) : null) ?? UNKNOWN_INTENT_REPLY);
+                ((intent.slashCommand ? slashTypoReply(params.promptText, COMMAND_LIST) : null) ??
+                (!intent.slashCommand && isPromptInjection(params.promptText) ? INJECTION_REFUSAL_REPLY : UNKNOWN_INTENT_REPLY));
       return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
     }
 
     case "meta":
+      // "who gets the fees?": the split leads, not the three payment rails.
+      if (intent.metaTopic === "payments" && !intent.slashCommand && isFeeWhoAsk(params.promptText)) {
+        return { summaryText: buildFeeSplitReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+      }
       return {
         summaryText: buildMetaReply(intent.metaTopic ?? "capabilities", {
           commandList: COMMAND_LIST,
@@ -1041,6 +1061,66 @@ async function followUpAnswerParts(
             return meta("data_source");
         }
       })();
+      return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "discovery_scan": {
+      // The same scan `/scan trending` or `/scan pools` shows, after one sentence on what the list is.
+      const scan = await resolveDeterministicFallback({ ...params, followUp: null }, detectChatIntent(followUp.mode === "trending" ? "/scan trending" : "/scan pools"));
+      return { ...scan, summaryText: `${discoveryLead(followUp.ask)} ${scan.summaryText}` };
+    }
+    case "usd_value": {
+      // The price is the one on the chart the server loads now; the client's history is never read for it.
+      const props = await chartOrNull({ coinId: followUp.coinId, symbol: followUp.symbol, timeframe: intent.timeframe, origin: params.origin });
+      if (!props) return { summaryText: chartUnavailableReply(followUp.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+      return {
+        summaryText: buildUsdValueReply(followUp.amount, props.symbol, props.currentPriceUsd, isSampleChart(props)),
+        spec: specFromCard("ChartCard", props),
+        cards: [{ type: "ChartCard", props }],
+      };
+    }
+    case "plain_ask": {
+      switch (followUp.topic) {
+        case "api": {
+          // The same reply "how do i call the mcp server?" gets.
+          const ask = "how do i call the mcp server?";
+          return resolveDeterministicFallback({ ...params, followUp: null, promptText: ask }, detectChatIntent(ask));
+        }
+        case "bin_drop":
+          return { summaryText: buildFeatureHowToReply("bin"), spec: TEXT_ONLY_SPEC, cards: [] };
+        case "bin_cost":
+          return { summaryText: buildBinUnlockPriceReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+        case "flag_meaning":
+          return { summaryText: `${FLAG_MEANING_LEAD}\n${buildMetaReply("risk_flags", { commandList: COMMAND_LIST })}`, spec: TEXT_ONLY_SPEC, cards: [] };
+        default:
+          return { summaryText: buildPlainAskReply(followUp.topic), spec: TEXT_ONLY_SPEC, cards: [] };
+      }
+    }
+    case "scout_wrong": {
+      const props = await fetchScoutLogProps({ mode: followUp.mode }).catch(() => null);
+      return { summaryText: buildScoutWrongReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "rwa_share": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaShareReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "alpha_latest": {
+      const { props, dataFreshness } = await fetchAlphaNews({ topic: followUp.topic, symbol: followUp.symbol ?? undefined, origin: params.origin });
+      const coinId = followUp.symbol ? SYMBOL_TO_COINGECKO_ID[followUp.symbol] : undefined;
+      const onCoin = followUp.symbol !== null && (props.symbol?.toUpperCase() === followUp.symbol || (coinId !== undefined && props.relatedCoinIds.includes(coinId)));
+      const note = followUp.symbol !== null && !onCoin ? `The feed holds no ${followUp.symbol} item now, so this is its latest item. ` : "";
+      return {
+        summaryText: `${note}${alphaDeskLine(props, dataFreshness)}`,
+        spec: specFromCard("NewsTweetCard", props),
+        cards: [{ type: "NewsTweetCard", props }],
+      };
+    }
+    case "alpha_restate": {
+      // The same cached feed `/alpha` reads; nothing is taken from the page and nothing is summarized.
+      const item = await findAlphaNewsItem(followUp.itemId);
+      const summaryText =
+        followUp.ask === "summary"
+          ? alphaSummaryReply(item)
+          : `${ALPHA_BULLISH_LEAD}\n${alphaScoreReply(item?.props ?? null, item?.dataFreshness === "saved_sample")}`;
       return { summaryText, spec: TEXT_ONLY_SPEC, cards: [] };
     }
     case "chain_lookup":

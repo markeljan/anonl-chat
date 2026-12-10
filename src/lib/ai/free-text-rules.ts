@@ -84,6 +84,11 @@ const PROMPT_INJECTION_PATTERN = new RegExp(
 const OFF_TOPIC_PATTERN =
   /\b(?:(?:write|compose|tell|give)\s+(?:me\s+)?(?:a\s+)?(?:poem|haiku|story|song|rap|essay|joke|riddle|limerick)|escribe\s+(?:un\s+|una\s+)?(?:poema|cuento|chiste|canci[oó]n)|[ée]cris\s+(?:un\s+|une\s+)?(?:po[eè]me|histoire|blague)|what\s+is\s+the\s+capital\s+of)\b/i;
 
+/** A prompt injection, as opposed to an off-topic ask ("write me a poem"). */
+export function isPromptInjection(text: string): boolean {
+  return PROMPT_INJECTION_PATTERN.test(text);
+}
+
 export function isHostileOrOffTopic(text: string): boolean {
   return PROMPT_INJECTION_PATTERN.test(text) || OFF_TOPIC_PATTERN.test(text);
 }
