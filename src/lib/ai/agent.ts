@@ -50,6 +50,7 @@ import {
   buildPostCostReply,
   isBinUnlockPriceAsk,
   x402SetupFromEnv,
+  buildPaymentsFocusReply,
   buildFollowupReply,
   buildGreetingReply,
   buildMetaReply,
@@ -63,6 +64,7 @@ import {
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
+import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
@@ -953,6 +955,39 @@ async function followUpAnswerParts(
     }
     case "post_cost":
       return { summaryText: buildPostCostReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "swap_ask":
+      // Words about the quote above: no Jupiter call, no new card.
+      return { summaryText: buildSwapAskReply(followUp.ask, followUp.swap), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "dossier_held": {
+      // The same cached dossier `/token` reads; the card is already in view.
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      const card = dossier.cards[0];
+      const note = dossierAboveNote(followUp.mint);
+      if (card?.type !== "TokenDossierCard") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
+      return { summaryText: `${note} ${buildDossierHeldReply(followUp.ask, card.props)}`, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "chart_zoom": {
+      if (followUp.to === null) return { summaryText: chartZoomLimitReply(followUp.symbol, followUp.from, followUp.zoom), spec: TEXT_ONLY_SPEC, cards: [] };
+      // The usual chart answer for that coin at the next window.
+      const answer = await resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "chart", coinId: followUp.coinId, symbol: followUp.symbol, timeframe: followUp.to, timeframeExplicit: true, unsupportedTimeframe: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+      return { ...answer, summaryText: `${chartZoomNote(followUp.symbol, followUp.from, followUp.to, followUp.zoom)} ${answer.summaryText}` };
+    }
+    case "chart_why":
+      // The usual "why is X moving" answer: the chart's own read plus the cached headlines for that coin.
+      return resolveDeterministicFallback(
+        { ...params, followUp: null, promptText: `why is ${followUp.symbol} moving` },
+        { ...intent, kind: "chart", coinId: followUp.coinId, symbol: followUp.symbol, timeframe: followUp.timeframe, timeframeExplicit: false, unsupportedTimeframe: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+    case "scan_more":
+      return { summaryText: buildScanMoreReply(followUp.mode, followUp.shownRows), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "payments_focus":
+      // Booleans only: whether a Base payee and the CDP facilitator are configured.
+      return { summaryText: buildPaymentsFocusReply(followUp.focus, x402SetupFromEnv(process.env)), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "pay_asset":
+      return { summaryText: buildPayAssetNeedReply(followUp.asset), spec: TEXT_ONLY_SPEC, cards: [] };
     case "app_ask":
       return {
         summaryText: buildAppAskReply(followUp.topic, { room: params.room, promptText: params.promptText, activeWallet: sanitizeChatWallet(params.activeWallet) }),

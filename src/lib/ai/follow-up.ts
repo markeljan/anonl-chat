@@ -32,6 +32,23 @@ import {
   type RwaCardAsk,
 } from "./how-to-follow-ups";
 import { isBecomeOneAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
+import { readBlinkOutput } from "./blink-quote";
+import {
+  isCallCostAsk,
+  isChartWhyAsk,
+  isScanAgainAsk,
+  isScanMoreAsk,
+  nextChartWindow,
+  parseChartZoomAsk,
+  parseDossierHeldAsk,
+  parsePayAssetNeedAsk,
+  parseSwapAsk,
+  type ChartZoom,
+  type DossierHeldAsk,
+  type PayAsset,
+  type SwapAsk,
+  type SwapInView,
+} from "./view-asks";
 import {
   detectReferralAsk,
   isAlphaCiteInBlinkAsk,
@@ -162,6 +179,20 @@ export type ChatFollowUp =
   | { type: "recap_wallet" }
   /** "compare them" with two charts in view: both coins over one window. */
   | { type: "chart_compare"; coins: [{ coinId: string; symbol: string }, { coinId: string; symbol: string }]; timeframe: ChartTimeframe | null; windowAsked?: boolean }
+  /** "what is the slippage?", "why is there no route?", "who gets the fee?" about the swap quote in view: words only, never a new quote. */
+  | { type: "swap_ask"; ask: SwapAsk; swap: SwapInView | null }
+  /** "is the dev wallet selling?", "is liquidity locked?" after a token dossier: what it holds instead. */
+  | { type: "dossier_held"; ask: DossierHeldAsk; mint: string }
+  /** "zoom out", "longer", "zoom in" after a chart: the same coin at the next window (`to` null at the end of the list). */
+  | { type: "chart_zoom"; coinId: string; symbol: string; zoom: ChartZoom; from: ChartTimeframe; to: ChartTimeframe | null }
+  /** "why did it drop?", "why is it up?" after a chart: the usual "why is X moving" answer for that coin and window. */
+  | { type: "chart_why"; coinId: string; symbol: string; timeframe: ChartTimeframe }
+  /** "show me more" after a scan: a scan has one page. */
+  | { type: "scan_more"; mode: PoolScanMode; shownRows: number }
+  /** "what does a call cost?" after a payments question: the x402 prices. */
+  | { type: "payments_focus"; focus: "x402_cost" }
+  /** "do i need usdc?", "can i pay with sol?": the payment rails, never a price chart. */
+  | { type: "pay_asset"; asset: PayAsset }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -324,6 +355,32 @@ export function latestHistorySwapPair(messages: ReadonlyArray<FollowUpHistoryMes
   if (card?.cardType !== "BlinkSwapCard" || !isRecord(card.props)) return null;
   const { inputSymbol, outputSymbol } = card.props;
   return isSwapSymbol(inputSymbol) && isSwapSymbol(outputSymbol) && inputSymbol !== outputSymbol ? { inputSymbol, outputSymbol } : null;
+}
+
+/**
+ * The swap quote that is the newest card: its pair, whether it carries a Blink link, and the
+ * source its own label names. Only those enumerated readings are taken, never its figures.
+ */
+export function swapInView(messages: ReadonlyArray<FollowUpHistoryMessage>): SwapInView | null {
+  const pair = latestHistorySwapPair(messages);
+  const props = newestCard(messages)?.props;
+  if (!pair || !isRecord(props)) return null;
+  const label = typeof props.estimatedOutUi === "string" && props.estimatedOutUi.length <= 200 ? props.estimatedOutUi : "";
+  const origin = readBlinkOutput({ estimatedOutUi: label, suggestedAmount: 1, outputSymbol: pair.outputSymbol }).origin;
+  return {
+    ...pair,
+    source: origin === "jupiter_live" ? "jupiter_live" : origin === "sample" ? "sample" : "unknown",
+    hasAction: typeof props.blinkUrl === "string" && props.blinkUrl.length > 0,
+  };
+}
+
+/** The chart that is the newest card: its coin, when the symbol table knows it, and its window (7d when the card names none). */
+export function chartInView(messages: ReadonlyArray<FollowUpHistoryMessage>): { coinId: string; symbol: string; timeframe: ChartTimeframe } | null {
+  const card = newestCard(messages);
+  if (card?.cardType !== "ChartCard" || !isRecord(card.props)) return null;
+  const { symbol, timeframe: shown } = card.props;
+  const coin = typeof symbol === "string" && symbol.length <= 16 ? knownChartCoin(symbol) : null;
+  return coin ? { ...coin, timeframe: SUPPORTED_CHART_TIMEFRAMES.find((tf) => tf === shown) ?? "7d" } : null;
 }
 
 /** The tracked asset of the most recent RWA card in the conversation. */
@@ -1085,7 +1142,54 @@ export function resolveChatFollowUp(
     if (launchAsk) return { type: "launch_ask", ask: launchAsk };
   }
 
+  // The swap quote in view: its slippage, its route, who gets its fee. Words only, never a new quote.
+  const feeTopic = intent.metaTopic === "payments";
+  const swapAsk = isFollowup || isPlainUnknown || isBareOrder || feeTopic ? parseSwapAsk(text) : null;
+  if (swapAsk) {
+    const swap = cardAbove === "BlinkSwapCard" ? swapInView(messages) : null;
+    // "why is there no route?" reads as an order: it is answered about the quote above, or told there is none.
+    if (swapAsk === "route") return { type: "swap_ask", ask: swapAsk, swap };
+    if (swapAsk === "fee_change" && !isBareOrder) return { type: "swap_ask", ask: swapAsk, swap };
+    if (swapAsk === "slippage" && !isBareOrder && !feeTopic) return { type: "swap_ask", ask: swapAsk, swap };
+    // "who gets the fee?" with no quote above keeps its usual reply.
+    if (swapAsk === "fee_split" && swap) return { type: "swap_ask", ask: swapAsk, swap };
+  }
+
+  // "do i need usdc?", "can i pay with sol?": a coin named in a need-or-pay question is not a chart ask.
+  if (intent.kind === "chart" || intent.kind === "meta" || isFollowup || isPlainUnknown || isBareOrder) {
+    const payAsset = parsePayAssetNeedAsk(text);
+    if (payAsset) return { type: "pay_asset", asset: payAsset };
+  }
+
+  // "who is the dev?" with a dossier in view means the token's dev, not this app's builders.
+  if (intent.metaTopic === "builders" && cardAbove === "TokenDossierCard" && parseDossierHeldAsk(text) === "dev_wallet") {
+    const mint = latestHistoryDossierMint(messages);
+    if (mint) return { type: "dossier_held", ask: "dev_wallet", mint };
+  }
+
   if (!isFollowup && !isPlainUnknown && !isNameSearch) return null;
+
+  if (!isNameSearch) {
+    // "is the dev wallet selling?", "is liquidity locked?": the dossier holds neither, and says what it does hold.
+    const heldAsk = parseDossierHeldAsk(text);
+    const heldMint = heldAsk ? latestHistoryDossierMint(messages) : null;
+    if (heldAsk && heldMint) return { type: "dossier_held", ask: heldAsk, mint: heldMint };
+
+    // "zoom out", "why did it drop?": the one chart in view.
+    const zoom = parseChartZoomAsk(text);
+    const chart = zoom || isChartWhyAsk(text) ? chartInView(messages) : null;
+    if (zoom && chart) return { type: "chart_zoom", coinId: chart.coinId, symbol: chart.symbol, zoom, from: chart.timeframe, to: nextChartWindow(chart.timeframe, zoom) };
+    // "zoom out" with no chart anywhere in the chat: said so. "longer" alone keeps its usual reply.
+    if (zoom && /\bzoom\b/i.test(text) && latestHistoryChartCoin(messages) === null && cardAbove !== "PoolScanCard" && cardAbove !== "TokenDossierCard") return { type: "unresolved", missing: "chart" };
+    if (!zoom && chart) return { type: "chart_why", ...chart };
+
+    // "refresh", "again", "show me more": the scan in view.
+    if (cardAbove === "PoolScanCard") {
+      const scan = isScanAgainAsk(text) || isScanMoreAsk(text) ? latestHistoryScan(messages) : null;
+      if (scan && isScanAgainAsk(text)) return { type: "scan_mode", mode: scan.mode, previous: scan.mode };
+      if (scan) return { type: "scan_more", mode: scan.mode, shownRows: scan.mints.length };
+    }
+  }
 
   // "24h volume?", "price?", "what is the market cap?": one figure of the dossier that is the newest card.
   // "what's the price?" keeps its chart (see TOKEN_CHART_ASK); a bare "price?" is the dossier's own figure.
@@ -1241,6 +1345,14 @@ export function resolveChatFollowUp(
     const topic = before ? detectChatIntent(before).metaTopic : null;
     if (topic === "agent_onboarding" || topic === "agent_key") return { type: "post_cost" };
     if (topic === "mcp" || topic === "mcp_tools" || topic === "api_limits") return { type: "app_ask", topic: "api_cost" };
+    if (topic === "payments") return { type: "payments_focus", focus: "x402_cost" };
+  }
+
+  // "what does a call cost?": the x402 prices after a payments question, otherwise what is free and what is paid.
+  if (isCallCostAsk(text)) {
+    const before = previousUserText(messages, text);
+    const paymentsBefore = before !== null && detectChatIntent(before).metaTopic === "payments";
+    return paymentsBefore && !/\bmcp\b/i.test(text) ? { type: "payments_focus", focus: "x402_cost" } : { type: "app_ask", topic: "api_cost" };
   }
 
   // "what tools are there?": the MCP tools when the question before was about MCP or agents.
