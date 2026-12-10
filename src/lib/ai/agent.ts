@@ -13,6 +13,7 @@ import {
   fetchChartCardProps,
   fetchConfidentialVaultProps,
   fetchRawBinDropProps,
+  fetchRawBinReviewFacts,
   fetchRwaBreakdownProps,
   fetchTokenLaunchProps,
   fetchTradeRecapProps,
@@ -101,6 +102,9 @@ import {
 } from "./how-to-follow-ups";
 import { scoutNewestFindingReply, scoutPickedRow, scoutRowAt, type ScoutLogRow } from "./scout-log-follow-ups";
 import { buildAppAskReply, buildCommandsReply } from "./app-asks";
+import { alphaCitedNote, buildAlphaNotCitedReply, buildAlphaRealReply, buildBinAskReply, buildReferralAskReply, buildScoutAskReply } from "./context-asks";
+import { isSampleBinDrop } from "@/lib/bin/sample-card";
+import { MIN_MODERATOR_KEY_LENGTH } from "@/lib/agents/auth";
 import { ANSWERING_IN_ENGLISH_NOTE, buildLaunchAskReply, buildRecapWalletReply, buildVaultAskReply } from "./feature-follow-ups";
 
 export const ANONL_GATEWAY_MODEL = "google/gemini-4-hydrogen" as const;
@@ -855,6 +859,50 @@ async function followUpAnswerParts(
       const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
       return { summaryText: rwaNyseSplitReply(props, followUp.ask), spec: TEXT_ONLY_SPEC, cards: [] };
     }
+    case "bin_ask": {
+      const facts = await fetchRawBinReviewFacts({ origin: params.origin });
+      // A boolean only: whether a moderator key of the required length is configured, never the key.
+      const moderatorKeySet = (process.env.BIN_MODERATOR_KEY?.length ?? 0) >= MIN_MODERATOR_KEY_LENGTH;
+      return {
+        summaryText: buildBinAskReply(followUp.ask, { props: facts.props, isSample: isSampleBinDrop(facts.props), reviews: facts.reviews, moderatorKeySet }),
+        spec: TEXT_ONLY_SPEC,
+        cards: [],
+      };
+    }
+    case "scout_ask": {
+      const props = followUp.ask === "recheck" ? null : await fetchScoutLogProps({ mode: followUp.mode }).catch(() => null);
+      return { summaryText: buildScoutAskReply(followUp.ask, props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "alpha_real": {
+      const item = await findAlphaNewsItem(followUp.itemId);
+      return {
+        summaryText: buildAlphaRealReply(
+          item && {
+            authorLabel: item.props.authorLabel,
+            handle: item.props.handle,
+            headline: item.props.headline,
+            publishedAt: item.props.publishedAt,
+            url: item.url,
+            fromCoinGecko: item.source.startsWith("coingecko"),
+            savedSample: item.dataFreshness === "saved_sample",
+          },
+        ),
+        spec: TEXT_ONLY_SPEC,
+        cards: [],
+      };
+    }
+    case "alpha_cite_blink": {
+      const cited = params.citedMessages?.length ?? 0;
+      if (cited === 0) {
+        // Nothing was cited on the page: no Blink is shown as if it credited the item.
+        const item = await findAlphaNewsItem(followUp.itemId);
+        return { summaryText: buildAlphaNotCitedReply(item?.props.headline ?? null, item?.props.authorLabel ?? null), spec: TEXT_ONLY_SPEC, cards: [] };
+      }
+      const answer = await resolveDeterministicFallback({ ...params, followUp: null }, { ...intent, kind: "swap", unknownStyle: null, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null });
+      return { ...answer, summaryText: `${alphaCitedNote(cited)} ${answer.summaryText}` };
+    }
+    case "referral_ask":
+      return { summaryText: buildReferralAskReply(followUp.ask, Boolean(sanitizeChatWallet(params.activeWallet))), spec: TEXT_ONLY_SPEC, cards: [] };
     case "vault_ask":
       return { summaryText: buildVaultAskReply(followUp.ask, Boolean(sanitizeChatWallet(params.activeWallet))), spec: TEXT_ONLY_SPEC, cards: [] };
     case "launch_ask":

@@ -32,6 +32,18 @@ import {
   type RwaCardAsk,
 } from "./how-to-follow-ups";
 import { isBecomeOneAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
+import {
+  detectReferralAsk,
+  isAlphaCiteInBlinkAsk,
+  isAlphaRealAsk,
+  isFirstAlphaSourceAsk,
+  parseBareReferralAsk,
+  parseBinAsk,
+  parseScoutAsk,
+  type BinAsk,
+  type ReferralAsk,
+  type ScoutAsk,
+} from "./context-asks";
 import { isWalletRecapAsk, parseForeignScanAsk, parseLaunchAsk, parseVaultAsk, type LaunchAsk, type VaultAsk } from "./feature-follow-ups";
 import {
   chartCompareNamesWindow,
@@ -136,6 +148,16 @@ export type ChatFollowUp =
   | { type: "vault_ask"; ask: VaultAsk }
   /** "who gets the fees?", "what happens after i launch?" after the launch card. */
   | { type: "launch_ask"; ask: LaunchAsk }
+  /** "who verified it?", "is it encrypted?" after the Raw Bin card. */
+  | { type: "bin_ask"; ask: BinAsk }
+  /** "why was it held?", "how often does it run?" after the scout log, or naming the scout. */
+  | { type: "scout_ask"; ask: ScoutAsk; mode: PoolScanMode }
+  /** "is that news real?" about the alpha item in view. */
+  | { type: "alpha_real"; itemId: string }
+  /** "cite it in a blink": a Blink is built only when a source is really cited. */
+  | { type: "alpha_cite_blink"; itemId: string }
+  /** "can i refer myself?", "where is my link?", "how much have i earned?". */
+  | { type: "referral_ask"; ask: ReferralAsk }
   /** "show my wallet recap", "recap for <address>": the recap is a sample, never a wallet's. */
   | { type: "recap_wallet" }
   /** "compare them" with two charts in view: both coins over one window. */
@@ -362,6 +384,20 @@ export function newestAlphaItem(messages: ReadonlyArray<FollowUpHistoryMessage>)
   if (typeof itemId !== "string" || itemId.length === 0 || itemId.length > 200) return null;
   const upper = typeof symbol === "string" && symbol.length <= 12 ? symbol.replace(/^\$/, "").toUpperCase() : null;
   return { itemId, swapSymbol: upper && isSwapSymbol(upper) ? upper : null };
+}
+
+/**
+ * The alpha item a question is about: the newest card, or the alpha card just behind swap quotes
+ * (the cite flow answers with a quote, and "who posted it?" after that still means the item).
+ */
+export function alphaItemInView(messages: ReadonlyArray<FollowUpHistoryMessage>): { itemId: string } | null {
+  for (const card of cardsNewestFirst(messages)) {
+    if (card.cardType === "BlinkSwapCard") continue;
+    if (card.cardType !== "NewsTweetCard" || !isRecord(card.props)) return null;
+    const { itemId } = card.props;
+    return typeof itemId === "string" && itemId.length > 0 && itemId.length <= 200 ? { itemId } : null;
+  }
+  return null;
 }
 
 /** The text of a user turn's text parts. */
@@ -967,6 +1003,15 @@ export function resolveChatFollowUp(
     }
   }
 
+  // The alpha item in view: a Blink that cites it, whether it is real, who posted it.
+  const alphaAbove = intent.kind === "alpha" || isFollowup || isPlainUnknown || isBareOrder ? alphaItemInView(messages) : null;
+  if (alphaAbove) {
+    if (isAlphaCiteInBlinkAsk(text)) return { type: "alpha_cite_blink", itemId: alphaAbove.itemId };
+    if (isAlphaRealAsk(text)) return { type: "alpha_real", itemId: alphaAbove.itemId };
+    if (isFirstAlphaSourceAsk(text) || (!isBareOrder && intent.kind !== "alpha" && parseAlphaItemAsk(text) === "source")) {
+      return { type: "alpha_item", itemId: alphaAbove.itemId, aspect: "source" };
+    }
+  }
   const rowQuote = isFollowup || isPlainUnknown || isBareOrder ? parseScanRowQuoteAsk(text) : null;
   if (rowQuote) {
     const scan = latestHistoryScan(messages);
@@ -1002,6 +1047,29 @@ export function resolveChatFollowUp(
   if (nyseAsk && namedRwaAssetId(text) === null) {
     const assetId = latestHistoryRwaAssetId(messages);
     if (assetId) return { type: "rwa_nyse_split", assetId, ...(nyseAsk === "opinion" ? { ask: nyseAsk } : {}) };
+  }
+
+  // Questions about the Raw Bin drop just above.
+  if (newestCard(messages)?.cardType === "RawBinDropCard" && (intent.kind === "bin" || isFollowup || isPlainUnknown)) {
+    const binAsk = parseBinAsk(text);
+    if (binAsk) return { type: "bin_ask", ask: binAsk };
+  }
+  // How the scout works: after its log, or when the message names the scout.
+  if (intent.kind === "scout" || isFollowup || isPlainUnknown) {
+    const scoutAsk = parseScoutAsk(text);
+    const logMode = scoutAsk ? latestHistoryScoutMode(messages) : null;
+    if (scoutAsk && (logMode || /\bscout\b/i.test(text))) return { type: "scout_ask", ask: scoutAsk, mode: logMode ?? "new" };
+  }
+  // Referrals: a question that names them, or a bare one straight after a referrals question.
+  if (intent.metaTopic === "referrals" || isFollowup || isPlainUnknown) {
+    const named = detectReferralAsk(text);
+    // "where is my referral link?" keeps the referral rules reply, which says where the link is.
+    if (named && !(named === "link" && intent.metaTopic === "referrals")) return { type: "referral_ask", ask: named };
+    const bare = isFollowup || isPlainUnknown ? parseBareReferralAsk(text) : null;
+    const before = bare ? previousUserText(messages, text) : null;
+    if (bare && before && (detectChatIntent(before).metaTopic === "referrals" || detectReferralAsk(before) !== null || parseBareReferralAsk(before) !== null)) {
+      return { type: "referral_ask", ask: bare };
+    }
   }
 
   // A recap of the visitor's own wallet, or of an address: the recap card is a fixed sample.

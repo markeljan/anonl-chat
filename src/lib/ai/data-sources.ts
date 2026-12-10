@@ -735,10 +735,35 @@ function alphaNewsFromItem(top: AlphaFeedItem): { props: NewsTweetCardProps; dat
  */
 export async function findAlphaNewsItem(
   itemId: string,
-): Promise<{ props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness; source: string } | null> {
+): Promise<{ props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness; source: string; url: string | null } | null> {
   const feed = await loadUnifiedAlphaFeed().catch(() => savedUnifiedAlphaFeed());
   const item = [...feed.items, ...savedUnifiedAlphaFeed().items].find((candidate) => candidate.id === itemId);
-  return item ? { ...alphaNewsFromItem(item), source: item.source } : null;
+  // A saved sample's link is not shown on its card either (see alphaNewsFromItem).
+  const url = item && !item.id.startsWith("sample:") && item.url && /^https:\/\/[^\s]{1,300}$/.test(item.url) ? item.url : null;
+  return item ? { ...alphaNewsFromItem(item), source: item.source, url } : null;
+}
+
+/**
+ * The Raw Bin drop `/bin` shows, with the verdicts on its public record (handle, verdict and
+ * rating; never a wallet). `reviews` is null when the record could not be read.
+ */
+export async function fetchRawBinReviewFacts(params: { origin?: string }): Promise<{
+  props: RawBinDropCardProps;
+  reviews: Array<{ handle: string; verdict: "pass" | "fail"; rating: number }> | null;
+}> {
+  const props = await fetchRawBinDropProps({ origin: params.origin });
+  if (props.submissionId === SAMPLE_BIN_CARD.submissionId) return { props, reviews: [] };
+  try {
+    const { items } = await listRawBinDurable({ limit: 1 });
+    const raw = items[0];
+    if (!raw || raw.id !== props.submissionId) return { props, reviews: null };
+    return {
+      props,
+      reviews: publicView(raw).verifications.map((verdict) => ({ handle: verdict.verifierHandle, verdict: verdict.verdict, rating: verdict.rating })),
+    };
+  } catch {
+    return { props, reviews: null };
+  }
 }
 
 export async function fetchConfidentialVaultProps(params: {
