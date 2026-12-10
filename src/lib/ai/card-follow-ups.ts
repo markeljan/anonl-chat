@@ -324,16 +324,39 @@ export const NYSE_SPLIT_WINDOW_DAYS = 30;
 /** The regular session as the RWA card labels it (src/components/cards/RwaBreakdownCard.tsx). */
 export const NYSE_REGULAR_SESSION_LABEL = "09:30–16:00 ET";
 
-const NYSE_SPLIT_ASK =
-  /\b(?:nyse|session|regular[- ](?:hours?|session)|off[- ]hours?|after[- ]hours?|market[- ]hours?)\b[^?.!]{0,40}\b(?:split|breakdown|return|returns|mean|means|work|works|computed|calculated)\b|\b(?:split|breakdown)\b[^?.!]{0,30}\b(?:nyse|session|off[- ]hours?)\b|\b(?:what|how)\b[^?.!]{0,30}\b(?:off[- ]hours?|regular[- ]session|session\s+split|nyse\s+split)\b/i;
+/**
+ * The split itself must be named: "nyse" with session, split or hours, "session split",
+ * "off-hours" or "regular session". A bare "session" or "market hours" is not it ("does my login
+ * session work on mobile?", "what does market hours mean for crypto?").
+ */
+const NYSE_SPLIT_SUBJECT =
+  /\bnyse\s+(?:(?:regular\s+)?session|(?:session\s+)?(?:return\s+)?(?:split|breakdown)|(?:regular\s+|trading\s+|market\s+)?hours?)\b|\bsession\s+(?:return\s+)?(?:split|breakdown)\b|\b(?:split|breakdown)\s+(?:by|between|across|of)\s+(?:the\s+)?(?:nyse|sessions?)\b|\boff[- ]hours?\b|\bregular[- ](?:session|hours?)\b|\bafter[- ]hours?\s+returns?\b/i;
+/** "is the session split good?": a judgement, which the explainer alone would not answer. */
+const NYSE_SPLIT_OPINION =
+  /\b(?:good|bad|great|terrible|bullish|bearish|worth|should|buy|sell|better|worse|best|worst|healthy|strong|weak|safe|risky|signal|matter|matters|important|predict|predicts|tell\s+(?:me|us)\s+(?:anything|something))\b/i;
+/** Something else in the message owns the words: a login, a browser or a trading plan. */
+const NYSE_SPLIT_OTHER_SUBJECT = /\b(?:log\s?in|login|sign\s?in|wallet|browser|mobile|cookie|account|password|chat|crypto\s+market)\b/i;
+
+export type NyseSplitAsk = "explain" | "opinion";
+
+/** "what is the nyse session split?" (explain), "is the session split good?" (opinion), or null. */
+export function parseNyseSplitAsk(text: string): NyseSplitAsk | null {
+  if (text.length > 100 || !NYSE_SPLIT_SUBJECT.test(text) || NYSE_SPLIT_OTHER_SUBJECT.test(text)) return null;
+  return NYSE_SPLIT_OPINION.test(text) ? "opinion" : "explain";
+}
 
 /** "what is the nyse session split?", "how is the off-hours return computed?". */
 export function isNyseSplitAsk(text: string): boolean {
-  return text.length <= 100 && NYSE_SPLIT_ASK.test(text);
+  return parseNyseSplitAsk(text) === "explain";
 }
 
+/** Said first when the ask was for a judgement: the split is a description, not a verdict. */
+export const NYSE_SPLIT_NO_VERDICT =
+  "I can't call a session split good or bad: it describes which hours past price moves fell in, and says nothing about what comes next. Here is what it is and what the card shows.";
+
 /** What the split is, and the two figures on the card in view. */
-export function rwaNyseSplitReply(props: RwaBreakdownCardProps): string {
+export function rwaNyseSplitReply(props: RwaBreakdownCardProps, ask: NyseSplitAsk = "explain"): string {
+  const verdict = ask === "opinion" ? `${NYSE_SPLIT_NO_VERDICT} ` : "";
   const lead = isLiveRwaAttribution(props.attribution)
     ? ""
     : props.attribution.toLowerCase().includes("partly saved")
@@ -344,7 +367,7 @@ export function rwaNyseSplitReply(props: RwaBreakdownCardProps): string {
     props.nyseRegularPct === null || props.nyseOffHoursPct === null
       ? `The ${props.symbol} card has no split this time: there was not enough hourly price history to compute one.`
       : `For ${props.name} (${props.symbol}): regular session ${signedPct(props.nyseRegularPct)}, off-hours ${signedPct(props.nyseOffHoursPct)}.`;
-  return `${lead}${what} ${figures} ${POOL_SCAN_COMPUTED_DISCLAIMER} It is computed here from CoinGecko's hourly market chart. ${props.attribution}. ${NOT_ADVICE}`;
+  return `${verdict}${lead}${what} ${figures} ${POOL_SCAN_COMPUTED_DISCLAIMER} It is computed here from CoinGecko's hourly market chart. ${props.attribution}. ${NOT_ADVICE}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,9 +385,19 @@ const CHART_COMPARE_ASK = whole(
   ].join("|"),
 );
 
-/** "compare them", "which did better?" with two charts in view. */
+/** A window at the end of the ask: "over 30 days", "7d", "this month", "in the last week". */
+const TRAILING_WINDOW =
+  /[\s,]+(?:(?:over|for|in|during|across|on)\s+)?(?:the\s+)?(?:(?:last|past)\s+)?(?:\d{1,4}\s*(?:h|hr|hrs|hours?|d|days?|w|wk|weeks?|mo|months?|m|y|yr|yrs|years?)|(?:a|one|this|the)\s+(?:day|week|month|quarter|year)|today|24\s*hours?)(?:\s+(?:chart|window|timeframe))?\s*[?.!]*\s*$/i;
+
+/** "compare them", "which did better?" with two charts in view; a trailing window is allowed. */
 export function isChartCompareAsk(text: string): boolean {
-  return text.length <= 60 && CHART_COMPARE_ASK.test(text);
+  if (text.length > 80) return false;
+  return CHART_COMPARE_ASK.test(text) || CHART_COMPARE_ASK.test(text.replace(TRAILING_WINDOW, ""));
+}
+
+/** True when the compare ask names its own window ("compare them over 30 days"). */
+export function chartCompareNamesWindow(text: string): boolean {
+  return !CHART_COMPARE_ASK.test(text) && TRAILING_WINDOW.test(text);
 }
 
 interface ChartWindow {

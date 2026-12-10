@@ -84,6 +84,9 @@ const ASKS: Record<AppAskTopic, readonly string[]> = {
   wallet_needed: ["do I need a wallet to use this?", "can I use this without a wallet?", "is a wallet required?", "do I have to sign up?"],
   wallet_safety: ["is my wallet safe?", "can you access my funds?", "is it safe to connect my phantom wallet?", "do you hold my keys?"],
   wallet_balance: ["what is my balance?", "show my wallet balance", "how much SOL do I have?", "balance"],
+  mcp_tools: ["what tools can an agent call?", "which tools do agents have?", "list the agent tools"],
+  api_limits: ["is there a rate limit?", "what are the rate limits?", "how many requests can I make per minute?", "is the mcp rate limited?"],
+  api_cost: ["is the api free?", "do agents need to pay?", "is the mcp free?", "what does the api cost?", "api pricing"],
 };
 
 describe("routing: every ask and its neighbours reach the app answer, at once", () => {
