@@ -744,6 +744,23 @@ export async function findAlphaNewsItem(
 }
 
 /**
+ * The item after `itemId` in the server's own alpha feed (the same cached feed `/alpha` reads, in
+ * its own order). `known` is false when the feed no longer holds `itemId`; `next` is null at the
+ * end of the feed. The id may come from the client: it is only compared, never shown.
+ */
+export async function findNextAlphaNewsItem(
+  itemId: string,
+): Promise<{ known: boolean; total: number; position: number; next: { props: NewsTweetCardProps; dataFreshness: AlphaNewsFreshness } | null }> {
+  const feed = await loadUnifiedAlphaFeed().catch(() => savedUnifiedAlphaFeed());
+  const live = feed.items.length > 0 ? feed.items : savedUnifiedAlphaFeed().items;
+  // An item of the saved sample is followed by the saved sample's next item.
+  const items = live.some((item) => item.id === itemId) ? live : savedUnifiedAlphaFeed().items;
+  const index = items.findIndex((item) => item.id === itemId);
+  const following = index >= 0 ? items[index + 1] : undefined;
+  return { known: index >= 0, total: items.length, position: index + 2, next: following ? alphaNewsFromItem(following) : null };
+}
+
+/**
  * The Raw Bin drop `/bin` shows, with the verdicts on its public record (handle, verdict and
  * rating; never a wallet). `reviews` is null when the record could not be read.
  */

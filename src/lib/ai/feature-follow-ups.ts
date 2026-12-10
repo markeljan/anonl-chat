@@ -42,7 +42,7 @@ export const LAUNCH_FEED_TAB = "Launch Feed";
 // After the vault card
 // ---------------------------------------------------------------------------
 
-export type VaultAsk = "private" | "withdraw" | "deposit" | "balance";
+export type VaultAsk = "private" | "withdraw" | "deposit" | "balance" | "mainnet";
 
 const IT = String.raw`(?:it|this|that|the\s+vault|the\s+shielded\s+vault|my\s+(?:balance|deposit|transfer)|a\s+(?:deposit|transfer|tip))`;
 const VAULT_PRIVATE_ASK = whole(
@@ -77,10 +77,22 @@ const VAULT_BALANCE_ASK = whole(
   ].join("|"),
 );
 
+const VAULT_MAINNET_ASK = whole(
+  [
+    String.raw`(?:is|are)\s+${IT}\s+(?:really\s+|actually\s+|live\s+)?(?:on\s+)?(?:mainnet|main\s+net|devnet|testnet|on\s+chain|onchain|live|real|a\s+(?:preview|simulation|demo|sample|mock))`,
+    String.raw`(?:is|are)\s+${IT}\s+on\s+(?:solana\s+)?(?:mainnet|devnet|testnet)`,
+    String.raw`(?:does|will)\s+${IT}\s+(?:really\s+|actually\s+)?(?:send|sign|move|touch)\s+(?:anything|real\s+(?:tokens|funds|money))(?:\s+on\s+(?:chain|mainnet|solana))?`,
+    String.raw`which\s+(?:network|chain|cluster)\s+(?:is|does)\s+${IT}(?:\s+(?:on|use|run\s+on))?`,
+    String.raw`what\s+(?:is|does)\s+token2022_(?:mainnet|plan_preview)(?:\s+mean)?`,
+    String.raw`what\s+mode\s+is\s+${IT}(?:\s+in)?`,
+  ].join("|"),
+);
+
 /** "is it private?", "how do i withdraw?", "how do i deposit?", "what is my shielded balance?" after the vault card. */
 export function parseVaultAsk(text: string): VaultAsk | null {
   if (text.length > 80) return null;
   if (VAULT_BALANCE_ASK.test(text)) return "balance";
+  if (VAULT_MAINNET_ASK.test(text)) return "mainnet";
   if (VAULT_WITHDRAW_ASK.test(text)) return "withdraw";
   if (VAULT_DEPOSIT_ASK.test(text)) return "deposit";
   return VAULT_PRIVATE_ASK.test(text) ? "private" : null;
@@ -125,6 +137,15 @@ export function buildVaultAskReply(ask: VaultAsk, walletConnected = false): stri
         `- ${PLAN_PREVIEW}`,
         ...(ANONL_HAS_LIQUIDITY_POOL ? [] : ["- $ANONL has no liquidity pool yet, so the app cannot sell you any to deposit."]),
         sampleLine(walletConnected),
+      ].join("\n");
+    case "mainnet":
+      return [
+        "The card above is not a mainnet transaction: it is a vault card, and nothing has been signed or sent by showing it.",
+        `- ${sampleLine(walletConnected)} The card itself carries no mode; a mode is set only on the plan Review plan returns.`,
+        "- $ANONL is a real Token-2022 mint on Solana mainnet, and the vault targets mainnet, not devnet or a testnet.",
+        `- token2022_mainnet: ${SIGNABLE}. Only that mode builds something that can reach mainnet, and only if you sign and send it.`,
+        `- token2022_plan_preview: ${PLAN_PREVIEW.replace("Review plan returns mode token2022_plan_preview: ", "Review plan returns ")}`,
+        "So what you see is a preview until a plan comes back as token2022_mainnet and you sign it in your own wallet.",
       ].join("\n");
     case "balance":
       return [
@@ -223,7 +244,11 @@ export function buildRecapWalletReply(): string {
 // Pool-scan follow-ups in Spanish, French, German and Portuguese
 // ---------------------------------------------------------------------------
 
-export type ForeignScanAsk = { kind: "rank"; direction: "fewest_flags" | "most_flags" } | { kind: "row"; row: number | "last" };
+export type ForeignScanAsk =
+  | { kind: "rank"; direction: "fewest_flags" | "most_flags" }
+  | { kind: "row"; row: number | "last" }
+  /** "quanto de liquidez tem?", "cuanta liquidez hay?": the liquidity of the rows in view. */
+  | { kind: "liquidity" };
 
 /** Ordinal words, accents removed. "second" (French) is left out: it is also English. */
 const FOREIGN_ORDINALS: Readonly<Record<string, number | "last">> = {
@@ -236,6 +261,10 @@ const FOREIGN_ORDINALS: Readonly<Record<string, number | "last">> = {
   // Portuguese
   primeiro: 1, primeira: 1, terceiro: 3, terceira: 3, quarto: 4, quarta: 4,
 };
+/** "liquidity" in Portuguese and Spanish, French and German, accents removed. */
+const FOREIGN_LIQUIDITY = new Set(["liquidez", "liquidite", "liquiditat", "liquiditaet"]);
+/** Words that may stand around it: "how much ... is there / does it have". Read only next to a liquidity word. */
+const FOREIGN_AMOUNT_FILLER = new Set(["quanto", "quanta", "tem", "ha", "cuanto", "cuanta", "hay", "tiene", "tienen", "combien", "il", "y", "wie", "viel", "hat", "gibt", "es", "eles", "ele"]);
 const FOREIGN_SAFEST = new Set(["seguro", "segura", "seguros", "sur", "sure", "surs", "sicherste", "sichersten", "sicherster", "sicher"]);
 const FOREIGN_RISKIEST = new Set([
   "arriesgado", "arriesgada", "riesgoso", "riesgosa", "peligroso", "peligrosa", "risque", "risquee", "dangereux", "dangereuse",
@@ -251,6 +280,8 @@ const FOREIGN_FILLER = new Set([
   "de", "del", "du", "des", "do", "da", "von", "muestrame", "muestra", "mostrar", "mostra", "mostre", "montre", "montrez", "moi", "me", "zeig", "zeige", "mir", "ver", "voir",
   "inspecciona", "inspeccionar", "inspecte", "inspecter", "inspecionar", "pool", "pools", "token", "tokens", "uno", "celui", "ci", "bitte", "por", "favor", "s'il", "sil", "vous", "plait", "te",
   "sobre", "uber", "ueber", "dime", "dis", "sag", "diga", "cuentame",
+  // Portuguese: "me fale mais sobre o primeiro", "conte-me sobre o segundo", "quero ver o terceiro"
+  "fale", "fala", "falar", "conte", "conta", "contar", "quero", "detalhes", "mostrar",
 ]);
 
 const normalizeForeign = (text: string): string[] =>
@@ -275,6 +306,11 @@ export function parseForeignScanAsk(text: string): ForeignScanAsk | null {
   let direction: "fewest_flags" | "most_flags" | null = null;
   let marker = false;
   let least = false;
+  // A liquidity word with nothing but "how much / is there / does it have" around it.
+  if (words.some((word) => FOREIGN_LIQUIDITY.has(word))) {
+    const rest = words.filter((word) => !FOREIGN_LIQUIDITY.has(word));
+    return rest.length <= 5 && rest.every((word) => FOREIGN_AMOUNT_FILLER.has(word) || FOREIGN_FILLER.has(word)) ? { kind: "liquidity" } : null;
+  }
   for (const word of words) {
     if (Object.prototype.hasOwnProperty.call(FOREIGN_ORDINALS, word)) {
       if (row !== null) return null;

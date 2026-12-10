@@ -56,6 +56,7 @@ const FEE_SPLIT_ASK = whole(
     String.raw`where\s+(?:does|do)\s+(?:the|that|this)\s+${FEE_NOUN}\s+go`,
     String.raw`who\s+(?:am\s+i|do\s+i)\s+pay(?:ing)?\s+(?:the|that|this)\s+${FEE_NOUN}\s+to`,
     String.raw`how\s+is\s+(?:the|that|this)\s+${FEE_NOUN}\s+(?:split|shared|divided)`,
+    String.raw`what(?:'?s|’s|\s+is|\s+are)\s+the\s+${FEE_NOUN}\s+(?:to|for|on|when)\s+(?:buy(?:ing)?|swap(?:ping)?|trad(?:e|ing)|i\s+buy)(?:\s+(?:it|this|that))?`,
   ].join("|"),
 );
 const FEE_CHANGE_ASK = whole(

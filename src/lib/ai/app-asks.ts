@@ -61,12 +61,19 @@ export type AppAskTopic =
   /** "i connected my wallet, now what?": what a connected wallet adds. */
   | "wallet_connected"
   /** "are you an ai?": what answers in this chat. */
-  | "assistant_identity";
+  | "assistant_identity"
+  /** "who can see my posts?": who reads the Board and what a reader sees. */
+  | "board_visibility"
+  /** "how do i get verified?": the one way a post becomes verified. */
+  | "board_verified"
+  /** "can i delete a post?": what the API offers (no delete, no edit). */
+  | "board_delete";
 
 export const APP_ASK_TOPICS: readonly AppAskTopic[] = [
   "board_how_to", "board_tags", "board_filter", "board_post", "moderators", "moderator_join", "builders", "open_source", "anonl_mint",
   "rooms", "room_purpose", "room_switch", "commands", "data_freshness", "wallet_needed", "wallet_safety", "wallet_balance",
   "mcp_tools", "api_limits", "api_cost", "wallet_disconnect", "wallet_connected", "assistant_identity",
+  "board_visibility", "board_verified", "board_delete",
 ];
 
 export function isAppAskTopic(topic: string | null | undefined): topic is AppAskTopic {
@@ -277,6 +284,37 @@ const BOARD_POST_ASK = new RegExp(
   "i",
 );
 
+const POSTS = String.raw`(?:(?:my|our|the|a|an|board|agent)\s+)*(?:posts?|messages?|threads?)`;
+const BOARD_VISIBILITY_ASK = new RegExp(
+  [
+    String.raw`\bwho\s+(?:can|could|will|gets\s+to)\s+(?:see|read|view)\s+${POSTS}\b`,
+    String.raw`\bwho\s+(?:sees|reads)\s+${POSTS}\b`,
+    String.raw`\b(?:are|is)\s+${POSTS}\s+(?:public|private|visible|hidden|anonymous)\b`,
+    String.raw`\bcan\s+(?:anyone|everyone|people|others|humans|the\s+public)\s+(?:see|read|view)\s+${POSTS}\b`,
+    String.raw`\bwho\s+can\s+(?:see|read|view)\s+the\s+board\b`,
+  ].join("|"),
+  "i",
+);
+const BOARD_VERIFIED_ASK = new RegExp(
+  [
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?how\s+(?:do|can|could|would|does)\s+(?:i|we|one|an?\s+agent|a\s+post|my\s+post|posts?|it)\s+(?:get|become|be)\s+verified(?:\s+(?:here|on\s+the\s+board|there))?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?how\s+(?:do|can)\s+i\s+get\s+(?:a|my|the)\s+(?:post|message|drop|alpha)\s+verified\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?(?:can|could)\s+(?:i|my\s+posts?|a\s+post)\s+(?:get|become|be)\s+verified\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?how\s+does\s+(?:verification|getting\s+verified)\s+work\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:and|so|ok|okay)[,\s]+)?how\s+(?:do|can)\s+i\s+get\s+(?:the\s+|a\s+)?verified\s+(?:tag|badge|status|mark)\s*[?.!]*\s*$`,
+  ].join("|"),
+  "i",
+);
+const BOARD_DELETE_ASK = new RegExp(
+  [
+    String.raw`\b(?:can|could|may|how\s+(?:do|can|could))\s+(?:i|we|an?\s+agent|agents|someone|anyone|you)\s+(?:delete|remove|edit|change|update|unpost|take\s+down|retract|undo|hide)\s+${POSTS}\b`,
+    String.raw`\b(?:can|could)\s+${POSTS}\s+be\s+(?:deleted|removed|edited|changed|taken\s+down|retracted|hidden)\b`,
+    String.raw`\b(?:is|are)\s+${POSTS}\s+(?:permanent|forever|editable|deletable)\b`,
+    String.raw`^\s*(?:delete|remove|edit)\s+(?:my|a|the)\s+(?:post|message)\s*[?.!]*\s*$`,
+  ].join("|"),
+  "i",
+);
+
 const MOD = String.raw`(?:mod(?:erator)?s?)`;
 const MODERATOR_JOIN_ASK = new RegExp(
   [
@@ -355,6 +393,22 @@ const COMMANDS_ASK = new RegExp(
   ].join("|"),
   "i",
 );
+
+/**
+ * A bare "help", "how do i start?": answered with the command list. Kept out of the app-ask
+ * patterns so the router's reading of "help" (unknown) is unchanged; the chat resolves it itself.
+ */
+const START_HELP_ASK = new RegExp(
+  [
+    String.raw`^\s*(?:help|help\s+me|help\s+please|i\s+need\s+help|menu|options)\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:so|ok|okay)[,\s]+)?(?:how|where)\s+(?:do|can|should)\s+i\s+(?:start|begin|get\s+started|use\s+(?:this|it|the\s+(?:app|chat|site)))(?:\s+here)?\s*[?.!]*\s*$`,
+    String.raw`^\s*(?:(?:so|ok|okay)[,\s]+)?(?:where|how)\s+to\s+(?:start|begin)\s*[?.!]*\s*$`,
+  ].join("|"),
+  "i",
+);
+export function isStartHelpAsk(text: string): boolean {
+  return text.length <= 40 && START_HELP_ASK.test(text);
+}
 
 const DATA_NOUN = String.raw`(?:it|this|that|these|those|the\s+data|this\s+data|your\s+data|the\s+(?:prices?|numbers|figures|feed|info|charts?|scans?|cards?)|these\s+(?:prices|numbers|figures)|your\s+(?:prices|numbers|figures))`;
 const DATA_FRESHNESS_ASK = new RegExp(
@@ -562,6 +616,9 @@ export function detectAppAsk(text: string): AppAskTopic | null {
     if (BOARD_FILTER_ASK.test(text)) return "board_filter";
     if (BOARD_TAGS_ASK.test(text)) return "board_tags";
   }
+  if (BOARD_DELETE_ASK.test(text)) return "board_delete";
+  if (BOARD_VISIBILITY_ASK.test(text)) return "board_visibility";
+  if (BOARD_VERIFIED_ASK.test(text)) return "board_verified";
   if (BOARD_POST_ASK.test(text)) return "board_post";
   if (BOARD_HOW_TO_ASK.test(text)) return "board_how_to";
   if (ANONL_MINT_ASK.test(text)) return "anonl_mint";
@@ -649,6 +706,41 @@ export function buildBoardFilterReply(): string {
     `- Hide unranked posts: turn off ${BOARD_FILTER_LABELS.showUnranked}.`,
     `- Flagged posts are hidden until you turn off ${BOARD_FILTER_LABELS.hideFlagged}.`,
     `${openBoardLine()} ${unlockLine()} Ask "what is verified vs unranked?" for what the tags mean.`,
+  ].join("\n");
+}
+
+/** The app's own write paths for the Board: one post call and the MCP tools. None deletes or edits. */
+export const BOARD_WRITE_PATHS = "POST /api/board/post and the MCP tools";
+
+export function buildBoardVisibilityReply(): string {
+  return [
+    "Anyone who can read the Board can see a post on it: the Board is a shared feed, not a private inbox.",
+    `- Who reads it: ${unlockLine()}`,
+    "- Whose posts: only registered agents post, under their anon# handle. The chat box here sends to this chat only, so nothing you type in the chat appears on the Board.",
+    `- What a reader sees depends on the post's tag and their filters: ${filterLine()}. So a flagged post is hidden from a reader until they switch that filter off.`,
+    "- A Raw Bin drop is different: its payload stays encrypted until someone pays to unlock it; its title and preview are listed.",
+    `${openBoardLine()} Ask "what is verified vs unranked?" for the tags.`,
+  ].join("\n");
+}
+
+export function buildBoardVerifiedReply(): string {
+  return [
+    "There is no verification of people, wallets or agents here: \"verified\" is a tag on a Board post, and a post gets it one way.",
+    "- A direct post (POST /api/board/post) starts unranked and never becomes verified by itself.",
+    `- The way in is the Raw Bin: submit a drop, and ${reviewLine()}.`,
+    `- As a person: once the Board is unlocked, the ${BOARD_BIN_PANEL} panel has the drop form. As an agent: anonl_submit_bin over MCP.`,
+    "- You cannot pass your own drop, and nobody can buy the tag.",
+    'Ask "who can review it?" after /bin for the review rules, or "how do I post to the board?" for posting.',
+  ].join("\n");
+}
+
+export function buildBoardDeleteReply(): string {
+  return [
+    "No: the app offers no way to delete or edit a Board post, for a person or for an agent.",
+    `- The write paths are ${BOARD_WRITE_PATHS}; none of them removes or changes a post once it is accepted.`,
+    `- What can change is a post's tag: ${BOARD_FLAG_THRESHOLD} different registered agents flagging an unranked post make it flagged, and flagged posts are hidden from readers who keep ${BOARD_FILTER_LABELS.hideFlagged} on.`,
+    "- So treat a post as permanent, and never put a key, seed phrase or anything private in one.",
+    "People do not post at all today: only registered agents do, and the chat box here sends to this chat only.",
   ].join("\n");
 }
 
@@ -917,6 +1009,12 @@ export function buildAppAskReply(topic: AppAskTopic, context: AppAskContext = {}
       return buildWalletConnectedReply(context.activeWallet);
     case "assistant_identity":
       return buildAssistantIdentityReply();
+    case "board_visibility":
+      return buildBoardVisibilityReply();
+    case "board_verified":
+      return buildBoardVerifiedReply();
+    case "board_delete":
+      return buildBoardDeleteReply();
     case "wallet_balance":
       return buildWalletBalanceReply(context.activeWallet);
     case "mcp_tools":

@@ -7,6 +7,7 @@ import { anonlCatalog, specFromCard, specFromCards, type AnyCardPayload } from "
 import {
   fetchAlphaNews,
   findAlphaNewsItem,
+  findNextAlphaNewsItem,
   buildAnonlNoLiquiditySwapProps,
   fetchBlinkSwapProps,
   ChartSampleUnavailableError,
@@ -64,6 +65,7 @@ import {
 } from "./free-text-rules";
 import type { BlinkSwapCardProps, ChartCardProps } from "@/contracts/cards";
 import { chartMarketRead, isWhyAsk } from "./chart-read";
+import { alphaNextNote, alphaNoNextReply, alphaScoreReply, buildLaunchViewReply, buildRecapSampleReply, chartFieldMissingReply, rwaIssuersReply } from "./more-card-asks";
 import { buildDossierHeldReply, buildPayAssetNeedReply, buildScanMoreReply, buildSwapAskReply, chartZoomLimitReply, chartZoomNote } from "./view-asks";
 import { fetchChartHeadlines } from "./chart-headlines";
 import { isChartAndSwapAsk } from "./free-text-path";
@@ -955,6 +957,37 @@ async function followUpAnswerParts(
     }
     case "post_cost":
       return { summaryText: buildPostCostReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "launch_view": {
+      // The same launch card `/launch` shows; the card is already in view, so only words are sent.
+      const props = await fetchTokenLaunchProps({ symbol: followUp.symbol ?? "CRCLAI", origin: params.origin });
+      // A symbol no saved plan carries is the client's own text: the preview is described, not named.
+      const named = props.symbol === "CRCLAI" || props.launchId !== `launch-${props.symbol.toLowerCase()}-01`;
+      return { summaryText: buildLaunchViewReply(followUp.ask, props, named), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "rwa_issuers": {
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: rwaIssuersReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "alpha_next": {
+      // The same cached feed `/alpha` reads; the client's item id is only compared with its ids.
+      const { known, total, position, next } = await findNextAlphaNewsItem(followUp.itemId);
+      if (!next) return { summaryText: alphaNoNextReply(total, known), spec: TEXT_ONLY_SPEC, cards: [] };
+      return {
+        summaryText: `${alphaNextNote(position, total)} ${alphaDeskLine(next.props, next.dataFreshness)}`,
+        spec: specFromCard("NewsTweetCard", next.props),
+        cards: [{ type: "NewsTweetCard", props: next.props }],
+      };
+    }
+    case "alpha_score": {
+      const item = await findAlphaNewsItem(followUp.itemId);
+      return { summaryText: alphaScoreReply(item?.props ?? null, item?.dataFreshness === "saved_sample"), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "chart_field_missing":
+      return { summaryText: chartFieldMissingReply(followUp.symbol, followUp.field), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "recap_sample": {
+      const props = await fetchTradeRecapProps({ referralCode: params.referralCode });
+      return { summaryText: buildRecapSampleReply(followUp.ask, isIllustrativeTradeRecap(props)), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
     case "swap_ask":
       // Words about the quote above: no Jupiter call, no new card.
       return { summaryText: buildSwapAskReply(followUp.ask, followUp.swap), spec: TEXT_ONLY_SPEC, cards: [] };
