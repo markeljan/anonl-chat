@@ -191,8 +191,10 @@ describe("1. swap quote in view", () => {
   });
 
   test("an order that carries its own slippage is still an order, and a fee question with no quote keeps its reply", () => {
-    expect(resolve("swap 2 sol to usdc with 1% slippage", SWAP)).toBeNull();
-    expect(resolve("swap sol to usdc with low slippage", SWAP)).toBeNull();
+    // Run 83: still an order (a new quote, never the words-only slippage reply), now with a line before it
+    // saying slippage cannot be set from the chat, and that the default amount was used when none is named.
+    expect(resolve("swap 2 sol to usdc with 1% slippage", SWAP)).toEqual({ type: "swap_notes", notes: ["slippage"] });
+    expect(resolve("swap sol to usdc with low slippage", SWAP)).toEqual({ type: "swap_notes", notes: ["default_amount", "slippage"] });
     expect(resolve("who gets the fee?")).toBeNull();
     expect(resolve("who gets the fee?", CHART())).toBeNull();
     // "it" still needs a fee question before it (the earlier rule), quote or no quote.

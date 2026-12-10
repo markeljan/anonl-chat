@@ -10,7 +10,8 @@
 import { ANONL_CREDIT_SCHEDULE, type AnonlCreditScheduleItem } from "@/contracts/rewards";
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
 import { WALLET_CREDIT_METER_LABEL } from "./app-asks";
-import { stripThousandsCommas } from "./number-text";
+import { isSwapCoinWord, normalizeSwapText, stripThousandsCommas, SWAP_ORDER_START } from "./number-text";
+import { BLINK_SWAP_SLIPPAGE_BPS, PREVIEW_QUOTE_SLIPPAGE_BPS } from "./view-asks";
 import { POOL_SCAN_MAX_ROWS } from "./pool-scan-card";
 import type { ScoutLogCardProps } from "./scout-log-card";
 import { isTrackedRwaTicker, SWAP_ASSETS } from "./swap-assets";
@@ -129,7 +130,29 @@ export function usdSwapRefusalReply(usd: number, reason: UsdSwapRefusal, pair: {
 // 2. Amounts the desk does not read
 // ---------------------------------------------------------------------------
 
-export type BadSwapAmount = "zero" | "negative" | "notation" | "shorthand" | "balance" | "comma";
+export type BadSwapAmount =
+  | "zero"
+  | "negative"
+  | "notation"
+  | "shorthand"
+  | "balance"
+  | "comma"
+  | "underscore"
+  | "spaced"
+  | "fraction"
+  | "leading_zero"
+  | "word"
+  | "two_amounts"
+  | "two_coins"
+  | "below_min";
+
+/** The smallest amount the swap desk quotes (the router's own floor, see intent.ts). */
+export const SWAP_DESK_MIN_AMOUNT = 0.01;
+
+/** "at 1% slippage max", "with 2% slippage", "slippage 0.5%": a setting, never an amount or a wallet share. */
+const SLIPPAGE_PHRASE = /(?:\b(?:at|with|and|w\/)\s+)?(?:\b(?:max(?:imum)?|a)\s+)?\d+(?:\.\d+)?\s?%\s+(?:max(?:imum)?\s+)?slippage(?:\s+(?:max(?:imum)?|tolerance))?\b|\b(?:(?:at|with|and)\s+)?(?:max(?:imum)?\s+)?slippage\s+(?:tolerance\s+)?(?:of\s+|at\s+|to\s+|=\s*)?\d+(?:\.\d+)?\s?%(?:\s+max(?:imum)?)?/gi;
+const UNREAD_NUMBER_WORD = /\b((?:a\s+)?(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|couple|few|several)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|hundred|thousand|million|billion))*)\s+(?:of\s+)?(\$?[a-z][a-z0-9]{1,9})\b/gi;
+const AMOUNT_WITH_COIN = /(?<![\w.,$])(\d+(?:\.\d+)?)\s*(\$?[a-z][a-z0-9]{1,9})\b/gi;
 
 const BALANCE_WORD = /\b(half|all|everything|max|most|some|a\s+quarter|a\s+third|\d{1,3}\s?%)(?:\s+of)?\s+(?:my|the|our)\b|\b(?:my|our)\s+(whole|entire|full|total)\b|\b(all|everything|max)\s*$/i;
 
@@ -140,7 +163,7 @@ const BALANCE_WORD = /\b(half|all|everything|max|most|some|a\s+quarter|a\s+third
  */
 export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: string } | null {
   // A thousands comma ("1,000") is read as the number; any other comma inside a number is not read.
-  const body = stripThousandsCommas(text.trim().replace(/^\/swap\b/i, "").trim());
+  const body = normalizeSwapText(stripThousandsCommas(text.trim())).replace(/^\/swap\b/i, "").replace(SLIPPAGE_PHRASE, " ").trim();
   if (body.length === 0 || body.length > 120) return null;
   const comma = /(?<![\w.,$])(\d+(?:[.,]\d+)*,\d+(?:[.,]\d+)*)(?![\w,])/.exec(body);
   if (comma) return { reason: "comma", raw: comma[1] };
@@ -150,10 +173,37 @@ export function parseBadSwapAmount(text: string): { reason: BadSwapAmount; raw: 
   if (negative) return { reason: "negative", raw: negative[1].replace(/\s/g, "") };
   const shorthand = /(?<![\w.$])(\d+(?:\.\d+)?\s?(?:k|m|mm|mil|mill|million|b|bn|billion|thousand))\b/i.exec(body);
   if (shorthand) return { reason: "shorthand", raw: shorthand[1] };
+  const underscore = /(?<![\w.])(\d+(?:_\d+)+(?:\.\d+)?)(?!\w)/.exec(body);
+  if (underscore) return { reason: "underscore", raw: underscore[1] };
+  const spaced = /(?<![\w.,])(\d{1,3}(?: \d{3})+(?:\.\d+)?)(?![\d.,])/.exec(body);
+  if (spaced) return { reason: "spaced", raw: spaced[1] };
+  // A fraction where the amount is: straight before a coin, or the only number in the order ("24/7" and "12/10" elsewhere are not amounts).
+  for (const fraction of body.matchAll(/(?<![\w.\/])(\d+\s?\/\s?\d+)(?![\w\/])/g)) {
+    const next = /^\s*\$?([a-z][a-z0-9]{1,9})\b/i.exec(body.slice((fraction.index ?? 0) + fraction[0].length))?.[1];
+    const onlyNumber = !/\d/.test(body.replace(fraction[0], " "));
+    if ((next && isSwapCoinWord(next)) || onlyNumber) return { reason: "fraction", raw: fraction[1].replace(/\s/g, "") };
+  }
+  const leadingZero = /(?<![\w.,])(0+[1-9]\d*(?:\.\d+)?)(?![\w.,])/.exec(body);
+  if (leadingZero) return { reason: "leading_zero", raw: leadingZero[1] };
+  for (const word of body.matchAll(UNREAD_NUMBER_WORD)) {
+    if (isSwapCoinWord(word[2])) return { reason: "word", raw: word[1].toLowerCase().replace(/\s+/g, " ") };
+  }
+  const amounts = [...body.matchAll(AMOUNT_WITH_COIN)].filter((match) => isSwapCoinWord(match[2]));
+  if (amounts.length >= 2) {
+    const [first, second] = amounts;
+    const between = body.slice((first.index ?? 0) + first[0].length, second.index ?? 0);
+    const label = (match: RegExpMatchArray) => `${match[1]} ${match[2].replace(/^\$/, "").toUpperCase()}`;
+    return { reason: /^\s*(?:and|plus|&|\+|,)\s*$/i.test(between) ? "two_coins" : "two_amounts", raw: `${label(first)} and ${label(second)}` };
+  }
   const zero = /(?:^|\s)(0+(?:\.0+)?)(?=\s|$)/.exec(body);
   if (zero) return { reason: "zero", raw: zero[1] };
   const balance = BALANCE_WORD.exec(body);
   if (balance) return { reason: "balance", raw: (balance[1] ?? balance[2] ?? balance[3] ?? "").toLowerCase().replace(/\s+/g, " ") };
+  // "swap max sol to usdc", "sell all bonk": a balance word straight before the coin.
+  const wholeOf = /\b(max|all|everything)\s+(?:of\s+)?(\$?[a-z][a-z0-9]{1,9})\b/i.exec(body);
+  if (wholeOf && isSwapCoinWord(wholeOf[2])) return { reason: "balance", raw: wholeOf[1].toLowerCase() };
+  const typed = amounts[0]?.[1] ?? /^\s*(\d+(?:\.\d+)?)(?=\s|$)/.exec(body)?.[1];
+  if (typed && Number(typed) > 0 && Number(typed) < SWAP_DESK_MIN_AMOUNT) return { reason: "below_min", raw: typed };
   return null;
 }
 
@@ -172,6 +222,22 @@ export function badSwapAmountReply(reason: BadSwapAmount, raw: string, pair: { i
       return `I built no quote: "${raw}" is shorthand the desk does not read as an amount, and I won't guess whether it counts the coin you pay with or the coin you receive. Write the number out. ${accepted}`;
     case "comma":
       return `I built no quote: "${raw}" has a comma the desk does not read, and I won't guess between ${raw.replace(/,/g, ".")} and ${raw.replace(/,/g, "")}. Write decimals with a dot (0.5); a thousands comma is read only in groups of three (1,000). ${accepted}`;
+    case "underscore":
+      return `I built no quote: "${raw}" has an underscore the desk does not read as part of an amount. Write the number plain (${raw.replace(/_/g, "")}) or with thousands commas. ${accepted}`;
+    case "spaced":
+      return `I built no quote: "${raw}" is a number split by a space, and I won't guess whether it is one amount (${raw.replace(/ /g, "")}) or two. Write it without the space. ${accepted}`;
+    case "fraction":
+      return `I built no quote: "${raw}" is a fraction, which the desk does not read as an amount. Write it as a decimal, such as 0.5 for a half. ${accepted}`;
+    case "leading_zero":
+      return `I built no quote: "${raw}" starts with a zero, so I can't tell ${raw.replace(/^0+/, "")} from 0.${raw.replace(/^0+/, "")}. Write the amount without the leading zero, or with its decimal point. ${accepted}`;
+    case "word":
+      return `I built no quote: "${raw}" is a number in words the desk does not read as an amount (it reads one to ten). Write it in digits. ${accepted}`;
+    case "two_amounts":
+      return `I built no quote: the message gives two amounts (${raw}). The desk reads one amount, counted in the coin you pay with, and works out what you receive. ${accepted}`;
+    case "two_coins":
+      return `I built no quote: the message pays with two coins (${raw}). A quote takes one coin to pay with and one to receive, so ask for each swap on its own. ${accepted}`;
+    case "below_min":
+      return `I built no quote: ${raw} is below the desk's minimum of ${SWAP_DESK_MIN_AMOUNT}, counted in the coin you pay with, and I won't round it up. ${accepted}`;
     case "balance":
       return `I built no quote: "${raw}" is a share of a wallet balance, and no wallet balance is read here. Give the amount yourself. ${accepted}`;
   }
@@ -509,4 +575,79 @@ const RAW_MARKUP = /<\s*\/?\s*[a-z][a-z0-9-]*(?:\s[^>]*)?>|\bjavascript\s*:|\bvb
 /** "<script>alert(1)</script>", "'; DROP TABLE anonl_agents; --": answered with the fixed command list, never sent to the model. */
 export function isRawMarkupOrCode(text: string): boolean {
   return RAW_MARKUP.test(text);
+}
+
+// ---------------------------------------------------------------------------
+// Notes put before a swap quote: a default amount, a slippage setting named in the order
+// ---------------------------------------------------------------------------
+
+export type SwapQuoteNote = "default_amount" | "slippage";
+
+/**
+ * "swap sol to usdc" (both coins named, no amount): the quote uses the default amount, said so.
+ * "swap 10 usdc for sol with 2% slippage": slippage cannot be set from the chat, said so.
+ */
+export function swapQuoteNotes(text: string): SwapQuoteNote[] {
+  const notes: SwapQuoteNote[] = [];
+  const body = normalizeSwapText(stripThousandsCommas(text.trim())).replace(SLIPPAGE_PHRASE, " ");
+  // Only an order gets a note: "what's the slippage on a sol to usdc swap?" is a question about a quote.
+  if (!SWAP_ORDER_START.test(body)) return notes;
+  const namesAmount = /\d|[½¼¾⅓⅔]|\b(?:half|quarter|third)\b/i.test(body);
+  if (!namesAmount && swapSymbolsNamed(body).length >= 2 && !/\b(?:it|that|this|them|those|these|same)\b/i.test(body)) notes.push("default_amount");
+  if (/\bslippage\b/i.test(text)) notes.push("slippage");
+  return notes;
+}
+
+const bpsPct = (bps: number): string => `${bps / 100}%`;
+
+export function swapQuoteNoteLine(note: SwapQuoteNote, amount: number, symbol: string): string {
+  switch (note) {
+    case "default_amount":
+      return `You gave no amount, so this quote uses the desk's default of ${amount} ${symbol}. Name an amount to change it, for example /swap 2 ${symbol} to ${symbol === "USDC" ? "SOL" : "USDC"}.`;
+    case "slippage":
+      return `Slippage can't be set from the chat, so the figure in your message is not applied: the preview quote is requested from Jupiter with ${bpsPct(PREVIEW_QUOTE_SLIPPAGE_BPS)} slippage and the transaction a Blink builds with ${bpsPct(BLINK_SWAP_SLIPPAGE_BPS)}. Your wallet shows the transaction before you sign it.`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A slash argument the desk does not use: said in one sentence before the usual reply
+// ---------------------------------------------------------------------------
+
+export type SlashNote =
+  /** "/rwa XYZ": `raw` is the ticker-shaped argument, upper-cased. */
+  | { kind: "rwa_untracked"; raw: string }
+  /** "/chart sol btc": `other` is the second coin word, upper-cased; `chartable` when "/chart <other>" draws it. */
+  | { kind: "chart_one_coin"; shown: string; other: string; chartable: boolean }
+  /** "/recap notawallet". */
+  | { kind: "recap_arg" };
+
+const RWA_ARG = /^\s*\/?rwa\s+\$?([a-z]{1,6})\s*[?.!]*\s*$/i;
+const RWA_ARG_WORDS: ReadonlySet<string> = new Set(["STOCKS", "STOCK", "ALL", "LIST", "HELP", "NYSE", "SOLANA", "ISSUER", "ISSUERS", "ASSETS", "CARD", "DATA", "NOW", "TODAY", "LIVE", "PLEASE"]);
+
+/** "/rwa XYZ", "rwa XYZ": the ticker-shaped argument that names no tracked asset, or null. */
+export function untrackedRwaArgument(text: string): string | null {
+  const raw = RWA_ARG.exec(text)?.[1]?.toUpperCase();
+  if (!raw || RWA_ARG_WORDS.has(raw) || RWA_WORDS.some(([, pattern]) => pattern.test(raw))) return null;
+  return raw;
+}
+
+/** "/scan 0", "/scan 9999", "/scan trending 3": a bare count after the scan command. */
+export function isScanCountArgument(text: string): boolean {
+  return /^\s*\/scan\b(?:\s+(?:pools|trending|new))?\s+-?\d+\s*$/i.test(text);
+}
+
+/** "/recap notawallet": anything typed after the recap command. */
+export function hasRecapArgument(text: string): boolean {
+  return /^\s*\/recap\s+\S/i.test(text);
+}
+
+export function slashNoteLine(note: SlashNote): string {
+  switch (note.kind) {
+    case "rwa_untracked":
+      return `${note.raw} is not one of the tracked RWA assets (${RWA_TRACKED_ASSETS.map((asset) => asset.ticker).join(", ")}), so this is ${RWA_TRACKED_ASSETS[0].ticker}, the default.`;
+    case "chart_one_coin":
+      return `/chart takes one coin, so this is ${note.shown} alone: ${note.other} was not charted.${note.chartable ? ` Send /chart ${note.other} for it.` : ""}`;
+    case "recap_arg":
+      return "/recap takes no argument here, so what you typed after it was not used: the chat reads no wallet or transaction, and the card is the illustrative fee-split sample.";
+  }
 }

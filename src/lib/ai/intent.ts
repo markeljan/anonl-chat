@@ -1,5 +1,5 @@
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { stripThousandsCommas } from "./number-text";
+import { normalizeSwapText, stripThousandsCommas } from "./number-text";
 import { isNothingToRoute } from "./nav-asks";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
@@ -723,7 +723,8 @@ export function detectChatIntent(
   citedMessages?: CitedMessageInput[],
 ): ParsedChatIntent {
   // "1,000" and "10,000.50" are 1000 and 10000.50: a thousands comma is never part of another number.
-  const text = stripThousandsCommas(promptText.trim());
+  // "quote me a price for sol" asks for a price, not a swap of a coin called PRICE.
+  const text = normalizeSwapText(stripThousandsCommas(promptText.trim())).replace(/^\s*((?:please\s+|can\s+you\s+|could\s+you\s+)?)quote\s+(?:me\s+)?(?:a\s+|the\s+)?price\s+(?:for|of|on)\s+/i, "$1price of ");
   // "SCAN", "Scout", "token": a command's own name with no slash, in any case, is that command.
   const bareCommand = BARE_COMMAND_WORD.exec(text);
   if (bareCommand) return detectChatIntent(`/${bareCommand[1].toLowerCase()}`, roomInput, citedMessages);

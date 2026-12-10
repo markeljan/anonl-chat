@@ -89,6 +89,8 @@ import { isSampleChart } from "./sample-labels";
 import {
   badSwapAmountReply,
   buildCreditsReply,
+  swapQuoteNoteLine,
+  slashNoteLine,
   creditTierNamed,
   buildDeskAskReply,
   buildDevApiReply,
@@ -1113,6 +1115,17 @@ async function followUpAnswerParts(
     }
     case "usd_swap_refused":
       return { summaryText: usdSwapRefusalReply(followUp.usd, "no_pair", null), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "slash_note": {
+      const usual = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
+      return { ...usual, summaryText: `${slashNoteLine(followUp.note)} ${usual.summaryText}` };
+    }
+    case "swap_notes": {
+      const quote = await resolveDeterministicFallback({ ...params, followUp: null }, intent);
+      // No quote card (an unlisted coin, a refused order): that reply stands as it is.
+      if (quote.cards.length === 0) return quote;
+      const lead = followUp.notes.map((note) => swapQuoteNoteLine(note, intent.suggestedAmount, intent.inputSymbol)).join(" ");
+      return { ...quote, summaryText: `${lead} ${quote.summaryText}` };
+    }
     case "swap_amount_refused":
       return { summaryText: badSwapAmountReply(followUp.reason, followUp.raw, followUp.pair), spec: TEXT_ONLY_SPEC, cards: [] };
     case "desk_ask": {
