@@ -533,3 +533,32 @@ test("the agent asks the model for the least reasoning on every step: default th
   for await (const chunk of result.toUIMessageStream()) void chunk;
   expect(calls).toEqual([{ reasoning: "none", maxOutputTokens: 2_000 }]);
 });
+
+test("every model step is routed to Google AI Studio first with no provider pin: the pinned Vertex route was silent past the deadline", async () => {
+  const { GATEWAY_ROUTING } = await import("@/lib/ai/chat-limits");
+  // Google first, Vertex kept as the fallback; affinity off, or the gateway's pin overrides the order.
+  expect(GATEWAY_ROUTING).toEqual({ order: ["google", "vertex"], sessionAffinity: false });
+  const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+  const calls: unknown[] = [];
+  const model = new MockLanguageModelV4({
+    doStream: async (options: { providerOptions?: unknown }) => {
+      calls.push(options.providerOptions);
+      const chunks: Chunk[] = [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t1" },
+        { type: "text-delta", id: "t1", delta: "A short answer." },
+        { type: "text-end", id: "t1" },
+        { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+      ];
+      return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks }) };
+    },
+  } as never);
+  const unmocked = (await import("../../../lib/ai/agent.ts?unmocked-routing" as string)) as typeof realAgent;
+  const agent = unmocked.createAnOnLAgent({ model });
+  const result = await agent.stream({ prompt: PLAIN_QUESTION });
+  for await (const chunk of result.toUIMessageStream()) void chunk;
+  expect(calls).toEqual([{ gateway: { order: ["google", "vertex"], sessionAffinity: false } }]);
+  // The model string and the deadline are unchanged.
+  expect(unmocked.ANONL_GATEWAY_MODEL).toBe("google/gemini-4-hydrogen");
+  expect(GATEWAY_REPLY_DEADLINE_MS).toBe(6_000);
+});
