@@ -29,6 +29,7 @@ import {
   isUnsupportedActionRequest,
   namedTokenDossierMint,
   parseChartTimeframe,
+  tokenTrustAsk,
   prefersChartOverRwa,
   type ChartTimeframe,
   type MetaTopic,
@@ -773,7 +774,8 @@ export function detectChatIntent(
   let unknownStyle: UnknownReplyStyle | null = null;
   let resolvedNamedMint: string | null = null;
   let freeTextSearch: string | null = null;
-  const adviceSeeking = !slashCommand && isAdviceSeeking(text);
+  // "is wif a scam", "can i trust bonk": a verdict is asked for, as with "is wif safe".
+  const adviceSeeking = !slashCommand && (isAdviceSeeking(text) || tokenTrustAsk(text) !== null);
   const compareOtherSymbol = !slashCommand ? extractCompareOtherSymbol(text) : null;
 
   if (slashCommand) {

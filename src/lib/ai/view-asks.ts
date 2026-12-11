@@ -34,6 +34,9 @@ export const SWAP_FEE_MAX_BPS = 500;
 /** The route that changes the fee config, and the env key it checks (src/app/api/rewards/route.ts). */
 export const FEE_CONFIG_ROUTE = "PATCH /api/rewards";
 
+/** What the price impact on a quote card is; glossary-asks.ts answers "what is price impact" with it. */
+export const PRICE_IMPACT_MEANING = "it is what the size of your own trade does to the pool price.";
+
 export type SwapAsk = "slippage" | "route" | "fee_split" | "fee_change";
 
 const FEE_NOUN = String.raw`(?:(?:swap|blink|trade|trading|protocol|platform)\s+)?fees?`;
@@ -116,7 +119,7 @@ export function buildSwapAskReply(ask: SwapAsk, swap: SwapInView | null): string
         `- Slippage is how far the price may move against you between the quote and the swap before the swap is refused.`,
         `- The preview quote is requested from Jupiter with a ${pct(PREVIEW_QUOTE_SLIPPAGE_BPS)} (${PREVIEW_QUOTE_SLIPPAGE_BPS} bps) slippage setting.`,
         `- The transaction a Blink builds for signing is requested with ${pct(BLINK_SWAP_SLIPPAGE_BPS)} (${BLINK_SWAP_SLIPPAGE_BPS} bps). The chat cannot change either setting; your wallet shows the transaction before you sign it.`,
-        "Price impact, shown on the card for a live quote, is a different figure: it is what the size of your own trade does to the pool price.",
+        `Price impact, shown on the card for a live quote, is a different figure: ${PRICE_IMPACT_MEANING}`,
       ].join("\n");
     }
     case "route": {

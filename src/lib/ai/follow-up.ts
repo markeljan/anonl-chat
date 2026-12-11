@@ -79,6 +79,7 @@ import {
 } from "./how-to-follow-ups";
 import { isBecomeOneAsk, isStartHelpAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
 import { readBlinkOutput } from "./blink-quote";
+import { isAnonlTokenAsk, isBlinkWhatAsk, isRosterAsk, isUnnamedTokenTrustAsk, parseGlossaryAsk, type LabelAskTopic } from "./glossary-asks";
 import {
   fixFollowUpTypos,
   isAlphaNextAsk,
@@ -334,6 +335,10 @@ export type ChatFollowUp =
   | { type: "chart_field_missing"; symbol: string; field: ChartMissingField }
   /** "which trade made the most?", "is this my real wallet?" after the recap card: it is one sample. */
   | { type: "recap_sample"; ask: RecapSampleAsk }
+  /** "what does unconfirmed mean", "what is the $ANONL token", "who is here", "is this token a rug" with no card in view: words only. */
+  | { type: "label_ask"; topic: LabelAskTopic }
+  /** "what is a blink", "what is a solana action": what a Blink is here, then an example swap card. */
+  | { type: "blink_what" }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -1218,6 +1223,11 @@ function resolveReroutedAsk(
   const newest = newestCard(messages);
   const swapish = intent.kind === "swap" || (intent.kind === "unknown" && intent.unknownStyle === "unsupported_swap");
 
+  // "what is a blink" (otherwise a bare SOL to USDC card), "what is a solana action" (otherwise a SOL chart).
+  if ((open || intent.kind === "swap" || intent.kind === "chart") && isBlinkWhatAsk(text)) return { type: "blink_what" };
+  // "what is the $ANONL token": words, never the no-pool swap card.
+  if ((open || intent.kind === "swap" || intent.kind === "chart") && isAnonlTokenAsk(text)) return { type: "label_ask", topic: "anonl_token" };
+
   // "swap $50 of sol to bonk": a dollar amount is never read as a token amount.
   const usdAsk = swapish || open || intent.kind === "chart" || isNameSearch ? parseUsdSwapAsk(text) : null;
   if (usdAsk) return usdAsk.pair ? { type: "usd_swap", ...usdAsk.pair, usd: usdAsk.usd } : { type: "usd_swap_refused", usd: usdAsk.usd };
@@ -1425,7 +1435,14 @@ function resolvePlainAsk(
     return { type: "plain_ask", topic: "app_trust" };
   }
   const desk = parseDeskAsk(text, { room: room ?? null, newestCardType: newest?.cardType ?? null });
-  return desk ? { type: "desk_ask", topic: desk } : null;
+  if (desk) return { type: "desk_ask", topic: desk };
+  // "what does unconfirmed mean", "what is a honeypot": a card label nothing above answered for the card in view.
+  const term = parseGlossaryAsk(text);
+  if (term) return { type: "label_ask", topic: term };
+  if (isRosterAsk(text)) return { type: "label_ask", topic: "roster" };
+  // "is this token a rug" with no card in the chat: what to send, never a guess.
+  if (!newest && isUnnamedTokenTrustAsk(text)) return { type: "label_ask", topic: "token_unnamed" };
+  return null;
 }
 
 /** The conversation without its newest card message and the user message that asked for it. */
