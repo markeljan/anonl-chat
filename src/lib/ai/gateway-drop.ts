@@ -89,7 +89,9 @@ export function gatewayReplyLogLine(
   outcome: GatewayDropStage | "answered",
   elapsedMs: number,
   timing: Pick<GatewayReplyTiming, "firstChunkMs" | "firstTextMs" | "finishMs" | "toolCalls">,
+  /** Set when a second, hedged call was started: which of the two the timings are of. */
+  hedge?: { hedged: boolean; served: "primary" | "hedge" | null },
 ): string {
   const head = outcome === "answered" ? "[ai.gateway] reply answered" : `[ai.gateway] reply dropped stage=${outcome}`;
-  return `${head} elapsed_ms=${Math.round(elapsedMs)} first_chunk_ms=${ms(timing.firstChunkMs)} first_text_ms=${ms(timing.firstTextMs)} finish_ms=${ms(timing.finishMs)} tool_calls=${timing.toolCalls}`;
+  return `${head} elapsed_ms=${Math.round(elapsedMs)} first_chunk_ms=${ms(timing.firstChunkMs)} first_text_ms=${ms(timing.firstTextMs)} finish_ms=${ms(timing.finishMs)} tool_calls=${timing.toolCalls}${hedge?.hedged ? ` hedged=1 served=${hedge.served ?? "none"}` : ""}`;
 }

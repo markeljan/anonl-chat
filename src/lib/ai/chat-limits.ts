@@ -51,6 +51,12 @@ export const GATEWAY_REASONING = "none" as const;
  */
 export const GATEWAY_ROUTING = { order: ["google", "vertex"], sessionAffinity: false } as const;
 
+/**
+ * Routing for the hedged second call (see gateway-hedge.ts): the same model on the other provider
+ * first, so its wait is independent of the first call's.
+ */
+export const GATEWAY_HEDGE_ROUTING = { order: ["vertex", "google"], sessionAffinity: false } as const;
+
 export const TOO_MANY_MESSAGES_ERROR = `Too many messages: send at most ${MAX_CHAT_MESSAGES} per request`;
 export const MESSAGE_TOO_LONG_ERROR = `Message too long: at most ${MAX_CHAT_TEXT_CHARS.toLocaleString("en-US")} characters per text part`;
 

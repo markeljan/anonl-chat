@@ -33,7 +33,7 @@ import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
 import { createAnOnLTools, type AnOnLToolContext } from "./tools";
-import { GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_REASONING, GATEWAY_ROUTING } from "./chat-limits";
+import { GATEWAY_HEDGE_ROUTING, GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_REASONING, GATEWAY_ROUTING } from "./chat-limits";
 import type { GatewayDropStage } from "./gateway-drop";
 import { rwaBreakdownSummary } from "./rwa-card";
 import { fetchPoolScanProps, poolScanSummary } from "./pool-scan-props";
@@ -238,6 +238,33 @@ export const toolReturnedCard: StopCondition<ReturnType<typeof createAnOnLTools>
     return typeof output?.cardType === "string";
   }) ?? false;
 
+/** Thrown inside a tool of a hedged call the turn did not commit to: the tool did not run. */
+export class ToolNotCommittedError extends Error {
+  constructor() {
+    super("Model call not committed: tool not run");
+    this.name = "ToolNotCommittedError";
+  }
+}
+
+/** The same tools, each checking `mayRun` before it executes. Without `mayRun` they are returned as they are. */
+function gateTools<T extends ReturnType<typeof createAnOnLTools>>(tools: T, mayRun?: () => boolean): T {
+  if (!mayRun) return tools;
+  const gated: Record<string, unknown> = {};
+  for (const [name, definition] of Object.entries(tools)) {
+    const execute = (definition as { execute?: (...args: unknown[]) => unknown }).execute;
+    gated[name] = execute
+      ? {
+          ...definition,
+          execute: (...args: unknown[]) => {
+            if (!mayRun()) throw new ToolNotCommittedError();
+            return execute(...args);
+          },
+        }
+      : definition;
+  }
+  return gated as T;
+}
+
 export function createAnOnLAgent(
   context: AnOnLToolContext & {
     room?: string;
@@ -247,9 +274,17 @@ export function createAnOnLAgent(
     marketBrief?: string;
     /** Tests only: a mock model in place of the AI Gateway string. */
     model?: LanguageModel;
+    /** "hedge": the second of two hedged calls, sent to the other provider first (see gateway-hedge.ts). */
+    route?: "primary" | "hedge";
+    /**
+     * Asked before every tool execution; false stops the tool from running. A hedged call passes
+     * its claim on the turn, so only the committed call's tools ever run.
+     */
+    mayRunTools?: () => boolean;
   } = {},
 ) {
-  const tools = createAnOnLTools(context);
+  const tools = gateTools(createAnOnLTools(context), context.mayRunTools);
+  const routing = context.route === "hedge" ? GATEWAY_HEDGE_ROUTING : GATEWAY_ROUTING;
   return new ToolLoopAgent({
     id: "anonl-genui-agent",
     model: context.model ?? ANONL_GATEWAY_MODEL,
@@ -260,7 +295,7 @@ export function createAnOnLAgent(
     // The least thinking the model accepts: at the default level it was most of the wait (see GATEWAY_REASONING).
     reasoning: GATEWAY_REASONING,
     // Google AI Studio first and no pin to Vertex, which is silent past the deadline on some asks (see GATEWAY_ROUTING).
-    providerOptions: { gateway: { order: [...GATEWAY_ROUTING.order], sessionAffinity: GATEWAY_ROUTING.sessionAffinity } },
+    providerOptions: { gateway: { order: [...routing.order], sessionAffinity: routing.sessionAffinity } },
     stopWhen: context.stopAfterToolCard ? [isStepCount(5), toolReturnedCard] : isStepCount(5),
     onError: ({ error }) => {
       // Never log raw error.message: upstream/gateway errors can contain URLs, tokens, or keys.
