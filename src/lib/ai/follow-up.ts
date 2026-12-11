@@ -128,6 +128,22 @@ import {
 } from "./context-asks";
 import { isWalletRecapAsk, parseForeignScanAsk, parseLaunchAsk, parseVaultAsk, type LaunchAsk, type VaultAsk } from "./feature-follow-ups";
 import {
+  CARD_VIEW_BY_TYPE,
+  isAlphaBornAsk,
+  isCardRealAsk,
+  isCardWhatAsk,
+  isChartRangeAsk,
+  isCiteMeaningAsk,
+  isDropAlphaAsk,
+  isNameAsk,
+  isScanAgesAsk,
+  parseCardLiveAsk,
+  parseDossierViewAsk,
+  parseFirstPhrase,
+  type CardInView,
+  type CardLiveView,
+} from "./card-view-asks";
+import {
   chartCompareNamesWindow,
   isChartCompareAsk,
   parseNyseSplitAsk,
@@ -146,7 +162,7 @@ export type ScanSortMetric = "newest" | "oldest" | "most_liquid" | "least_liquid
 /** Which card "it" pointed at when an order was resolved to a listed symbol. */
 export type SymbolSwapSource = "dossier" | "rwa" | "chart" | "alpha" | "swap";
 export type AlphaItemAspect = "about" | "source";
-export type TokenAskAspect = "holders" | "safety" | "dossier" | "quote" | "traders" | "age";
+export type TokenAskAspect = "holders" | "safety" | "dossier" | "quote" | "traders" | "age" | "top_holder" | "concentration";
 export type ScoutMoveDirection = "any" | "down" | "up";
 export type ScoutMoveMetric = "price" | "liquidity";
 /** Which row of the scout log an ask picks out: its largest measured move, or its newest finding. */
@@ -203,7 +219,7 @@ export type ChatFollowUp =
   /** "and who gets it?" after a fee question: who the swap fee is split between. */
   | { type: "fee_split" }
   /** "which is the newest?", "which is the most liquid?": the server's own scan ordered by that row field. */
-  | { type: "scan_sort"; metric: ScanSortMetric; mode: PoolScanMode; shownMints: Array<string | null>; foreign?: true }
+  | { type: "scan_sort"; metric: ScanSortMetric; mode: PoolScanMode; shownMints: Array<string | null>; foreign?: true; define?: "liquidity" | "volume" }
   /** "quote it" after an RWA card, a chart or an alpha card, "swap it for usdc" after a listed token's dossier: the usual swap answer for that listed symbol. */
   | { type: "symbol_swap"; symbol: string; inputSymbol: string; outputSymbol: string; amount: number | null; source: SymbolSwapSource }
   /** "tell me more about the first one", "who posted it?" after an alpha card: that item, looked up in the server's own feed. */
@@ -344,6 +360,28 @@ export type ChatFollowUp =
   | { type: "rwa_first"; ask: RwaFirstAsk; assetId: string }
   /** "what is an rwa", "is the stock market open", "how much does it cost", "what is the scout": words only, nothing fetched. */
   | { type: "first_ask"; topic: FirstAskTopic }
+  /** "what is this", "what am i looking at" with a card in view: what that card is. */
+  | { type: "card_what"; card: CardInView; scanMode?: PoolScanMode }
+  /** "is this real", "is this a real token" with the launch, Raw Bin or swap card in view. */
+  | { type: "card_real"; view: { card: "launch"; symbol: string | null } | { card: "bin" } | { card: "swap"; swap: SwapInView } }
+  /** "is it live", "is this data live" with a card in view: that card's freshness, re-read by the server. */
+  | { type: "card_live"; view: CardLiveView }
+  /** "why is it red", "what does this number mean" with a dossier in view. */
+  | { type: "dossier_look"; ask: "red"; mint: string }
+  /** "what does this number mean" with a scan or a dossier in view: the chat cannot see which one. */
+  | { type: "card_numbers"; card: "scan" | "dossier" }
+  /** "what is the high", "what is the low" with a chart in view. */
+  | { type: "chart_range"; coinId: string; symbol: string; timeframe: ChartTimeframe }
+  /** "what does anonl stand for", "why is it called anonl": the app does not say. */
+  | { type: "name_ask" }
+  /** "what is an alpha-born token": a launch plan made from a cited alpha item. */
+  | { type: "alpha_born" }
+  /** "how do i drop alpha": the Raw Bin and a Board post. */
+  | { type: "drop_alpha" }
+  /** "what is the launchpad": the launch-plan explanation, no card. */
+  | { type: "launchpad_what" }
+  /** "que es esto", "waht is this" as a first message: the capability reply, in English. */
+  | { type: "capabilities"; foreign?: true }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -1169,6 +1207,10 @@ function resolveFollowUp(promptText: string, intent: ParsedChatIntent, messages:
   // "gn" is read as a greeting by the router; it is a sign-off.
   if (intent.unknownStyle === "greeting" && parseDeskAsk(text, { room: null, newestCardType: null }) === "bye") return { type: "desk_ask", topic: "bye" };
 
+  // Run 96: questions about the card in view, and three first messages, that no rule below answers.
+  const viewAsk = resolveCardViewAsk(text, intent, messages, room);
+  if (viewAsk) return viewAsk;
+
   // "which pool is newest?" is a scan ask on its own (pool-superlatives.ts). When the chat so far
   // answers it (the scan above, ordered by that field), that follow-up is kept, as before it was one.
   if (intent.kind === "scan" && isSuperlativeOnlyScanAsk(text)) {
@@ -1211,6 +1253,126 @@ function resolveFollowUp(promptText: string, intent: ParsedChatIntent, messages:
     }
   }
   return resolveFirstAsk(text, intent, messages);
+}
+
+/** What the freshness reply re-reads for the card in view, or null when the card names nothing the server knows. */
+function cardLiveView(card: CardInView, messages: ReadonlyArray<FollowUpHistoryMessage>): CardLiveView | null {
+  switch (card) {
+    case "scan": {
+      const scan = latestHistoryScan(messages);
+      return scan ? { card, mode: scan.mode } : null;
+    }
+    case "dossier": {
+      const mint = latestHistoryDossierMint(messages);
+      return mint ? { card, mint } : null;
+    }
+    case "chart": {
+      const chart = chartInView(messages);
+      return chart ? { card, ...chart } : null;
+    }
+    case "rwa": {
+      const assetId = latestHistoryRwaAssetId(messages);
+      return assetId ? { card, assetId } : null;
+    }
+    case "swap": {
+      const swap = swapInView(messages);
+      return swap ? { card, swap } : null;
+    }
+    case "alpha": {
+      const item = newestAlphaItem(messages);
+      return item ? { card, itemId: item.itemId } : null;
+    }
+    case "scout":
+      return { card, mode: latestHistoryScoutMode(messages) ?? "new" };
+    case "launch":
+      return { card, symbol: launchSymbolInView(newestCard(messages)?.props) };
+    case "bin":
+    case "vault":
+    case "recap":
+      return { card };
+  }
+}
+
+/**
+ * Run 96. Questions about the card in view that reached the model, or got a reply about the app
+ * instead of the card: who holds the most, how old the rows are, what a term means before the rows
+ * are sorted by it, whether the card is real or live, what the card is. Also three first messages
+ * the router placed on a card: what the name stands for, what alpha-born means, how to drop alpha.
+ * Every pattern is a whole message, and from the history only the card type and the same validated
+ * ids the rules below take are read.
+ */
+function resolveCardViewAsk(text: string, intent: ParsedChatIntent, messages: ReadonlyArray<FollowUpHistoryMessage>, room: string | undefined): ChatFollowUp | null {
+  if (intent.unknownStyle === "greeting" || intent.unknownStyle === "no_content") return null;
+  if (isNameAsk(text)) return { type: "name_ask" };
+  if (isAlphaBornAsk(text)) return { type: "alpha_born" };
+  // In #raw-bin "how do i drop alpha here?" keeps its Raw Bin reply.
+  if (isDropAlphaAsk(text) && !(room === "raw-bin" && isBinDropHereAsk(text))) return { type: "drop_alpha" };
+
+  const newest = newestCard(messages);
+  const card = newest ? (CARD_VIEW_BY_TYPE[newest.cardType] ?? null) : null;
+  // "what is holder concentration" with no dossier in view: the definition alone.
+  if (card !== "dossier" && parseDossierViewAsk(text) === "concentration") return { type: "label_ask", topic: "top10" };
+  if (!card) {
+    // First messages only: with a card in view these phrases keep their follow-up readings.
+    if (newest) return null;
+    const first = isOpenAsk(intent) ? parseFirstPhrase(text) : null;
+    if (!first) return null;
+    if (first.ask === "scout_what") return { type: "first_ask", topic: "scout_what" };
+    if (first.ask === "launchpad") return { type: "launchpad_what" };
+    return { type: "capabilities", ...(first.foreign ? { foreign: true as const } : {}) };
+  }
+
+  if (card === "dossier" || card === "scan") {
+    const ask = parseDossierViewAsk(text);
+    if (ask === "number") return { type: "card_numbers", card };
+    const mint = card === "dossier" && ask ? latestHistoryDossierMint(messages) : null;
+    if (mint && ask === "red") return { type: "dossier_look", ask, mint };
+    if (mint && ask === "top_trader") return { type: "token_ask", aspect: "traders", mint, amountSol: null };
+    if (mint && (ask === "top_holder" || ask === "concentration")) return { type: "token_ask", aspect: ask, mint, amountSol: null };
+  }
+  if (card === "scan") {
+    const scan = latestHistoryScan(messages);
+    if (scan && isScanAgesAsk(text)) return { type: "scan_sort", metric: "newest", mode: scan.mode, shownMints: scan.mints };
+    // "what is liquidity": the definition first, then the rows in that order as before.
+    // ("what does liquidity mean" keeps the full definition; "what is the liquidity" keeps the plain ordering.)
+    const term = scan ? parseGlossaryAsk(text) : null;
+    if (scan && (term === "liquidity" || term === "volume") && parseDossierFieldAsk(text) === term) {
+      return { type: "scan_sort", metric: term === "liquidity" ? "most_liquid" : "most_volume", mode: scan.mode, shownMints: scan.mints, define: term };
+    }
+  }
+  if (card === "chart" && isChartRangeAsk(text)) {
+    const chart = chartInView(messages);
+    if (chart) return { type: "chart_range", ...chart };
+  }
+  if (card === "alpha" && isCiteMeaningAsk(text)) return { type: "alpha_cite", row: null };
+
+  if ((card === "launch" || card === "bin" || card === "swap") && isCardRealAsk(text, card)) {
+    if (card === "launch") return { type: "card_real", view: { card, symbol: launchSymbolInView(newest?.props) } };
+    if (card === "bin") return { type: "card_real", view: { card } };
+    // With an alpha item still in view "is it real?" is about that item, as before.
+    const swap = alphaItemInView(messages) ? null : swapInView(messages);
+    if (swap) return { type: "card_real", view: { card, swap } };
+  }
+
+  const live = parseCardLiveAsk(text);
+  // "is it live" alone already has a reply about the feature itself on these four cards.
+  const keepsOwnReply = live === "bare" && (card === "launch" || card === "vault" || card === "recap" || card === "scout");
+  // "is the data live?" names no card and keeps the app-wide answer.
+  const appWide = /\bthe\s+data\b/i.test(text) && parseJudgeAsk(text) === "data_live";
+  if (live && !keepsOwnReply && !appWide) {
+    const view = cardLiveView(card, messages);
+    if (view) return { type: "card_live", view };
+  }
+
+  if (isCardWhatAsk(text)) {
+    // The vault card already has its own "what is this" reply.
+    if (card === "vault") return { type: "vault_what" };
+    // A card whose subject the server cannot validate keeps today's reply.
+    if (cardLiveView(card, messages) === null) return null;
+    const scanMode = card === "scan" ? latestHistoryScan(messages)?.mode : undefined;
+    return { type: "card_what", card, ...(scanMode ? { scanMode } : {}) };
+  }
+  return null;
 }
 
 /**

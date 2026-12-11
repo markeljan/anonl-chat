@@ -119,6 +119,36 @@ import { buildAssistantIdentityReply } from "./app-asks";
 /** fetchBlinkSwapProps quotes no amount under this (data-sources.ts). */
 const SWAP_MIN_AMOUNT = 0.01;
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
+import type { PoolScanMode } from "./pool-scan-card";
+import {
+  alphaLiveReply,
+  binLiveReply,
+  binRealReply,
+  buildAlphaBornReply,
+  buildDropAlphaReply,
+  buildNameReply,
+  cardNumbersReply,
+  cardWhatLead,
+  chartLiveReply,
+  chartRangeReply,
+  dossierConcentrationReply,
+  dossierLiveReply,
+  dossierRedReply,
+  dossierTopHolderReply,
+  launchLiveReply,
+  launchRealReply,
+  recapLiveReply,
+  recapWhatLine,
+  rwaLiveReply,
+  scanLiveReply,
+  scoutLiveReply,
+  swapLiveReply,
+  swapRealReply,
+  vaultLiveReply,
+  withoutExampleLine,
+  type CardInView,
+  type CardLiveView,
+} from "./card-view-asks";
 import { poolScanRankingReply, poolScanSortReply, poolScanSuperlativeReply } from "./scan-ranking";
 import { parsePoolSuperlativeAsk } from "./pool-superlatives";
 import { chartCompareReply, dossierFieldReply, poolScanCompareReply, poolScanFilterReply, rwaNyseSplitReply, scanModeNote } from "./card-follow-ups";
@@ -864,7 +894,11 @@ async function followUpAnswerParts(
       // No dossier this time (busy, not found, no live data): its own reply says why.
       if (card?.type !== "TokenDossierCard" || followUp.aspect === "dossier") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
       const words =
-        followUp.aspect === "holders"
+        followUp.aspect === "top_holder"
+          ? dossierTopHolderReply(card.props)
+          : followUp.aspect === "concentration"
+            ? dossierConcentrationReply(card.props)
+            : followUp.aspect === "holders"
           ? dossierHoldersReply(card.props)
           : followUp.aspect === "traders"
             ? dossierTradersReply(card.props)
@@ -953,7 +987,9 @@ async function followUpAnswerParts(
       // The same cached scan `/scan` reads; pool age, liquidity and volume are its own row fields.
       const props = await fetchPoolScanProps({ mode: followUp.mode });
       const sameList = sameScanList(props.rows, followUp.shownMints);
-      const summaryText = poolScanSortReply(props, followUp.metric, sameList);
+      const sorted = poolScanSortReply(props, followUp.metric, sameList);
+      // "what is liquidity": one defining sentence first, then the rows in that order.
+      const summaryText = followUp.define ? `${buildLabelAskReply(followUp.define).split("\n")[0]} ${sorted}` : sorted;
       return sameList
         ? { summaryText, spec: TEXT_ONLY_SPEC, cards: [] }
         : { summaryText, spec: specFromCard("PoolScanCard", props), cards: [{ type: "PoolScanCard", props }] };
@@ -1429,8 +1465,129 @@ async function followUpAnswerParts(
     case "first_ask":
       // Words from the app's own constants and its NYSE calendar; nothing is fetched.
       return { summaryText: buildFirstAskReply(followUp.topic, Date.now()), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "card_what":
+      return { summaryText: await cardWhatText(params, followUp.card, followUp.scanMode), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "card_real": {
+      const view = followUp.view;
+      if (view.card === "swap") return { summaryText: swapRealReply(view.swap), spec: TEXT_ONLY_SPEC, cards: [] };
+      if (view.card === "bin") {
+        // The drop `/bin` shows, re-read by the server.
+        const props = await fetchRawBinDropProps({ origin: params.origin });
+        return { summaryText: binRealReply(props), spec: TEXT_ONLY_SPEC, cards: [] };
+      }
+      const { props, named } = await launchInView(view.symbol, params.origin);
+      return { summaryText: launchRealReply(props, named), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "card_live":
+      return cardLiveAnswer(params, followUp.view);
+    case "dossier_look": {
+      // The same cached dossier `/token` reads; the card is already in view.
+      const dossier = await tokenDossierAnswer(followUp.mint, params.callerKey);
+      const card = dossier.cards[0];
+      const note = dossierAboveNote(followUp.mint);
+      if (card?.type !== "TokenDossierCard") return { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
+      return { summaryText: `${note} ${dossierRedReply(card.props)}`, spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "card_numbers":
+      return { summaryText: cardNumbersReply(followUp.card), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "chart_range": {
+      // The same cached series `/chart` reads; the card is already in view.
+      const props = await chartOrNull({ coinId: followUp.coinId, symbol: followUp.symbol, timeframe: followUp.timeframe, origin: params.origin });
+      return { summaryText: props ? chartRangeReply(props) : chartUnavailableReply(followUp.symbol), spec: TEXT_ONLY_SPEC, cards: [] };
+    }
+    case "name_ask":
+      return { summaryText: buildNameReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "alpha_born":
+      return { summaryText: buildAlphaBornReply(), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "drop_alpha":
+      return { summaryText: buildDropAlphaReply(buildAppAskReply("board_post")), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "launchpad_what":
+      return { summaryText: `${buildFeatureHowToReply("launch")}\nSend /launch for the plan preview card.`, spec: TEXT_ONLY_SPEC, cards: [] };
+    case "capabilities":
+      // The reply "what can you do?" gets.
+      return resolveDeterministicFallback({ ...params, followUp: null, promptText: CAPABILITIES_ASK }, detectChatIntent(CAPABILITIES_ASK));
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
+  }
+}
+
+const CAPABILITIES_ASK = "what can you do?";
+
+/** The launch card `/launch` shows for the symbol in view. `named` is false for a symbol no saved plan carries (the client's own text). */
+async function launchInView(symbol: string | null, origin: string | undefined): Promise<{ props: Awaited<ReturnType<typeof fetchTokenLaunchProps>>; named: boolean }> {
+  const props = await fetchTokenLaunchProps({ symbol: symbol ?? "CRCLAI", origin });
+  return { props, named: props.symbol === "CRCLAI" || props.launchId !== `launch-${props.symbol.toLowerCase()}-01` };
+}
+
+/** "what is this" with a card in view: what that card is, from the reply the app already has for it. */
+async function cardWhatText(params: Parameters<typeof resolveDeterministicFallback>[0], card: CardInView, scanMode: PoolScanMode | undefined): Promise<string> {
+  switch (card) {
+    case "scan":
+    case "dossier":
+    case "chart":
+      return cardWhatLead(card, scanMode);
+    case "scout":
+      return `${cardWhatLead(card)}\n${buildFirstAskReply("scout_what", Date.now())}`;
+    case "rwa":
+      return `${cardWhatLead(card)}\n${buildFirstAskReply("rwa_what", Date.now())}`;
+    case "swap":
+      return `${cardWhatLead(card)}\n${withoutExampleLine(buildBlinkWhatLead())}`;
+    case "alpha":
+      return `${cardWhatLead(card)} ${alphaCiteReply(null)}`;
+    case "vault":
+      return buildVaultWhatReply(Boolean(sanitizeChatWallet(params.activeWallet)));
+    case "bin":
+      return `${cardWhatLead(card)}\n${buildFeatureHowToReply("bin")}`;
+    case "launch":
+      return `${cardWhatLead(card)}\n${buildFeatureHowToReply("launch")}`;
+    case "recap": {
+      const props = await fetchTradeRecapProps({ referralCode: params.referralCode });
+      return `${cardWhatLead(card)} ${recapWhatLine(isIllustrativeTradeRecap(props))}`;
+    }
+  }
+}
+
+/** "is it live" with a card in view: the server re-reads what that card shows and says how fresh its own reading is. */
+async function cardLiveAnswer(params: Parameters<typeof resolveDeterministicFallback>[0], view: CardLiveView): Promise<AnswerParts> {
+  const say = (summaryText: string): AnswerParts => ({ summaryText, spec: TEXT_ONLY_SPEC, cards: [] });
+  switch (view.card) {
+    case "scan":
+      // The same cached scan `/scan` reads.
+      return say(scanLiveReply(await fetchPoolScanProps({ mode: view.mode })));
+    case "dossier": {
+      const dossier = await tokenDossierAnswer(view.mint, params.callerKey);
+      const card = dossier.cards[0];
+      const note = dossierAboveNote(view.mint);
+      // No dossier this time (busy, not found, no live data): its own reply says why.
+      return card?.type === "TokenDossierCard" ? say(`${note} ${dossierLiveReply(card.props)}`) : { ...dossier, summaryText: `${note} ${dossier.summaryText}` };
+    }
+    case "chart": {
+      const props = await chartOrNull({ coinId: view.coinId, symbol: view.symbol, timeframe: view.timeframe, origin: params.origin });
+      return say(props ? chartLiveReply(props) : chartUnavailableReply(view.symbol));
+    }
+    case "rwa":
+      return say(rwaLiveReply(await fetchRwaBreakdownProps({ assetId: view.assetId, origin: params.origin })));
+    case "swap":
+      return say(swapLiveReply(view.swap));
+    case "alpha": {
+      // The same cached feed `/alpha` reads; the client's item id is only compared with its ids.
+      const item = await findAlphaNewsItem(view.itemId);
+      return say(alphaLiveReply(item && { dataFreshness: item.dataFreshness, publishedAt: item.props.publishedAt ?? null, fromCoinGecko: item.source.startsWith("coingecko") }));
+    }
+    case "scout": {
+      const props = await fetchScoutLogProps({ mode: view.mode }).catch(() => null);
+      return say(props ? scoutLiveReply(props) : "I can't read the scout log right now, so I can't say how fresh it is. Send /scout for the log; its badge says whether it is live or a saved sample.");
+    }
+    case "bin":
+      return say(binLiveReply(await fetchRawBinDropProps({ origin: params.origin })));
+    case "launch": {
+      const { props, named } = await launchInView(view.symbol, params.origin);
+      return say(launchLiveReply(props, named));
+    }
+    case "vault":
+      return say(vaultLiveReply(Boolean(sanitizeChatWallet(params.activeWallet))));
+    case "recap":
+      return say(recapLiveReply(isIllustrativeTradeRecap(await fetchTradeRecapProps({ referralCode: params.referralCode }))));
   }
 }
 
