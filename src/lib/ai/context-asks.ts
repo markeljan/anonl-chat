@@ -279,7 +279,8 @@ export function heldScoutRows(props: Pick<ScoutLogCardProps, "watched">): ScoutL
 }
 
 const usdK = (value: number): string => `$${value / 1_000}K`;
-const HELD_RULE = `A pool is held (the log marks it "Unconfirmed") when a scan lists it for the first time and its own GT Score is under ${GOOD_GT_SCORE_FLOOR} or missing, so the score does not back the listing. The scout then waits: if the next scan lists the pool again it is logged as a new pool, and if not it is dropped without a finding. The first scan of a log is its starting list and holds nothing.`;
+/** What "held" and "Unconfirmed" mean on the scout log; glossary-asks.ts says the same with no log in view. */
+export const SCOUT_HELD_RULE = `A pool is held (the log marks it "Unconfirmed") when a scan lists it for the first time and its own GT Score is under ${GOOD_GT_SCORE_FLOOR} or missing, so the score does not back the listing. The scout then waits: if the next scan lists the pool again it is logged as a new pool, and if not it is dropped without a finding. The first scan of a log is its starting list and holds nothing.`;
 
 export function buildScoutAskReply(ask: ScoutAsk, props: ScoutLogCardProps | null): string {
   const live = props?.dataFreshness === "live";
@@ -292,7 +293,7 @@ export function buildScoutAskReply(ask: ScoutAsk, props: ScoutLogCardProps | nul
         : held.length > 0
           ? `Held on the log now: ${held.map((row) => `${scoutPoolLabel(row.pool)} (${row.mint})`).join("; ")}.`
           : `No pool on the log is held now: none of its ${plural(props.watched.length, "watched row")} is marked unconfirmed.`;
-      return `${HELD_RULE} ${which}${sample} The GT Score is each token's own score from CoinGecko; holding a pool back is the scout's rule. ${POOL_SCAN_COMPUTED_DISCLAIMER} Held is not a safety verdict either way. Not investment advice.`;
+      return `${SCOUT_HELD_RULE} ${which}${sample} The GT Score is each token's own score from CoinGecko; holding a pool back is the scout's rule. ${POOL_SCAN_COMPUTED_DISCLAIMER} Held is not a safety verdict either way. Not investment advice.`;
     }
     case "finding": {
       const count = props ? ` The log in view has ${plural(props.events.length, "finding")}.` : "";

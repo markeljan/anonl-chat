@@ -451,7 +451,8 @@ const NAMED_TOKEN_DOSSIER_CUE =
 
 /** Resolve a named Solana token to its verified mint only when the wording asks for dossier facts. */
 export function namedTokenDossierMint(text: string): string | null {
-  if (!NAMED_TOKEN_DOSSIER_CUE.test(text)) return null;
+  // "is wif a scam", "can i trust bonk", "wif scam?": the dossier "is wif safe" gets.
+  if (!NAMED_TOKEN_DOSSIER_CUE.test(text) && tokenTrustAsk(text) === null) return null;
   if (/\b(pools?|pairs?|quote|blink|route)\b/i.test(text)) return null;
   if (!isAdviceSeeking(text) && /\b(swap|swpa|sawp|trade|convert|exchange|buy|sell)\b/i.test(text)) {
     return null;
@@ -526,6 +527,42 @@ const NOT_A_TOKEN_NAME = new Set([
   "solana", "sol", "a", "an", "the", "some", "any",
 ]);
 
+/** What a trust question asks of a token beyond the words the fact-ask rule above already reads. */
+const TRUST_VERDICT = String.raw`(?:a\s+scam|scam|a\s+rug(?:\s*pull)?|a\s+honeypot|legit|legitimate|fake|real|rugged|trustworthy)`;
+/**
+ * Whole-message trust questions naming one token: "is wif a scam", "is bonk fake", "is jup real",
+ * "can i trust wif". They go where "is wif safe" goes: the dossier of a catalog token, candidates
+ * for another name, and the no-verdict line. "is bonk real time" names no verdict, so it is not one.
+ */
+const TOKEN_TRUST_ASK_PATTERNS: readonly RegExp[] = [
+  new RegExp(
+    String.raw`^\s*(?:is|are)\s+${SEARCH_NAME}\s+(?:really\s+|actually\s+)?${TRUST_VERDICT}(?:\s+or\s+(?:not|(?:a\s+)?(?:scam|rug|fake|real|legit)))?\s*[?.!]*\s*$`,
+    "iu",
+  ),
+  new RegExp(String.raw`^\s*(?:can|should|could)\s+i\s+trust\s+${SEARCH_NAME}\s*[?.!]*\s*$`, "iu"),
+];
+/** "wif scam?", "bonk rug?": one word and the verdict. */
+const TOKEN_TRUST_BARE_PATTERN = /^\s*\$?([\p{L}\p{N}][\p{L}\p{N}._-]{0,31})\s+(?:a\s+)?(?:scam|rug(?:\s*pull)?|honeypot|legit)\s*(\?*)\s*$/iu;
+/** Words that are not a token in "is X real?" or "X scam?" ("is the data real", "total scam"). */
+const NOT_A_TRUSTED_NAME = new Set([
+  "data", "volume", "liquidity", "money", "life", "love", "time", "total", "pure", "huge", "such", "another", "obvious", "big", "no", "not",
+  "exit", "romance", "phishing", "trading", "defi", "web3", "blockchain", "investing", "staking", "airdrop", "airdrops", "nft", "nfts",
+]);
+
+/**
+ * The token a whole-message trust question names, or null. `bare` is the two-word form
+ * ("wif scam?"), which reads as a question about an unlisted name only with its question mark.
+ */
+export function tokenTrustAsk(text: string): { name: string; bare: boolean; question: boolean } | null {
+  if (text.length > 120) return null;
+  const bare = TOKEN_TRUST_BARE_PATTERN.exec(text);
+  const name = (bare?.[1] ?? TOKEN_TRUST_ASK_PATTERNS.map((pattern) => text.match(pattern)?.[1]).find(Boolean))?.trim();
+  if (!name) return null;
+  const words = name.toLowerCase().split(/\s+/).map((w) => w.replace(/^\$/, ""));
+  if (words.some((w) => NOT_A_TOKEN_NAME.has(w) || NOT_A_FACT_ASK_NAME.has(w) || OTHER_CHAIN_MAJORS.has(w) || NOT_A_TRUSTED_NAME.has(w))) return null;
+  return { name, bare: bare !== null, question: bare !== null && bare[2].length > 0 };
+}
+
 /**
  * The name or ticker in a whole-message lookup ask, or null. The caller still drops names the
  * chart router already knows (SOL, USDC, BONK, JUP, WIF, …) so their answers stay the same.
@@ -556,7 +593,9 @@ export function extractTokenFactAskName(text: string): string | null {
     if (words.some((w) => NOT_A_TOKEN_NAME.has(w) || NOT_A_FACT_ASK_NAME.has(w) || OTHER_CHAIN_MAJORS.has(w))) return null;
     return name;
   }
-  return null;
+  // "is moodeng fake", "can i trust moodeng", "moodeng scam?": the same candidates as "is moodeng safe".
+  const trust = tokenTrustAsk(text);
+  return trust && (!trust.bare || trust.question) ? trust.name : null;
 }
 
 /**

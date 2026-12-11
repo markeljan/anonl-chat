@@ -29,6 +29,7 @@ import {
 } from "./intent";
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap } from "./sample-labels";
+import { BLINK_EXAMPLE, buildBlinkWhatLead, buildLabelAskReply } from "./glossary-asks";
 import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
@@ -1409,6 +1410,16 @@ async function followUpAnswerParts(
         spec: TEXT_ONLY_SPEC,
         cards: [],
       };
+    case "label_ask":
+      return { summaryText: buildLabelAskReply(followUp.topic), spec: TEXT_ONLY_SPEC, cards: [] };
+    case "blink_what": {
+      // The usual swap answer for the example pair, after what a Blink is.
+      const example = await resolveDeterministicFallback(
+        { ...params, followUp: null },
+        { ...intent, kind: "swap", coinId: "solana", symbol: BLINK_EXAMPLE.inputSymbol, inputSymbol: BLINK_EXAMPLE.inputSymbol, outputSymbol: BLINK_EXAMPLE.outputSymbol, suggestedAmount: BLINK_EXAMPLE.amount, unknownSymbol: null, compareOtherSymbol: null, tokenQuery: null },
+      );
+      return { ...example, summaryText: `${buildBlinkWhatLead()}\n${example.summaryText}` };
+    }
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }
