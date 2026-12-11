@@ -45,6 +45,7 @@ export const CARD_LABELS = {
   freezeAuthority: "Freeze auth",
   top10Scan: "Top 10 hold",
   top10Dossier: "Top-10 share",
+  volume: "24h volume",
 } as const;
 /** The freshness badge of the scan, dossier and scout cards. */
 export const FRESHNESS_LABELS = { live: "Live", saved: "Saved sample · not live", partlySaved: "Partly saved", partlyLive: "Partly live" } as const;
@@ -56,7 +57,7 @@ export const MEGAFILTER_CHECK_UNSUPPORTED = "no_honeypot";
 /** The CoinGecko token-info fields the checks read (src/lib/coingecko/pool-scan.ts). */
 export const TOKEN_INFO_FIELDS = { mint: "mint_authority", freeze: "freeze_authority", honeypot: "is_honeypot", top10: "holders.distribution_percentage.top_10" } as const;
 /** The CoinGecko pool fields behind Liquidity and FDV (src/lib/coingecko/pool-scan.ts, solana.ts). */
-export const POOL_FIELDS = { liquidity: "reserve_in_usd", fdv: "fdv_usd" } as const;
+export const POOL_FIELDS = { liquidity: "reserve_in_usd", fdv: "fdv_usd", volume: "volume_usd.h24" } as const;
 /** The roster panel (src/components/shell/AolAnonRoster.tsx) and where its rows come from (src/components/AnOnLApp.tsx). */
 export const ROSTER_PANEL_TITLE = "People Here";
 export const ROSTER_ENDPOINT = "GET /api/agents/register";
@@ -76,6 +77,8 @@ export type GlossaryTerm =
   | "top10"
   | "fdv"
   | "liquidity"
+  | "volume"
+  | "market_cap"
   | "price_impact"
   | "honeypot"
   | "saved_sample"
@@ -97,6 +100,8 @@ const TERMS: ReadonlyArray<{ term: GlossaryTerm; words: string }> = [
   { term: "top10", words: String.raw`top[- ]?(?:10|ten)(?:\s+(?:hold|holds|holders?|share|holder\s+share|holders?\s+share|concentration|holders?\s+concentration))` },
   { term: "fdv", words: String.raw`fdv|fully\s+diluted\s+(?:valuation|value|market\s+cap)` },
   { term: "liquidity", words: String.raw`(?:pool\s+)?liquidity` },
+  { term: "volume", words: String.raw`(?:(?:24h|24[- ]hour|daily|trading)\s+)?volume` },
+  { term: "market_cap", words: String.raw`market\s*cap(?:itali[sz]ation)?|mcap` },
   { term: "price_impact", words: String.raw`(?:jupiter\s+)?price\s+impact` },
   { term: "honeypot", words: String.raw`honey\s?pots?(?:\s+(?:check|flag|token|coin))?` },
   { term: "saved_sample", words: String.raw`saved\s+samples?(?:\s+(?:data|label|badge))?|partly\s+(?:saved|live)|saved[- ]sample` },
@@ -228,6 +233,25 @@ export function buildGlossaryReply(term: GlossaryTerm): string {
         `- How it is used: under ${usdK(LOW_LIQUIDITY_USD)} is one of the ${POOL_FLAG_CHECKS} red flags, because a trade in a small pool moves the price and can be hard to sell out of. The flag count is ${POOL_SCAN_COMPUTED_DISCLAIMER}`,
         "- What it does not say: whether the liquidity is locked. The app holds no lock data.",
         "- Where to see it: send /scan pools for the list, or /token <mint> for one token's top pool.",
+        "Not investment advice.",
+      ].join("\n");
+    case "volume":
+      return [
+        `"${CARD_LABELS.volume}" on a scan row or a token dossier is the dollar value traded in that pool over the last 24 hours: buys and sells together.`,
+        `- Where it comes from: the ${POOL_FIELDS.volume} field of the pool on CoinGecko. The app does not compute it. ${COINGECKO}`,
+        "- What it covers: that one pool, not the token's trading across every pool it has.",
+        `- How it is used: none of the ${POOL_FLAG_CHECKS} red flags reads volume.`,
+        "- Where to see it: send /scan pools for the list, or /token <mint> for one token's top pool.",
+        "Not investment advice.",
+      ].join("\n");
+    case "market_cap":
+      return [
+        "Market cap is a token's price multiplied by the supply in circulation. FDV (fully diluted valuation) is the price multiplied by the whole supply, so it is the larger of the two when some supply is not circulating.",
+        `- A scan row holds neither figure. A token dossier holds "${CARD_LABELS.fdv}" for the token's top pool and no market cap: the pool data the dossier reads gives none, and FDV is never shown in its place.`,
+        "- An RWA card does hold market caps: one for each issuer token CoinGecko reports for the asset.",
+        `- A price chart holds a price series only. ${COINGECKO}`,
+        `- How it is used: none of the ${POOL_FLAG_CHECKS} red flags reads market cap or FDV.`,
+        "- Where to see it: send /token <mint> for a token's FDV, or /rwa CRCL for issuer market caps.",
         "Not investment advice.",
       ].join("\n");
     case "price_impact":
