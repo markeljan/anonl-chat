@@ -117,7 +117,8 @@ import { buildAssistantIdentityReply } from "./app-asks";
 /** fetchBlinkSwapProps quotes no amount under this (data-sources.ts). */
 const SWAP_MIN_AMOUNT = 0.01;
 import { scanRowMissingReply, unresolvedFollowUpReply, type ChatFollowUp } from "./follow-up";
-import { poolScanRankingReply, poolScanSortReply } from "./scan-ranking";
+import { poolScanRankingReply, poolScanSortReply, poolScanSuperlativeReply } from "./scan-ranking";
+import { parsePoolSuperlativeAsk } from "./pool-superlatives";
 import { chartCompareReply, dossierFieldReply, poolScanCompareReply, poolScanFilterReply, rwaNyseSplitReply, scanModeNote } from "./card-follow-ups";
 import {
   alphaCiteHelpReply,
@@ -579,8 +580,10 @@ async function resolveDeterministicFallback(
 
     case "scan": {
       const props = await fetchPoolScanProps({ mode: intent.scanMode });
+      // "which pool is newest?", "which pool has the most liquidity?": the rows in that order, in words.
+      const superlative = intent.slashCommand ? null : parsePoolSuperlativeAsk(intent.query);
       return {
-        summaryText: poolScanSummary(props),
+        summaryText: superlative ? poolScanSuperlativeReply(props, superlative) : poolScanSummary(props),
         spec: specFromCard("PoolScanCard", props),
         cards: [{ type: "PoolScanCard", props }],
       };
@@ -1166,7 +1169,11 @@ async function followUpAnswerParts(
       const scan = await resolveDeterministicFallback({ ...params, followUp: null }, detectChatIntent(followUp.mode === "trending" ? "/scan trending" : "/scan pools"));
       // Run 82: another chain, a filter or a row count the scan does not have is said first.
       const lead = [...(followUp.notes ?? []).map(scanNoteLine), ...(followUp.ask === "scan" ? [] : [discoveryLead(followUp.ask)])].join(" ");
-      return { ...scan, summaryText: lead ? `${lead} ${scan.summaryText}` : scan.summaryText };
+      // "what just launched", "which token is newest": the list's rows by age, after the same lead.
+      const superlative = followUp.ask === "new" || followUp.ask === "scan" ? parsePoolSuperlativeAsk(intent.query) : null;
+      const card = scan.cards[0];
+      const text = superlative && card?.type === "PoolScanCard" ? poolScanSuperlativeReply(card.props, superlative) : scan.summaryText;
+      return { ...scan, summaryText: lead ? `${lead} ${text}` : text };
     }
     case "usd_swap": {
       const pair = { inputSymbol: followUp.inputSymbol, outputSymbol: followUp.outputSymbol };

@@ -14,7 +14,7 @@
  * figure, name, flag or tag is read from the history; the answer is built from the server's own lookup.
  */
 import { RWA_TRACKED_ASSETS } from "@/contracts/coingecko";
-import { detectChatIntent, distinctKnownSymbols, knownChartCoin, namedRwaAssetId, type ParsedChatIntent } from "./intent";
+import { detectChatIntent, distinctKnownSymbols, isSuperlativeOnlyScanAsk, knownChartCoin, namedRwaAssetId, type ParsedChatIntent } from "./intent";
 import {
   isBinDropHereAsk,
   isBinModeratorAsk,
@@ -1158,6 +1158,13 @@ function resolveFollowUp(promptText: string, intent: ParsedChatIntent, messages:
   if (isHostileOrOffTopic(text)) return null;
   // "gn" is read as a greeting by the router; it is a sign-off.
   if (intent.unknownStyle === "greeting" && parseDeskAsk(text, { room: null, newestCardType: null }) === "bye") return { type: "desk_ask", topic: "bye" };
+
+  // "which pool is newest?" is a scan ask on its own (pool-superlatives.ts). When the chat so far
+  // answers it (the scan above, ordered by that field), that follow-up is kept, as before it was one.
+  if (intent.kind === "scan" && isSuperlativeOnlyScanAsk(text)) {
+    const asBefore = resolveFollowUp(promptText, { ...intent, kind: "unknown", unknownStyle: null }, messages, room);
+    if (asBefore) return asBefore;
+  }
 
   // Asks the router places on another route: a discovery ask, a USD value, the flag count in view.
   const rerouted = resolveReroutedAsk(text, intent, messages, room);

@@ -13,6 +13,7 @@ import {
 import { formatCompactUsd } from "@/lib/agents/scout-text";
 import { formatPoolAge } from "./pool-scan-card";
 import { scanLabel } from "./card-follow-ups";
+import { countNoun } from "./count-noun";
 import type { ScanRankDirection, ScanSortMetric } from "./follow-up";
 
 export interface RankedScanRow {
@@ -110,9 +111,25 @@ export function sortPoolScanRows(rows: ReadonlyArray<PoolScanRow>, metric: ScanS
  * CoinGecko field. It repeats the card's own figures and gives no verdict.
  */
 export function poolScanSortReply(props: PoolScanCardProps, metric: ScanSortMetric, sameList: boolean): string {
+  return sortReply(props, metric, scanLabel(props, sameList));
+}
+
+/**
+ * "which pool is newest?", "which pool has the most liquidity?" with no scan in the chat yet: the
+ * same ordering, over the scan on the card this reply comes with. The card keeps the scan's own
+ * row order, so "row 3" here is row 3 there.
+ */
+export function poolScanSuperlativeReply(props: PoolScanCardProps, metric: ScanSortMetric): string {
+  const label =
+    props.dataFreshness === "saved_sample"
+      ? "the saved sample scan on the card (a recorded scan, not live pools)"
+      : `the ${countNoun(props.rows.length, `${props.mode === "new" ? "newest" : "trending"} Solana pool`)} on the card`;
+  return sortReply(props, metric, label);
+}
+
+function sortReply(props: PoolScanCardProps, metric: ScanSortMetric, label: string): string {
   const spec = SORT_SPECS[metric];
   const tail = `${spec.field} is a CoinGecko field; the ordering is app-side sorting, not a rating. ${props.attribution}. Data only — not investment advice.`;
-  const label = scanLabel(props, sameList);
   const sorted = sortPoolScanRows(props.rows, metric);
   if (sorted.length === 0) {
     return `No row in ${label} has ${spec.missing.replace(/^no /, "a ")} from CoinGecko, so there is nothing to order. ${tail}`;

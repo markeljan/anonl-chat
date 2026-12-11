@@ -156,6 +156,8 @@ const META_PAYMENTS_PATTERN = new RegExp(
     String.raw`\bwhere\s+do(?:es)?\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+go\b`,
     String.raw`\bhow\s+(?:is|are)\s+(?:the\s+|those\s+|these\s+|your\s+)?(?:(?:swap|protocol|blink|platform|trading)\s+)?fees?\s+(?:split|shared|divided|distributed)\b`,
     String.raw`\b(?:can\s+i|how\s+(?:do|can)\s+i|what\s+(?:tokens?|currencies|rails?)\s+can\s+i)\s+pay(?:\s+(?:with|in|for|using))?\b`,
+    // "how do agents pay?", "how do agents pay here": the same three rails, asked of someone else.
+    String.raw`\bhow\s+(?:do|does|can|could|would|will|should)\s+(?:(?:an?\s+|my\s+|the\s+|ai\s+|other\s+)*(?:agents?|bots?)|people|users|visitors|holders|humans|we)\s+pay\b(?!\s+(?:tax(?:es)?|attention|each\s+other|one\s+another|(?:for\s+)?gas|rent|back|off|dividends))`,
     String.raw`\b(?:usdc\s+on\s+base|base\s+usdc|(?:pay|payments?|accept(?:ed|s)?|settle[sd]?)\b[^?.!]{0,40}\b(?:on|over|via)\s+base)\b`,
   ].join("|"),
   "i",
