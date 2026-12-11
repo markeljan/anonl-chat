@@ -251,6 +251,9 @@ const RWA_ALIAS_MAP: Record<string, string> = {
   paxg: "gold",
 };
 
+/** Every word the router reads as a tracked RWA asset. */
+export const RWA_ALIAS_WORDS: readonly string[] = Object.keys(RWA_ALIAS_MAP);
+
 export function normalizeRoomSlug(room?: string): RoomSlug {
   if (room && (ROOM_SLUGS as readonly string[]).includes(room)) {
     return room as RoomSlug;

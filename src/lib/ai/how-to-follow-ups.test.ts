@@ -83,7 +83,9 @@ describe("the vault card: claiming and cost", () => {
 
   test("with no vault card above, the same words keep their usual route", () => {
     expect(resolve("how do I claim?")).toBeNull();
-    expect(resolve("what does it cost?")).toBeNull();
+    // Run 95: with no card at all "it" is the app, never the vault.
+    expect(resolve("what does it cost?")).toEqual({ type: "first_ask", topic: "app_cost" });
+    expect(resolve("what does it cost?", recap)).toBeNull();
     expect(resolve("how do I claim?", recap)).toBeNull();
     expect(isClaimAsk("claim to fame is a strange phrase to use here")).toBe(false);
   });

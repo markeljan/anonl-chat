@@ -16,6 +16,7 @@ import { ANONL_TOTAL_SUPPLY_UI, FRESHNESS_SECONDS } from "./app-asks";
 import { SCOUT_HELD_RULE } from "./context-asks";
 import { buildFeeSplitReply } from "./free-text-rules";
 import { buildAnonlGetReply } from "./how-to-follow-ups";
+import { convictionRuleLines } from "./more-card-asks";
 import {
   CONCENTRATED_TOP10_PCT,
   GOOD_GT_SCORE_FLOOR,
@@ -78,7 +79,9 @@ export type GlossaryTerm =
   | "price_impact"
   | "honeypot"
   | "saved_sample"
-  | "live";
+  | "live"
+  | "conviction"
+  | "sentiment";
 
 const Q = String.raw`(?:"|'|“|”|‘|’)?`;
 /**
@@ -98,6 +101,9 @@ const TERMS: ReadonlyArray<{ term: GlossaryTerm; words: string }> = [
   { term: "honeypot", words: String.raw`honey\s?pots?(?:\s+(?:check|flag|token|coin))?` },
   { term: "saved_sample", words: String.raw`saved\s+samples?(?:\s+(?:data|label|badge))?|partly\s+(?:saved|live)|saved[- ]sample` },
   { term: "live", words: String.raw`live` },
+  // The bare word after "what is the" ("what is the sentiment") asks for the feed, not for a meaning: a score word is required there.
+  { term: "conviction", words: String.raw`(?:the\s+)?conviction(?:\s+(?:score|rating|number|figure)s?)?|(?:the\s+)?alpha\s+score` },
+  { term: "sentiment", words: String.raw`(?:the\s+)?sentiment\s+(?:score|rating|number|figure)s?` },
 ];
 const ON_CARD = String.raw`(?:\s+(?:here|on\s+(?:a|the|this|that)\s+(?:card|scan|dossier|log|row|badge)|on\s+(?:a|the)\s+scout\s+log|in\s+(?:this|the)\s+app|on\s+(?:a\s+|the\s+)?cards?))?`;
 
@@ -120,12 +126,42 @@ const HONEYPOT_CHECK_ASK = whole(
   ].join("|"),
 );
 
+/** "how is conviction calculated", "where does the sentiment score come from", "what does sentiment mean". */
+const SCORE_WORD = String.raw`(?:\s+(?:score|rating|number|figure)s?)`;
+const scoreHowAsk = (name: string, bare: boolean): RegExp => {
+  const score = String.raw`(?:the\s+)?${Q}${name}${Q}${SCORE_WORD}${bare ? "?" : ""}`;
+  return whole(
+    [
+      String.raw`how\s+(?:is|was|are|do\s+you|does\s+(?:it|the\s+app))\s+(?:calculate\s+|compute\s+|work\s+out\s+)?${score}(?:\s+(?:calculated|computed|worked\s+out|made|derived|decided|set|scored|measured))?`,
+      String.raw`where\s+does\s+${score}\s+come\s+from`,
+      String.raw`what(?:'?s|’s|\s+is)\s+${score}\s+based\s+on`,
+      String.raw`what\s+(?:does|do)\s+(?:the\s+)?${Q}${name}${Q}${SCORE_WORD}?\s+(?:mean|means|stand\s+for|measure|show)${ON_CARD}`,
+      String.raw`is\s+${score}\s+(?:from\s+coingecko|a\s+coingecko\s+(?:field|number|figure)|app[- ]computed)`,
+    ].join("|"),
+  );
+};
+const CONVICTION_HOW_ASK = scoreHowAsk("conviction", true);
+const SENTIMENT_HOW_ASK = scoreHowAsk("sentiment", true);
+
 /** The card label a whole message asks the meaning of, or null. */
 export function parseGlossaryAsk(text: string): GlossaryTerm | null {
   if (text.length > 80) return null;
   for (const [term, pattern] of GLOSSARY_PATTERNS) if (pattern.test(text)) return term;
+  if (CONVICTION_HOW_ASK.test(text)) return "conviction";
+  if (SENTIMENT_HOW_ASK.test(text)) return "sentiment";
   return HONEYPOT_CHECK_ASK.test(text) ? "honeypot" : null;
 }
+
+/** The two alpha-score terms: the only ones read when the router has placed the message on the alpha route. */
+export function isAlphaScoreTerm(term: GlossaryTerm | null): term is "conviction" | "sentiment" {
+  return term === "conviction" || term === "sentiment";
+}
+
+/** The label the alpha card prints beside the score (src/components/cards/NewsTweetCard.tsx). */
+export const CONVICTION_CARD_LABEL = "Conviction";
+const CONVICTION_NOT_SINCE_POST =
+  "- It is not the price move since the item was published: the change used is the one the source list reports for the coin (its 24h change; for a CoinGecko top gainer with none, its 1h change).";
+const CONVICTION_WHERE = `- Where to see it: send /alpha. A market item shows "${CONVICTION_CARD_LABEL} N/100"; a news headline carries no score.`;
 
 const usdK = (value: number): string => `$${(value / 1_000).toLocaleString("en-US")}K`;
 const COINGECKO = `${CHART_LIVE_ATTRIBUTION} (https://www.coingecko.com).`;
@@ -227,6 +263,16 @@ export function buildGlossaryReply(term: GlossaryTerm): string {
         "- On a swap quote, live means Jupiter returned a quote when the card was made; it is not refreshed afterwards.",
         `- ${COINGECKO}`,
         '- Where to see it: the badge at the top of any card, for example /scan pools. Ask "how fresh is the data?" for the cache times.',
+      ].join("\n");
+    case "conviction":
+      return [...convictionRuleLines(), CONVICTION_NOT_SINCE_POST, CONVICTION_WHERE, "Data only — not investment advice."].join("\n");
+    case "sentiment":
+      return [
+        `There is no separate sentiment score here: the one score an alpha card shows is the conviction score ("${CONVICTION_CARD_LABEL} N/100"). The app does not read the wording of a headline or a post to score it.`,
+        ...convictionRuleLines(),
+        CONVICTION_NOT_SINCE_POST,
+        CONVICTION_WHERE,
+        "Data only — not investment advice.",
       ].join("\n");
   }
 }

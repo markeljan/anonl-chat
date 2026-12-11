@@ -79,7 +79,8 @@ import {
 } from "./how-to-follow-ups";
 import { isBecomeOneAsk, isStartHelpAsk, isToolsAsk, type AppAskTopic } from "./app-asks";
 import { readBlinkOutput } from "./blink-quote";
-import { isAnonlTokenAsk, isBlinkWhatAsk, isRosterAsk, isUnnamedTokenTrustAsk, parseGlossaryAsk, type LabelAskTopic } from "./glossary-asks";
+import { isAlphaScoreTerm, isAnonlTokenAsk, isBlinkWhatAsk, isRosterAsk, isUnnamedTokenTrustAsk, parseGlossaryAsk, type LabelAskTopic } from "./glossary-asks";
+import { isNyseSplitWhatAsk, parseFirstAsk, parseRwaNamedAsk, type FirstAskTopic, type RwaFirstAsk } from "./rwa-asks";
 import {
   fixFollowUpTypos,
   isAlphaNextAsk,
@@ -339,6 +340,10 @@ export type ChatFollowUp =
   | { type: "label_ask"; topic: LabelAskTopic }
   /** "what is a blink", "what is a solana action": what a Blink is here, then an example swap card. */
   | { type: "blink_what" }
+  /** "is CRCL the real stock", "who issues tokenized nvidia", "is gold on solana": the answer in words, then that asset's card. */
+  | { type: "rwa_first"; ask: RwaFirstAsk; assetId: string }
+  /** "what is an rwa", "is the stock market open", "how much does it cost", "what is the scout": words only, nothing fetched. */
+  | { type: "first_ask"; topic: FirstAskTopic }
   /** Nothing earlier in the chat for the ask to point to. */
   | { type: "unresolved"; missing: "scan" | "chart" | "context" | "row" | "token" };
 
@@ -1204,6 +1209,33 @@ function resolveFollowUp(promptText: string, intent: ParsedChatIntent, messages:
       const retried = resolveSpelledFollowUp(reading, readingIntent, withLatestUserText(under, text, reading));
       if (retried && (retried.type === "token_ask" || (retried.type === "dossier_field" && retried.field !== "price"))) return retried;
     }
+  }
+  return resolveFirstAsk(text, intent, messages);
+}
+
+/**
+ * Questions nothing above resolved, which until run 95 got a card with its usual one line or went
+ * to the model: one tracked RWA asset named in a question, what an RWA is, the conviction score
+ * with no alpha card in view, and a few asks about the app. Read last, so no earlier rule changes.
+ */
+function resolveFirstAsk(text: string, intent: ParsedChatIntent, messages: ReadonlyArray<FollowUpHistoryMessage>): ChatFollowUp | null {
+  const open = isOpenAsk(intent);
+  if (intent.kind === "rwa") {
+    const assetId = namedRwaAssetId(text);
+    const named = assetId ? parseRwaNamedAsk(text) : null;
+    if (assetId && named) return { type: "rwa_first", ask: named, assetId };
+  }
+  // "what is the session split" names no asset: the router's default one carries the example figures.
+  if ((open || intent.kind === "rwa") && isNyseSplitWhatAsk(text)) return { type: "rwa_first", ask: "nyse_split", assetId: intent.rwaAssetId };
+  // "what stocks are on solana" is otherwise a SOL chart.
+  if (open || intent.kind === "rwa" || intent.kind === "chart") {
+    const topic = parseFirstAsk(text, newestCard(messages) !== null);
+    if (topic && (open || topic === "rwa_on_solana" || (intent.kind === "rwa" && (topic === "rwa_what" || topic === "market_open")))) return { type: "first_ask", topic };
+  }
+  // "what is conviction score" is otherwise the latest alpha item with no definition.
+  if (open || intent.kind === "alpha") {
+    const term = parseGlossaryAsk(text);
+    if (isAlphaScoreTerm(term)) return { type: "label_ask", topic: term };
   }
   return null;
 }
