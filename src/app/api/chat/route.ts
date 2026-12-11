@@ -585,6 +585,8 @@ export async function POST(request: Request) {
       // GATEWAY_HEDGE_AFTER_MS; the turn commits to whichever sends a chunk first (see gateway-hedge.ts).
       const calls: Partial<Record<HedgeCallName, { tap: ReturnType<typeof gatewayTimingTap<AnOnLChunk>>; threw: boolean }>> = {};
       let hedge: { hedged: boolean; served: HedgeCallName | null } = { hedged: false, served: null };
+      // The call that has claimed the turn so far: known before the race resolves (the deadline log needs it).
+      let claimed: HedgeCallName | null = null;
       // The call the turn was committed to; with none, the first call.
       const servedCall = () => calls[hedge.served ?? "primary"];
       const servedTiming = () => servedCall()?.tap.timing ?? gatewayTimingTap<AnOnLChunk>(modelStartedAt).timing;
@@ -595,6 +597,11 @@ export async function POST(request: Request) {
         const tap = gatewayTimingTap<AnOnLChunk>(modelStartedAt);
         const state = { tap, threw: false };
         calls[call.name] = state;
+        const claim = () => {
+          const mine = call.claim();
+          if (mine) claimed = call.name;
+          return mine;
+        };
         return (async (): Promise<AnOnLChunk[] | null> => {
         const agent = createAnOnLAgent({
           room: body.room,
@@ -605,7 +612,7 @@ export async function POST(request: Request) {
           callerKey,
           route: call.name,
           // Only the committed call's tools run: a Blink is registered and a lookup budget charged once.
-          mayRunTools: call.claim,
+          mayRunTools: claim,
           // No `stopAfterToolCard`: a market ask reaches the model only when it asks for more than
           // one card (see isServerAnsweredFreeText), and that can take a second tool step.
         });
@@ -624,7 +631,7 @@ export async function POST(request: Request) {
         // The first chunk of either call commits the turn to that call and aborts the other.
         const claimAtFirstChunk = new TransformStream<AnOnLChunk, AnOnLChunk>({
           transform(chunk, controller) {
-            if (chunk.type !== "start") call.claim();
+            if (chunk.type !== "start") claim();
             controller.enqueue(chunk);
           },
         });
@@ -689,14 +696,15 @@ export async function POST(request: Request) {
       const reply = raced === DEADLINE_HIT ? null : (raced as AnOnLChunk[] | null);
 
       if (!reply) {
+        // At the deadline the race has not resolved: say whether a second call was running, and
+        // log the call that had claimed the turn (it may have been mid-reply), if any.
+        if (raced === DEADLINE_HIT) hedge = { hedged: Boolean(calls.hedge), served: claimed };
         const stage = gatewayDropStage({
           deadlineHit: raced === DEADLINE_HIT,
           threw: servedCall()?.threw ?? false,
           sawError: servedTiming().sawError,
           sawFinish: servedTiming().sawFinish,
         });
-        // At the deadline the race has not resolved: say whether a second call was running.
-        if (raced === DEADLINE_HIT) hedge = { hedged: Boolean(calls.hedge), served: null };
         logDrop(stage);
         // Stops the model calls and cancels their streams; a reply that already failed is unaffected.
         abort.abort();

@@ -14,6 +14,8 @@ interface Plan {
   /** Milliseconds before the first chunk; null: the call never sends anything. */
   firstChunkAfterMs: number | null;
   text: string;
+  /** The call sends its first chunks and then nothing more. */
+  hangAfterFirstChunk?: boolean;
   /** Run before the closing chunks, with the gate the route gave this call (a tool execution). */
   tool?: (mayRun: () => boolean) => void;
 }
@@ -51,6 +53,7 @@ mock.module("@/lib/ai/agent", () => ({
                   { type: "text-delta", id: "t1", delta: plan.text },
                 ];
                 for (const chunk of chunks) controller.enqueue(chunk);
+                if (plan.hangAfterFirstChunk) return; // Mid-reply and silent: never closed.
                 await new Promise((resolve) => setTimeout(resolve, 5));
                 plan.tool?.(context.mayRunTools ?? (() => true));
                 for (const chunk of [{ type: "text-end", id: "t1" }, { type: "finish-step" }, { type: "finish", finishReason: "stop" }]) {
@@ -210,6 +213,22 @@ test("both calls silent: the deterministic reply at the unchanged deadline, both
   expect([...aborted].sort()).toEqual(["hedge", "primary"]);
   const line = lines.find((entry) => entry.startsWith("[ai.gateway] reply dropped"));
   expect(line).toMatch(/^\[ai\.gateway\] reply dropped stage=deadline elapsed_ms=\d+ first_chunk_ms=none first_text_ms=none finish_ms=none tool_calls=0 hedged=1 served=none$/);
+});
+
+test("at the deadline the drop line names the call that had claimed the turn and carries that call's timings", async () => {
+  plans.primary.firstChunkAfterMs = null;
+  plans.hedge = { firstChunkAfterMs: 10, text: HEDGE_TEXT, hangAfterFirstChunk: true };
+  process.env.ANONL_GATEWAY_DEADLINE_MS = "120";
+  let body = "";
+  const lines = await logged(async () => {
+    body = await chat(PLAIN_QUESTION);
+  });
+  expect(body).toContain(DETERMINISTIC);
+  // None of the unfinished reply is sent.
+  expect(textOf(body)).not.toContain("freeze a token account");
+  const line = lines.find((entry) => entry.startsWith("[ai.gateway] reply dropped"));
+  expect(line).toMatch(/^\[ai\.gateway\] reply dropped stage=deadline elapsed_ms=\d+ first_chunk_ms=\d+ first_text_ms=\d+ finish_ms=none tool_calls=0 hedged=1 served=hedge$/);
+  expect([...aborted].sort()).toEqual(["hedge", "primary"]);
 });
 
 test("with no second call the log line is unchanged", async () => {
