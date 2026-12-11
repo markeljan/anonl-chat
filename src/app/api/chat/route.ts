@@ -36,6 +36,7 @@ import { SourceTypeSchema } from "@/contracts/rewards";
 import { detectChatIntent } from "@/lib/ai/intent";
 import { gatewayReplyDeadlineMs } from "@/lib/ai/gateway-deadline";
 import { gatewayDropStage, gatewayReplyLogLine, gatewayTimingTap, type GatewayDropStage } from "@/lib/ai/gateway-drop";
+import { gatewayHedgeAfterMs, raceHedged, type HedgeCall, type HedgeCallName } from "@/lib/ai/gateway-hedge";
 import { isServerAnsweredFreeText } from "@/lib/ai/free-text-path";
 import { resolveChatFollowUp } from "@/lib/ai/follow-up";
 import { guardGatewayNarrative, isMarketIntent } from "@/lib/ai/gateway-narrative";
@@ -580,12 +581,21 @@ export async function POST(request: Request) {
       // deterministic answer instead.
       const abort = new AbortController();
       const modelStartedAt = Date.now();
-      const tap = gatewayTimingTap<AnOnLChunk>(modelStartedAt);
-      let modelCallThrew = false;
+      // A second, identical call goes to the other provider when the first is silent for
+      // GATEWAY_HEDGE_AFTER_MS; the turn commits to whichever sends a chunk first (see gateway-hedge.ts).
+      const calls: Partial<Record<HedgeCallName, { tap: ReturnType<typeof gatewayTimingTap<AnOnLChunk>>; threw: boolean }>> = {};
+      let hedge: { hedged: boolean; served: HedgeCallName | null } = { hedged: false, served: null };
+      // The call the turn was committed to; with none, the first call.
+      const servedCall = () => calls[hedge.served ?? "primary"];
+      const servedTiming = () => servedCall()?.tap.timing ?? gatewayTimingTap<AnOnLChunk>(modelStartedAt).timing;
       // One line per dropped model reply: the stage and timings, never prompt or user text.
       const logDrop = (stage: GatewayDropStage) =>
-        console.warn(gatewayReplyLogLine(stage, Date.now() - modelStartedAt, tap.timing));
-      const gatewayReply = (async (): Promise<AnOnLChunk[] | null> => {
+        console.warn(gatewayReplyLogLine(stage, Date.now() - modelStartedAt, servedTiming(), hedge));
+      const startModelCall = async (call: HedgeCall): Promise<AnOnLChunk[] | null> => {
+        const tap = gatewayTimingTap<AnOnLChunk>(modelStartedAt);
+        const state = { tap, threw: false };
+        calls[call.name] = state;
+        return (async (): Promise<AnOnLChunk[] | null> => {
         const agent = createAnOnLAgent({
           room: body.room,
           origin,
@@ -593,6 +603,9 @@ export async function POST(request: Request) {
           referralCode,
           citedMessages: body.citedMessages,
           callerKey,
+          route: call.name,
+          // Only the committed call's tools run: a Blink is registered and a lookup budget charged once.
+          mayRunTools: call.claim,
           // No `stopAfterToolCard`: a market ask reaches the model only when it asks for more than
           // one card (see isServerAnsweredFreeText), and that can take a second tool step.
         });
@@ -605,15 +618,22 @@ export async function POST(request: Request) {
 
         const result = await agent.stream({
           prompt: modelMessages,
-          abortSignal: abort.signal,
+          abortSignal: call.signal,
         });
 
+        // The first chunk of either call commits the turn to that call and aborts the other.
+        const claimAtFirstChunk = new TransformStream<AnOnLChunk, AnOnLChunk>({
+          transform(chunk, controller) {
+            if (chunk.type !== "start") call.claim();
+            controller.enqueue(chunk);
+          },
+        });
         const gatewayStream = pipeJsonRender(
-          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }).pipeThrough(tap.transform),
+          result.toUIMessageStream<AnOnLUIMessage>({ sendReasoning: false }).pipeThrough(tap.transform).pipeThrough(claimAtFirstChunk),
         );
 
         const verified = await prepareVerifiedGatewayStream(gatewayStream, {
-          signal: abort.signal,
+          signal: call.signal,
           requireCard: isMarketIntent(intent.kind),
           loadFallbackCards: async () => fallbackCardChunks(await loadFallback()),
           evidence:
@@ -638,10 +658,19 @@ export async function POST(request: Request) {
                 : undefined,
         });
         if (!verified.ok) return null;
-        return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), abort.signal);
-      })().catch(() => {
-        modelCallThrew = true;
-        return null;
+        return collectGatewayReply(verified.stream.pipeThrough(guardGatewayNarrative<AnOnLChunk>(intent.kind)), call.signal);
+        })().catch(() => {
+          state.threw = true;
+          return null;
+        });
+      };
+      const gatewayReply = raceHedged<AnOnLChunk[]>({
+        hedgeAfterMs: gatewayHedgeAfterMs(),
+        signal: abort.signal,
+        start: startModelCall,
+      }).then((result) => {
+        hedge = { hedged: result.hedged, served: result.served };
+        return result.reply;
       });
 
       const deadlineMs = gatewayReplyDeadlineMs();
@@ -662,12 +691,14 @@ export async function POST(request: Request) {
       if (!reply) {
         const stage = gatewayDropStage({
           deadlineHit: raced === DEADLINE_HIT,
-          threw: modelCallThrew,
-          sawError: tap.timing.sawError,
-          sawFinish: tap.timing.sawFinish,
+          threw: servedCall()?.threw ?? false,
+          sawError: servedTiming().sawError,
+          sawFinish: servedTiming().sawFinish,
         });
+        // At the deadline the race has not resolved: say whether a second call was running.
+        if (raced === DEADLINE_HIT) hedge = { hedged: Boolean(calls.hedge), served: null };
         logDrop(stage);
-        // Stops the model call and cancels its stream; a reply that already failed is unaffected.
+        // Stops the model calls and cancels their streams; a reply that already failed is unaffected.
         abort.abort();
         await runFallback(writer, stage);
         return;
@@ -721,7 +752,7 @@ export async function POST(request: Request) {
         if (withLine !== prose.text) out = withAppendedText(out, withLine.slice(prose.text.length).trim());
       }
       if (process.env.ANONL_GATEWAY_TIMING === "1") {
-        console.info(gatewayReplyLogLine("answered", Date.now() - modelStartedAt, tap.timing));
+        console.info(gatewayReplyLogLine("answered", Date.now() - modelStartedAt, servedTiming(), hedge));
       }
       for (const chunk of out) writer.write(chunk);
     },
