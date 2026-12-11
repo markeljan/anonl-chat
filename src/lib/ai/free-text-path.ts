@@ -26,8 +26,9 @@ export function isChartAndSwapAsk(intent: ParsedChatIntent, promptText: string):
 /**
  * A question that asks for an explanation rather than for a card: "how does Tesla trade during
  * NYSE off-hours?", "explain the raw bin", "what is a bonding curve", "compare CRCL and NVDA".
- * "what are RWAs?" too. "what's the latest alpha" and "what is the price of …" ask for the card
- * itself, so they are not.
+ * "what's the latest alpha" and "what is the price of …" ask for the card itself, so they are not.
+ * "what are RWAs?" and "what is conviction score" read like one too, and are answered by the
+ * server before this rule is asked (rwa-asks.ts, glossary-asks.ts).
  */
 const EXPLANATORY_ASK_PATTERN = new RegExp(
   [

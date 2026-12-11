@@ -382,7 +382,8 @@ describe("3. payments: the cost of a call, and which coin is needed", () => {
   test("a cost question straight after a payments question is the x402 price list; an MCP one is not", () => {
     expect(resolve("how much does it cost?", PAY)).toEqual({ type: "payments_focus", focus: "x402_cost" });
     expect(resolve("how much does it cost?", [user("is there a rate limit?"), said])).toEqual({ type: "app_ask", topic: "api_cost" });
-    expect(resolve("how much does it cost?")).toBeNull();
+    // Run 95: with nothing above, "it" is the app: what is free and what is paid, not the x402 price list.
+    expect(resolve("how much does it cost?")).toEqual({ type: "first_ask", topic: "app_cost" });
   });
 
   test.each(["what does a phone call cost?", "call me", "what does it cost to call you a taxi and what about the fee for everything else you do?", "how much is sol?", "what does sol cost?", "how much is a token?", "request a quote"])("not a call-cost ask: %s", (ask) => {

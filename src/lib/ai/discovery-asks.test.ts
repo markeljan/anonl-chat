@@ -443,7 +443,8 @@ describe("13 and 14. fees and free", () => {
     for (const ask of ["is it free?", "is this free to use?", "do i have to pay?", "does it cost anything?"]) {
       expect(resolve(ask)).toEqual({ type: "plain_ask", topic: "is_free" });
     }
-    expect(resolve("how much does it cost?")).toBeNull();
+    // Run 95: the same reply under a lead that answers "how much" (rwa-asks.ts); never the "Yes:" line.
+    expect(resolve("how much does it cost?")).toEqual({ type: "first_ask", topic: "app_cost" });
     expect(resolve("is it free?", DOSSIER)).toBeNull();
     const said = asks.buildPlainAskReply("is_free");
     expect(said).toContain(`the Verified Board ($${BOARD_UNLOCK_USD.toFixed(2)} for ${BOARD_GRANT_HOURS} hours)`);

@@ -244,13 +244,17 @@ export function alphaScoreReply(item: Pick<NewsTweetCardProps, "convictionScore"
       : item.convictionScore === undefined
         ? "The item above carries no score: a news headline has no price change to compute one from."
         : `The item above${item.symbol ? ` (${item.symbol})` : ""} shows ${item.convictionScore} out of ${rule.max}${isSample ? ", a fixed figure of the saved sample" : ""}.`;
+  return [...convictionRuleLines(), `- ${shown}`, "Data only — not investment advice."].join("\n");
+}
+
+/** What the conviction score is and how it is made; glossary-asks.ts says the same with no alpha card in view. */
+export function convictionRuleLines(): string[] {
+  const rule = CONVICTION_RULE;
   return [
     `The score on an alpha card is a conviction score from ${rule.min} to ${rule.max}. ${COMPUTED}`,
     `- How it is made for a market item: ${rule.base} plus ${rule.perChangePct} points for each 1% of the coin's price change (a fall subtracts), plus up to ${rule.rankBonusFrom} points for a higher place in the list it came from, rounded and kept within ${rule.min} to ${rule.max}. With no price change it starts from ${rule.noChangeBase}.`,
     "- What it is not: a CoinGecko figure, a safety rating, a forecast or a recommendation. It restates recent price movement and list position, nothing else.",
-    `- ${shown}`,
-    "Data only — not investment advice.",
-  ].join("\n");
+  ];
 }
 
 /** One line before the next feed item, or the plain statement that there is none. */

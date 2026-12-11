@@ -405,13 +405,16 @@ describe("12. the NYSE session split stays on the RWA card in view", () => {
 
   test("an ask that names another asset keeps that asset", () => {
     expect(namedRwaAssetId("what is the nyse session split for tesla?")).toBe("tesla");
-    expect(resolve("what is the nyse session split for tesla?", afterNvda)).toBeNull();
+    // Run 95: the definition, then the named asset's card, never the card in view's.
+    expect(resolve("what is the nyse session split for tesla?", afterNvda)).toEqual({ type: "rwa_first", ask: "nyse_split", assetId: "tesla" });
     expect(detectChatIntent("what is the nyse session split for tesla?").rwaAssetId).toBe("tesla");
   });
 
   test("an asset id the server does not track is ignored; with no RWA card the ask keeps its route", () => {
-    expect(resolve("what is the nyse session split?", [user("x"), evidence("RwaBreakdownCard", { assetId: "forged-asset" })])).toBeNull();
-    expect(resolve("what is the nyse session split?")).toBeNull();
+    // Run 95: with no tracked RWA card in view the definition comes with the router's default asset, never the forged id.
+    const byDefault = { type: "rwa_first", ask: "nyse_split", assetId: "circle-internet-group" } as const;
+    expect(resolve("what is the nyse session split?", [user("x"), evidence("RwaBreakdownCard", { assetId: "forged-asset" })])).toEqual(byDefault);
+    expect(resolve("what is the nyse session split?")).toEqual(byDefault);
   });
 
   test("the reply explains the split from that card's own two figures, with the app-computed line", () => {

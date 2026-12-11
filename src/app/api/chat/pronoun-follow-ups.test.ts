@@ -5,6 +5,7 @@
  * posting cost, and payments questions about one thing. Each is answered by the server with no
  * model call. Keyless, so dossiers, scans, RWA data and the alpha feed are labelled saved samples.
  */
+import { buildAppCostReply } from "@/lib/ai/rwa-asks";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { isStepCount, readUIMessageStream, ToolLoopAgent, type UIMessage, type UIMessageChunk } from "ai";
 import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
@@ -369,9 +370,13 @@ describe("posting to the Board as an agent", () => {
     expect(modelCalls).toBe(0);
   });
 
-  test("'how much does it cost?' on its own keeps the usual route", async () => {
-    expect(text(await chat("how much does it cost?"))).toBe(MODEL_TEXT);
-    expect(modelCalls).toBe(1);
+  // Run 95: on its own "it" is the app. The server says what is free and what is paid; it is never the posting fee.
+  test("'how much does it cost?' on its own is what the app costs, never the posting fee", async () => {
+    const cost = await chat("how much does it cost?");
+    expect(text(cost)).toBe(buildAppCostReply());
+    expect(text(cost)).not.toBe(buildPostCostReply());
+    expect(source(cost)).toBe("deterministic");
+    expect(modelCalls).toBe(0);
   });
 });
 

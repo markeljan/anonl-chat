@@ -30,6 +30,7 @@ import {
 import { ANONL_NO_LIQUIDITY_MESSAGE, isAnonlSymbol } from "@/lib/solana/anonl-token";
 import { isIllustrativeTradeRecap } from "./sample-labels";
 import { BLINK_EXAMPLE, buildBlinkWhatLead, buildLabelAskReply } from "./glossary-asks";
+import { buildFirstAskReply, buildRwaFirstReply } from "./rwa-asks";
 import { chartUnavailableReply } from "./sample-chart";
 import { SWAP_ASSETS } from "./swap-assets";
 import { alphaDeskLine, binDeskLine, launchDeskLine } from "./desk-lines";
@@ -1420,6 +1421,14 @@ async function followUpAnswerParts(
       );
       return { ...example, summaryText: `${buildBlinkWhatLead()}\n${example.summaryText}` };
     }
+    case "rwa_first": {
+      // The same snapshot `/rwa <symbol>` shows: the answer is read from it, and the card follows.
+      const props = await fetchRwaBreakdownProps({ assetId: followUp.assetId, origin: params.origin });
+      return { summaryText: buildRwaFirstReply(followUp.ask, props), spec: specFromCard("RwaBreakdownCard", props), cards: [{ type: "RwaBreakdownCard", props }] };
+    }
+    case "first_ask":
+      // Words from the app's own constants and its NYSE calendar; nothing is fetched.
+      return { summaryText: buildFirstAskReply(followUp.topic, Date.now()), spec: TEXT_ONLY_SPEC, cards: [] };
     case "unresolved":
       return { summaryText: unresolvedFollowUpReply(followUp.missing, intent.timeframe), spec: TEXT_ONLY_SPEC, cards: [] };
   }

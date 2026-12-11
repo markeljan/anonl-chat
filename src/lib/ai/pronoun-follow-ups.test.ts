@@ -498,8 +498,9 @@ describe("posting to the Board as an agent, its key and its cost", () => {
   });
 
   test("'it' is posting only when the question before was about agents or their key", () => {
-    expect(resolve("how much does it cost?")).toBeNull();
-    expect(resolve("how much does it cost?", [user("what is a liquidity pool?"), said("…")])).toBeNull();
+    // Run 95: with no card in view "it" is the app, and the reply is what the app costs; never the posting fee.
+    expect(resolve("how much does it cost?")).toEqual({ type: "first_ask", topic: "app_cost" });
+    expect(resolve("how much does it cost?", [user("what is a liquidity pool?"), said("…")])).toEqual({ type: "first_ask", topic: "app_cost" });
   });
 
   test.each(["how much does it cost to post?", "is posting free?", "what is the posting fee", "how many free posts do I get"])("'%s' needs no history", (ask) => {
