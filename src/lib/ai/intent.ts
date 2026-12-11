@@ -4,12 +4,14 @@ import { isNothingToRoute } from "./nav-asks";
 import { USDC_SOLANA_MINT, WRAPPED_SOL_MINT } from "@/contracts/solana";
 import { ROOM_SLUGS, type RoomSlug } from "@/contracts/rooms";
 import { detectPoolScanMode, type PoolScanMode } from "./pool-scan-card";
+import { parsePoolSuperlativeAsk } from "./pool-superlatives";
 import { isScoutLogRequest } from "./scout-log-card";
 import { SWAP_ASSETS } from "./swap-assets";
 import { extractSolanaMint, isValidSolanaMint } from "./token-dossier-card";
 import { isExplanatoryAsk } from "./free-text-path";
 import { normalizeTokenSearchQuery } from "./token-search-card";
 import { isAppAskTopic } from "./app-asks";
+import { parseDiscoveryAsk } from "./discovery-asks";
 import {
   detectMetaTopic,
   extractTokenSearchName,
@@ -724,6 +726,27 @@ function isLongExplanationAsk(text: string): boolean {
 }
 
 /**
+ * "which pool is newest", "what are the freshest pools", "which pool has the most liquidity": a
+ * superlative asked of the pool list is the scan (seen on anonl.fun on 2026-12-11: "which pool is
+ * newest right now" waited 6.2 s for the model and got "took too long"). An ask the discovery
+ * rules already answer with the scan and a line on what the list is ("what's the newest token",
+ * "what just launched") keeps that reply.
+ */
+function isPoolSuperlativeScanAsk(text: string): boolean {
+  return parsePoolSuperlativeAsk(text) !== null && parseDiscoveryAsk(text) === null;
+}
+
+/**
+ * True when a message is a scan ask only because it is a superlative about the pool list: none of
+ * the older scan rules reads it. follow-up.ts uses this so that "which pool is newest?" after a
+ * card keeps the follow-up it had before it was a scan ask (the scan above, ordered).
+ */
+export function isSuperlativeOnlyScanAsk(text: string): boolean {
+  const lower = text.toLowerCase();
+  return isPoolSuperlativeScanAsk(text) && !isPoolScanRequest(lower) && !isFreeTextPoolScanRequest(lower);
+}
+
+/**
  * Command names that had no free-text reading of their own as a single word ("alpha", "vault",
  * "launch", "recap", "rwa", "board" and "help" already have one and keep it).
  */
@@ -926,7 +949,7 @@ export function detectChatIntent(
           namesKnownSymbol(text)))
     ) {
       kind = "chart";
-    } else if (isPoolScanRequest(lower) || isFreeTextPoolScanRequest(lower)) {
+    } else if (isPoolScanRequest(lower) || isFreeTextPoolScanRequest(lower) || isPoolSuperlativeScanAsk(text)) {
       // Plain-language pool scan after explicit swap, RWA, alpha and chart asks.
       kind = "scan";
     } else if (isUnsupportedActionRequest(text)) {
